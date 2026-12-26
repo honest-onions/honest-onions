@@ -13,7 +13,7 @@ import { getRef } from "../objects.ts";
 import { problem, problemResponses, toValidationErrors } from "../problems.ts";
 import { loadRecipe } from "../recipes.ts";
 import { householdOf, invalidField, jsonOf } from "../request.ts";
-import { paramFits } from "./library.ts";
+import { paramFits, unusableRecipeIssues } from "./library.ts";
 
 export const GroceryItemSchema = z
   .object({
@@ -302,6 +302,7 @@ export function registerGrocery(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
     if (ref === undefined) return problem(c, "not-found");
     const loaded = await loadRecipe(db, householdId, ref.target);
     if (loaded === undefined) return problem(c, "not-found");
+    if (unusableRecipeIssues(loaded).length > 0) return invalidField(c, "ref");
 
     const impl = loaded.version.implementation;
     // An L0 recipe has no shopping list to take: its ingredients are still raw lines.

@@ -464,6 +464,11 @@ export function paramFits(impl: Implementation, name: string, value: string): bo
   }
 }
 
+/** Problems that prevent expansion of the root recipe or any of its locked sub-recipes. */
+export function unusableRecipeIssues(loaded: LoadedRecipe): string[] {
+  return [...loaded.library.implementations.values()].flatMap((impl) => unusableRecipe(impl).issues);
+}
+
 /** When the namespace's ref last moved, or `undefined` when it holds no such ref. */
 async function refUpdatedAt(db: NodePgDatabase, namespaceId: string, name: string): Promise<Date | undefined> {
   const rows = await withNamespace(db, namespaceId, (tx) =>
@@ -669,7 +674,7 @@ export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
       })),
       card: "",
     };
-    const unusable = [...loaded.library.implementations.values()].flatMap((impl) => unusableRecipe(impl).issues);
+    const unusable = unusableRecipeIssues(loaded);
     if (unusable.length > 0)
       return c.json({
         ...head,
