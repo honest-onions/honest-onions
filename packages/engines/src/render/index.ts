@@ -356,11 +356,17 @@ export function renderExpansion(exp: Expansion, lib: Library): string {
       );
     }
   }
-  const counted = exp.nodes.flatMap(({ path, exact, qty }) =>
-    exact && qty
-      ? [`  ${path}: ${displayQuantity(exact)} scaled, use ${displayQuantity(qty)} (${countDifference(exact, qty)})`]
-      : [],
-  );
+  const counted: string[] = [];
+  const count = (label: string, { exact, qty }: Pick<XNode, "exact" | "qty">) => {
+    if (exact && qty)
+      counted.push(
+        `  ${label}: ${displayQuantity(exact)} scaled, use ${displayQuantity(qty)} (${countDifference(exact, qty)})`,
+      );
+  };
+  for (const n of exp.nodes) {
+    count(n.path, n);
+    for (const input of n.blend ?? []) count(`${n.path} (${productName(lib, input.product)})`, input);
+  }
   if (counted.length) L.push("", "rounded to whole counts:", ...counted);
   if (exp.warnings.length) L.push("", "warnings:", ...exp.warnings.map((s) => `  ! ${s}`));
   if (exp.decisions.length) {

@@ -108,6 +108,8 @@ export interface XNode {
   /** The exact scaled amount, where `qty` was rounded to a whole count (the Product's `round_to`). */
   exact?: Quantity;
   option?: string;
+  /** Pantry inputs of the selected blend, in recipe order, with the same rounding as individual inputs. */
+  blend?: readonly { product: string; qty: Quantity; exact?: Quantity }[];
   /** Open input fed by an edge from the parent, so it is not bought separately. */
   boundFrom?: string;
   /** A `use` pinned to a purchase: a shopping-list leaf. */
@@ -754,17 +756,18 @@ export function expand(lib: Library, rootId: string, opts: ExpandOptions = {}): 
               dropped.push({ path, impl: impl.id, node, reason: "unbound-open-input" });
               continue;
             }
-            const xn: XNode = { ...base, product: b.product ?? node.product };
+            const product = b.product ?? node.product;
             if (b.from) {
-              xn.boundFrom = b.from;
-              xn.inputs = [{ from: b.from, ...(b.qty ? { qty: b.qty } : {}) }];
-            } else if (b.qty && b.qty !== "remainder") use(xn, b.qty);
-            nodes.push(xn);
+              const inputs = [{ from: b.from, ...(b.qty ? { qty: b.qty } : {}) }];
+              nodes.push({ ...base, product, boundFrom: b.from, inputs });
+            } else {
+              const amount = b.qty && b.qty !== "remainder" ? inputAmount(product, b.qty) : {};
+              nodes.push({ ...base, product, ...amount });
+            }
             continue;
           }
-          const xn: XNode = { ...base, product: node.product };
-          if (node.qty) use(xn, qty(node.qty, f, node.scaling));
-          nodes.push(xn);
+          const amount = node.qty ? inputAmount(node.product, qty(node.qty, f, node.scaling)) : {};
+          nodes.push({ ...base, product: node.product, ...amount });
           continue;
         }
         case "choice": {
@@ -777,9 +780,16 @@ export function expand(lib: Library, rootId: string, opts: ExpandOptions = {}): 
             expandUse(use, path, f, { ...base, node: use, option: key });
             continue;
           }
-          const xn: XNode = { ...base, option: key, ...(option.product ? { product: option.product } : {}) };
-          if (option.qty) use(xn, qty(option.qty, f));
-          nodes.push(xn);
+          const blend = option.inputs
+            ?.filter((input) => !input.utility)
+            .map((input) => ({ product: input.product, ...inputAmount(input.product, qty(input.qty, f)) }));
+          nodes.push({
+            ...base,
+            option: key,
+            ...(option.product ? { product: option.product } : {}),
+            ...(option.qty ? inputAmount(option.product, qty(option.qty, f)) : {}),
+            ...(blend ? { blend } : {}),
+          });
           continue;
         }
         case "op": {
@@ -812,10 +822,10 @@ export function expand(lib: Library, rootId: string, opts: ExpandOptions = {}): 
     }
   }
 
-  /** Sets an input's amount, rounded to a whole count where its Product says so. */
-  function use(x: XNode, exact: Quantity): void {
-    x.qty = x.product === undefined ? exact : roundToCount(lib, x.product, exact);
-    if (x.qty !== exact) x.exact = exact;
+  /** An input's amount, retaining the exact quantity when its Product rounds to a whole count. */
+  function inputAmount(product: string | undefined, exact: Quantity) {
+    const qty = product === undefined ? exact : roundToCount(lib, product, exact);
+    return qty === exact ? { qty } : { qty, exact };
   }
 
   /** Of several accepted values, the one made: first in the Product's order (the list is a set, so its own order can't say). */

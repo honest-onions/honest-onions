@@ -9,6 +9,7 @@ import { moveRef, putVersion } from "../src/objects.ts";
 import { CookSchema, CreatedCookSchema } from "../src/routes/cooks.ts";
 
 const ORIGIN = "http://localhost";
+const egg = Product.parse({ id: "egg", name: "egg", round_to: "1 {egg}" });
 const salt = Product.parse({
   id: "salt-table",
   name: "table salt",
@@ -20,21 +21,21 @@ const batter = Version.parse({
   implementation: {
     id: "batter",
     produces: [{ port: "out", product: "batter" }],
-    params: { batches: { kind: "scale", default: "1 {batch}" } },
+    params: { volume: { kind: "scale", default: "1 [cup_us]" } },
     nodes: [
       { id: "sugar", kind: "input", product: "sugar", qty: "1 [tbs_us]" },
       {
-        id: "flour",
+        id: "base",
         kind: "choice",
         default: "ready",
         options: {
-          ready: { product: "self-rising-flour", qty: "1/2 [cup_us]" },
+          ready: { product: "pancake-mix", qty: "1/2 [cup_us]" },
           blend: {
             inputs: [
-              { product: "all-purpose-flour", qty: "1/2 [cup_us]" },
-              { product: "baking-powder", qty: "3/4 [tsp_us]" },
+              { product: "oat-flour", qty: "10 g" },
+              { product: egg.id, qty: "1 {egg}" },
+              { product: "water", qty: "1 [tbs_us]", utility: true },
               { product: salt.id, qty: "2 {pinch}" },
-              { product: "water", qty: "1 [cup_us]", utility: true },
             ],
           },
         },
@@ -45,14 +46,37 @@ const batter = Version.parse({
         kind: "op",
         technique: "mix",
         text: "Mix the batter.",
-        in: ["sugar", "flour", "milk"],
+        in: ["sugar", "base", "milk"],
         time: { attention: "active", duration: "1 min" },
       },
     ],
-    outputs: { out: { from: "mix" } },
+    outputs: { out: { from: "mix", conversions: [{ qty: "1 [cup_us]", equals: "240 g" }] } },
   },
   parents: [],
   lock: {},
+});
+
+const portion = Version.parse({
+  format: FORMAT,
+  implementation: {
+    id: "portion",
+    produces: [{ port: "out", product: "batter" }],
+    params: {},
+    nodes: [
+      {
+        id: "batch",
+        kind: "use",
+        product: "batter",
+        qty: "120 g",
+        measured: "after",
+        select: { implementation: "batter" },
+        choose: { base: "blend" },
+      },
+    ],
+    outputs: { out: { from: "batch" } },
+  },
+  parents: [],
+  lock: { batch: versionId(batter) },
 });
 
 let server: TestServer;
@@ -63,7 +87,7 @@ afterAll(async () => {
   await server.stop();
 });
 
-async function setup() {
+async function setup(...others: Version[]) {
   const { db } = await server.freshDatabase();
   const auth = createAuth({ db, secret: "test-secret-that-is-at-least-32-characters", baseURL: ORIGIN });
   const app = createApp({ logger: { error: () => undefined }, auth, db });
@@ -80,24 +104,23 @@ async function setup() {
     .getSetCookie()
     .map((cookie) => cookie.split(";")[0])
     .join("; ");
-  await withNamespace(db, household, (tx) =>
-    tx.insert(schema.products).values({ namespaceId: household, id: salt.id, body: salt }),
-  );
-  const id = versionId(batter);
-  expect(await putVersion(db, household, id, batter)).toEqual({ ok: true, id });
-  expect(await moveRef(db, household, { name: "batter", expected: null, target: id })).toMatchObject({ ok: true });
+  await withNamespace(db, household, async (tx) => {
+    for (const product of [egg, salt])
+      await tx.insert(schema.products).values({ namespaceId: household, id: product.id, body: product });
+  });
+  for (const version of [batter, ...others]) {
+    const id = versionId(version);
+    const name = version.implementation.id;
+    expect(await putVersion(db, household, id, version)).toEqual({ ok: true, id });
+    expect(await moveRef(db, household, { name, expected: null, target: id })).toMatchObject({ ok: true });
+  }
 
   const headers = { Cookie: session, Origin: ORIGIN, "Content-Type": "application/json" };
-  return async (flour: string, batches?: string) => {
+  return async (ref: string, base?: string, volume?: string) => {
     const started = await app.request("/api/v1/cooks", {
       method: "POST",
       headers,
-      body: JSON.stringify({
-        ref: "batter",
-        serveBy: "2026-12-25T18:00:00.000Z",
-        choose: { flour },
-        params: { batches },
-      }),
+      body: JSON.stringify({ ref, serveBy: "2026-12-25T18:00:00.000Z", choose: { base }, params: { volume } }),
     });
     expect(started.status).toBe(201);
     const cook = CreatedCookSchema.parse(await started.json());
@@ -105,33 +128,70 @@ async function setup() {
     expect(res.status).toBe(200);
     const result = CookSchema.parse(await res.json());
     expect(result.timeline.issues).toEqual([]);
-    return result.steps.find((step) => step.node === "mix")?.ingredients;
+    return result.steps;
   };
 }
 
-test("a Cook lists the selected blend's pantry ingredients between the input and the purchase", async () => {
-  const ingredients = await setup();
-  expect(await ingredients("blend")).toEqual([
+test("a Cook lists the blend in stored order between the input and the purchase", async () => {
+  const cook = await setup();
+  const steps = await cook("batter", "blend");
+  expect(steps.find((step) => step.node === "mix")?.ingredients).toEqual([
     { name: "sugar", amount: "1 tbsp" },
-    { name: "all purpose flour", amount: "½ cup" },
-    { name: "baking powder", amount: "¾ tsp" },
+    { name: "egg", amount: "1 egg" },
+    { name: "oat flour", amount: "10 g" },
     { name: "table salt", amount: "2 pinches" },
     { name: "milk", amount: "¼ cup" },
   ]);
 });
 
-test("doubling a Cook scales each blend ingredient and switching back lists only the chosen flour", async () => {
-  const ingredients = await setup();
-  expect(await ingredients("blend", "2 {batch}")).toEqual([
+test("doubling the Cook scales the blend and switching back lists only the ready mix", async () => {
+  const cook = await setup();
+  const blend = await cook("batter", "blend", "2 [cup_us]");
+  expect(blend.find((step) => step.node === "mix")?.ingredients).toEqual([
     { name: "sugar", amount: "2 tbsp" },
-    { name: "all purpose flour", amount: "1 cup" },
-    { name: "baking powder", amount: "1½ tsp" },
+    { name: "egg", amount: "2 eggs" },
+    { name: "oat flour", amount: "20 g" },
     { name: "table salt", amount: "about ¼ tsp" },
     { name: "milk", amount: "½ cup" },
   ]);
-  expect(await ingredients("ready", "2 {batch}")).toEqual([
+  const ready = await cook("batter", "ready", "2 [cup_us]");
+  expect(ready.find((step) => step.node === "mix")?.ingredients).toEqual([
     { name: "sugar", amount: "2 tbsp" },
-    { name: "self rising flour", amount: "1 cup" },
+    { name: "pancake mix", amount: "1 cup" },
     { name: "milk", amount: "½ cup" },
   ]);
+});
+
+test("a measured draw does not list the entire blend", async () => {
+  const measured = Version.parse({
+    ...batter,
+    implementation: {
+      ...batter.implementation,
+      id: "measured",
+      nodes: batter.implementation.nodes.map((node) =>
+        node.kind === "op" ? { ...node, in: ["sugar", { from: "base", qty: "1 [tbs_us]" }, "milk"] } : node,
+      ),
+    },
+  });
+  const cook = await setup(measured);
+  const steps = await cook("measured", "blend");
+  expect(steps.find((step) => step.node === "mix")?.ingredients).toEqual([
+    { name: "sugar", amount: "1 tbsp" },
+    { name: "milk", amount: "¼ cup" },
+  ]);
+});
+
+test("a half batch rounds the blend's egg to a whole count", async () => {
+  const cook = await setup();
+  const steps = await cook("batter", "blend", "1/2 [cup_us]");
+  expect(steps.find((step) => step.node === "mix")?.ingredients).toContainEqual({ name: "egg", amount: "1 egg" });
+});
+
+test("a parent's converted demand makes the selected blend's scaled flour approximate", async () => {
+  const cook = await setup(portion);
+  const steps = await cook("portion");
+  expect(steps.find((step) => step.node === "batch/mix")?.ingredients).toContainEqual({
+    name: "oat flour",
+    amount: "about 5 g",
+  });
 });
