@@ -22,7 +22,13 @@ afterAll(async () => {
 function recipe(message: string, parents: string[] = []) {
   const body = Version.parse({
     format: FORMAT,
-    implementation: { id: "soup", params: {}, produces: [{ port: "out", product: "soup" }], nodes: [], outputs: {} },
+    implementation: {
+      id: "soup",
+      params: {},
+      produces: [{ port: "out", product: "soup" }],
+      nodes: [{ id: "water", kind: "input", product: "water", qty: "1 g" }],
+      outputs: { out: { from: "water" } },
+    },
     parents,
     lock: {},
     meta: { message },
