@@ -26,7 +26,7 @@ import { getRef, getVersion } from "../objects.ts";
 import { problem, problemResponses, toValidationErrors } from "../problems.ts";
 import { type LoadedRecipe, loadRecipe } from "../recipes.ts";
 import { householdOf, invalidField, jsonOf } from "../request.ts";
-import { paramFits } from "./library.ts";
+import { paramFits, unusableRecipeIssues } from "./library.ts";
 
 // The sample kitchen every cook uses until households have their own (#110). A JSON `import` doesn't typecheck
 // here, so the files are read from the package by path.
@@ -511,6 +511,7 @@ export function registerCooks(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): voi
     if (ref === undefined) return problem(c, "not-found");
     const loaded = await loadRecipe(db, householdId, ref.target);
     if (loaded === undefined) return problem(c, "not-found");
+    if (unusableRecipeIssues(loaded).length > 0) return invalidField(c, "ref");
 
     const impl = loaded.version.implementation;
     for (const [name, value] of Object.entries(params))
