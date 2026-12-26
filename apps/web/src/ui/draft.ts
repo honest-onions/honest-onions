@@ -109,13 +109,23 @@ export function withoutEdge(version: Version, from: string, to: string): Version
 
 /**
  * The same Version without `id`: every input, ordering, control edge, `bind` entry, and lock entry that named it,
- * and every output that drew from it moved to the last step among its inputs.
+ * and every output that drew from it moved to the last step among its inputs. On an L0 import, the next
+ * step takes the deleted step's place in the ordered chain.
  */
 export function withoutNode(version: Version, id: string): Version {
   const impl = version.implementation;
   const gone = impl.nodes.find((node) => node.id === id);
   const next = lastInputOp(impl.nodes, gone);
-  const nodes = impl.nodes.filter((node) => node.id !== id).map((node) => withoutReferences(node, id));
+  const previous = impl.maturity === "L0" && gone?.kind === "op" ? gone.after?.[0] : undefined;
+  const nodes = impl.nodes
+    .filter((node) => node.id !== id)
+    .map((node) => {
+      const unlinked = withoutReferences(node, id);
+      if (previous !== undefined && node.kind === "op" && node.after?.[0] === id) {
+        return { ...unlinked, after: [previous] };
+      }
+      return unlinked;
+    });
   const outputs = Object.fromEntries(
     Object.entries(impl.outputs).map(([port, out]) => [
       port,
