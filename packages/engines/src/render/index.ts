@@ -442,7 +442,7 @@ export function stepText(n: XNode, exp: Expansion, lib: Library): string {
   const prefix = n.path.slice(0, n.path.lastIndexOf("/") + 1);
   const amountOf = (id: string) => {
     const path = prefix + id;
-    const e = n.inputs.find((x) => x.from === path || x.from.startsWith(`${path}/`));
+    const e = n.inputs.find((x) => nodeOfRef(x.from) === path || x.from.startsWith(`${path}/`));
     const source = e?.qty ? nodeOfRef(e.from) : path;
     const src = exp.nodes.find((x) => x.path === source);
     if (e?.qty) return `${displayDraw(lib, src, e.qty, e.asNeeded)} of the`;
