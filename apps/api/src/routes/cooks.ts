@@ -16,6 +16,7 @@ import {
   resolveEquipment,
 } from "@honestonions/engines/core";
 import { displayDraw, endpointWarnings, fillText, stepText } from "@honestonions/engines/render";
+import { blendInputs } from "@honestonions/engines/scale";
 import { type Progress, type Timeline, replan, schedule, setting, stationDataOf } from "@honestonions/engines/schedule";
 import { EquipmentSnapshot, EquipmentTypes, type Implementation, Ref } from "@honestonions/recipe-schema";
 import { loadLexicon } from "@honestonions/techniques";
@@ -330,12 +331,18 @@ function isFetched(src: XNode): boolean {
   return src.node.kind === "use" && src.bought === true;
 }
 
-/** The step's ingredients: one entry per input edge whose source the cook fetches, with its amount. */
+/** The step's pantry ingredients in edge order, listing each component of a blend taken whole. */
 function stepIngredients(n: XNode, exp: Expansion, lib: Library): z.infer<typeof CookStepIngredientSchema>[] {
   const out: z.infer<typeof CookStepIngredientSchema>[] = [];
   for (const edge of n.inputs) {
     const src = exp.nodes.find((x) => x.path === edge.from);
     if (src === undefined || !isFetched(src)) continue;
+    const blend = edge.qty === undefined ? blendInputs(src) : undefined;
+    if (blend) {
+      for (const input of blend)
+        out.push({ name: productName(lib, input.product), amount: edgeAmount(lib, edge, { ...src, ...input }) });
+      continue;
+    }
     const product = src.product ?? (src.node.kind === "input" ? src.node.product : undefined);
     if (product === undefined) continue;
     out.push({ name: productName(lib, product), amount: edgeAmount(lib, edge, src) });

@@ -318,6 +318,19 @@ function merged(terms: readonly Term[], facts: Facts): readonly Term[] {
   return terms;
 }
 
+/**
+ * Pantry inputs of the selected blend at its recipe's scale, or undefined for a source without a blend.
+ * @experimental
+ */
+export function blendInputs(n: XNode): { product: string; qty: Quantity }[] | undefined {
+  if (n.node.kind !== "choice" || n.option === undefined) return undefined;
+  const option = n.node.options[n.option];
+  if (!option || !("inputs" in option)) return undefined;
+  return option.inputs
+    ?.filter((input) => !input.utility)
+    .map(({ product, qty }) => ({ product, qty: scaleQuantity(parseQuantity(qty), n.factor) }));
+}
+
 function visitNode(
   n: XNode,
   add1: (product: string, path: string, q: Quantity | undefined, text?: string) => void,
@@ -331,12 +344,11 @@ function visitNode(
   } else if (node.kind === "choice" && n.option !== undefined) {
     const opt = node.options[n.option]!;
     if ("select" in opt) return;
-    if (opt.inputs) {
-      for (const i of opt.inputs) {
-        if (i.utility) continue;
-        add1(i.product, `${n.path}:${n.option}`, scaleQuantity(parseQuantity(i.qty), n.factor));
-      }
-    } else if (opt.product) add1(opt.product, `${n.path}:${n.option}`, n.qty, opt.qty_text);
+    const path = `${n.path}:${n.option}`;
+    const blend = blendInputs(n);
+    if (blend) {
+      for (const { product, qty } of blend) add1(product, path, qty);
+    } else if (opt.product) add1(opt.product, path, n.qty, opt.qty_text);
   }
 }
 
