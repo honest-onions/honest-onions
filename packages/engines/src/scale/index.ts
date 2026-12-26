@@ -328,7 +328,7 @@ function visitNode(
     add1(n.product ?? node.product, n.path, n.qty);
   } else if (node.kind === "use" && (n.bought || n.unresolved)) {
     add1(node.product, n.path, n.qty);
-  } else if (node.kind === "choice" && n.option) {
+  } else if (node.kind === "choice" && n.option !== undefined) {
     const opt = node.options[n.option]!;
     if ("select" in opt) return;
     if (opt.inputs) {
