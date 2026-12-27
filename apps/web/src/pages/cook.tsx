@@ -73,10 +73,10 @@ function timeOf(when: Date | string): string {
 }
 
 /** The server's clock offset from this device's, from a Cook's `now`; zero when it's missing or unparseable. */
-function offsetOf(now: string | undefined): number {
+function offsetOf(now: string | undefined, device: number): number {
   if (now === undefined) return 0;
   const server = Date.parse(now);
-  return Number.isNaN(server) ? 0 : server - Date.now();
+  return Number.isNaN(server) ? 0 : server - device;
 }
 
 /** The server's events plus this visit's that the server's list doesn't have, in `at` order (a stable sort). */
@@ -155,7 +155,6 @@ function Focus({ cook }: { cook: Cook }) {
   const [serverEvents, setServerEvents] = useState<readonly Recorded[]>(cook.events);
   const [visitEvents, setVisitEvents] = useState<readonly Recorded[]>([]);
   const events = useMemo(() => mergeEvents(serverEvents, visitEvents), [serverEvents, visitEvents]);
-  const [offset, setOffset] = useState(() => offsetOf(cook.now));
   const { saving, message, write } = useWrite();
   const [replan, setReplan] = useState<Replan>();
   const [replanFailed, setReplanFailed] = useState(false);
@@ -221,8 +220,14 @@ function Focus({ cook }: { cook: Cook }) {
     }
   }, [api, cook.id]);
 
+  // A timer can outlast its step, and stopping a timer leaves the step running until step-done.
+  // Keep the clock ticking for both countdowns and overruns.
+  const timers = runningTimers(cook.steps, cook.timeline.tasks, events);
+  const { now: deviceNow, setNow: setDeviceNow } = useNow(timers.length > 0 || startedAt.size > 0);
+  const [offset, setOffset] = useState(() => offsetOf(cook.now, deviceNow));
+
   // Fetches the Cook every ten seconds while the page is open, one request at a time, so another device's
-  // events show here. Only events and the clock offset come from the answer; a failed refetch is silent.
+  // events show here. Only events and the clock come from the answer; a failed refetch is silent.
   useEffect(() => {
     let alive = true;
     let inFlight = false;
@@ -236,8 +241,12 @@ function Focus({ cook }: { cook: Cook }) {
           signal: abort.signal,
         });
         if (!alive || !response.ok || data === undefined) return;
+        // Replace the last tick alongside the events, even if the device clock moved backward while idle.
+        // The first render sees the server's time and subsequent ticks use the same offset.
+        const device = Date.now();
+        setDeviceNow(device);
+        setOffset(offsetOf(data.now, device));
         setServerEvents(data.events);
-        setOffset(offsetOf(data.now));
       } catch {
         // A failed refetch is silent; the next one still runs.
       } finally {
@@ -252,12 +261,8 @@ function Focus({ cook }: { cook: Cook }) {
       abort.abort();
       clearInterval(tick);
     };
-  }, [api, cook.id]);
+  }, [api, cook.id, setDeviceNow]);
 
-  // A timer can outlast its step, and stopping a timer leaves the step running until step-done.
-  // Keep the clock ticking for both countdowns and overruns.
-  const timers = runningTimers(cook.steps, cook.timeline.tasks, events);
-  const deviceNow = useNow(timers.length > 0 || startedAt.size > 0);
   const now = deviceNow + offset;
   useAlarms(timers, now);
 

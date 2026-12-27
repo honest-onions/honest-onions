@@ -87,8 +87,8 @@ export function statusOf(timer: Timer, now: number): string {
   return untilMax > 0 ? `Check now. Up to ${clockOf(untilMax)} more` : "Time's up";
 }
 
-/** The time now, kept fresh every second while `active`, so a running timer's words change as it counts. */
-export function useNow(active: boolean): number {
+/** Device time, updated every second while active and by the caller when a fresh Cook arrives. */
+export function useNow(active: boolean) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!active) return;
@@ -100,7 +100,7 @@ export function useNow(active: boolean): number {
       clearInterval(tick);
     };
   }, [active]);
-  return now;
+  return { now, setNow };
 }
 
 /** What a timer has already rung at, so a range rings at each end once. */
