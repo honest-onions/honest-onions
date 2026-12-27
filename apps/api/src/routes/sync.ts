@@ -117,7 +117,7 @@ async function bodyOf<T>(c: Context<AppEnv>, schema: z.ZodType<T>): Promise<{ da
   return { data: parsed.data };
 }
 
-/** Adds the two sync routes and their operations, registered as the library routes are. */
+/** Register the sync routes. */
 export function registerSync(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): void {
   app.openAPIRegistry.registerPath(syncFetch);
   app.openAPIRegistry.registerPath(syncPush);

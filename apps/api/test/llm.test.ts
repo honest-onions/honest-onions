@@ -2,13 +2,11 @@
 import { schema, withNamespace } from "@honestonions/db";
 import { startTestServer, type TestDatabase, type TestServer } from "@honestonions/db/testing";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { z } from "zod";
 import { createFakeProvider } from "../src/llm/fake.ts";
-import { createLlm, LlmCapExceededError, LlmOutputError, LlmUnknownModelError } from "../src/llm/llm.ts";
+import { createLlm, LlmCapExceededError, LlmUnknownModelError } from "../src/llm/llm.ts";
 
 const ONE = "00000000-0000-4000-8000-000000000001";
 const TWO = "00000000-0000-4000-8000-000000000002";
-const Recipe = z.object({ title: z.string() });
 const GOOD = '{"title":"Soup"}';
 const usage = { inputTokens: 10, outputTokens: 5, costMicroUsd: 40 };
 
@@ -26,12 +24,11 @@ async function setup(replies: readonly (string | Error)[], monthlyCapMicroUsd = 
   const clock = { now: new Date("2027-01-15T12:00:00Z") };
   const llm = createLlm({ db: database.db, providers: { fake: provider }, monthlyCapMicroUsd, now: () => clock.now });
   const ask = (namespace = ONE, model = "fake:small") =>
-    llm.complete({
+    llm.text({
       namespace,
       model,
       system: "Convert.",
       messages: [{ role: "user", content: "soup" }],
-      schema: Recipe,
     });
   return { database, provider, clock, ask };
 }
@@ -39,10 +36,11 @@ async function setup(replies: readonly (string | Error)[], monthlyCapMicroUsd = 
 const calls = (database: TestDatabase, namespace = ONE) =>
   withNamespace(database.db, namespace, (tx) => tx.select().from(schema.llmCalls));
 
-describe("Llm.complete", () => {
-  test("returns output parsed by the schema, and logs the call", async () => {
-    const { database, provider, ask } = await setup(['{"title":"Soup","extra":1}']);
-    expect(await ask()).toEqual({ title: "Soup" });
+describe("priced text calls", () => {
+  test("returns the reply unchanged and logs the call", async () => {
+    const reply = '{"title":"Soup","extra":1}';
+    const { database, provider, ask } = await setup([reply]);
+    expect(await ask()).toEqual({ text: reply, costMicroUsd: usage.costMicroUsd });
     expect(provider.requests).toHaveLength(1);
     expect(provider.requests[0]).toMatchObject({
       model: "small",
@@ -54,26 +52,12 @@ describe("Llm.complete", () => {
     ]);
   });
 
-  test.each(["not json", '{"title":7}'])("repairs invalid output once: %s", async (bad) => {
+  test.each(["not json", '{"title":7}', ""])("leaves validation and retry decisions to the caller: %s", async (bad) => {
     const { database, provider, ask } = await setup([bad, GOOD]);
-    expect(await ask()).toEqual({ title: "Soup" });
-    const repair = provider.requests[1]?.messages ?? [];
-    expect(repair.map((message) => message.role)).toEqual(["user", "assistant", "user"]);
-    expect(repair[1]?.content).toBe(bad);
-    expect(repair[2]?.content).toContain("did not match the schema");
-    expect(await calls(database)).toHaveLength(2);
-  });
-
-  test("an empty reply is repaired without an empty assistant message", async () => {
-    const { provider, ask } = await setup(["", GOOD]);
-    expect(await ask()).toEqual({ title: "Soup" });
-    expect(provider.requests[1]?.messages.map((message) => message.role)).toEqual(["user", "user"]);
-  });
-
-  test("gives up after one repair, with both calls logged", async () => {
-    const { database, provider, ask } = await setup(["no", "still no", GOOD]);
-    await expect(ask()).rejects.toThrow(LlmOutputError);
-    expect(provider.requests).toHaveLength(2);
+    expect(await ask()).toEqual({ text: bad, costMicroUsd: usage.costMicroUsd });
+    expect(provider.requests).toHaveLength(1);
+    expect(await calls(database)).toHaveLength(1);
+    expect(await ask()).toEqual({ text: GOOD, costMicroUsd: usage.costMicroUsd });
     expect(await calls(database)).toHaveLength(2);
   });
 
@@ -106,7 +90,7 @@ describe("the monthly cap", () => {
     await ask();
     await expect(ask()).rejects.toThrow(LlmCapExceededError);
     expect(provider.requests).toHaveLength(2);
-    expect(await ask(TWO)).toEqual({ title: "Soup" });
+    expect(await ask(TWO)).toEqual({ text: GOOD, costMicroUsd: usage.costMicroUsd });
     expect(await calls(database)).toHaveLength(2);
     expect(await calls(database, TWO)).toHaveLength(1);
   });
@@ -117,11 +101,12 @@ describe("the monthly cap", () => {
     await ask();
     await expect(ask()).rejects.toThrow(LlmCapExceededError);
     clock.now = new Date("2027-02-01T00:00:00Z");
-    expect(await ask()).toEqual({ title: "Soup" });
+    expect(await ask()).toEqual({ text: GOOD, costMicroUsd: usage.costMicroUsd });
   });
 
-  test("also stops the repair call", async () => {
+  test("also stops a caller's retry after an unusable reply", async () => {
     const { provider, ask } = await setup(["no", GOOD], 40);
+    expect((await ask()).text).toBe("no");
     await expect(ask()).rejects.toThrow(LlmCapExceededError);
     expect(provider.requests).toHaveLength(1);
   });

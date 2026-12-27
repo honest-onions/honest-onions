@@ -518,7 +518,10 @@ export function cookSteps(
 }
 
 /** A stored timeline as the engines read it: a task's `range.max` and other optional fields are absent, not undefined. */
-function timelineOf(stored: z.infer<typeof CookTimelineSchema>): Timeline {
+// Every stored Cook uses both resources. Keep the public response contract unchanged.
+const StoredTimeline = CookTimelineSchema.required({ lexicon: true, stations: true });
+
+function timelineOf(stored: z.infer<typeof StoredTimeline>): Timeline {
   return {
     mode: stored.mode,
     goals: stored.goals,
@@ -538,7 +541,7 @@ function timelineOf(stored: z.infer<typeof CookTimelineSchema>): Timeline {
       ...(task.polls === undefined ? {} : { polls: task.polls }),
       ...(task.additions === undefined ? {} : { additions: task.additions }),
     })),
-    ...(stored.lexicon === undefined ? {} : { lexicon: stored.lexicon }),
+    lexicon: stored.lexicon,
   };
 }
 
@@ -585,10 +588,7 @@ function progressOf(
   return { now: secondsFrom(at), done, running };
 }
 
-/**
- * Adds the cook routes and their operations. The paths are registered rather than passed to
- * `app.openapi` because a problem response is a plain `Response`, which the typed handler there refuses.
- */
+/** Register the cooks routes. */
 export function registerCooks(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): void {
   app.openAPIRegistry.registerPath(listCooks);
   app.openAPIRegistry.registerPath(createCook);
@@ -626,7 +626,7 @@ export function registerCooks(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): voi
       tasks: timeline.tasks,
       goals: timeline.goals,
       issues: [...loaded.issues, ...expansion.issues, ...kitchen.issues, ...timeline.issues],
-      ...(timeline.lexicon === undefined ? {} : { lexicon: timeline.lexicon }),
+      lexicon: lexicon.contentId,
       stations: true,
     };
 
@@ -729,7 +729,7 @@ export function registerCooks(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): voi
 
     const version = await getVersion(db, householdId, cook.version);
     const loaded = await loadRecipe(db, householdId, cook.version);
-    const timeline = CookTimelineSchema.parse(cook.timeline);
+    const timeline = StoredTimeline.parse(cook.timeline);
     const events = await withNamespace(db, householdId, (tx) =>
       tx
         .select({
@@ -796,7 +796,7 @@ export function registerCooks(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): voi
 
     const loaded = await loadRecipe(db, householdId, cook.version);
     if (loaded === undefined) return problem(c, "not-found");
-    const stored = CookTimelineSchema.parse(cook.timeline);
+    const stored = StoredTimeline.parse(cook.timeline);
     const timeline = timelineOf(stored);
     const events = await withNamespace(db, householdId, (tx) =>
       tx
@@ -810,7 +810,7 @@ export function registerCooks(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): voi
       mode: cook.mode,
       equipment: { kitchen, registry },
       lexicon,
-      ...(stored.stations === true ? { stations } : {}),
+      stations,
     });
     const planned = new Map(timeline.tasks.map((task) => [task.node, task]));
     const moved = next.tasks.flatMap((task) => {
@@ -851,7 +851,7 @@ export function registerCooks(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): voi
 
     const event = parsed.data;
     const version = await getVersion(db, householdId, cook.version);
-    const nodes = eventNodes(CookTimelineSchema.parse(cook.timeline), version?.implementation);
+    const nodes = eventNodes(StoredTimeline.parse(cook.timeline), version?.implementation);
     if (ON_A_NODE.has(event.type) && event.node === undefined) return invalidField(c, "node");
     if (event.node !== undefined && !nodes.has(event.node)) return invalidField(c, "node");
     if (WITH_TEXT.has(event.type) && (event.text === undefined || event.text.trim() === ""))
