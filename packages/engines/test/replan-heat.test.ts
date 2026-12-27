@@ -191,3 +191,431 @@ describe("replan with oven temperatures and racks", () => {
     expect(validateTimeline(exp, lib, tl, opts)).toEqual(["base: ends after serving"]);
   });
 });
+
+it.each([false, true])("revisits topping after delayed mixing, extra=%s", (extra) => {
+  const { lib, exp } = recipe(
+    Implementation.parse({
+      id: "delayed-topping",
+      produces: [{ port: "out", product: "water" }],
+      params: {},
+      equipment: { oven: { type: "oven" } },
+      nodes: [
+        op("prep", "mix", "passive", "30 min"),
+        {
+          ...op("topping", "bake", "passive", "10 min"),
+          uses: ["oven"],
+          settings: { oven: "350 [degF]" },
+        },
+        { ...op("mix", "mix", "active", "5 min"), in: ["prep", "topping"] },
+        ...(extra ? [{ ...op("finish", "mix", "passive", "3 min"), in: ["mix"] }] : []),
+        {
+          ...op("base", "bake", "passive", "30 min"),
+          in: [{ from: extra ? "finish" : "mix", interject: { at: "20 min" } }],
+          uses: ["oven"],
+          effects: { oven: "350 [degF]" },
+        },
+      ],
+      outputs: { out: { from: "base" } },
+    }),
+  );
+  const opts = { equipment: equipment() };
+  const plan = schedule(exp, lib, opts);
+  expect(plan.issues).toEqual([]);
+  const now = task(plan, "base").start;
+  const tl = replan(exp, lib, plan, { now, done: [], running: [] }, opts);
+  const base = task(tl, "base");
+  const topping = task(tl, "topping");
+  const input = task(tl, extra ? "finish" : "mix");
+
+  expect(base.start).toBe(now + (extra ? 18 : 15) * minute);
+  expect(topping.start).toBeGreaterThanOrEqual(base.start);
+  expect(topping.end).toBeLessThanOrEqual(task(tl, "mix").start);
+  expect(input.end).toBeLessThanOrEqual(base.start + 20 * minute);
+  expect(validateTimeline(exp, lib, tl, opts)).toEqual(["base: ends after serving"]);
+});
+
+it.each(["running", "done"])("finishes the 450 run first when %s", (status) => {
+  const { lib, exp } = recipe(
+    Implementation.parse({
+      id: "reordered-heat",
+      produces: ["a", "b"].map((port) => ({ port, product: "water" })),
+      params: {},
+      equipment: { oven: { type: "oven" } },
+      nodes: [
+        {
+          ...op("a", "bake", "passive", "30 min"),
+          uses: ["oven"],
+          settings: { oven: "350 [degF]" },
+        },
+        {
+          ...op("b", "bake", "passive", "20 min"),
+          uses: ["oven"],
+          settings: { oven: "450 [degF]" },
+        },
+      ],
+      outputs: { a: { from: "a" }, b: { from: "b" } },
+    }),
+  );
+  const opts = { equipment: equipment(), serveBy: { a: -35 * minute } };
+  const plan = schedule(exp, lib, opts);
+  expect(plan.issues).toEqual([]);
+
+  const hot = task(plan, "preheat@oven#2");
+  expect(hot.settings?.oven).toBe("450 [degF]");
+  const now = hot.end;
+  const start = now - (status === "done" ? 16 : 5) * minute;
+  const end = start + hot.end - hot.start;
+  const progress: Progress = {
+    now,
+    done: status === "done" ? [{ node: hot.node, start, end }] : [],
+    running: status === "running" ? [{ node: hot.node, start }] : [],
+  };
+
+  const tl = replan(exp, lib, plan, progress, opts);
+  const cold = task(tl, "preheat@oven");
+  const a = task(tl, "a");
+  const b = task(tl, "b");
+
+  expect(task(tl, hot.node)).toMatchObject({ start, end });
+  expect(b.start).toBe(Math.max(now, end));
+  expect(cold.start).toBe(b.end);
+  expect(a.start).toBe(cold.end);
+  expect(validateTimeline(exp, lib, tl, opts).filter((issue) => !issue.endsWith(": ends after serving"))).toEqual([]);
+});
+
+it("keeps a rack for the base while placing two separate interjections", () => {
+  const { lib, exp } = recipe(
+    Implementation.parse({
+      id: "paired-toppings",
+      produces: [{ port: "out", product: "water" }],
+      params: {},
+      equipment: { oven: { type: "oven" } },
+      nodes: [
+        ...["first", "second"].map((id) => ({
+          ...op(id, "bake", "passive", "10 min"),
+          uses: ["oven"],
+          settings: { oven: "350 [degF]" },
+        })),
+        {
+          ...op("base", "bake", "passive", "30 min"),
+          uses: ["oven"],
+          effects: { oven: "350 [degF]" },
+          in: [
+            { from: "first", interject: { at: "10 min" } },
+            { from: "second", interject: { at: "20 min" } },
+          ],
+        },
+      ],
+      outputs: { out: { from: "base" } },
+    }),
+  );
+  const opts = { equipment: equipment() };
+  const plan = schedule(exp, lib, opts);
+  expect(plan.issues).toEqual([]);
+  const now = task(plan, "base").start + 10 * minute;
+  const tl = replan(exp, lib, plan, { now, done: [], running: [] }, opts);
+  expect(task(tl, "base").start).toBe(now);
+  expect(task(tl, "first").start).toBe(now);
+  expect(task(tl, "second").start).toBe(now + 10 * minute);
+  expect(validateTimeline(exp, lib, tl, opts)).toEqual(["base: ends after serving"]);
+});
+
+it("uses an already completed heat setter when the first one is still waiting", () => {
+  const { lib, exp } = recipe(
+    Implementation.parse({
+      id: "shared-setters",
+      produces: ["a", "b", "c"].map((port) => ({ port, product: "water" })),
+      params: {},
+      equipment: { oven: { type: "oven" } },
+      nodes: [
+        op("prep", "mix", "passive", "40 min"),
+        { ...op("a", "bake", "passive", "20 min"), uses: ["oven"], effects: { oven: "350 [degF]" }, in: ["prep"] },
+        { ...op("b", "bake", "passive", "10 min"), uses: ["oven"], effects: { oven: "350 [degF]" } },
+        { ...op("c", "bake", "passive", "10 min"), uses: ["oven"], settings: { oven: "350 [degF]" } },
+      ],
+      outputs: { a: { from: "a" }, b: { from: "b" }, c: { from: "c" } },
+    }),
+  );
+  const opts = { equipment: equipment(), serveBy: { a: -20 * minute } };
+  const plan = schedule(exp, lib, opts);
+  expect(plan.issues).toEqual([]);
+  const now = task(plan, "c").start;
+  const tl = replan(
+    exp,
+    lib,
+    plan,
+    { now, done: [{ node: "b", start: now - 10 * minute, end: now }], running: [] },
+    opts,
+  );
+  expect(task(tl, "c").start).toBe(now);
+  expect(task(tl, "a").start).toBeGreaterThan(now);
+  const pending = replan(exp, lib, plan, { now, done: [], running: [] }, opts);
+  expect(task(pending, "b").start).toBe(now);
+  expect(task(pending, "c").start).toBe(now);
+  for (const current of [tl, pending])
+    expect(validateTimeline(exp, lib, current, opts).filter((x) => !x.endsWith(": ends after serving"))).toEqual([]);
+});
+
+it("uses a remaining preheat to restore a temperature after a required hotter bake", () => {
+  const { lib, exp } = recipe(
+    Implementation.parse({
+      id: "reheat",
+      produces: ["a", "c"].map((port) => ({ port, product: "water" })),
+      params: {},
+      equipment: { oven: { type: "oven" } },
+      nodes: [
+        { ...op("a", "bake", "passive", "20 min"), uses: ["oven"], settings: { oven: "350 [degF]" } },
+        { ...op("b", "bake", "passive", "15 min"), uses: ["oven"], settings: { oven: "450 [degF]" } },
+        { ...op("c", "bake", "passive", "20 min"), uses: ["oven"], settings: { oven: "350 [degF]" }, in: ["b"] },
+      ],
+      outputs: { a: { from: "a" }, c: { from: "c" } },
+    }),
+  );
+  const opts = { equipment: equipment(), serveBy: { a: -90 * minute } };
+  const plan = schedule(exp, lib, opts);
+  expect(plan.issues).toEqual([]);
+  const last = task(plan, "preheat@oven#3");
+  const now = last.end;
+  const tl = replan(
+    exp,
+    lib,
+    plan,
+    { now, done: [{ node: last.node, start: last.start, end: last.end }], running: [] },
+    opts,
+  );
+  expect(task(tl, "preheat@oven").start).toBeGreaterThanOrEqual(task(tl, "b").end);
+  expect(task(tl, "c").start).toBeGreaterThanOrEqual(task(tl, "preheat@oven").end);
+  expect(validateTimeline(exp, lib, tl, opts).filter((x) => !x.endsWith(": ends after serving"))).toEqual([]);
+});
+
+it.each([false, true])("does not rely on stale heat, downstream setter=%s", (downstream) => {
+  const ports = ["a", "b", "c", "s", "h", ...(downstream ? ["d"] : [])];
+  const setter = (id: string, temp: string) => ({
+    ...op(id, "bake", "passive", "10 min"),
+    uses: ["oven"],
+    effects: { oven: temp },
+  });
+  const { lib, exp } = recipe(
+    Implementation.parse({
+      id: "stale-heat",
+      produces: ports.map((port) => ({ port, product: "water" })),
+      params: {},
+      equipment: { oven: { type: "oven" } },
+      nodes: [
+        setter("s", "350 [degF]"),
+        op("prep", "mix", "passive", "20 min"),
+        { ...op("a", "bake", "passive", "10 min"), in: ["prep"], uses: ["oven"], settings: { oven: "350 [degF]" } },
+        ...(downstream ? [{ ...setter("d", "350 [degF]"), in: ["a"] }] : []),
+        setter("h", "450 [degF]"),
+        { ...setter("b", "450 [degF]"), in: [downstream ? "d" : "a"] },
+        setter("c", "350 [degF]"),
+      ],
+      outputs: Object.fromEntries(ports.map((port) => [port, { from: port }])),
+    }),
+  );
+  const opts = {
+    equipment: equipment(),
+    serveBy: {
+      s: -110 * minute,
+      a: -90 * minute,
+      ...(downstream ? { d: -80 * minute } : {}),
+      h: -70 * minute,
+      b: -60 * minute,
+      c: -50 * minute,
+    },
+  };
+  const plan = schedule(exp, lib, opts);
+  expect(plan.issues).toEqual([]);
+  const done = ["s", "h"].map((node) => ({ node, start: task(plan, node).start, end: task(plan, node).end }));
+  const finished = [...done, { node: "prep", start: task(plan, "prep").start, end: task(plan, "prep").end }];
+  const ready = replan(exp, lib, plan, { now: -70 * minute, done: finished, running: [] }, opts);
+  expect(task(ready, "c").start).toBeLessThanOrEqual(task(ready, "a").start);
+  expect(validateTimeline(exp, lib, ready, opts).filter((x) => !x.endsWith(": ends after serving"))).toEqual([]);
+  const tl = replan(exp, lib, plan, { now: -60 * minute, done, running: [] }, opts);
+  for (const held of done) expect(task(tl, held.node)).toMatchObject(held);
+  expect(task(tl, "c").start).toBeLessThanOrEqual(task(tl, "a").start);
+  expect(validateTimeline(exp, lib, tl, opts).filter((x) => !x.endsWith(": ends after serving"))).toEqual([]);
+});
+
+it("preserves an interjection when a later independent bake can also set the heat", () => {
+  const { lib, exp } = recipe(
+    Implementation.parse({
+      id: "two-rack-setters",
+      produces: ["base", "other"].map((port) => ({ port, product: "water" })),
+      params: {},
+      equipment: { oven: { type: "oven" } },
+      nodes: [
+        { ...op("topping", "bake", "passive", "10 min"), uses: ["oven"], settings: { oven: "350 [degF]" } },
+        {
+          ...op("base", "bake", "passive", "30 min"),
+          in: [{ from: "topping", interject: { at: "10 min" } }],
+          uses: ["oven"],
+          effects: { oven: "350 [degF]" },
+        },
+        { ...op("other", "bake", "passive", "10 min"), uses: ["oven"], effects: { oven: "350 [degF]" } },
+      ],
+      outputs: { base: { from: "base" }, other: { from: "other" } },
+    }),
+  );
+  const opts = { equipment: equipment() };
+  const plan = schedule(exp, lib, opts);
+  expect(plan.issues).toEqual([]);
+  expect(task(plan, "other").start).toBeGreaterThan(task(plan, "base").start);
+  const tl = replan(exp, lib, plan, { now: task(plan, "base").start, done: [], running: [] }, opts);
+  expect(tl.tasks).toEqual(plan.tasks);
+  expect(validateTimeline(exp, lib, tl, opts)).toEqual([]);
+  const now = task(plan, "base").start + minute;
+  const late = replan(exp, lib, plan, { now, done: [], running: [] }, opts);
+  expect(task(late, "base").start).toBe(now);
+  expect(task(late, "topping").start).toBe(now);
+  expect(validateTimeline(exp, lib, late, opts)).toEqual(["base: ends after serving"]);
+});
+
+it("does not wait for a future setter just because an earlier one finished", () => {
+  const ports = ["a", "b", "c"];
+  const bakeAt = (name: string, temp: string) => ({
+    ...op(name, "bake", "passive", "10 min"),
+    uses: ["oven"],
+    effects: { oven: temp },
+  });
+  const { lib, exp } = recipe(
+    Implementation.parse({
+      id: "independent-setters",
+      produces: ports.map((port) => ({ port, product: "water" })),
+      params: {},
+      equipment: { oven: { type: "oven" } },
+      nodes: [
+        op("prep", "mix", "passive", "70 min"),
+        bakeAt("a", "350 [degF]"),
+        bakeAt("b", "450 [degF]"),
+        { ...bakeAt("c", "450 [degF]"), in: ["prep"] },
+      ],
+      outputs: Object.fromEntries(ports.map((port) => [port, { from: port }])),
+    }),
+  );
+  const opts = { equipment: equipment(1, 1), serveBy: { a: -40 * minute, b: -30 * minute } };
+  const plan = schedule(exp, lib, opts);
+  expect(plan.issues).toEqual([]);
+  const now = -50 * minute;
+  const tl = replan(
+    exp,
+    lib,
+    plan,
+    { now, done: [{ node: "b", start: now - 10 * minute, end: now }], running: [] },
+    opts,
+  );
+  expect(task(tl, "a").start).toBe(now);
+  expect(task(tl, "c").start).toBe(20 * minute);
+  expect(validateTimeline(exp, lib, tl, opts)).toEqual(["c: ends after serving"]);
+});
+
+it("orders pending runs across an intervening completed temperature", () => {
+  const ports = ["a", "b", "c", "d", "e"];
+  const bakeAt = (id: string, temp: string) => ({
+    ...op(id, "bake", "passive", "10 min"),
+    uses: ["oven"],
+    effects: { oven: temp },
+  });
+  const { lib, exp } = recipe(
+    Implementation.parse({
+      id: "pending-temp",
+      produces: ports.map((port) => ({ port, product: "water" })),
+      params: {},
+      equipment: { oven: { type: "oven" } },
+      nodes: [
+        op("prep", "mix", "passive", "30 min"),
+        { ...bakeAt("a", "350 [degF]"), in: ["prep"] },
+        bakeAt("b", "450 [degF]"),
+        { ...op("mix", "mix", "passive", "20 min"), in: ["b"] },
+        { ...bakeAt("c", "350 [degF]"), in: ["mix"] },
+        bakeAt("d", "450 [degF]"),
+        bakeAt("e", "400 [degF]"),
+      ],
+      outputs: Object.fromEntries(ports.map((port) => [port, { from: port }])),
+    }),
+  );
+  const opts = {
+    equipment: equipment(1, 1),
+    serveBy: { a: -60 * minute, b: -50 * minute, c: -20 * minute, d: -10 * minute },
+  };
+  const plan = schedule(exp, lib, opts);
+  expect(plan.issues).toEqual([]);
+  const now = -70 * minute;
+  const tl = replan(
+    exp,
+    lib,
+    plan,
+    { now, done: [{ node: "d", start: now - 10 * minute, end: now }], running: [] },
+    opts,
+  );
+  expect(task(tl, "b").start).toBe(task(tl, "a").end);
+  expect(task(tl, "e").start).toBe(task(tl, "c").end);
+  expect(validateTimeline(exp, lib, tl, opts).filter((x) => !x.endsWith(": ends after serving"))).toEqual([]);
+});
+
+it("keeps an interjection deadline for an already running dish", () => {
+  const { lib, exp } = recipe(
+    Implementation.parse({
+      id: "running-interjection",
+      produces: ["a", "r"].map((port) => ({ port, product: "water" })),
+      params: {},
+      equipment: { oven: { type: "oven" } },
+      nodes: [
+        op("prep", "mix", "passive", "30 min"),
+        { ...op("a", "bake", "passive", "10 min"), uses: ["oven"], effects: { oven: "350 [degF]" }, in: ["prep"] },
+        { ...op("b", "bake", "passive", "10 min"), uses: ["oven"], effects: { oven: "450 [degF]" } },
+        { ...op("r", "mix", "passive", "30 min"), in: [{ from: "b", interject: { at: "20 min" } }] },
+      ],
+      outputs: { a: { from: "a" }, r: { from: "r" } },
+    }),
+  );
+  const opts = { equipment: equipment(1, 1), serveBy: { a: -20 * minute } };
+  const plan = schedule(exp, lib, opts);
+  expect(plan.issues).toEqual([]);
+  const start = task(plan, "r").start;
+  const tl = replan(exp, lib, plan, { now: start + minute, done: [], running: [{ node: "r", start }] }, opts);
+  expect(task(tl, "b").end).toBeLessThanOrEqual(start + 20 * minute);
+  expect(validateTimeline(exp, lib, tl, opts).filter((x) => !x.endsWith(": ends after serving"))).toEqual([]);
+});
+
+it("keeps the pending preheat and consumer together when a fixed run needs that consumer", () => {
+  const ports = ["s", "a", "h", "k", "t"];
+  const set = (id: string, temp: string) => ({
+    ...op(id, "bake", "passive", "10 min"),
+    uses: ["oven"],
+    effects: { oven: temp },
+  });
+  const { lib, exp } = recipe(
+    Implementation.parse({
+      id: "pending-consumer",
+      produces: ports.map((port) => ({ port, product: "water" })),
+      params: {},
+      equipment: { oven: { type: "oven" } },
+      nodes: [
+        op("prep", "mix", "passive", "40 min"),
+        set("s", "350 [degF]"),
+        { ...op("a", "bake", "passive", "10 min"), in: ["prep"], uses: ["oven"], settings: { oven: "350 [degF]" } },
+        set("h", "450 [degF]"),
+        { ...set("k", "450 [degF]"), in: ["a"] },
+        set("t", "400 [degF]"),
+      ],
+      outputs: Object.fromEntries(ports.map((port) => [port, { from: port }])),
+    }),
+  );
+  const opts = {
+    equipment: equipment(1, 1),
+    serveBy: { s: -40 * minute, a: -30 * minute, h: -20 * minute, k: -10 * minute },
+  };
+  const plan = schedule(exp, lib, opts);
+  expect(plan.issues).toEqual([]);
+  const now = -20 * minute;
+  const tl = replan(
+    exp,
+    lib,
+    plan,
+    { now, done: [{ node: "h", start: now - 10 * minute, end: now }], running: [] },
+    opts,
+  );
+  expect(task(tl, "t").start).toBeGreaterThanOrEqual(task(tl, "a").end);
+  expect(validateTimeline(exp, lib, tl, opts).filter((x) => !x.endsWith(": ends after serving"))).toEqual([]);
+});
