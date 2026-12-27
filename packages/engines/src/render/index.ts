@@ -22,6 +22,7 @@ import {
 import {
   type Expansion,
   type Library,
+  type XEdge,
   type XNode,
   allergens,
   dependents,
@@ -438,6 +439,12 @@ export function displayDraw(
   return asNeeded ? `up to ${amount}` : amount;
 }
 
+/** A purchase supplies its full amount only as the limit for an as-needed draw without a quantity. */
+function showSourceAmount(src: XNode, edge: XEdge | undefined): boolean {
+  if (src.node.kind === "input" || src.node.kind === "choice") return true;
+  return src.bought === true && edge?.asNeeded === true && edge.qty === undefined;
+}
+
 /**
  * What one expanded step says, at the cook's params and choices: its words, with Product names and amounts.
  * @experimental
@@ -452,9 +459,7 @@ export function stepText(n: XNode, exp: Expansion, lib: Library): string {
     const source = e?.qty ? nodeOfRef(e.from) : path;
     const src = exp.nodes.find((x) => x.path === source);
     if (e?.qty) return `${displayDraw(lib, src, e.qty, e.asNeeded)} of the`;
-    return src?.qty && (src.node.kind === "input" || src.node.kind === "choice")
-      ? displayDraw(lib, src, src.qty, e?.asNeeded)
-      : undefined;
+    return src?.qty && showSourceAmount(src, e) ? displayDraw(lib, src, src.qty, e?.asNeeded) : undefined;
   };
   const optionOf = (id: string) => exp.decisions.find((d) => d.path === prefix + id)?.option;
   return fillText(n.node.text, impl, lib, n.state, amountOf, optionOf);
@@ -469,14 +474,10 @@ function splitShare(n: XNode, exp: Expansion): string | undefined {
   return `Take out the share for ${n.path} (${displayQuantity(n.qty)}, measured ${n.node.measured} the transform) at ${Object.values(member.state).join(", ")}.`;
 }
 
-function edgeText(
-  e: { from: string; qty?: Quantity | "remainder"; asNeeded?: boolean },
-  exp: Expansion,
-  lib: Library,
-): string {
+function edgeText(e: XEdge, exp: Expansion, lib: Library): string {
   const src = exp.nodes.find((n) => n.path === e.from || e.from.startsWith(n.path + "."));
   let label = e.from;
-  if (src && (src.node.kind === "input" || src.node.kind === "choice" || src.batch) && src.qty)
+  if (src?.qty && (showSourceAmount(src, e) || src.batch))
     label = amountWithPath(displayDraw(lib, src, src.qty, e.qty === undefined && e.asNeeded), e.from);
   if (e.qty) label += ` (${displayDraw(lib, src, e.qty)}${e.asNeeded ? ", as needed" : ""})`;
   return label;
