@@ -399,7 +399,7 @@ export function cookSteps(
       }));
   const expansion = expand(loaded.library, loaded.root, { params, choose });
   const at = new Map(expansion.nodes.map((node) => [node.path, node]));
-  const shownPools = new Set<string>();
+  const visitedSources = new Set<string>();
   return timeline.tasks.map((task): z.infer<typeof CookStepSchema> => {
     if (task.inferred) return inferredStep(task);
     const node = at.get(task.node);
@@ -410,11 +410,17 @@ export function cookSteps(
     // Give the source total once, on its first use in timeline order, outside the draw amounts.
     let text = stepText(node, expansion, loaded.library);
     for (const edge of node.inputs) {
-      const src = at.get(nodeOfRef(edge.from));
-      if (!src?.sharedPool || shownPools.has(src.path)) continue;
-      const total = displaySourceEquivalent(loaded.library, src);
-      if (total) text += ` (${total})`;
-      shownPools.add(src.path);
+      let src = at.get(nodeOfRef(edge.from));
+      while (src && !visitedSources.has(src.path)) {
+        visitedSources.add(src.path);
+        if (src.sharedPool) {
+          const total = displaySourceEquivalent(loaded.library, src);
+          if (total) text += ` (${total})`;
+        }
+        // Each parent-fed open input has one binding edge, resolved by expansion.
+        const binding = src.boundFrom === undefined ? undefined : src.inputs[0];
+        src = binding && at.get(nodeOfRef(binding.from));
+      }
     }
     return {
       node: task.node,
