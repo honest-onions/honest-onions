@@ -89,7 +89,8 @@ function instructionTexts(value: unknown): string[] {
   if (!isRecord(value)) return [];
   const types = typeList(value["@type"]);
   if (types.includes("HowToStep")) {
-    if (typeof value.text === "string") return textPieces(value.text);
+    const pieces = typeof value.text === "string" ? textPieces(value.text) : [];
+    if (pieces.length > 0) return pieces;
     return typeof value.name === "string" ? textPieces(value.name) : [];
   }
   return types.includes("HowToSection") ? instructionTexts(value.itemListElement) : [];
