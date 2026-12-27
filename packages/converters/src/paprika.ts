@@ -59,7 +59,8 @@ function forConversion(recipe: Record<string, unknown>): Record<string, unknown>
     ...(url === "" ? {} : { url }),
     ...(recipeYield === "" ? {} : { recipeYield }),
     recipeIngredient: linesOf(recipe.ingredients),
-    recipeInstructions: linesOf(recipe.directions).map((text) => ({ "@type": "HowToStep", text })),
+    // Let the shared converter split and decode directions once, so escaped tags stay literal.
+    recipeInstructions: typeof recipe.directions === "string" ? recipe.directions : [],
   };
 }
 
