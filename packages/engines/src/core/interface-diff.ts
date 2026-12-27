@@ -1,5 +1,6 @@
 // Interface diff (domain model › Versioning › Interface diff, #331): can every parent that used `a` use `b`?
 import {
+  type ChoiceNode,
   type Implementation,
   type StorageEntry,
   compareQuantities,
@@ -64,8 +65,64 @@ interface Choices {
   readonly allAllergens: ReadonlySet<string>;
 }
 
+/** A branch can be reached by several names for an identical pinned use. */
+interface Branch {
+  readonly name: string;
+  readonly aliases: ReadonlySet<string>;
+  readonly byDefault: boolean;
+}
+
+interface Definition {
+  readonly enclosing: ReadonlyMap<string, Branch>;
+  readonly node: Pins | undefined;
+  readonly options: readonly string[];
+}
+
+type Definitions = Map<string, Definition[]>;
+
+function matches(def: Definition, selected: ReadonlyMap<string, Branch>) {
+  for (const [path, branch] of def.enclosing) {
+    const pick = selected.get(path);
+    if (pick ? !branch.aliases.has(pick.name) : !branch.byDefault) return false;
+  }
+  return true;
+}
+
+type Pins = ReadonlyMap<string, string>;
+
+/** Distinct pin labels can lead to the same implementation body. Compare
+ * resolved bodies within one Lock, retaining every use-level override. */
+function pins(lib: Library, node: ChoiceNode): Pins {
+  const result = new Map<string, string>();
+  if (!node.optional) {
+    for (const [name, use] of Object.entries(node.options)) {
+      if (!("select" in use) || !("implementation" in use.select)) continue;
+      const child = lib.implementations.get(use.select.implementation);
+      if (!child) continue;
+      const select = { ...use.select, implementation: { ...child, id: undefined } };
+      result.set(name, JSON.stringify({ ...use, select }));
+    }
+  }
+  return result;
+}
+
+function samePin(variants: ReadonlySet<Pins>, left: string, right: string) {
+  for (const node of variants) {
+    const a = node.get(left);
+    if (!a || a !== node.get(right)) return false;
+  }
+  return true;
+}
+
 /** Expands with no options, then with each option of each decision chosen, including decisions that only show under another. */
-function explore(side: Resolved, impl: Implementation, original?: ReadonlyMap<string, Path>): Choices {
+function explore(
+  side: Resolved,
+  impl: Implementation,
+  definitions: Definitions,
+  other?: Definitions,
+  original?: ReadonlyMap<string, Path>,
+): Choices {
+  const signatures = new Map<ChoiceNode, Pins>();
   const paths = new Map<string, Path>();
   const defaultNodes = new Map<string, string | undefined>();
   const defaultAllergens = new Set<string>();
@@ -91,24 +148,58 @@ function explore(side: Resolved, impl: Implementation, original?: ReadonlyMap<st
     // Only enclosing picks distinguish branches. Use the original defaults on both sides so
     // changing a default still compares each branch with the same option in the other recipe.
     const picks: [string, string][] = [];
+    const selected = new Map<string, Branch>();
+    const absent: string[] = [];
+    const unreachable = (path: string) => absent.some((p) => path.startsWith(p + "/"));
     const keyFor = (path: string) => {
       const enclosing = picks.filter(([parent]) => path.startsWith(`${parent}/`));
       return enclosing.length ? JSON.stringify([path, enclosing]) : path;
     };
     for (const d of exp.decisions) {
+      if (unreachable(d.path)) continue;
       const key = keyFor(d.path);
       const previous = original?.get(key);
+      const counterpart = other?.get(d.path)?.find((def) => matches(def, selected));
+      if (counterpart && !counterpart.options.includes(d.option)) absent.push(d.path);
+      const id = d.path.slice(d.path.lastIndexOf("/") + 1);
+      const authored = side.lib.implementations.get(d.impl)?.nodes.find((n) => n.id === id);
+      let node: Pins | undefined;
+      if (authored?.kind === "choice") {
+        node = signatures.get(authored) ?? pins(side.lib, authored);
+        signatures.set(authored, node);
+      }
+      const local = node ? new Set([node]) : undefined;
+      const variants = new Set(local);
+      if (counterpart?.node) variants.add(counterpart.node);
+      const enclosing = new Map([...selected].filter(([parent]) => d.path.startsWith(parent + "/")));
+      const aliases = d.options.filter(
+        (name) => name === d.option || (d.by !== "parent" && local && samePin(local, name, d.option)),
+      );
+      selected.set(d.path, { name: d.option, aliases: new Set(aliases), byDefault: d.by !== "cook" });
       if (previous ? d.option !== previous.dflt : d.by === "cook") picks.push([d.path, d.option]);
       if (d.by === "cook" || paths.has(key)) continue;
       paths.set(key, { path: d.path, options: d.options, dflt: d.option });
+      if (!other) {
+        const entries = definitions.get(d.path) ?? [];
+        entries.push({ enclosing, node, options: d.options });
+        definitions.set(d.path, entries);
+      }
       if (d.by === "parent") continue;
-      for (const option of d.options) {
+      // Use paired definitions from the matching enclosing branch. A pin split
+      // in a different branch must not multiply the work for this one.
+      const seen: string[] = [];
+      const baseline = previous?.dflt ?? d.option;
+      const options = [...d.options].sort(compareCodeUnits);
+      for (const option of [baseline, ...options]) {
+        if (!d.options.includes(option) || (counterpart && !counterpart.options.includes(option))) continue;
+        if (seen.some((name) => name === option || (local && samePin(variants, name, option)))) continue;
+        seen.push(option);
         if (option !== d.option) queue.push({ ...choose, [d.path]: option });
       }
     }
     // Keep the Product reached before picking at the node itself, including in non-default branches.
     const remember = (path: string, product: string | undefined) => {
-      if (!Object.hasOwn(choose, path)) defaultNodes.set(keyFor(path), product);
+      if (!unreachable(path) && !Object.hasOwn(choose, path)) defaultNodes.set(keyFor(path), product);
     };
     for (const n of exp.nodes) remember(n.path, n.product);
     // A made use expands directly into its child nodes. Its own Product is on the selection.
@@ -280,8 +371,12 @@ export function interfaceDiff(a: Resolved, b: Resolved): InterfaceDiff {
   }
 
   // Choices and optional nodes, allergens.
-  const ca = explore(a, ia);
-  const cb = explore(b, ib, ca.paths);
+  const defsA: Definitions = new Map();
+  const defsB: Definitions = new Map();
+  const allA = explore(a, ia, defsA);
+  const allB = explore(b, ib, defsB);
+  const ca = explore(a, ia, defsA, defsB);
+  const cb = explore(b, ib, defsB, defsA, ca.paths);
   for (const [key, pa] of ca.paths) {
     const path = pa.path;
     const pb = cb.paths.get(key);
@@ -298,12 +393,12 @@ export function interfaceDiff(a: Resolved, b: Resolved): InterfaceDiff {
     if (!cb.defaultNodes.has(key) || cb.defaultNodes.get(key) !== ca.defaultNodes.get(key))
       add("choice", path, `${path} was always there and is now optional or a choice with another default`);
   }
-  for (const al of [...cb.allAllergens]) {
-    if (ca.allAllergens.has(al) && (ca.defaultAllergens.has(al) || !cb.defaultAllergens.has(al))) continue;
+  for (const al of [...allB.allAllergens]) {
+    if (allA.allAllergens.has(al) && (allA.defaultAllergens.has(al) || !allB.defaultAllergens.has(al))) continue;
     add(
       "allergens",
       al,
-      cb.defaultAllergens.has(al) ? `${al} is now in the default resolution` : `${al} is now in an option`,
+      allB.defaultAllergens.has(al) ? `${al} is now in the default resolution` : `${al} is now in an option`,
     );
   }
 

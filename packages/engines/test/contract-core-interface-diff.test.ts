@@ -1,5 +1,6 @@
 import { Bundle, type ChoiceNode, FORMAT, type Node, type UseOption } from "@honestonions/recipe-schema";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import * as expansion from "../src/core/expand.ts";
 import { type Resolved, allergens, buildLibrary, expand, graphIssues, interfaceDiff } from "../src/core/index.ts";
 
 const oil = { product: "oil", qty: "10 g" };
@@ -195,4 +196,177 @@ describe("interfaceDiff under different sauce choices at the same path", () => {
       reasons: [{ part: "choice", at: "sauce/fat", reason: expect.stringContaining("default") }],
     });
   });
+});
+
+function aliases(
+  rich: string,
+  split = false,
+  distinct = false,
+  count = 6,
+  paired = false,
+  common = false,
+  diverge = false,
+): Resolved {
+  const implementations = [recipe("leaf", "sauce", fat(rich)), recipe("plain", "sauce", required)];
+  function chain(group: string) {
+    let child = "leaf";
+    for (let level = 0; level < 6; level++) {
+      const id = `${group}layer-${level}`;
+      const prefix = distinct ? id : `${group}option`;
+      const options: Record<string, UseOption> = {};
+      for (let i = 0; i < count; i++) {
+        options[common && i === 0 ? "common" : diverge && i === 1 ? "shared" : `${prefix}-${i}`] = {
+          product: "sauce",
+          qty: "10 g",
+          measured: "after",
+          select: {
+            implementation: (split && level === 0 && i === 5) || (diverge && group && i === 1) ? "plain" : child,
+          },
+        };
+      }
+      implementations.push(
+        recipe(id, "sauce", { id: "next", kind: "choice", default: common ? "common" : `${prefix}-0`, options }),
+      );
+      child = id;
+    }
+    return child;
+  }
+  let child = chain("");
+  if (paired) {
+    const use = (implementation: string): UseOption => ({
+      product: "sauce",
+      qty: "10 g",
+      measured: "after",
+      select: { implementation },
+    });
+    implementations.push(
+      recipe("pair", "sauce", {
+        id: "pick",
+        kind: "choice",
+        default: "left",
+        options: { left: use(child), right: use(chain("right-")) },
+      }),
+    );
+    child = "pair";
+  }
+  const bundle = Bundle.parse({
+    format: FORMAT,
+    products: [
+      { id: "sauce", name: "Sauce" },
+      { id: "oil", name: "Oil" },
+      { id: "pecan", name: "Pecan", allergens: ["tree-nut"] },
+    ],
+    implementations,
+  });
+  const lib = buildLibrary([bundle]);
+  expect(lib.issues).toEqual([]);
+  return { lib, id: child };
+}
+
+function boundedDiff(before: Resolved, after: Resolved, budget = 12) {
+  const realExpand = expansion.expand;
+  let calls = 0;
+  const spy = vi.spyOn(expansion, "expand").mockImplementation((...args) => {
+    if (++calls > budget) throw new Error("Expansion budget exceeded");
+    return realExpand(...args);
+  });
+  try {
+    return interfaceDiff(before, after);
+  } finally {
+    spy.mockRestore();
+  }
+}
+
+it.each([false, true])("bounds nested aliases and finds a leaf allergen (distinct names %s)", (distinct) => {
+  expect(boundedDiff(aliases("oil", false, distinct), aliases("pecan", false, distinct)).reasons).toEqual([
+    { part: "allergens", at: "tree-nut", reason: expect.stringContaining("option") },
+  ]);
+});
+
+it("compares a formerly identical option when its pin changes on only one side", () => {
+  expect(boundedDiff(aliases("oil"), aliases("oil", true)).reasons).toEqual([
+    {
+      part: "choice",
+      at: "next/next/next/next/next/next/fat",
+      reason: expect.stringContaining("no longer a choice"),
+    },
+  ]);
+});
+
+it("bounds additive aliases even when every level gains an option", () => {
+  expect(boundedDiff(aliases("oil"), aliases("oil", false, false, 7))).toEqual(compatible);
+});
+
+it("reports removed alias names without claiming that their shared descendants disappeared", () => {
+  const { reasons } = boundedDiff(aliases("oil", false, false, 7), aliases("oil"));
+  expect(reasons).toHaveLength(6);
+  for (const finding of reasons) expect(finding.reason).toContain("no longer offers option-6");
+});
+
+it("coalesces aliases with disjoint names in alternative branches at the same path", () => {
+  const pair = aliases("oil", false, false, 6, true);
+  expect(boundedDiff(pair, pair, 20)).toEqual(compatible);
+});
+
+it("keeps overlapping alias names local to their enclosing choice", () => {
+  const pair = aliases("oil", false, false, 6, true, true);
+  expect(boundedDiff(pair, pair, 20)).toEqual(compatible);
+});
+
+it("does not report lost descendants when the old default alias disappears", () => {
+  const before = aliases("oil", false, false, 7);
+  const outer = before.lib.implementations.get(before.id)?.nodes[0];
+  if (outer?.kind !== "choice") throw new Error("missing outer choice");
+  Object.defineProperty(outer, "default", { value: "option-6" });
+  const { reasons } = boundedDiff(before, aliases("oil"));
+  expect(reasons).toHaveLength(7);
+  for (const finding of reasons) expect(finding.reason).not.toContain("no longer a choice");
+});
+
+it("keeps identical pins together even when another branch distinguishes their names", () => {
+  const pair = aliases("oil", false, false, 6, true, true, true);
+  expect(boundedDiff(pair, pair, 52)).toEqual(compatible);
+});
+
+it("matches existing aliases when an earlier name is added in one branch only", () => {
+  const before = aliases("oil", false, false, 6, true);
+  const after = aliases("oil", false, false, 6, true);
+  const left = after.lib.implementations.get("layer-0")?.nodes[0];
+  if (left?.kind !== "choice") throw new Error("expected choice");
+  Object.defineProperty(left.options, "right-option-1", { value: left.options["option-1"], enumerable: true });
+  expect(boundedDiff(before, after, 20)).toEqual(compatible);
+});
+
+it("bounds pin labels that reconverge on the same downstream decisions", () => {
+  const implementations = [recipe("leaf", "sauce", fat())];
+  let left = "leaf";
+  let right = left;
+  for (let level = 0; level < 8; level++) {
+    const use = (implementation: string): UseOption => ({
+      product: "sauce",
+      qty: "10 g",
+      measured: "after",
+      select: { implementation },
+    });
+    const node: ChoiceNode = {
+      id: "next",
+      kind: "choice",
+      default: "first",
+      options: { first: use(left), alias: use(left), alternative: use(right) },
+    };
+    left = `left-${level}`;
+    right = `right-${level}`;
+    implementations.push(recipe(left, "sauce", node), recipe(right, "sauce", node));
+  }
+  const bundle = Bundle.parse({
+    format: FORMAT,
+    products: [
+      { id: "sauce", name: "Sauce" },
+      { id: "oil", name: "Oil" },
+    ],
+    implementations,
+  });
+  const side = { lib: buildLibrary([bundle]), id: left };
+  expect(side.lib.issues).toEqual([]);
+  expect(boundedDiff(side, side)).toEqual(compatible);
 });
