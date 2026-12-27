@@ -36,7 +36,7 @@ export function roundToOf(lib: Library, id: string): Quantity | undefined {
 export function roundToCount(lib: Library, product: string, q: Quantity): Quantity {
   const step = roundToOf(lib, product)?.terms[0];
   const [t] = q.terms;
-  if (!step || !t || q.terms.length !== 1 || t.unit !== step.unit) return q;
+  if (!step || step.lo.n === 0n || !t || q.terms.length !== 1 || t.unit !== step.unit) return q;
   const nearest = (r: Rational): Rational => {
     // floor(r / step + ½)
     const x = add(div(r, step.lo), rat(1, 2));
