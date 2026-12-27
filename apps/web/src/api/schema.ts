@@ -260,6 +260,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/forks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fork a recipe at its current Version
+         * @description Creates a new ref in the same household. A moved upstream or an occupied destination is a conflict.
+         */
+        post: operations["createFork"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/forks/lineage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a fork's origin and current heads
+         * @description Returns the original base and both current refs so their Versions can be compared independently.
+         */
+        get: operations["getForkLineage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/cooks": {
         parameters: {
             query?: never;
@@ -812,6 +852,26 @@ export interface components {
         ProductMatch: {
             id: string;
             name: string;
+        };
+        /** @description The common base at creation and the current upstream and fork heads. */
+        ForkLineage: {
+            base: string;
+            upstream: {
+                name: string;
+                target: string;
+                seq?: number;
+            };
+            fork: {
+                name: string;
+                target: string;
+                seq?: number;
+            };
+        };
+        /** @description The upstream ref, its expected Version, and the unused destination ref. */
+        ForkBody: {
+            upstream: string;
+            expected: string;
+            fork: string;
         };
         Agenda: {
             cooks: components["schemas"]["AgendaCook"][];
@@ -1762,6 +1822,88 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProductMatches"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createFork: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ForkBody"];
+            };
+        };
+        responses: {
+            /** @description The new fork and its origin. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForkLineage"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getForkLineage: {
+        parameters: {
+            query: {
+                fork: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The fork's recorded base and current heads. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForkLineage"];
                 };
             };
             /** @description Client error */
