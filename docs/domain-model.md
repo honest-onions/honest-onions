@@ -224,21 +224,26 @@ Cookbooks hide work in the ingredient list ("2 onions, chopped"). The recipe gra
 - **Granularity:** work gets its own op when it changes the food or could be done at another time. "Peel and chop the carrots" is one op (one card in cook mode); putting oil in a cup to pour it is part of the next step.
 - **Amounts:** when the line measures the prepped food ("¼ cup minced parsley"), the input's `qty` is what to buy, estimated if the source doesn't say ("~1 lemon"), and `equivalent` keeps the source's amount, `measured: "after"` (*Source equivalents*, below). `measured` on an input doesn't change the shopping list, which reads only `qty`.
 
-## Technique (lexicon; *Settled* 2026-10-11)
-- **What it is:** a controlled vocabulary of cooking verbs (`sweat`, `whip`, `baste`, `sear`, `fold`, `transfer`…).
-- **Each entry has:**
-  - **parameter slots** (e.g. `baste(target, frequency)`);
-  - defaults for attention class and duration model, and for an intermittent step, its polling: a typical check interval and time per check (*Settled* by the operator 2026-11-01, #123);
-  - whether it must **never be left unattended** (broil, deep-fry, flambé, caramel), whatever the equipment allows (#123);
-  - typical equipment;
-  - pre- and postconditions (e.g. postcondition "surface browned");
-  - synonyms for LLM normalization.
-- **Effect:** ops reference a Technique, which makes import normalization, lints, time priors, and translation tractable.
-- **Seed sources:**
-  - flow-graph Ac verbs;
-  - the UQAC action vocabulary;
-  - Kumbhakern et al.'s planned lexicon.
-- **Collaboration:** this is a candidate open (CC BY) lexicon to co-develop. See [academic-prior-art](academic-prior-art.md) and the lexicon epic ([#64](https://github.com/richard-berg/honest-onions/issues/64)).
+## Technique (lexicon)
+
+A Technique is a cooking verb in a controlled vocabulary. Examples include `sweat`, `whip`, `baste`, `sear`, `fold`, and `transfer`.
+Each operation refers to a Technique. This helps with imports, checks, time estimates, and translation.
+
+Each entry specifies the following information.
+
+- The parameters for the verb, such as the target and frequency in `baste(target, frequency)`.
+- A default attention class and duration model.
+- For intermittent work, the default interval between checks and the default time for each check.
+- Whether the cook must never leave the operation unattended. The equipment cannot override this rule.
+  This rule applies to broiling, deep-frying, flambéing, and making caramel.
+- The usual equipment.
+- Conditions before and after the operation. For example, an operation can require a brown surface when it ends.
+- Synonyms that help a language model match different words to one Technique.
+
+The [decision log](decision-log.md#technique-lexicon) lists the sources and links to the decisions about attention.
+
+**Open** — We may develop the lexicon with other contributors under a Creative Commons Attribution license.
+See the [research summary](academic-prior-art.md).
 
 ## Edges
 - **Data edges** go from an output port to an input port.
