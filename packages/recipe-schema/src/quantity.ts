@@ -156,7 +156,7 @@ function factSteps(facts: readonly Conversion[]): FactStep[] {
   const out: FactStep[] = [];
   for (const f of facts) {
     const [a, b] = [termToBase(parseQuantity(f.qty).terms[0]!), termToBase(parseQuantity(f.equals).terms[0]!)];
-    if (!a || !b || a.key === b.key) continue;
+    if (!a || !b || a.key === b.key || a.lo.n === 0n || b.lo.n === 0n) continue;
     out.push({ from: a.key, to: b.key, ratio: div(b.lo, a.lo) }, { from: b.key, to: a.key, ratio: div(a.lo, b.lo) });
   }
   return out;

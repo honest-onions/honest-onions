@@ -330,7 +330,7 @@ function isFetched(src: XNode): boolean {
   return src.node.kind === "use" && src.bought === true;
 }
 
-/** Pantry ingredients in edge order, listing each component when the step takes a whole blend. */
+/** Pantry ingredients in edge order, listing each component when a step takes a whole blend. */
 function stepIngredients(n: XNode, exp: Expansion, lib: Library): z.infer<typeof CookStepIngredientSchema>[] {
   const out: z.infer<typeof CookStepIngredientSchema>[] = [];
   for (const edge of n.inputs) {
@@ -338,7 +338,7 @@ function stepIngredients(n: XNode, exp: Expansion, lib: Library): z.infer<typeof
     if (src === undefined || !isFetched(src)) continue;
     if (src.blend && edge.qty === undefined) {
       for (const input of src.blend)
-        out.push({ name: productName(lib, input.product), amount: edgeAmount(lib, edge, { ...src, ...input }) });
+        out.push({ name: productName(lib, input.product), amount: displayDraw(lib, input, input.qty, edge.asNeeded) });
       continue;
     }
     const product = src.product ?? (src.node.kind === "input" ? src.node.product : undefined);

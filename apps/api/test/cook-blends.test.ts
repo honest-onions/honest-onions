@@ -1,6 +1,6 @@
 import { schema, withNamespace } from "@honestonions/db";
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
-import { FORMAT, Product, Version, versionId } from "@honestonions/recipe-schema";
+import { FORMAT, type InItem, Product, Version, versionId } from "@honestonions/recipe-schema";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { createApp } from "../src/app.ts";
 import { createAuth, createInvite } from "../src/auth.ts";
@@ -35,6 +35,7 @@ const batter = Version.parse({
               { product: "oat-flour", qty: "10 g" },
               { product: egg.id, qty: "1 {egg}" },
               { product: "water", qty: "1 [tbs_us]", utility: true },
+              { product: "sugar", qty: "5 g" },
               { product: salt.id, qty: "2 {pinch}" },
             ],
           },
@@ -87,7 +88,7 @@ afterAll(async () => {
   await server.stop();
 });
 
-async function setup(...others: Version[]) {
+async function setup({ products = [egg, salt], versions = [batter] } = {}) {
   const { db } = await server.freshDatabase();
   const auth = createAuth({ db, secret: "test-secret-that-is-at-least-32-characters", baseURL: ORIGIN });
   const app = createApp({ logger: { error: () => undefined }, auth, db });
@@ -105,10 +106,10 @@ async function setup(...others: Version[]) {
     .map((cookie) => cookie.split(";")[0])
     .join("; ");
   await withNamespace(db, household, async (tx) => {
-    for (const product of [egg, salt])
+    for (const product of products)
       await tx.insert(schema.products).values({ namespaceId: household, id: product.id, body: product });
   });
-  for (const version of [batter, ...others]) {
+  for (const version of versions) {
     const id = versionId(version);
     const name = version.implementation.id;
     expect(await putVersion(db, household, id, version)).toEqual({ ok: true, id });
@@ -132,7 +133,7 @@ async function setup(...others: Version[]) {
   };
 }
 
-test("a Cook lists the blend in stored order between the input and the purchase", async () => {
+test("a Cook lists the blend's pantry amounts between the ordinary input and purchase, including both sugars", async () => {
   const cook = await setup();
   const steps = await cook("batter", "blend");
   expect(steps.find((step) => step.node === "mix")?.ingredients).toEqual([
@@ -140,11 +141,12 @@ test("a Cook lists the blend in stored order between the input and the purchase"
     { name: "egg", amount: "1 egg" },
     { name: "oat flour", amount: "10 g" },
     { name: "table salt", amount: "2 pinches" },
+    { name: "sugar", amount: "5 g" },
     { name: "milk", amount: "¼ cup" },
   ]);
 });
 
-test("doubling the Cook scales the blend and switching back lists only the ready mix", async () => {
+test("doubling a Cook scales each component and switching back lists only the ready mix for that choice", async () => {
   const cook = await setup();
   const blend = await cook("batter", "blend", "2 [cup_us]");
   expect(blend.find((step) => step.node === "mix")?.ingredients).toEqual([
@@ -152,6 +154,7 @@ test("doubling the Cook scales the blend and switching back lists only the ready
     { name: "egg", amount: "2 eggs" },
     { name: "oat flour", amount: "20 g" },
     { name: "table salt", amount: "about ¼ tsp" },
+    { name: "sugar", amount: "10 g" },
     { name: "milk", amount: "½ cup" },
   ]);
   const ready = await cook("batter", "ready", "2 [cup_us]");
@@ -162,19 +165,34 @@ test("doubling the Cook scales the blend and switching back lists only the ready
   ]);
 });
 
-test("a measured draw does not list the entire blend", async () => {
-  const measured = Version.parse({
+function batterWithDraw(draw: InItem) {
+  return Version.parse({
     ...batter,
     implementation: {
       ...batter.implementation,
-      id: "measured",
       nodes: batter.implementation.nodes.map((node) =>
-        node.kind === "op" ? { ...node, in: ["sugar", { from: "base", qty: "1 [tbs_us]" }, "milk"] } : node,
+        node.kind === "op" ? { ...node, in: ["sugar", draw, "milk"] } : node,
       ),
     },
   });
-  const cook = await setup(measured);
-  const steps = await cook("measured", "blend");
+}
+
+test("an as-needed blend shows the scaled amounts as limits for its pantry ingredients", async () => {
+  const cook = await setup({ versions: [batterWithDraw({ from: "base", as_needed: true })] });
+  const steps = await cook("batter", "blend", "2 [cup_us]");
+  expect(steps.find((step) => step.node === "mix")?.ingredients).toEqual([
+    { name: "sugar", amount: "2 tbsp" },
+    { name: "egg", amount: "up to 2 eggs" },
+    { name: "oat flour", amount: "up to 20 g" },
+    { name: "table salt", amount: "up to about ¼ tsp" },
+    { name: "sugar", amount: "up to 10 g" },
+    { name: "milk", amount: "½ cup" },
+  ]);
+});
+
+test.each(["1 [tbs_us]", "remainder"])("a draw of %s does not list the whole blend", async (qty) => {
+  const cook = await setup({ versions: [batterWithDraw({ from: "base", qty })] });
+  const steps = await cook("batter", "blend");
   expect(steps.find((step) => step.node === "mix")?.ingredients).toEqual([
     { name: "sugar", amount: "1 tbsp" },
     { name: "milk", amount: "¼ cup" },
@@ -188,10 +206,26 @@ test("a half batch rounds the blend's egg to a whole count", async () => {
 });
 
 test("a parent's converted demand makes the selected blend's scaled flour approximate", async () => {
-  const cook = await setup(portion);
+  const cook = await setup({ versions: [batter, portion] });
   const steps = await cook("portion");
   expect(steps.find((step) => step.node === "batch/mix")?.ingredients).toContainEqual({
     name: "oat flour",
     amount: "about 5 g",
+  });
+});
+
+test("a zero rounding multiple allows Cook creation and keeps the scaled egg amount", async () => {
+  const cook = await setup({ products: [{ ...egg, round_to: "0 {egg}" }, salt] });
+  const steps = await cook("batter", "blend", "1/2 [cup_us]");
+  expect(steps.find((step) => step.node === "mix")?.ingredients).toContainEqual({ name: "egg", amount: "½ egg" });
+});
+
+test("reading a Cook keeps pinches when the blend's salt fact starts at zero", async () => {
+  const conversions = [{ qty: "0 {pinch}", equals: "1 [tsp_us]" }];
+  const cook = await setup({ products: [egg, { ...salt, conversions }] });
+  const steps = await cook("batter", "blend", "2 [cup_us]");
+  expect(steps.find((step) => step.node === "mix")?.ingredients).toContainEqual({
+    name: "table salt",
+    amount: "4 pinches",
   });
 });

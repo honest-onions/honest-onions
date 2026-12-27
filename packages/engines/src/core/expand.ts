@@ -9,6 +9,7 @@ import {
   ONE,
   ZERO,
   add,
+  canonicalJson,
   ceil,
   cmp,
   compareQuantities,
@@ -108,8 +109,8 @@ export interface XNode {
   /** The exact scaled amount, where `qty` was rounded to a whole count (the Product's `round_to`). */
   exact?: Quantity;
   option?: string;
-  /** Pantry inputs of the selected blend, in recipe order, with the same rounding as individual inputs. */
-  blend?: readonly { product: string; qty: Quantity; exact?: Quantity }[];
+  /** Scaled pantry ingredients of a selected blend, with the same count rounding as individual inputs. */
+  readonly blend?: readonly { product: string; qty: Quantity; exact?: Quantity }[];
   /** Open input fed by an edge from the parent, so it is not bought separately. */
   boundFrom?: string;
   /** A `use` pinned to a purchase: a shopping-list leaf. */
@@ -780,8 +781,11 @@ export function expand(lib: Library, rootId: string, opts: ExpandOptions = {}): 
             expandUse(use, path, f, { ...base, node: use, option: key });
             continue;
           }
+          // Option inputs are a set. Order the pantry fields by their canonical JSON before scaling.
           const blend = option.inputs
             ?.filter((input) => !input.utility)
+            .map(({ product, qty }) => ({ product, qty, key: canonicalJson({ product, qty }) }))
+            .sort((a, b) => compareCodeUnits(a.key, b.key))
             .map((input) => ({ product: input.product, ...inputAmount(input.product, qty(input.qty, f)) }));
           nodes.push({
             ...base,
@@ -822,7 +826,7 @@ export function expand(lib: Library, rootId: string, opts: ExpandOptions = {}): 
     }
   }
 
-  /** An input's amount, retaining the exact quantity when its Product rounds to a whole count. */
+  /** Keep the exact scaled amount alongside the count whenever a Product requires rounding. */
   function inputAmount(product: string | undefined, exact: Quantity) {
     const qty = product === undefined ? exact : roundToCount(lib, product, exact);
     return qty === exact ? { qty } : { qty, exact };
