@@ -663,3 +663,30 @@ function formatBuy(unit: string | undefined, lo: Rational, exact: Rational, appr
     },
   };
 }
+
+/**
+ * Combine ingredient contributions before pack sizes, pantry or purchase rounding.
+ * Keep unrelated measures separate when the product has no conversion fact.
+ * @experimental
+ */
+export function recipeIngredients(exp: Expansion, lib: Library): readonly ShoppingLine[] {
+  const { list, balances } = shoppingListForCooks([{ cook: "", exp }], lib);
+  const totals = new Map(
+    balances.map(({ product, contributions }) => {
+      const terms = merged(
+        contributions.flatMap((c) => c.qty.terms),
+        conversionsOf(lib, product),
+      );
+      const amounts = [...accumulate(terms).values()].map((a) =>
+        displayQuantity(shownQuantity(lib, product, { terms: [totalTerm(a)] })),
+      );
+      return [product, amounts] as const;
+    }),
+  );
+  return list.lines.map(({ product, parts, unquantified }) => ({
+    product,
+    parts,
+    unquantified,
+    totals: totals.get(product) ?? [],
+  }));
+}

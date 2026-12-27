@@ -34,7 +34,14 @@ import {
 } from "./core/index.ts";
 import { criticalPath, renderTimeline, schedule, stationDataOf } from "./schedule/index.ts";
 import { shoppingList, trimBatches } from "./scale/index.ts";
-import { renderExpansion, renderImplementation, renderReview, renderShopping, renderTrim } from "./render/index.ts";
+import {
+  renderExpansion,
+  renderImplementation,
+  renderPrint,
+  renderReview,
+  renderShopping,
+  renderTrim,
+} from "./render/index.ts";
 import { formatSuggestion, lintImplementation, renderLint, renderMetrics, structureMetrics } from "./lint/index.ts";
 
 const USAGE = `usage: pnpm hon <command> [options]
@@ -43,6 +50,7 @@ const USAGE = `usage: pnpm hon <command> [options]
   show <impl>                  one recipe as a card
   diff <a.json> <b.json>       what changed between two Versions or recipes (a Version document, a recipe, or
                                <fixture.json>#<impl> for one recipe of a fixture)
+  print <impl> [opts]          grouped ingredients and numbered cooking instructions
   expand <impl> [opts]         inline sub-recipes, scaled, plus a shopping list
   review <impl> [opts]         expand, plus allergens per course and reverse deps of shared sub-recipes (menus)
   lint [impl]                  recipe lint findings for every recipe, or one, grouped by recipe (never fails on them)
@@ -206,6 +214,7 @@ function main(argv: string[]): number {
       console.log(renderImplementation(impl, lib, ref.conditions) + lintSection([impl.id]));
       return 0;
     }
+    case "print":
     case "expand":
     case "review": {
       const exp = expand(lib, opts.args[0] ?? "", {
@@ -216,6 +225,11 @@ function main(argv: string[]): number {
         ...(opts.prefs ? { prefs: opts.prefs } : {}),
       });
       const lints = lintSection([exp.root, ...exp.selections.flatMap((s) => (s.impl ? [s.impl] : []))]);
+      if (cmd === "print") {
+        console.log(renderPrint(exp, lib));
+        if (lints) console.error(lints.trimStart());
+        return exp.issues.length ? 1 : 0;
+      }
       if (cmd === "review") {
         console.log(renderReview(exp, lib) + lints);
         return exp.issues.length ? 1 : 0;
