@@ -1,0 +1,232 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`mise en place (#37) > renders menu-fall-dinner with the current kitchen and schedule 1`] = `
+"mise en place
+
+prep bowls: 1 small, 1 medium, 1 large, 1 unknown
+  Check the capacity of bowls marked unknown.
+
+12:08  medium bowl 1  → dessert/dough/base
+  Pulse about ⅞ cup of the all-purpose flour with 1 tbsp granulated sugar and ½ tsp kosher salt twice in the food processor.
+  - about ⅞ cup all-purpose flour
+  - 1 tbsp granulated sugar
+  - ½ tsp kosher salt
+  bowl free at 12:08
+
+12:08  unknown bowl 1  → dessert/dough/cut_in
+  Scatter 1¼ sticks unsalted butter evenly over the flour and pulse until no dry flour is left and the dough starts to clump, about 25 short pulses. Spread the dough evenly around the bowl with the spatula.
+  - 1¼ sticks unsalted butter
+  bowl free at 12:09
+
+12:09  unknown bowl 1  → dessert/dough/break_up
+  Scatter the rest of the all-purpose flour over and pulse about 5 times, only until the dough breaks apart. Transfer it to the large bowl.
+  - the rest all-purpose flour
+  bowl free at 12:09
+
+13:09  unknown bowl 1  → soup/toss
+  Toss about 1¼ lb broccoli with about 1¼ tbsp of the extra-virgin olive oil and spread it evenly over the two sheets.
+  - about 1¼ lb broccoli
+  - about 1¼ tbsp extra-virgin olive oil
+  bowl free at 13:11
+
+13:11  large bowl 1  → batch:stock-chicken-brown-pressure-cooked/cut
+  Quarter about 537⅝ g yellow onion; trim about 153⅝ g carrot and cut it into large pieces.
+  - tare → weigh about 537⅝ g yellow onion
+  - tare → weigh about 153⅝ g carrot
+  bowl free at 13:15
+
+13:16  unknown bowl 1  → batch:stock-chicken-brown-pressure-cooked/heat_oil
+  Heat a film of neutral oil in the pressure cooker.
+  - neutral oil (as needed)
+  bowl free at 13:18
+
+13:18  large bowl 1  → batch:stock-chicken-brown-pressure-cooked/sear
+  Add about 1⅔ kg chicken bones and sear until golden and crisp.
+  - about 1⅔ kg chicken bones
+  bowl free at 13:31
+
+13:31  unknown bowl 1  → batch:stock-chicken-brown-pressure-cooked/caramelize
+  Add the vegetables, and more oil if needed; cook until lightly caramelized.
+  - neutral oil (as needed)
+  bowl free at 13:41
+
+13:41  small bowl 1  → batch:stock-chicken-brown-pressure-cooked/boil
+  Add about 2⅓ kg water, about 4⅝ g fresh thyme, and about ¾ g bay leaf; bring quickly to a boil, lock the lid, and heat until the cooker reaches full pressure.
+  - tare → weigh about 4⅝ g fresh thyme
+  - tare → weigh about ¾ g bay leaf
+  bowl free at 13:53
+
+13:53  large bowl 1  → dessert/peel
+  Peel 3½ lb tart baking apples partway, in a spiral from stem to base, taking off about half the skin and leaving a stripe on each.
+  - 3½ lb tart baking apples
+  bowl free at 14:03
+
+14:23  small bowl 1  → dessert/paste
+  Mash 2 tbsp unsalted butter and 2 tbsp all-purpose flour into a smooth paste.
+  - 2 tbsp unsalted butter
+  - 2 tbsp all-purpose flour
+  bowl free at 14:24
+
+14:24  unknown bowl 1  → dessert/wash
+  Whisk 1 egg yolk with 1 tbsp heavy cream.
+  - 1 egg yolk
+  - 1 tbsp heavy cream
+  bowl free at 14:24
+
+14:24  small bowl 1  → dessert/acidulate
+  Toss the slices with 4 fl oz fresh lemon juice in the large bowl.
+  - 4 fl oz fresh lemon juice
+  bowl free at 14:25
+
+14:25  unknown bowl 1  → dessert/season
+  Add the paste, ⅓ cup dark brown sugar, 2 tbsp granulated sugar, ¼ tsp ground cinnamon, ¼ tsp fresh ginger, ¼ tsp kosher salt, 1 pinch ground allspice, and 1 pinch whole nutmeg to the apples and stir to combine.
+  - ⅓ cup dark brown sugar
+  - 2 tbsp granulated sugar
+  - ¼ tsp ground cinnamon
+  - ¼ tsp fresh ginger
+  - ¼ tsp kosher salt
+  - 1 pinch ground allspice
+  - 1 pinch whole nutmeg
+  bowl free at 14:27
+
+14:51  unknown bowl 1  → dessert/glaze
+  Brush only the crimped edge with the egg wash and sprinkle it with demerara sugar. Keep both off the bottom, or the wax paper will stick.
+  - demerara sugar
+  bowl free at 14:53
+
+15:12  large bowl 1  → dessert/caramel
+  Cook 1 cup granulated sugar, ½ cup unsalted butter, ⅔ cup heavy cream, ¼ cup light corn syrup, 2 tbsp maple syrup, 2 tbsp bourbon, 1 tbsp blackstrap molasses, and ½ tsp kosher salt in the heavy saucepan, stirring, until fully combined.
+  - 1 cup granulated sugar
+  - ½ cup unsalted butter
+  - ⅔ cup heavy cream
+  - ¼ cup light corn syrup
+  - 2 tbsp maple syrup
+  - 2 tbsp bourbon
+  - 1 tbsp blackstrap molasses
+  - ½ tsp kosher salt
+  bowl free at 15:14
+
+15:22  large bowl 1  → dessert/add_pecans
+  Stir in 2½ cups pecans.
+  - 2½ cups pecans
+  bowl free at 15:23
+
+15:42  unknown bowl 1  → soup/season_seeds
+  Toss about ⅝ cup pepitas with about 1¼ tbsp of the extra-virgin olive oil, the rest of the ground coriander, about ⅓ tsp ground cumin, about ⅛ tsp ground mustard seed, about ⅛ tsp ground turmeric, and kosher salt.
+  - about ⅝ cup pepitas
+  - about 1¼ tbsp extra-virgin olive oil
+  - the rest ground coriander
+  - about ⅓ tsp ground cumin
+  - about ⅛ tsp ground mustard seed
+  - about ⅛ tsp ground turmeric
+  - kosher salt
+  bowl free at 15:43
+
+15:58  medium bowl 1  → biscuits/freeze
+  Freeze 21⅓ tbsp unsalted butter, still in sticks.
+  - 21⅓ tbsp unsalted butter
+  bowl free at 16:28
+
+16:05  unknown bowl 1  → soup/dress
+  Scrape the seeds into the bowl and stir in about 1¼ tbsp fresh parsley, the zest of about ⅝ lemon, and the rest of the extra-virgin olive oil.
+  - about 1¼ tbsp fresh parsley
+  - about ⅝ lemon
+  - the rest extra-virgin olive oil
+  bowl free at 16:07
+
+16:07  small bowl 1  → soup/heat_oil
+  Heat about 1¼ tbsp of the extra-virgin olive oil in the Dutch oven over medium-high.
+  - about 1¼ tbsp extra-virgin olive oil
+  bowl free at 16:09
+
+16:09  unknown bowl 1  → soup/sweat
+  Add about ⅝ yellow onion and about 2⅜ cloves garlic; cook, stirring, until softened.
+  - about ⅝ yellow onion
+  - about 2⅜ cloves garlic
+  bowl free at 16:12
+
+16:12  small bowl 1  → soup/bloom
+  Stir in about ⅓ tsp of the ground coriander and about ⅛ tsp red pepper flakes; cook until fragrant.
+  - about ⅓ tsp ground coriander
+  - about ⅛ tsp red pepper flakes
+  bowl free at 16:13
+
+16:13  unknown bowl 1  → soup/simmer
+  Add the roasted broccoli, buttermilk, and just enough stock to barely cover. Bring to a simmer, then take off the heat.
+  - about ⅞ cup buttermilk
+  - up to the rest chicken stock (as needed)
+  bowl free at 16:19
+
+16:19  small bowl 1  → soup/puree
+  In batches if needed, blend from the lowest speed up to the highest until smooth, drizzling in about 2⅜ tbsp of the extra-virgin olive oil with the motor running.
+  - about 2⅜ tbsp extra-virgin olive oil
+  bowl free at 16:24
+
+16:24  unknown bowl 1  → soup/thin
+  Pour into a clean pot, thin to a creamy consistency with as much of the remaining stock as needed, and season with kosher salt.
+  - up to the rest chicken stock (as needed)
+  - kosher salt
+  bowl free at 16:26
+
+16:27  large bowl 1  → biscuits/dry
+  Whisk 4 cups all-purpose flour, 2⅔ tbsp granulated sugar, 5⅓ tsp baking powder, ⅔ tsp baking soda, and 2 tsp table salt in the large bowl.
+  - 4 cups all-purpose flour
+  - 2⅔ tbsp granulated sugar
+  - 5⅓ tsp baking powder
+  - ⅔ tsp baking soda
+  - 2 tsp table salt
+  bowl free at 16:28
+
+16:32  medium bowl 1  → biscuits/mix
+  Fold in buttermilk with the spatula until just combined. The dough looks dry; don't add more buttermilk.
+  - 1⅔ cups buttermilk
+  bowl free at 16:33
+
+16:58  medium bowl 1  → batch:whipped-cream-electric-mixer/low
+  Beat 1⅞ cups heavy cream (with any sweetener and flavoring) on low until fine bubbles appear.
+  - 1⅞ cups heavy cream
+  bowl free at 16:59
+
+17:01  large bowl 1  → main/agitate
+  Combine 2¼ cups risotto rice, chicken stock, and 1½ cups dry white wine in a large bowl; agitate the rice with your fingers or a whisk to release its starch.
+  - 2¼ cups risotto rice
+  - 1½ qt chicken stock
+  - 1½ cups dry white wine
+  bowl free at 17:02
+
+17:05  small bowl 1  → main/heat_fat
+  Heat 3 tbsp unsalted butter and 3 tbsp extra-virgin olive oil in the skillet over medium-high until the foaming subsides.
+  - 3 tbsp unsalted butter
+  - 3 tbsp extra-virgin olive oil
+  bowl free at 17:07
+
+17:12  unknown bowl 1  → main/aromatics
+  Add 3 cloves garlic and 3 shallot and cook, stirring often, until aromatic.
+  - 3 cloves garlic
+  - 3 shallot
+  bowl free at 17:13
+
+17:53  unknown bowl 1  → main/fold
+  Off the heat, fold in whipped cream and 4½ oz Parmesan.
+  - 1⅛ cups whipped cream
+  - 4½ oz Parmesan
+  bowl free at 17:54
+
+17:54  unknown bowl 1  → main/season
+  Season with kosher salt and black pepper; stir in fresh herbs, and more butter, if you like.
+  - kosher salt
+  - black pepper
+  bowl free at 17:55
+
+17:56  medium bowl 1  → plate_dessert
+  Slice 6 servings of the apple pie and top each slice with a spoonful of whipped cream.
+  - 12 tbsp whipped cream
+  bowl free at 18:00
+
+issues:
+  ! batch:stock-chicken-brown-pressure-cooked/cooker: the kitchen has no pressure-cooker
+  ! dessert/dough/processor: the kitchen has no food-processor
+  ! dessert/weights: the kitchen has no pie-weights
+  ! soup/serve: ready 1 h 1 min before serving, but keeps 0 s
+  ! main/serve: ready 4 min before serving, but keeps 0 s"
+`;

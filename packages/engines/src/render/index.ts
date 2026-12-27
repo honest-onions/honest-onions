@@ -24,6 +24,7 @@ import {
   parseRate,
   pluralizeNamed,
 } from "@honestonions/recipe-schema";
+import { buildMise, type MisePlan, type MiseTimeline } from "./mise.ts";
 import {
   type Expansion,
   type Library,
@@ -347,6 +348,21 @@ function storageText(storage: readonly StorageEntry[] | undefined, conditions: r
       return `keeps ${s.max ? "≤ " + qtyText(s.max) : "(no limit given)"}${s.condition ? " " + s.condition : ""}${steps ? ` [${steps}]` : ""}`;
     })
     .join("; ");
+}
+
+export { renderMise, type BowlSize, type MiseBowl, type MiseInput, type MisePlan, type MiseTimeline } from "./mise.ts";
+
+/**
+ * Group scheduled inputs into reusable prep bowls and weighing sequences.
+ * @experimental
+ */
+export function miseEnPlace(exp: Expansion, timeline: MiseTimeline, lib: Library): MisePlan {
+  return buildMise(exp, timeline, lib, {
+    stepText,
+    sourceQuantity,
+    displayEdgeAmount,
+    isWholeDraw,
+  });
 }
 
 /**
