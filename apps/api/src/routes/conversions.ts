@@ -75,11 +75,7 @@ export const getConversion = createRoute({
   },
 });
 
-/**
- * Adds the two conversion routes and their operations. `model` is the `provider:model` id the process queues on;
- * without it every queue request is a conflict. The paths are registered rather than passed to `app.openapi`
- * because a problem response is a plain `Response`, which the typed handler there refuses.
- */
+/** Register conversion routes. Without a configured model, queue requests return a conflict. */
 export function registerConversions(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, model: string | undefined): void {
   app.openAPIRegistry.registerPath(createConversion);
   app.openAPIRegistry.registerPath(getConversion);

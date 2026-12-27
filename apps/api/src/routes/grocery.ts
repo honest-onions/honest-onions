@@ -217,10 +217,7 @@ async function amountsOf(
   };
 }
 
-/**
- * Adds the six grocery routes and their operations. The paths are registered rather than passed to
- * `app.openapi` because a problem response is a plain `Response`, which the typed handler there refuses.
- */
+/** Register the grocery routes. */
 export function registerGrocery(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): void {
   app.openAPIRegistry.registerPath(getGroceryList);
   app.openAPIRegistry.registerPath(addGroceryItem);

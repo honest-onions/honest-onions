@@ -71,11 +71,7 @@ export async function membershipOf(db: NodePgDatabase, userId: string) {
   return membership;
 }
 
-/**
- * Adds `GET /api/v1/household` and `POST /api/v1/household/invites` and their operations. The paths are
- * registered rather than passed to `app.openapi` because a problem response is a plain `Response`, which the
- * typed handler there refuses.
- */
+/** Register the household routes. */
 export function registerHousehold(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): void {
   app.openAPIRegistry.registerPath(getHousehold);
   app.openAPIRegistry.registerPath(createHouseholdInvite);

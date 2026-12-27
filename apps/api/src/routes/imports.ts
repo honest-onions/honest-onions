@@ -133,10 +133,7 @@ function pageUrlOf(body: unknown): string | undefined {
   return page ? url.href : undefined;
 }
 
-/**
- * Adds the two import routes and their operations. The paths are registered rather than passed to
- * `app.openapi` because a problem response is a plain `Response`, which the typed handler there refuses.
- */
+/** Register the imports routes. */
 export function registerImports(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): void {
   app.openAPIRegistry.registerPath(createImport);
   app.openAPIRegistry.registerPath(createUrlImport);

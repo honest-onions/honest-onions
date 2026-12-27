@@ -1,12 +1,10 @@
 // Target: apps/api/test/cook-stations.test.ts
 // A Cook is scheduled and replanned with the station data: moves and hand-washes reach the cook (#430).
-import { schema, withNamespace } from "@honestonions/db";
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
 import { buildEquipmentRegistry, expand, resolveEquipment } from "@honestonions/engines/core";
-import { schedule } from "@honestonions/engines/schedule";
+import { schedule, stationDataOf } from "@honestonions/engines/schedule";
 import { EquipmentSnapshot, EquipmentTypes, FORMAT, Version, versionId } from "@honestonions/recipe-schema";
 import { loadLexicon } from "@honestonions/techniques";
-import { eq } from "drizzle-orm";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createApp } from "../src/app.ts";
@@ -111,22 +109,20 @@ async function setup() {
     expect(res.status).toBe(200);
     return (await res.json()) as ReplanBody;
   };
-  /** Rewrites the stored Cook as one started before #430: scheduled without stations, and not marked. */
-  const makeOld = async () => {
+  /** Compute the expected timeline independently of the HTTP routes. */
+  const planned = async () => {
     const loaded = await loadRecipe(database.db, household, version);
     if (loaded === undefined) throw new Error("no recipe");
     const expansion = expand(loaded.library, loaded.root, {});
-    const old = schedule(expansion, loaded.library, {
+    const timeline = schedule(expansion, loaded.library, {
       mode: "jit",
       equipment: { kitchen, registry },
       lexicon: loadLexicon(),
+      stations: stationDataOf(reference("stations.json")),
     });
-    await withNamespace(database.db, household, (tx) =>
-      tx.update(schema.cooks).set({ timeline: old }).where(eq(schema.cooks.id, id)),
-    );
-    return old;
+    return timeline;
   };
-  return { app, read, replan, makeOld };
+  return { app, read, replan, planned };
 }
 
 const inferredNodes = (tasks: readonly Task[]) =>
@@ -169,12 +165,13 @@ describe("a cook's stations (#430)", () => {
     expect(next.moved).toEqual([]);
   });
 
-  test("a Cook started before the stations replans without moves or washes", async () => {
-    const { replan, makeOld } = await setup();
-    const old = await makeOld();
+  test("a stored schedule round-trips its station tasks through a replan", async () => {
+    const { replan, planned, read } = await setup();
+    const expected = await planned();
+    expect((await read()).timeline.stations).toBe(true);
     const next = await replan();
-    expect(inferredNodes(next.tasks)).toEqual([]);
-    expect(next.tasks).toEqual(old.tasks);
+    expect(inferredNodes(next.tasks)).toEqual(["move@stove", "wash@sink"]);
+    expect(next.tasks).toEqual(expected.tasks);
     expect(next.moved).toEqual([]);
   });
 

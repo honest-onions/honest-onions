@@ -276,7 +276,7 @@ export function queueConversion(
   });
 }
 
-/** The "convert.l2" task, and only it. `complete` gives the model that the row names, for that household. */
+/** All background tasks, including "convert.l2". `complete` gives the model that the row names, for that household. */
 export function conversionTasks(
   db: NodePgDatabase,
   options: { complete: (namespaceId: string, model: string) => Complete },

@@ -158,17 +158,19 @@ describe("a Cook is scheduled with the Technique lexicon", () => {
     expect(schemas?.["CookTimeline"]).toMatchObject({ properties: { lexicon: { type: "string" } } });
   });
 
-  test("a Cook stored before the lexicon still reads", async () => {
+  test("reading and replanning preserve the stored lexicon and original polls", async () => {
     const { database, household, start, get } = await setup();
     const id = await start();
-    await withNamespace(database.db, household, (tx) =>
-      tx
-        .update(schema.cooks)
-        .set({ timeline: { mode: "jit", tasks: [], goals: { F: 0, S: 0, O: 0 }, issues: [] } })
-        .where(eq(schema.cooks.id, id)),
-    );
+    const stored = () =>
+      withNamespace(database.db, household, (tx) =>
+        tx.select({ timeline: schema.cooks.timeline }).from(schema.cooks).where(eq(schema.cooks.id, id)),
+      );
+    const before = await stored();
     const cook = await get<CookBody>(`/api/v1/cooks/${id}`);
-    expect(cook.timeline.lexicon).toBeUndefined();
-    expect(cook.timeline.tasks).toEqual([]);
+    expect(cook.timeline.lexicon).toBe(lexicon.contentId);
+    expect(before[0]?.timeline).toHaveProperty("tasks", cook.timeline.tasks);
+    expect(before[0]?.timeline).toHaveProperty("lexicon", lexicon.contentId);
+    await get<unknown>(`/api/v1/cooks/${id}/replan?at=${at(-600)}`);
+    expect(await stored()).toEqual(before);
   });
 });

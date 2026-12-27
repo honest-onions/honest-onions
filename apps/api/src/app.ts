@@ -74,6 +74,8 @@ export function createApp(deps: AppDeps): OpenAPIHono<AppEnv> {
       return next();
     };
     app.use("/api/v1/*", requireSession);
+    // Routes register their OpenAPI paths separately. A problem is a plain Response,
+    // which the typed app.openapi handler does not accept.
     registerMe(app);
     if (deps.db !== undefined) {
       registerHousehold(app, deps.db);

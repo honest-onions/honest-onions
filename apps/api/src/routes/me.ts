@@ -19,10 +19,7 @@ export const getMe = createRoute({
   },
 });
 
-/**
- * Adds `GET /api/v1/me` and its operation. The path is registered rather than passed to `app.openapi`
- * because a problem response is a plain `Response`, which the typed handler there refuses.
- */
+/** Register the current user endpoint. */
 export function registerMe(app: OpenAPIHono<AppEnv>): void {
   app.openAPIRegistry.registerPath(getMe);
   app.get("/api/v1/me", (c) => {

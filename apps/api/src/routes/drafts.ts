@@ -108,10 +108,7 @@ async function reviewSourceOf(
   };
 }
 
-/**
- * Adds the two draft routes and their operations. The paths are registered rather than passed to `app.openapi`
- * because a problem response is a plain `Response`, which the typed handler there refuses.
- */
+/** Register the drafts routes. */
 export function registerDrafts(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): void {
   app.openAPIRegistry.registerPath(getRecipeDraft);
   app.openAPIRegistry.registerPath(rejectRecipeDraft);

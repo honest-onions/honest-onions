@@ -541,10 +541,7 @@ function graphOf(
   return { nodes, edges };
 }
 
-/**
- * Adds the ten library routes and their operations. The paths are registered rather than passed to
- * `app.openapi` because a problem response is a plain `Response`, which the typed handler there refuses.
- */
+/** Register the library routes. */
 export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): void {
   app.openAPIRegistry.registerPath(listLibrary);
   app.openAPIRegistry.registerPath(getRecipe);
