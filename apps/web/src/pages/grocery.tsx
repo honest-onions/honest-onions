@@ -60,8 +60,8 @@ function Items({ items, refresh }: { items: readonly Item[]; refresh: () => Prom
   const add = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     const text = typed.trim();
-    // A blank box has nothing to buy, so nothing is sent.
-    if (text === "") return;
+    // A direct form submission can bypass the disabled Add button.
+    if (saving || text === "") return;
     const submittedEdit = edits.current;
     await save(
       async () => (await api.POST("/api/v1/grocery", { body: { text } })).response,
@@ -86,6 +86,7 @@ function Items({ items, refresh }: { items: readonly Item[]; refresh: () => Prom
                   <input
                     type="checkbox"
                     checked={item.checked}
+                    disabled={saving}
                     onChange={(event) => {
                       void tick(item, event.target.checked);
                     }}
