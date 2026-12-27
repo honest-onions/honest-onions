@@ -36,7 +36,7 @@ test("an invalid amount blocks extracting and inlining until the original amount
       json({ ref: "toast", target, seq: 1, updatedAt: "2026-12-20T00:00:00.000Z", version }),
     "POST /api/v1/recipes/toast/check": () => json({ issues: [], findings: [] }),
   });
-  await user.click(await screen.findByRole("checkbox", { name: "Select spread" }));
+  await user.click(await screen.findByRole("checkbox", { name: "Select Step 1 (spread)" }));
   await user.type(screen.getByRole("textbox", { name: "Name of the new recipe" }), "Buttered toast");
   const extract = screen.getByRole<HTMLButtonElement>("button", { name: "Extract" });
   const inline = screen.getByRole<HTMLButtonElement>("button", { name: "Inline butter" });

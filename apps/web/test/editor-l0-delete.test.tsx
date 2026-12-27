@@ -65,9 +65,9 @@ test.each(cases.flatMap((item) => [false, true].map((reactStrictMode) => ({ ...i
       },
     });
 
-    await user.click(await screen.findByRole("button", { name: "Delete slice" }));
+    await user.click(await screen.findByRole("button", { name: "Delete Step 2 (Slice it.)" }));
     await user.click(screen.getByRole("button", { name: "Undo" }));
-    await user.click(screen.getByRole("button", { name: "Delete slice" }));
+    await user.click(screen.getByRole("button", { name: "Delete Step 2 (Slice it.)" }));
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => {
       expect(saved).toHaveLength(1);

@@ -46,7 +46,7 @@ async function open() {
       json({ ref: "toast", target, seq: 1, updatedAt: "2026-12-20T00:00:00.000Z", version }),
     "POST /api/v1/recipes/toast/check": async (request) => check(await request.json()),
   });
-  const step = within(await screen.findByRole("region", { name: "brown" }));
+  const step = within(await screen.findByRole("region", { name: "Step 1 (toast)" }));
   expect(await step.findByText("Initial step finding")).toBeDefined();
   expect(within(screen.getByRole("region", { name: "Problems" })).getByText("Initial recipe issue")).toBeDefined();
   expect(check).toHaveBeenLastCalledWith(initial);
@@ -106,7 +106,7 @@ test("a pending check leaves live recipe graph problems visible and cannot repla
     return pending.promise.then(diagnostics);
   });
 
-  await user.selectOptions(screen.getByRole("combobox", { name: "Add an input to brown" }), "serve");
+  await user.selectOptions(screen.getByRole("combobox", { name: "Add an input to Step 1 (toast)" }), "serve");
   await waitFor(() => {
     expect(check).toHaveBeenLastCalledWith(withEdge(initial, "serve", "brown"));
   });

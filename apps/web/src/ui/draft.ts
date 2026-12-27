@@ -54,7 +54,7 @@ export function withProduct(version: Version, id: string, product: string): Vers
 
 /** The words a node is drawn and listed under: a step's text (its id when empty), an ingredient's Product, else the id. */
 export function labelOf(node: Node): string {
-  if (node.kind === "op") return node.text === "" ? node.id : node.text;
+  if (node.kind === "op") return node.text.trim() || node.technique.replace(/[-_]+/gu, " ");
   if (node.kind === "input" || node.kind === "use") return node.product;
   return node.id;
 }

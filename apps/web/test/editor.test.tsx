@@ -68,7 +68,7 @@ const nodeOf = (draft: Sent | undefined, id: string) => draft?.implementation.no
 async function open(options: Parameters<typeof fake>[0] = {}) {
   const api = fake(options);
   const view = renderAt("/recipes/toast/edit", api.routes);
-  await box("Step brown");
+  await box("Step 1 (toast)");
   /** Replaces a box's text and leaves it, which commits the edit. */
   const edit = async (name: string, text: string) => {
     const field = await box(name);
@@ -103,8 +103,8 @@ describe("the editor", () => {
 
   test("shows each step's words and each ingredient's amount in boxes", async () => {
     await open();
-    expect((await box("Step brown")).value).toBe("Toast the bread.");
-    expect((await box("Step spread")).value).toBe("Butter it.");
+    expect((await box("Step 1 (toast)")).value).toBe("Toast the bread.");
+    expect((await box("Step 2 (spread)")).value).toBe("Butter it.");
     expect((await box("Amount of bread")).value).toBe("2 {slice}");
     expect((await box("Amount of butter")).value).toBe("10 g");
     expect((await button("Save")).disabled).toBe(true);
@@ -131,19 +131,19 @@ describe("the editor", () => {
           : CLEAN;
       },
     });
-    await edit("Step brown", "Char it.");
+    await edit("Step 1 (toast)", "Char it.");
     await waitFor(async () => {
-      expect((await part("brown")).textContent).toContain("brown is vague");
+      expect((await part("Step 1 (toast)")).textContent).toContain("brown is vague");
     });
-    expect((await part("spread")).textContent).toContain("spread has no time");
-    expect((await part("brown")).textContent).not.toContain("spread has no time");
+    expect((await part("Step 2 (spread)")).textContent).toContain("spread has no time");
+    expect((await part("Step 1 (toast)")).textContent).not.toContain("spread has no time");
     expect((await part("Problems")).textContent).toContain("something about the whole recipe");
     expect(nodeOf(checked.at(-1), "brown")).toMatchObject({ text: "Char it." });
     expect(checked.at(-1)?.parents).toEqual([HEAD]);
 
-    await edit("Step brown", "Toast it.");
+    await edit("Step 1 (toast)", "Toast it.");
     await waitFor(async () => {
-      expect((await part("brown")).textContent).not.toContain("brown is vague");
+      expect((await part("Step 1 (toast)")).textContent).not.toContain("brown is vague");
     });
     expect(screen.queryByText("something about the whole recipe")).toBeNull();
   });
@@ -169,7 +169,7 @@ describe("the editor", () => {
   test("stays unable to save while one amount is wrong, even after another edit", async () => {
     const { edit } = await open();
     await edit("Amount of bread", "lots");
-    await edit("Step brown", "Char it.");
+    await edit("Step 1 (toast)", "Char it.");
     expect((await button("Save")).disabled).toBe(true);
     await edit("Amount of bread", "4 {slice}");
     expect((await button("Save")).disabled).toBe(false);
@@ -193,20 +193,20 @@ describe("the editor", () => {
 
   test("undoes one change at a time", async () => {
     const { edit, user } = await open();
-    await edit("Step brown", "Char it.");
+    await edit("Step 1 (toast)", "Char it.");
     await edit("Amount of bread", "4 {slice}");
     await user.click(await button("Undo"));
     expect((await box("Amount of bread")).value).toBe("2 {slice}");
-    expect((await box("Step brown")).value).toBe("Char it.");
+    expect((await box("Step 1 (toast)")).value).toBe("Char it.");
     await user.click(await button("Undo"));
-    expect((await box("Step brown")).value).toBe("Toast the bread.");
+    expect((await box("Step 1 (toast)")).value).toBe("Toast the bread.");
     expect((await button("Undo")).disabled).toBe(true);
     expect((await button("Save")).disabled).toBe(true);
   });
 
   test("saves a new Version on top of the head, then shows the recipe", async () => {
     const { edit, user, saved, router } = await open();
-    await edit("Step brown", "Char it.");
+    await edit("Step 1 (toast)", "Char it.");
     await user.click(await button("Save"));
     await waitFor(() => {
       expect(router.state.location.pathname).toBe("/recipes/toast");
@@ -224,10 +224,10 @@ describe("the editor", () => {
     [500, "Couldn't save. Try again."],
   ])("keeps the edits when saving answers %i", async (saveStatus, message) => {
     const { edit, user, router } = await open({ saveStatus });
-    await edit("Step brown", "Char it.");
+    await edit("Step 1 (toast)", "Char it.");
     await user.click(await button("Save"));
     expect((await screen.findByRole("alert")).textContent).toBe(message);
     expect(router.state.location.pathname).toBe("/recipes/toast/edit");
-    expect((await box("Step brown")).value).toBe("Char it.");
+    expect((await box("Step 1 (toast)")).value).toBe("Char it.");
   });
 });

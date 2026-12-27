@@ -65,7 +65,7 @@ const inputsOf = (nodes: Nodes | undefined, id: string) => {
 async function open(version: Draft = versionOf()) {
   const api = fake(version);
   const view = renderAt("/recipes/toast/edit", api.routes);
-  await part("spread");
+  await part("Step 2 (spread)");
   /** Saves the draft and returns what was sent. */
   const save = async () => {
     await view.user.click(await button("Save"));
@@ -94,8 +94,8 @@ describe("editing the recipe graph", () => {
     const { user, save } = await open();
     await user.click(await button("Add a step"));
     await user.click(await button("Add a step"));
-    expect(await part("step")).toBeDefined();
-    expect(await part("step-2")).toBeDefined();
+    expect(await part("Step 3 (combine)")).toBeDefined();
+    expect(await part("Step 4 (combine)")).toBeDefined();
     const sent = await save();
     expect(nodeOf(sent, "step")).toEqual({ id: "step", kind: "op", technique: "combine", text: "New step" });
     expect(nodeOf(sent, "step-2")).toMatchObject({ kind: "op" });
@@ -128,7 +128,10 @@ describe("editing the recipe graph", () => {
   test("connects from a step's own list of inputs", async () => {
     const { user, save } = await open();
     await user.click(await button("Add a step"));
-    await user.selectOptions(await screen.findByRole("combobox", { name: "Add an input to step" }), "butter");
+    await user.selectOptions(
+      await screen.findByRole("combobox", { name: "Add an input to Step 3 (combine)" }),
+      "butter",
+    );
     const sent = await save();
     expect(inputsOf(sent?.implementation.nodes, "step")).toEqual(["butter"]);
     expect(sent?.implementation.outputs).toEqual({ out: { from: "spread" } });
@@ -145,7 +148,7 @@ describe("editing the recipe graph", () => {
 
   test("removes an edge", async () => {
     const { user, save } = await open();
-    await user.click(await button("Remove butter from spread"));
+    await user.click(await button("Remove butter from Step 2 (spread)"));
     expect(await edges()).toEqual(["bread > brown", "brown > spread"]);
     expect(inputsOf((await save())?.implementation.nodes, "spread")).toEqual(["brown"]);
   });
@@ -196,7 +199,7 @@ describe("editing the recipe graph", () => {
       { butter: CHILD },
     );
     const { user, save } = await open(version);
-    await user.click(await button("Delete brown"));
+    await user.click(await button("Delete Step 1 (toast)"));
     const sent = await save();
     expect(nodeOf(sent, "spread")).toEqual({
       id: "spread",
@@ -211,7 +214,7 @@ describe("editing the recipe graph", () => {
 
   test("deleting the last step hands its result to the step before it", async () => {
     const { user, save } = await open();
-    await user.click(await button("Delete spread"));
+    await user.click(await button("Delete Step 2 (spread)"));
     expect((await save())?.implementation.outputs).toEqual({ out: { from: "brown" } });
   });
 

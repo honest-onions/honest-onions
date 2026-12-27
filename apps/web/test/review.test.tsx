@@ -111,7 +111,7 @@ const nodeOf = (draft: Sent | undefined, id: string) => draft?.implementation.no
 async function open(options: Parameters<typeof fake>[0] = {}) {
   const api = fake(options);
   const view = renderAt("/recipes/toast/review", api.routes);
-  await box("Step brown");
+  await box("Step 2 (toast)");
   const edit = async (name: string, text: string) => {
     const field = await box(name);
     await view.user.clear(field);
@@ -128,13 +128,13 @@ describe("the review screen", () => {
     expect(lines("Source ingredients").map((li) => li.textContent)).toEqual(pending.source.ingredients);
     expect(lines("Source directions").map((li) => li.textContent)).toEqual(pending.source.directions);
     expect(screen.getByRole("link", { name: "Original page" }).getAttribute("href")).toBe(pending.source.url);
-    expect((await box("Step spread")).value).toBe("Butter it.");
+    expect((await box("Step 3 (spread)")).value).toBe("Butter it.");
     expect(marked()).toEqual([]);
   });
 
   test("selecting a node highlights the source lines it cites", async () => {
     const { user } = await open();
-    const spread = await button("Show source for spread");
+    const spread = await button("Show source for Step 3 (spread)");
     await user.click(spread);
     expect(spread.getAttribute("aria-pressed")).toBe("true");
     expect(marked()).toEqual(["a knob of butter", "Spread it."]);
@@ -145,8 +145,8 @@ describe("the review screen", () => {
 
   test("marks what the conversion added that the source does not say", async () => {
     await open();
-    expect((await part("warm")).textContent).toContain("Added by the conversion");
-    expect((await part("brown")).textContent).not.toContain("Added by the conversion");
+    expect((await part("Step 1 (preheat)")).textContent).toContain("Added by the conversion");
+    expect((await part("Step 2 (toast)")).textContent).not.toContain("Added by the conversion");
   });
 
   test("highlights the edges where the same food is carried on or shared", async () => {
@@ -167,7 +167,7 @@ describe("the review screen", () => {
       check: { issues: [], findings: [{ rule: "time", severity: "warning", at: "toast/brown", message }] },
     });
     await waitFor(async () => {
-      expect((await part("brown")).textContent).toContain(message);
+      expect((await part("Step 2 (toast)")).textContent).toContain(message);
     });
   });
 
@@ -193,7 +193,7 @@ describe("the review screen", () => {
 
   test("accept saves the reviewer's edits", async () => {
     const { user, saved, edit, checked } = await open();
-    await edit("Step brown", "Toast it well.");
+    await edit("Step 2 (toast)", "Toast it well.");
     await edit("Amount of butter", "20 g");
     await user.click(await button("Accept"));
     await waitFor(() => {

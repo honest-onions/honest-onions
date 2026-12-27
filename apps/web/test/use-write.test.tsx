@@ -127,7 +127,7 @@ test("the editor offers no save while a sub-recipe is being inlined", async () =
     "POST /api/v1/recipes/toast/inline": () => inlined.promise,
   });
   await view.user.click(await screen.findByRole("button", { name: "Inline butter" }));
-  await view.user.type(screen.getByRole("textbox", { name: "Step spread" }), " Well.");
+  await view.user.type(screen.getByRole("textbox", { name: "Step 1 (spread)" }), " Well.");
   await view.user.tab();
   const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save" });
   expect(save.disabled).toBe(true);
