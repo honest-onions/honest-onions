@@ -15,7 +15,7 @@ import {
   productName,
   resolveEquipment,
 } from "@honestonions/engines/core";
-import { displayDraw, endpointWarnings, fillText, stepText } from "@honestonions/engines/render";
+import { displayEdgeAmount, endpointWarnings, fillText, stepText } from "@honestonions/engines/render";
 import { type Progress, type Timeline, replan, schedule, setting, stationDataOf } from "@honestonions/engines/schedule";
 import { EquipmentSnapshot, EquipmentTypes, type Implementation, Ref } from "@honestonions/recipe-schema";
 import { loadLexicon } from "@honestonions/techniques";
@@ -338,15 +338,9 @@ function stepIngredients(n: XNode, exp: Expansion, lib: Library): z.infer<typeof
     if (src === undefined || !isFetched(src)) continue;
     const product = src.product ?? (src.node.kind === "input" ? src.node.product : undefined);
     if (product === undefined) continue;
-    out.push({ name: productName(lib, product), amount: edgeAmount(lib, edge, src) });
+    out.push({ name: productName(lib, product), amount: displayEdgeAmount(lib, edge, src) });
   }
   return out;
-}
-
-/** Show the edge's own amount, falling back to the source amount when it draws from the whole input. */
-function edgeAmount(lib: Library, edge: XNode["inputs"][number], src: XNode | undefined): string | null {
-  const qty = edge.qty ?? src?.qty;
-  return qty === undefined ? null : displayDraw(lib, src, qty, edge.asNeeded);
 }
 
 /** What is added to a step while it runs: one entry per source its interjecting edges draw from, in their order. */
@@ -364,7 +358,7 @@ function stepAdditions(n: XNode, exp: Expansion, lib: Library): z.infer<typeof C
     return {
       from,
       name: fillText(`{${id}}`, impl, lib, {}, undefined, optionOf, () => src?.product),
-      amount: edge === undefined || more.length > 0 ? null : edgeAmount(lib, edge, src),
+      amount: edge === undefined || more.length > 0 ? null : displayEdgeAmount(lib, edge, src),
     };
   });
 }
@@ -379,7 +373,7 @@ function warningsOf(node: XNode["node"]): { warnings?: string[] } {
  * What the cook reads for each timeline task, and an L0 recipe's ops in the order written when it has none.
  * The stored timeline is not recomputed; the words come from expanding the stored Version as it was stored.
  */
-function cookSteps(
+export function cookSteps(
   loaded: LoadedRecipe | undefined,
   timeline: z.infer<typeof CookTimelineSchema>,
   params: Record<string, string>,

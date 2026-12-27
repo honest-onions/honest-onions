@@ -105,6 +105,8 @@ export interface XNode {
   /** On a split batch's continuing step: the lower state the food has already reached. */
   reached?: Readonly<Record<string, string>>;
   qty?: Quantity;
+  /** The source's second measure at this recipe's scale, independent of purchase rounding. */
+  equivalent?: Quantity;
   /** The exact scaled amount, where `qty` was rounded to a whole count (the Product's `round_to`). */
   exact?: Quantity;
   option?: string;
@@ -748,22 +750,19 @@ export function expand(lib: Library, rootId: string, opts: ExpandOptions = {}): 
       switch (node.kind) {
         case "input": {
           if (omitted(f, node, path)) continue;
-          if (node.open) {
-            const b = f.bindings[node.id];
-            if (!b) {
-              dropped.push({ path, impl: impl.id, node, reason: "unbound-open-input" });
-              continue;
-            }
-            const xn: XNode = { ...base, product: b.product ?? node.product };
-            if (b.from) {
-              xn.boundFrom = b.from;
-              xn.inputs = [{ from: b.from, ...(b.qty ? { qty: b.qty } : {}) }];
-            } else if (b.qty && b.qty !== "remainder") use(xn, b.qty);
-            nodes.push(xn);
+          const binding = node.open ? f.bindings[node.id] : undefined;
+          if (node.open && !binding) {
+            dropped.push({ path, impl: impl.id, node, reason: "unbound-open-input" });
             continue;
           }
-          const xn: XNode = { ...base, product: node.product };
-          if (node.qty) use(xn, qty(node.qty, f, node.scaling));
+          const xn: XNode = { ...base, product: binding?.product ?? node.product };
+          if (node.equivalent) xn.equivalent = qty(node.equivalent.qty, f, node.scaling);
+          if (binding?.from) {
+            xn.boundFrom = binding.from;
+            xn.inputs = [{ from: binding.from, ...(binding.qty ? { qty: binding.qty } : {}) }];
+          } else if (binding) {
+            if (binding.qty && binding.qty !== "remainder") use(xn, binding.qty);
+          } else if (node.qty) use(xn, qty(node.qty, f, node.scaling));
           nodes.push(xn);
           continue;
         }

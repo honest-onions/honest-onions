@@ -57,6 +57,20 @@ const amountText = (lib: Library, product: string, q: string | undefined) =>
     ? qtyText(q)
     : displayAmount(lib, product, parseQuantity(q));
 
+/** Keep the equivalent after the ingredient name, so named units still match the noun. */
+interface IngredientAmount {
+  readonly amount: string;
+  readonly suffix: string;
+}
+
+function ingredientAmount(primary: string, equivalent: Quantity | undefined, node: Node): IngredientAmount {
+  if (!equivalent) return { amount: primary, suffix: "" };
+  const measured = node.kind === "input" && node.equivalent?.measured;
+  const basis = measured ? ` ${measured} prep` : "";
+  const other = displayQuantity(equivalent);
+  return primary ? { amount: primary, suffix: ` (${other}${basis})` } : { amount: other, suffix: basis };
+}
+
 /** Whether two words name one noun, in either number: "egg", "eggs". */
 const sameNoun = (a: string, b: string): boolean => a === b || pluralizeNamed(a) === b || a === pluralizeNamed(b);
 
@@ -100,7 +114,7 @@ export function fillText(
   impl: Implementation,
   lib: Library,
   state: Readonly<Record<string, string>> = {},
-  amountOf: (id: string) => string | undefined = () => undefined,
+  amountOf: (id: string) => string | IngredientAmount | undefined = () => undefined,
   optionOf: (id: string) => string | undefined = () => undefined,
   boundProductOf?: (id: string) => string | undefined,
 ): string {
@@ -109,8 +123,9 @@ export function fillText(
     if (state[id] !== undefined) return state[id];
     const n = byId.get(id);
     if (!n) return whole;
-    const amount = amountOf(id);
-    const named = (name: string) => (amount ? amountWithName(amount, name) : name);
+    const shown = amountOf(id);
+    const { amount, suffix } = typeof shown === "object" ? shown : { amount: shown, suffix: "" };
+    const named = (name: string) => (amount ? amountWithName(amount, name) + suffix : name);
     if (n.kind === "input" || n.kind === "use") {
       const bound = n.kind === "input" && n.open ? boundProductOf?.(id) : undefined;
       return named(productName(lib, bound ?? n.product));
@@ -253,11 +268,11 @@ export function renderImplementation(
     for (const n of impl.nodes) {
       const opt = n.optional ? " (optional)" : "";
       if (n.kind === "input") {
-        L.push(
-          n.open
-            ? `     - (open) ${productName(lib, n.product)}${opt}`
-            : `     - ${amountText(lib, n.product, n.qty)} ${productName(lib, n.product)}${n.utility ? " (utility)" : ""}${opt}`,
-        );
+        const primary = n.open ? "(open)" : amountText(lib, n.product, n.qty);
+        const { amount, suffix } = ingredientAmount(primary, n.equivalent && parseQuantity(n.equivalent.qty), n);
+        const name = productName(lib, n.product);
+        const label = n.equivalent ? amountWithName(amount, name) : `${amount} ${name}`;
+        L.push(`     - ${label}${suffix}${!n.open && n.utility ? " (utility)" : ""}${opt}`);
       } else if (n.kind === "use") {
         const st = n.state ? ` [${Object.values(n.state).join(", ")}]` : "";
         L.push(
@@ -390,6 +405,18 @@ export function renderExpansion(exp: Expansion, lib: Library): string {
       L.push(`  ${p.port}: ${productName(lib, p.product)} ← ${exp.outputs[p.port] ?? from}${rest ? ` (${left})` : ""}`);
     }
   }
+  // L1 ingredients can have measures before the author links them to any step.
+  const linked = new Set(
+    exp.nodes.flatMap((n) =>
+      n.node.kind === "op" || n.node.kind === "discard" ? n.inputs.map((e) => nodeOfRef(e.from)) : [],
+    ),
+  );
+  const unlinked = exp.nodes.flatMap((n) => {
+    if (!n.equivalent || !n.product || linked.has(n.path)) return [];
+    const shown = sourceAmount(lib, n);
+    return shown ? [`  - ${amountWithName(shown.amount, productName(lib, n.product))}${shown.suffix}`] : [];
+  });
+  if (unlinked.length) L.push("", "source equivalents:", ...unlinked);
   L.push("", "steps:");
   let i = 0;
   for (const n of exp.nodes) {
@@ -423,6 +450,8 @@ function countDifference(exact: Quantity, used: Quantity): string {
   return `${displayQuantity({ terms: [amount] })} ${more ? "more" : "less"}`;
 }
 
+const drawLimit = (amount: string, asNeeded?: boolean) => (asNeeded ? `up to ${amount}` : amount);
+
 /**
  * How much a step takes from its source Product, with as-needed amounts shown as limits.
  * @experimental
@@ -435,7 +464,28 @@ export function displayDraw(
 ): string {
   const product = src?.product ?? (src?.node.kind === "input" ? src.node.product : undefined);
   const amount = qty === "remainder" ? "the rest" : displayAmount(lib, product, qty);
-  return asNeeded ? `up to ${amount}` : amount;
+  return drawLimit(amount, asNeeded);
+}
+
+/** The whole input's measures, never the amount of an explicit partial draw. */
+function sourceAmount(lib: Library, src: XNode, asNeeded?: boolean): IngredientAmount | undefined {
+  if (!src.qty && !src.equivalent) return undefined;
+  // A parent-fed open input carries the parent's scaled measure on its binding edge.
+  const bound = src.boundFrom ? src.inputs[0]?.qty : undefined;
+  const qty = src.qty ?? (bound === "remainder" ? undefined : bound);
+  const primary = qty ? displayDraw(lib, src, qty) : "";
+  const { amount, suffix } = ingredientAmount(primary, src.equivalent, src.node);
+  return { amount: drawLimit(amount, asNeeded), suffix };
+}
+
+/**
+ * The amount a cook fetches for one draw, including the source's equivalent for whole inputs.
+ * @experimental
+ */
+export function displayEdgeAmount(lib: Library, edge: XEdge, src: XNode | undefined): string | null {
+  if (edge.qty) return displayDraw(lib, src, edge.qty, edge.asNeeded);
+  const shown = src && sourceAmount(lib, src, edge.asNeeded);
+  return shown ? shown.amount + shown.suffix : null;
 }
 
 /** A purchase supplies its full amount only as the limit for an as-needed draw without a quantity. */
@@ -458,7 +508,7 @@ export function stepText(n: XNode, exp: Expansion, lib: Library): string {
     const source = e?.qty ? nodeOfRef(e.from) : path;
     const src = exp.nodes.find((x) => x.path === source);
     if (e?.qty) return `${displayDraw(lib, src, e.qty, e.asNeeded)} of the`;
-    return src?.qty && showSourceAmount(src, e) ? displayDraw(lib, src, src.qty, e?.asNeeded) : undefined;
+    return src && showSourceAmount(src, e) ? sourceAmount(lib, src, e?.asNeeded) : undefined;
   };
   const optionOf = (id: string) => exp.decisions.find((d) => d.path === prefix + id)?.option;
   const boundProductOf = (id: string) => exp.nodes.find((x) => x.path === prefix + id)?.product;
@@ -477,8 +527,10 @@ function splitShare(n: XNode, exp: Expansion): string | undefined {
 function edgeText(e: XEdge, exp: Expansion, lib: Library): string {
   const src = exp.nodes.find((n) => n.path === e.from || e.from.startsWith(n.path + "."));
   let label = e.from;
-  if (src?.qty && (showSourceAmount(src, e) || src.batch))
-    label = amountWithPath(displayDraw(lib, src, src.qty, e.qty === undefined && e.asNeeded), e.from);
+  if (src && (showSourceAmount(src, e) || src.batch)) {
+    const shown = sourceAmount(lib, src, e.qty === undefined && e.asNeeded);
+    if (shown) label = amountWithPath(shown.amount, e.from) + shown.suffix;
+  }
   if (e.qty) label += ` (${displayDraw(lib, src, e.qty)}${e.asNeeded ? ", as needed" : ""})`;
   return label;
 }

@@ -1,0 +1,141 @@
+import { Bundle, FORMAT, parseQuantity } from "@honestonions/recipe-schema";
+import { expect, it } from "vitest";
+import { buildLibrary, expand } from "../src/core/index.ts";
+import { displayEdgeAmount, renderExpansion, renderImplementation, renderShopping } from "../src/render/index.ts";
+import { shoppingList } from "../src/scale/index.ts";
+
+const lib = buildLibrary([
+  Bundle.parse({
+    format: FORMAT,
+    products: ["lemon", "salt", "oil", "vinegar", "dressing"].map((id) => ({ id, name: id })),
+    implementations: [
+      {
+        id: "mix-dressing",
+        produces: [{ port: "out", product: "dressing" }],
+        params: { yield: { kind: "scale", default: "100 g" } },
+        nodes: [
+          {
+            id: "lemon",
+            kind: "input",
+            product: "lemon",
+            qty: "~1 {lemon}",
+            measured: "before",
+            equivalent: { qty: "2 [tsp_us]", measured: "after" },
+          },
+          {
+            id: "salt",
+            kind: "input",
+            product: "salt",
+            qty: "3 g",
+            scaling: "fixed",
+            equivalent: { qty: "~1/2 [tsp_us]" },
+          },
+          { id: "oil", kind: "input", product: "oil", open: true, equivalent: { qty: "2 [tbs_us]" } },
+          { id: "acid", kind: "input", product: "vinegar", open: true, equivalent: { qty: "1 [tbs_us]" } },
+          { id: "zest", kind: "op", technique: "zest", text: "Zest {lemon}.", in: ["lemon"] },
+          {
+            id: "mix",
+            kind: "op",
+            technique: "mix",
+            text: "Mix in {salt}, {oil} and {acid}.",
+            in: ["zest", "salt", "oil", "acid"],
+          },
+        ],
+        outputs: { out: { from: "mix" } },
+      },
+      {
+        id: "large-batch",
+        produces: [{ port: "out", product: "dressing" }],
+        params: { batches: { kind: "scale", default: "1 {batch}" } },
+        nodes: [
+          { id: "vinegar", kind: "input", product: "vinegar", qty: "40 g" },
+          {
+            id: "batch",
+            kind: "use",
+            product: "dressing",
+            qty: "200 g",
+            measured: "after",
+            select: { implementation: "mix-dressing" },
+            bind: { oil: { product: "oil", qty: "60 g" }, acid: { from: "vinegar", qty: "30 g" } },
+          },
+        ],
+        outputs: { out: { from: "batch" } },
+      },
+    ],
+  }),
+]);
+
+it("shows the authored equivalents on the card and scales only the linear amounts in the expansion", () => {
+  expect(lib.issues).toEqual([]);
+  const impl = lib.implementations.get("mix-dressing")!;
+  const exp = expand(lib, impl.id, { params: { yield: "200 g" } });
+  expect(exp.issues).toEqual([]);
+  expect(exp.nodes.find((n) => n.path === "lemon")).toMatchObject({
+    qty: parseQuantity("~2 {lemon}"),
+    equivalent: parseQuantity("4 [tsp_us]"),
+  });
+  const text = renderExpansion(exp, lib);
+  expect(text).toContain("Zest about 2 lemons (4 tsp after prep).");
+  expect(text).toContain("← about 2 lemon (4 tsp after prep)");
+  expect(text).toContain("3 g salt (about ½ tsp)");
+  const card = renderImplementation(impl, lib);
+  expect(card).toContain("about 1 lemon (2 tsp after prep)");
+  expect(card).toContain("(open) oil (2 tbsp)");
+  expect(renderExpansion(expand(lib, impl.id), lib)).toContain("Zest about 1 lemon (2 tsp after prep).");
+  const list = shoppingList(exp, lib);
+  expect(list.lines).toMatchObject([
+    { product: "lemon", totals: ["2 lemons"], parts: [{ qty: "about 2 lemons" }] },
+    { product: "salt", totals: ["3 g"] },
+  ]);
+  expect(renderShopping(list, lib)).not.toContain("tsp");
+});
+
+it("scales a bound open input's equivalent in the child while taking its primary amount from the parent", () => {
+  const exp = expand(lib, "large-batch", { params: { batches: "2 {batch}" } });
+  expect(exp.issues).toEqual([]);
+  const oil = exp.nodes.find((n) => n.path === "batch/oil");
+  expect(oil).toMatchObject({
+    qty: parseQuantity("120 g"),
+    equivalent: parseQuantity("8 [tbs_us]"),
+  });
+  expect(renderExpansion(exp, lib)).toContain("120 g oil (8 tbsp)");
+  expect(displayEdgeAmount(lib, { from: "batch/oil", asNeeded: true }, oil)).toBe("up to 120 g (8 tbsp)");
+  expect(shoppingList(exp, lib).lines.find((line) => line.product === "oil")?.totals).toEqual(["120 g"]);
+});
+
+it("pairs the parent's measured draw with the open input's equivalent and shops only for the parent", () => {
+  const exp = expand(lib, "large-batch", { params: { batches: "2 {batch}" } });
+  expect(exp.issues).toEqual([]);
+  expect(renderExpansion(exp, lib)).toContain("60 g vinegar (4 tbsp)");
+  expect(shoppingList(exp, lib).lines.find((line) => line.product === "vinegar")).toMatchObject({
+    totals: ["80 g"],
+    parts: [{ path: "vinegar", qty: "80 g" }],
+  });
+});
+
+it("shows a scaled equivalent even before the ingredient is linked to a step, without shopping for it", () => {
+  const library = buildLibrary([
+    Bundle.parse({
+      format: FORMAT,
+      products: [{ id: "mint", name: "mint" }],
+      implementations: [
+        {
+          id: "herbs",
+          maturity: "L1",
+          produces: [{ port: "out", product: "mint" }],
+          params: { bunches: { kind: "scale", default: "1 {bunch}" } },
+          nodes: [
+            { id: "leaves", kind: "input", product: "mint", equivalent: { qty: "1/4 [cup_us]", measured: "before" } },
+          ],
+          outputs: { out: { from: "leaves" } },
+        },
+      ],
+    }),
+  ]);
+  const exp = expand(library, "herbs", { params: { bunches: "2 {bunch}" } });
+  expect(exp.issues).toEqual([]);
+  expect(renderExpansion(exp, library)).toContain("½ cup mint before prep");
+  expect(shoppingList(exp, library).lines).toMatchObject([
+    { product: "mint", totals: [], unquantified: [{ path: "leaves", text: "to taste" }] },
+  ]);
+});
