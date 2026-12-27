@@ -267,7 +267,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Household meal agenda
+         * @description Cooks serving at or after from and strictly before until, ordered by serve time and id.
+         */
+        get: operations["listCooks"];
         put?: never;
         /**
          * Start a Cook
@@ -808,6 +812,29 @@ export interface components {
         ProductMatch: {
             id: string;
             name: string;
+        };
+        Agenda: {
+            cooks: components["schemas"]["AgendaCook"][];
+        };
+        /** @description A scheduled Cook with its original Version and selections. */
+        AgendaCook: {
+            id: string;
+            ref: string;
+            /** @description The Version the Cook started from, whatever its ref names now. */
+            version: string;
+            /** @description The stored Version's name, or its id without one. */
+            title: string;
+            params: {
+                [key: string]: string;
+            };
+            choose: {
+                [key: string]: string;
+            };
+            /** @description When the cook serves, as an ISO date-time. */
+            serveBy: string;
+            amounts: {
+                [key: string]: string;
+            };
         };
         /** @description A started Cook's id. */
         CreatedCook: {
@@ -1735,6 +1762,47 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProductMatches"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listCooks: {
+        parameters: {
+            query: {
+                from: string;
+                until: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The household's scheduled Cooks. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Agenda"];
                 };
             };
             /** @description Client error */

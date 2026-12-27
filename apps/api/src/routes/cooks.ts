@@ -25,9 +25,18 @@ import {
   stepText,
 } from "@honestonions/engines/render";
 import { type Progress, type Timeline, replan, schedule, setting, stationDataOf } from "@honestonions/engines/schedule";
-import { EquipmentSnapshot, EquipmentTypes, type Implementation, Ref } from "@honestonions/recipe-schema";
+import {
+  EquipmentSnapshot,
+  EquipmentTypes,
+  type Implementation,
+  Ref,
+  Version,
+  displayQuantity,
+  isCanonicalQuantity,
+  parseQuantity,
+} from "@honestonions/recipe-schema";
 import { loadLexicon } from "@honestonions/techniques";
-import { and, eq } from "drizzle-orm";
+import { and, eq, gte, lt } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { AppEnv } from "../context.ts";
 import { getRef, getVersion } from "../objects.ts";
@@ -237,6 +246,60 @@ const ReplanQuery = z.object({
     .optional()
     .openapi({ description: "When to replan from, as an ISO date-time; now when absent." }),
 });
+
+/** A half-open interval of UTC instants, calculated from local calendar dates. */
+export const AgendaQuery = z
+  .object({
+    from: z.iso.datetime().refine((value) => !value.startsWith("0000-")),
+    until: z.iso.datetime().refine((value) => !value.startsWith("0000-")),
+  })
+  .refine(({ from, until }) => Date.parse(from) < Date.parse(until), {
+    path: ["until"],
+    message: "The end must be after the start.",
+  });
+
+export const AgendaCookSchema = z
+  .object({
+    id: CookSchema.shape.id,
+    ref: CookSchema.shape.ref,
+    version: CookSchema.shape.version,
+    title: CookSchema.shape.title,
+    params: CookSchema.shape.params,
+    choose: CookSchema.shape.choose,
+    serveBy: CookSchema.shape.serveBy,
+    amounts: z.record(z.string(), z.string()),
+  })
+  .openapi("AgendaCook", {
+    description: "A scheduled Cook with its original Version and selections.",
+  });
+
+export const AgendaSchema = z.object({ cooks: z.array(AgendaCookSchema) }).openapi("Agenda");
+
+export const listCooks = createRoute({
+  method: "get",
+  path: "/api/v1/cooks",
+  operationId: "listCooks",
+  tags: ["cooks"],
+  summary: "Household meal agenda",
+  description: "Cooks serving at or after from and strictly before until, ordered by serve time and id.",
+  request: { query: AgendaQuery },
+  responses: {
+    200: {
+      description: "The household's scheduled Cooks.",
+      content: { "application/json": { schema: AgendaSchema } },
+    },
+    ...problemResponses,
+  },
+});
+
+/** Keep exact stored params alongside their kitchen display amounts. */
+function agendaAmounts(params: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(params).map(([name, value]) => {
+      return [name, isCanonicalQuantity(value) ? displayQuantity(parseQuantity(value)) : value];
+    }),
+  );
+}
 
 export const createCook = createRoute({
   method: "post",
@@ -523,10 +586,11 @@ function progressOf(
 }
 
 /**
- * Adds the four cook routes and their operations. The paths are registered rather than passed to
+ * Adds the cook routes and their operations. The paths are registered rather than passed to
  * `app.openapi` because a problem response is a plain `Response`, which the typed handler there refuses.
  */
 export function registerCooks(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): void {
+  app.openAPIRegistry.registerPath(listCooks);
   app.openAPIRegistry.registerPath(createCook);
   app.openAPIRegistry.registerPath(getCook);
   app.openAPIRegistry.registerPath(replanCook);
@@ -585,6 +649,56 @@ export function registerCooks(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): voi
       return row.id;
     });
     return c.json({ id }, 201);
+  });
+
+  app.get("/api/v1/cooks", async (c) => {
+    const householdId = await householdOf(c, db);
+    if (typeof householdId !== "string") return householdId;
+
+    const parsed = AgendaQuery.safeParse({
+      from: c.req.query("from"),
+      until: c.req.query("until"),
+    });
+    if (!parsed.success)
+      return problem(c, "validation-failed", {
+        errors: toValidationErrors("query", parsed.error),
+      });
+
+    const { from, until } = parsed.data;
+    const cooks = await withNamespace(db, householdId, (tx) =>
+      tx
+        .select({
+          id: schema.cooks.id,
+          body: schema.objects.body,
+          ref: schema.cooks.ref,
+          version: schema.cooks.version,
+          params: schema.cooks.params,
+          choose: schema.cooks.choose,
+          serveBy: schema.cooks.serveBy,
+        })
+        .from(schema.cooks)
+        .leftJoin(
+          schema.objects,
+          and(eq(schema.objects.namespaceId, householdId), eq(schema.objects.id, schema.cooks.version)),
+        )
+        .where(
+          and(
+            eq(schema.cooks.namespaceId, householdId),
+            gte(schema.cooks.serveBy, new Date(from)),
+            lt(schema.cooks.serveBy, new Date(until)),
+          ),
+        )
+        .orderBy(schema.cooks.serveBy, schema.cooks.id),
+    );
+
+    return c.json({
+      cooks: cooks.map(({ body, ...cook }) => ({
+        ...cook,
+        title: body === null ? cook.version : (Version.parse(body).implementation.name ?? cook.version),
+        amounts: agendaAmounts(cook.params),
+        serveBy: cook.serveBy.toISOString(),
+      })),
+    });
   });
 
   app.get("/api/v1/cooks/:id", async (c) => {
