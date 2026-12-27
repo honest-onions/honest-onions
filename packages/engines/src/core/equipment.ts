@@ -1,3 +1,4 @@
+import { compareCodeUnits } from "./order.ts";
 import {
   type EquipmentSnapshot,
   type EquipmentType,
@@ -137,4 +138,67 @@ export function resolveEquipment(snapshot: EquipmentSnapshot, reg: EquipmentRegi
     });
   }
   return { id: snapshot.id, name: snapshot.name, items, issues };
+}
+
+/**
+ * A report about one equipment slot in a household Cook.
+ * @experimental
+ */
+export interface CookEquipmentObservation {
+  readonly cookId?: string;
+  /** Full slot path within the Cook, including any subrecipe. */
+  readonly slot?: string;
+  readonly kind: "requirement" | "unconfirmed" | "confirmed-use";
+  /** For confirmed use, the actual item's type id or alias. */
+  readonly type?: string;
+  readonly source?: "household" | "borrowed" | "unknown";
+}
+
+/**
+ * A missing equipment type to review, without a proposed count or overrides.
+ * @experimental
+ */
+export interface InventorySuggestion {
+  readonly type: string;
+  readonly evidence: readonly { readonly cookId: string; readonly slot: string }[];
+}
+
+/**
+ * Suggest missing equipment from one household's Cooks, with each undisputed slot cited once.
+ * @experimental
+ */
+export function suggestInventoryChanges(
+  kitchen: ResolvedEquipment,
+  reg: EquipmentRegistry,
+  observations: readonly CookEquipmentObservation[],
+): InventorySuggestion[] {
+  // A slot has one binding. Null excludes it permanently if reports disagree or ownership is uncertain.
+  const cooks = new Map<string, Map<string, string | null>>();
+  for (const { cookId, slot, kind, source, type } of observations) {
+    if (kind !== "confirmed-use" || !cookId?.trim() || !slot?.trim()) continue;
+    const item = source === "household" && type ? reg.byName.get(type) : undefined;
+    const id = item && !item.consumable ? item.id : null;
+    const slots = cooks.get(cookId) ?? new Map<string, string | null>();
+    const previous = slots.get(slot);
+    slots.set(slot, previous === undefined || previous === id ? id : null);
+    cooks.set(cookId, slots);
+  }
+
+  const byType = new Map<string, { cookId: string; slot: string }[]>();
+  for (const [cookId, slots] of cooks) {
+    for (const [slot, type] of slots) {
+      if (type === null) continue;
+      const evidence = byType.get(type) ?? [];
+      evidence.push({ cookId, slot });
+      byType.set(type, evidence);
+    }
+  }
+
+  const suggestions: InventorySuggestion[] = [];
+  for (const [type, evidence] of byType) {
+    if (kitchen.items.some((item) => canServe(reg, item.type, type))) continue;
+    evidence.sort((a, b) => compareCodeUnits(a.cookId, b.cookId) || compareCodeUnits(a.slot, b.slot));
+    suggestions.push({ type, evidence });
+  }
+  return suggestions.sort((a, b) => compareCodeUnits(a.type, b.type));
 }
