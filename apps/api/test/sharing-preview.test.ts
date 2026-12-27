@@ -1,0 +1,324 @@
+import { describe, expect, it } from "vitest";
+import { FORMAT, Version, versionId } from "@honestonions/recipe-schema";
+import { type ContentReview, type ReviewSource, type VersionReview, sharingPreview } from "../src/sharing-preview.ts";
+
+const secret = "private-source-marker";
+const confirmed: ContentReview = {
+  provenance: "confirmed",
+  prose: "reviewed-original",
+};
+
+function recipe(id: string, child?: Version): Version {
+  const provenance = { status: "original", spans: [secret] };
+  return Version.parse({
+    format: FORMAT,
+    parents: [],
+    meta: { author: secret, message: secret },
+    lock: child === undefined ? {} : { component: versionId(child) },
+    implementation: {
+      id,
+      name: secret,
+      maturity: "L3",
+      provenance: { ...provenance, note: secret, url: secret },
+      produces: [{ port: "out", product: "result" }],
+      params: {},
+      nodes: [
+        child === undefined
+          ? { kind: "op", id: "component", technique: "mix", text: secret, provenance }
+          : {
+              kind: "use",
+              id: "component",
+              product: "result",
+              qty: "1 g",
+              measured: "after",
+              select: { implementation: child.implementation.id },
+              provenance,
+            },
+      ],
+      outputs: { out: { from: "component" } },
+    },
+  });
+}
+
+function reviewed(version: string): VersionReview {
+  return { version, content: confirmed, nodes: new Map([["component", confirmed]]), media: [] };
+}
+
+const source: ReviewSource = { review: reviewed, resolve: () => undefined };
+
+describe("household sharing preview", () => {
+  it("keeps the L2 versus L3 question open even with complete review evidence", () => {
+    const root = recipe("root");
+    for (const maturity of ["L2", "L3"]) {
+      const selected = Version.parse({
+        ...root,
+        implementation: { ...root.implementation, maturity },
+      });
+      expect(sharingPreview(selected, source)).toEqual({
+        withheld: [],
+        review: [{ at: [], reason: "maturity-policy-unresolved" }],
+      });
+    }
+  });
+
+  it("withholds missing node spans and unreviewed prose independently", () => {
+    const root = recipe("root");
+    const selected = Version.parse({
+      ...root,
+      implementation: {
+        ...root.implementation,
+        nodes: [{ kind: "op", id: "component", technique: "mix", text: secret }],
+      },
+    });
+    const report = sharingPreview(selected, {
+      ...source,
+      review: (id) => ({ ...reviewed(id), nodes: new Map() }),
+    });
+    expect(report.withheld).toEqual([
+      { at: ["node", 0], reason: "missing-provenance" },
+      { at: ["node", 0], reason: "unconfirmed-provenance" },
+      { at: ["node", 0], reason: "unreviewed-prose" },
+    ]);
+  });
+
+  it("stops at a nested private child and exposes only its structural location", () => {
+    const leaf = recipe("hidden");
+    const middle = recipe("middle", leaf);
+    const root = recipe("root", middle);
+    const report = sharingPreview(root, {
+      ...source,
+      resolve: (id) => {
+        if (id === versionId(middle)) return { version: middle, visibility: "shared" };
+        if (id === versionId(leaf)) return { visibility: "private" };
+        return undefined;
+      },
+    });
+    expect(report.withheld).toEqual([
+      { at: ["node", 0, "child", "node", 0, "child"], reason: "private-child" },
+      { at: ["node", 0, "child"], reason: "unchecked-lock" },
+    ]);
+    expect(JSON.stringify(report)).not.toContain(secret);
+    expect(JSON.stringify(report)).not.toContain(versionId(leaf));
+  });
+
+  it("reports private provenance inside an otherwise shared child", () => {
+    const base = recipe("nested");
+    const leaf = Version.parse({
+      ...base,
+      implementation: {
+        ...base.implementation,
+        nodes: [
+          {
+            kind: "op",
+            id: "component",
+            technique: "mix",
+            text: secret,
+            provenance: { status: "private-source", spans: [secret], note: secret },
+          },
+        ],
+      },
+    });
+    const report = sharingPreview(recipe("root", leaf), {
+      ...source,
+      resolve: () => ({ version: leaf, visibility: "shared" }),
+    });
+    expect(report.withheld).toEqual([{ at: ["node", 0, "child", "node", 0], reason: "private-source" }]);
+    expect(JSON.stringify(report)).not.toContain(secret);
+  });
+
+  it("rejects another Version of the same Implementation and suppresses resolver errors", () => {
+    const leaf = recipe("nested");
+    const root = recipe("root", leaf);
+    const other = Version.parse({ ...leaf, meta: { message: "another revision" } });
+    const resolvers: ReviewSource["resolve"][] = [
+      () => ({ version: other, visibility: "shared" }),
+      () => {
+        throw new Error(secret);
+      },
+    ];
+    for (const resolve of resolvers) {
+      const report = sharingPreview(root, { ...source, resolve });
+      expect(report.withheld).toContainEqual({
+        at: ["node", 0, "child"],
+        reason: "unresolved-child",
+      });
+      expect(JSON.stringify(report)).not.toContain(secret);
+    }
+  });
+
+  it("does not accept a stale review or verbatim prose", () => {
+    const root = recipe("root");
+    const stale = sharingPreview(root, { ...source, review: () => reviewed(versionId(recipe("elsewhere"))) });
+    expect(stale.withheld).toContainEqual({ at: [], reason: "review-unavailable" });
+    const report = sharingPreview(root, {
+      ...source,
+      review: (id) => ({ ...reviewed(id), content: { ...confirmed, prose: "verbatim" } }),
+    });
+    expect(report.withheld).toEqual([{ at: [], reason: "verbatim-prose" }]);
+  });
+
+  it("requires independent media rights and attribution decisions", () => {
+    const report = sharingPreview(recipe("root"), {
+      ...source,
+      review: (id) => ({
+        ...reviewed(id),
+        media: [{ attribution: "confirmed" }, { rights: "confirmed" }],
+      }),
+    });
+    expect(report.withheld).toEqual([
+      { at: ["media", 0], reason: "missing-media-rights" },
+      { at: ["media", 1], reason: "missing-media-attribution" },
+    ]);
+  });
+
+  it("withholds uncertain evidence without exposing metadata or exception messages", () => {
+    const root = recipe("root");
+    const report = sharingPreview(root, {
+      ...source,
+      review: () => {
+        throw new Error(`${secret} ${versionId(root)}`);
+      },
+    });
+    expect(report.withheld).toContainEqual({ at: [], reason: "review-unavailable" });
+    expect(report.withheld).toContainEqual({ at: [], reason: "unknown-media-inventory" });
+    expect(JSON.stringify(report)).not.toContain(secret);
+    expect(JSON.stringify(report)).not.toContain(versionId(root));
+  });
+});
+
+it("withholds even an unselected private option and never reads its contents", () => {
+  const base = recipe("root");
+  const leaf = recipe("hidden");
+  const root = Version.parse({
+    ...base,
+    lock: { "component:other": versionId(leaf) },
+    implementation: {
+      ...base.implementation,
+      nodes: [
+        {
+          id: "component",
+          kind: "choice",
+          default: "basic",
+          options: {
+            basic: { product: "result" },
+            other: { product: "result", qty: "1 g", measured: "after", select: { implementation: "hidden" } },
+          },
+          provenance: { status: "original", spans: [secret] },
+        },
+      ],
+    },
+  });
+  let accessed = false;
+  const report = sharingPreview(root, {
+    ...source,
+    resolve: () => ({
+      visibility: "private",
+      get version() {
+        accessed = true;
+        return leaf;
+      },
+    }),
+  });
+  expect(accessed).toBe(false);
+  expect(report.withheld).toContainEqual({ at: ["node", 0, "option", 1, "child"], reason: "private-child" });
+  expect(JSON.stringify(report)).not.toContain(secret);
+});
+
+it("flags private conversions even with a positive Version review", () => {
+  const base = recipe("root");
+  const selected = Version.parse({
+    ...base,
+    implementation: {
+      ...base.implementation,
+      outputs: {
+        out: {
+          from: "component",
+          conversions: [{ qty: "1 g", equals: "1 mL", provenance: { status: "private-source", note: secret } }],
+        },
+      },
+    },
+  });
+  expect(sharingPreview(selected, source).withheld).toEqual([
+    { at: ["output", 0, "conversion", 0], reason: "private-source" },
+  ]);
+});
+
+it("cannot distinguish an unavailable child from a resolver error", () => {
+  const root = recipe("root", recipe("hidden"));
+  const missing = sharingPreview(root, source);
+  const failed = sharingPreview(root, {
+    ...source,
+    resolve: () => {
+      throw new Error(secret);
+    },
+  });
+  expect(failed).toEqual(missing);
+  expect(failed.withheld).toContainEqual({ at: [], reason: "unchecked-lock" });
+  expect(failed.withheld).not.toContainEqual({ at: [], reason: "invalid-lock" });
+});
+
+it("reports an incomplete lock even if another use of the same Version resolved", () => {
+  const leaf = recipe("hidden");
+  const base = recipe("root", leaf);
+  const ref = versionId(leaf);
+  const selected = Version.parse({
+    ...base,
+    lock: { component: ref, second: ref },
+    implementation: {
+      ...base.implementation,
+      nodes: [...base.implementation.nodes, { ...base.implementation.nodes[0], id: "second" }],
+    },
+  });
+  let calls = 0;
+  const report = sharingPreview(selected, {
+    ...source,
+    resolve: () => (++calls === 1 ? { visibility: "shared", version: leaf } : undefined),
+  });
+  expect(report.withheld).toContainEqual({ at: [], reason: "unchecked-lock" });
+  expect(report.withheld).toContainEqual({ at: ["node", 1, "child"], reason: "unresolved-child" });
+});
+
+it("reports an unchecked lock if a repeated lookup returns the wrong Version", () => {
+  const leaf = recipe("hidden");
+  const other = Version.parse({ ...leaf, meta: { message: "different" } });
+  const base = recipe("root", leaf);
+  const ref = versionId(leaf);
+  const selected = Version.parse({
+    ...base,
+    lock: { component: ref, second: ref },
+    implementation: {
+      ...base.implementation,
+      nodes: [...base.implementation.nodes, { ...base.implementation.nodes[0], id: "second" }],
+    },
+  });
+  let calls = 0;
+  const report = sharingPreview(selected, {
+    ...source,
+    resolve: () => ({ visibility: "shared", version: ++calls === 1 ? leaf : other }),
+  });
+  expect(report.withheld).toContainEqual({ at: [], reason: "unchecked-lock" });
+  expect(report.withheld).toContainEqual({ at: ["node", 1, "child"], reason: "unresolved-child" });
+});
+
+it("checks and visits the same resolved Version", () => {
+  const leaf = recipe("child");
+  const other = recipe("other");
+  let reads = 0;
+  const seen: string[] = [];
+  const report = sharingPreview(recipe("root", leaf), {
+    review: (id) => {
+      seen.push(id);
+      return reviewed(id);
+    },
+    resolve: () => ({
+      visibility: "shared",
+      get version() {
+        return ++reads === 1 ? leaf : other;
+      },
+    }),
+  });
+  expect(report.withheld).toEqual([]);
+  expect(reads).toBe(1);
+  expect(seen).toContain(versionId(leaf));
+  expect(seen).not.toContain(versionId(other));
+});
