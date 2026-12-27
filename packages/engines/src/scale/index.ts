@@ -331,12 +331,10 @@ function visitNode(
   } else if (node.kind === "choice" && n.option !== undefined) {
     const opt = node.options[n.option]!;
     if ("select" in opt) return;
-    if (opt.inputs) {
-      for (const i of opt.inputs) {
-        if (i.utility) continue;
-        add1(i.product, `${n.path}:${n.option}`, scaleQuantity(parseQuantity(i.qty), n.factor));
-      }
-    } else if (opt.product) add1(opt.product, `${n.path}:${n.option}`, n.qty, opt.qty_text);
+    const path = `${n.path}:${n.option}`;
+    if (n.blend) {
+      for (const input of n.blend) add1(input.product, path, input.qty);
+    } else if (opt.product) add1(opt.product, path, n.qty, opt.qty_text);
   }
 }
 
