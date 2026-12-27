@@ -9,6 +9,7 @@ import { problem, ProblemSchema, toValidationErrors, type ProblemSlug } from "./
 import { registerConversions } from "./routes/conversions.ts";
 import { registerCooks } from "./routes/cooks.ts";
 import { registerDrafts } from "./routes/drafts.ts";
+import { registerForks } from "./routes/forks.ts";
 import { registerGrocery } from "./routes/grocery.ts";
 import { registerHealth } from "./routes/health.ts";
 import { registerHousehold } from "./routes/household.ts";
@@ -77,6 +78,7 @@ export function createApp(deps: AppDeps): OpenAPIHono<AppEnv> {
     if (deps.db !== undefined) {
       registerHousehold(app, deps.db);
       registerLibrary(app, deps.db);
+      registerForks(app, deps.db);
       registerCooks(app, deps.db);
       registerGrocery(app, deps.db);
       registerImports(app, deps.db);

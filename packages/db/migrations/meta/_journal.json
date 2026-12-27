@@ -99,6 +99,20 @@
       "when": 1797976343148,
       "tag": "0013_wipe_pre_1_0",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798389250920,
+      "tag": "0014_fork_bases",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1798389251696,
+      "tag": "0015_protect_fork_bases",
+      "breakpoints": true
     }
   ]
 }
