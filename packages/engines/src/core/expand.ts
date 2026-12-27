@@ -308,7 +308,7 @@ export function expand(lib: Library, rootId: string, opts: ExpandOptions = {}): 
       if (from === undefined) return [];
       // Count resolved draws, so skipped steps don't turn a single use into a shared pool.
       const src = byPath.get(nodeOf(from));
-      if (src?.equivalent) {
+      if (src?.equivalent || src?.boundFrom !== undefined) {
         if (drawnPools.has(src.path)) src.sharedPool = true;
         drawnPools.add(src.path);
       }

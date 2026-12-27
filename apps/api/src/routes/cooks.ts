@@ -414,21 +414,24 @@ export function cookSteps(
       let src = at.get(nodeOfRef(edge.from));
       // Parent-fed inputs aren't fetched separately. Keep the child's own measure
       // visible when the instruction has no placeholder for it.
-      let wholeBinding =
-        src?.boundFrom !== undefined &&
-        isWholeDraw(src, edge.qty) &&
-        !(node.node.kind === "op" && node.node.text.includes(`{${src.node.id}}`));
+      let wholeDraw = src !== undefined && isWholeDraw(src, edge.qty);
+      let shared = false;
+      let showBinding =
+        src?.boundFrom !== undefined && !(node.node.kind === "op" && node.node.text.includes(`{${src.node.id}}`));
       while (src && !visitedSources.has(src.path)) {
         visitedSources.add(src.path);
-        if (src.sharedPool || wholeBinding) {
+        shared ||= src.sharedPool === true;
+        if (shared || (showBinding && wholeDraw)) {
           const total = displaySourceEquivalent(loaded.library, src);
-          if (total) text += ` (${total})`;
+          if (total) text += ` (${total}${shared && !src.sharedPool ? " total across steps" : ""})`;
         }
         // Each parent-fed open input has one binding edge, resolved by expansion.
         const binding = src.boundFrom === undefined ? undefined : src.inputs[0];
         if (!binding) break;
         src = at.get(nodeOfRef(binding.from));
-        wholeBinding = src !== undefined && isWholeDraw(src, binding.qty);
+        // A whole binding can still feed several partial draws inside the child.
+        wholeDraw = wholeDraw && src !== undefined && isWholeDraw(src, binding.qty);
+        showBinding = true;
       }
     }
     return {

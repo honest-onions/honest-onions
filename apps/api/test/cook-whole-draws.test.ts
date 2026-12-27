@@ -107,6 +107,33 @@ test("taking half of a half-bound input does not take the whole equivalent", () 
   expect(step!.text).not.toContain("6 tbsp");
 });
 
+test("a whole binding split across child steps labels the parent total only once", () => {
+  const soup = {
+    ...recipe,
+    id: "make-soup",
+    nodes: [
+      { id: "base", kind: "input", product: "oil", open: true },
+      { id: "heat", kind: "op", technique: "heat", text: "Heat the oil.", time, in: [{ from: "base", qty: "50 %" }] },
+      { id: "mix", kind: "op", technique: "mix", text: "Mix.", time, in: ["heat", { from: "base", qty: "remainder" }] },
+    ],
+    outputs: { out: { from: "mix" } },
+  };
+  const oil = { id: "oil", kind: "input", product: "oil", qty: "80 g", equivalent: { qty: "6 [tbs_us]" } };
+  const batch = {
+    id: "batch",
+    kind: "use",
+    product: "soup",
+    qty: "100 g",
+    measured: "after",
+    select: { implementation: soup.id },
+    bind: { base: { from: "oil" } },
+  };
+  expect(steps([oil, batch], "batch", {}, soup).map((step) => step.text)).toEqual([
+    "Heat the oil. (80 g oil (6 tbsp) total across steps)",
+    "Mix.",
+  ]);
+});
+
 const equivalent = { qty: "6 [tbs_us]" };
 test.each([
   { parent: {}, child: { equivalent }, draw: {}, text: "Mix.", expected: "Mix. (6 tbsp oil)" },
