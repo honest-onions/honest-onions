@@ -39,6 +39,7 @@ import {
   upstream,
   withDefaultSteps,
 } from "../core/index.ts";
+import { buildFocusSteps, type FocusStep, type FocusTask } from "./focus.ts";
 import type { BatchSize, TrimResult } from "../scale/index.ts";
 import { type ShoppingList, shoppingList } from "../scale/index.ts";
 
@@ -647,6 +648,28 @@ export type { XNode };
 const containsText = (m: Map<string, string[]>, lib: Library) =>
   [...m].map(([a, ps]) => `${a} (${ps.map((p) => productName(lib, p)).join(", ")})`).join("; ") ||
   "no listed allergens";
+
+export {
+  type FocusTask,
+  type FocusTimer,
+  type FocusRunning,
+  type FocusReminder,
+  type FocusInterjection,
+  type FocusStep,
+  renderFocus,
+} from "./focus.ts";
+
+/**
+ * One focus step per scheduled task, with timers, parallel work and scheduled prompts.
+ * @experimental
+ */
+export function focusSteps(
+  timeline: { readonly tasks: readonly FocusTask[] },
+  exp: Expansion,
+  lib: Library,
+): FocusStep[] {
+  return buildFocusSteps(timeline, exp, lib, stepText);
+}
 
 /**
  * One pass for review: the expansion, the merged shopping list, allergens per output, and reverse deps of sub-recipe Products that outputs share.
