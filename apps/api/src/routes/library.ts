@@ -464,9 +464,16 @@ export function paramFits(impl: Implementation, name: string, value: string): bo
   }
 }
 
+/** Problems that prevent expansion of a locked sub-recipe, whether the root is stored or a draft. */
+function lockedRecipeIssues(loaded: LoadedRecipe): string[] {
+  return [...loaded.library.implementations.values()].flatMap((impl) =>
+    impl.id === loaded.root ? [] : unusableRecipe(impl).issues,
+  );
+}
+
 /** Problems that prevent expansion of the root recipe or any of its locked sub-recipes. */
 export function unusableRecipeIssues(loaded: LoadedRecipe): string[] {
-  return [...loaded.library.implementations.values()].flatMap((impl) => unusableRecipe(impl).issues);
+  return [...unusableRecipe(loaded.version.implementation).issues, ...lockedRecipeIssues(loaded)];
 }
 
 /** When the namespace's ref last moved, or `undefined` when it holds no such ref. */
@@ -767,7 +774,7 @@ export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
       return problem(c, "validation-failed", { errors: [{ pointer: "/body", code: "custom" }] });
     }
     const impl = version.implementation;
-    const issues = [...loaded.issues, ...graphIssues(impl)];
+    const issues = [...loaded.issues, ...graphIssues(impl), ...lockedRecipeIssues(loaded)];
     // An L0 draft has no graph to expand: its card's raw lines are all there is to check.
     if (issues.length === 0 && impl.maturity !== "L0") issues.push(...expand(loaded.library, loaded.root).issues);
     return c.json({
