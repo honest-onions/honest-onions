@@ -407,19 +407,22 @@ export function cookSteps(
     const recipe = node.path.includes("/") ? (loaded.library.implementations.get(node.impl)?.name ?? node.impl) : null;
     const additions = stepAdditions(node, expansion, loaded.library);
     const warnings = warningsOf(node.node);
-    // Give the source total once, on its first use in timeline order, outside the draw amounts.
+    // Show shared totals and whole bound inputs once, outside the step's draw amounts.
     let text = stepText(node, expansion, loaded.library);
     for (const edge of node.inputs) {
       let src = at.get(nodeOfRef(edge.from));
+      let wholeBinding = false;
       while (src && !visitedSources.has(src.path)) {
         visitedSources.add(src.path);
-        if (src.sharedPool) {
+        if (src.sharedPool || wholeBinding) {
           const total = displaySourceEquivalent(loaded.library, src);
           if (total) text += ` (${total})`;
         }
         // Each parent-fed open input has one binding edge, resolved by expansion.
         const binding = src.boundFrom === undefined ? undefined : src.inputs[0];
-        src = binding && at.get(nodeOfRef(binding.from));
+        if (!binding) break;
+        wholeBinding = binding.qty === undefined;
+        src = at.get(nodeOfRef(binding.from));
       }
     }
     return {

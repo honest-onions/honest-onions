@@ -4,20 +4,21 @@ import { Bundle, FORMAT, Version } from "@honestonions/recipe-schema";
 import { expect, test } from "vitest";
 import { CookTimelineSchema, cookSteps } from "../src/routes/cooks.ts";
 
+const recipe = {
+  produces: [{ port: "out", product: "dressing" }],
+  params: { yield: { kind: "scale", default: "100 g" } },
+};
+const time = { attention: "active", duration: "1 min" };
+const use = { id: "batch", kind: "use", product: "dressing", qty: "100 g", measured: "after" };
+
 test.each(["bound", "nested", "mixed"])("Cook shows the parent oil total once across %s draws", (scenario) => {
-  const recipe = {
-    produces: [{ port: "out", product: "dressing" }],
-    params: { yield: { kind: "scale", default: "100 g" } },
-  };
   const inputs = ["base", "finish"].map((id) => ({ id, kind: "input", product: "oil", open: true }));
-  const time = { attention: "active", duration: "1 min" };
   const child = {
     ...recipe,
     id: "make-dressing",
     nodes: [...inputs, { id: "mix", kind: "op", technique: "mix", text: "Mix.", time, in: ["base", "finish"] }],
     outputs: { out: { from: "mix" } },
   };
-  const use = { id: "batch", kind: "use", product: "dressing", qty: "100 g", measured: "after" };
   const wrapper = {
     ...recipe,
     id: "wrapper",
@@ -65,11 +66,48 @@ test.each(["bound", "nested", "mixed"])("Cook shows the parent oil total once ac
     parents: [],
     lock: {},
   });
+  expect(stepTexts(version, child, wrapper)).toEqual([
+    "Mix. (80 g oil (6 tbsp) total across steps)",
+    ...(mixed ? ["Stir in the rest of the oil."] : []),
+  ]);
+});
+
+test.each([
+  { base: { from: "oil" }, expected: "Mix oil. (6 tbsp oil)" },
+  { base: { from: "oil", qty: "50 %" }, expected: "Mix oil." },
+])("Cook shows the parent's equivalent only for a whole input bound via $base", ({ base, expected }) => {
+  const child = {
+    ...recipe,
+    id: "make-dressing",
+    nodes: [
+      { id: "base", kind: "input", product: "oil", open: true },
+      { id: "mix", kind: "op", technique: "mix", text: "Mix {base}.", time, in: ["base"] },
+    ],
+    outputs: { out: { from: "mix" } },
+  };
+  const version = Version.parse({
+    format: FORMAT,
+    implementation: {
+      ...recipe,
+      id: "parent",
+      nodes: [
+        { id: "oil", kind: "input", product: "oil", equivalent: { qty: "6 [tbs_us]" } },
+        { ...use, select: { implementation: child.id }, bind: { base } },
+      ],
+      outputs: { out: { from: "batch" } },
+    },
+    parents: [],
+    lock: {},
+  });
+  expect(stepTexts(version, child)).toEqual([expected]);
+});
+
+function stepTexts(version: Version, ...children: unknown[]): string[] {
   const library = buildLibrary([
     Bundle.parse({
       format: FORMAT,
       products: ["oil", "dressing"].map((id) => ({ id, name: id })),
-      implementations: [child, wrapper, version.implementation],
+      implementations: [...children, version.implementation],
     }),
   ]);
   expect(library.issues).toEqual([]);
@@ -79,8 +117,5 @@ test.each(["bound", "nested", "mixed"])("Cook shows the parent oil total once ac
   const timeline = CookTimelineSchema.parse(schedule(expansion, library));
   expect(timeline.issues).toEqual([]);
   const steps = cookSteps({ library, root, version, issues: library.issues }, timeline, {}, {});
-  expect(steps.map((step) => step.text)).toEqual([
-    "Mix. (80 g oil (6 tbsp) total across steps)",
-    ...(mixed ? ["Stir in the rest of the oil."] : []),
-  ]);
-});
+  return steps.map((step) => step.text);
+}
