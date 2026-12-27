@@ -148,7 +148,7 @@ export interface Addition {
 
 /** @experimental */
 export interface Goals {
-  /** Freshness: the sum of wait ÷ storage max over edges with a finite, nonzero max. */
+  /** Freshness: wait divided by the quality allowance. The storage max still limits feasibility. */
   readonly F: number;
   /** Span: seconds from the first step with a cook load to T. */
   readonly S: number;
@@ -180,6 +180,8 @@ const CEILING = 0.7;
 const ADDITION_COST = 15;
 const RELAXED_STEP = 60;
 const RELAXED_REACH = 12 * 3600;
+const HOT_PAN_FRESHNESS = 10 * 60;
+const AS_MADE_MAX = limitOfEntry(undefined).max;
 
 /** What an op needs of the kitchen for one recipe slot, before it is bound to types. */
 interface Want {
@@ -211,6 +213,8 @@ interface Edge {
   readonly max: number | undefined;
   /** The limit is imputed: no storage max was written for it. */
   readonly imputed?: boolean;
+  /** A food draw in the same cooking vessel. */
+  readonly hotPan?: boolean;
   /** The food enters the consumer only while it runs, at these points; undefined when it is needed at the start. */
   readonly enters?: readonly Enter[];
   /** The state the consumer needs the food in when it starts ("temp 65-70 [degF]"), as its `in` item says (#29). */
@@ -1026,6 +1030,89 @@ function pollTimes(placed: readonly Placed[], ops: Map<string, Op>): Map<string,
   return times;
 }
 
+const instance = (o: Op) => `${o.x.impl} ${o.x.path.slice(0, o.x.path.lastIndexOf("/") + 1)}`;
+
+// The recipe slot identifies the vessel even when no kitchen was selected.
+const COOKING_VESSELS = new Set([
+  "pot",
+  "stockpot",
+  "saucepan",
+  "pan",
+  "frying-pan",
+  "saute-pan",
+  "skillet",
+  "cast-iron-skillet",
+  "wok",
+  "dutch-oven",
+  "cooker",
+  "pressure-cooker",
+  "slow-cooker",
+  "rice-cooker",
+]);
+
+// Sharing equipment alone cannot tell us that the food is hot. Draining,
+// transferring and cold prep break the inference even if the pot is reused.
+const HOT_TECHNIQUES = new Set([
+  "bake",
+  "baste",
+  "blanch",
+  "boil",
+  "braise",
+  "brown",
+  "caramelize",
+  "char",
+  "confit",
+  "cook",
+  "deep-fry",
+  "deglaze",
+  "flambe",
+  "fry",
+  "griddle",
+  "heat",
+  "melt",
+  "poach",
+  "pressure-cook",
+  "reduce",
+  "reheat",
+  "render",
+  "roast",
+  "saute",
+  "scald",
+  "sear",
+  "simmer",
+  "slow-cook",
+  "steam",
+  "stew",
+  "stir-fry",
+  "sweat",
+  "toast",
+  "warm",
+]);
+
+/** Whether the cooking step and food draw share a vessel slot in one recipe instance. */
+function sameCookingSlot(producer: Op, consumer: Op, lib: Library): boolean {
+  const from = producer.x.node;
+  const to = consumer.x.node;
+  if (from.kind !== "op" || to.kind !== "op" || instance(producer) !== instance(consumer)) return false;
+
+  const equipment = lib.implementations.get(producer.x.impl)?.equipment;
+  if (!HOT_TECHNIQUES.has(from.technique)) return false;
+  return (from.uses ?? []).some((slot) => {
+    const spec = equipment?.[slot];
+    return (
+      spec !== undefined &&
+      to.uses?.includes(slot) === true &&
+      slotTypes(spec).length > 0 &&
+      slotTypes(spec).every((type) => COOKING_VESSELS.has(type))
+    );
+  });
+}
+
+/** Seconds used for freshness and placement priority only. */
+function freshnessMax(producer: Op, edge: Edge): number | undefined {
+  return edge.hotPan && edge.imputed && !producer.stored && edge.max === AS_MADE_MAX ? HOT_PAN_FRESHNESS : edge.max;
+}
+
 function buildOps(
   exp: Expansion,
   lib: Library,
@@ -1122,10 +1209,12 @@ function buildOps(
           ? drawn.filter(interjects).map((e) => ({ from: nodeOfRef(e.from), interject: e.interject }))
           : undefined;
       const requires = [...new Set(drawn.flatMap((e) => (e.requires ? statesOf(e.requires) : [])))].sort(cmpStr);
+      const hotPan = l.imputed && l.max === AS_MADE_MAX && drawn.length > 0 && sameCookingSlot(must(ops, p), op, lib);
       const edge = (to: string): Edge => ({
         op: to,
         max: l.max,
         ...(l.imputed ? { imputed: true } : {}),
+        ...(hotPan ? { hotPan: true } : {}),
         ...(enters ? { enters } : {}),
         ...(requires.length ? { requires } : {}),
       });
@@ -1166,7 +1255,6 @@ function bridgeHeat(
   stateful: StatefulLanes,
   limit: (p: string) => Limit,
 ) {
-  const instance = (o: Op) => `${o.x.impl} ${o.x.path.slice(0, o.x.path.lastIndexOf("/") + 1)}`;
   const preheats = [...raw].filter(([, hs]) => hs.some((h) => h.exclusive)).map(([p]) => ops.get(p)!);
   const setsTo = (o: Op, lane: string) =>
     (raw.get(o.x.path) ?? []).filter((h) => h.exclusive && h.lane === lane).map((h) => h.state!);
@@ -1873,7 +1961,7 @@ function place(
           ...ops
             .get(p)!
             .succs.filter((s) => groupOf.get(s.op) !== g)
-            .map((s) => s.max ?? Infinity),
+            .map((s) => freshnessMax(must(ops, p), s) ?? Infinity),
           ops.get(p)!.deadline?.max ?? Infinity,
         ])
         .filter((m) => m > 0),
@@ -2511,7 +2599,8 @@ function measure(ops: Map<string, Op>, placed: readonly Placed[]): Goals {
     const me = at.get(op.x.path)!;
     for (const s of op.succs) {
       const c = must(at, s.op);
-      if (s.max) F += (c.start + lagOf(s, must(ops, s.op), c.end - c.start).last - me.end) / s.max;
+      const max = freshnessMax(op, s);
+      if (max) F += (c.start + lagOf(s, must(ops, s.op), c.end - c.start).last - me.end) / max;
     }
     if (op.deadline?.max) F += (op.deadline.at - me.end) / op.deadline.max;
   }
