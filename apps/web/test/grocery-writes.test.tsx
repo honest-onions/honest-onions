@@ -44,11 +44,17 @@ test("toggling an item cannot let a slow addition be submitted twice", async () 
 
 test("a failed addition can be retried and the controls wait for the retry's refresh", async () => {
   const failed = Promise.withResolvers<Response>();
-  const refresh = Promise.withResolvers<Response>();
-  const get = vi.fn(() => refresh.promise).mockResolvedValueOnce(json({ items: [flour] }));
-  const post = vi.fn(() => Promise.resolve(json({ id: eggs.id }, 201))).mockReturnValueOnce(failed.promise);
+  const refresh = Promise.withResolvers<(typeof flour)[]>();
+  const readAfterRetry = vi.fn(async () => json({ items: await refresh.promise }));
+  let added = false;
+  const post = vi
+    .fn(() => {
+      added = true;
+      return Promise.resolve(json({ id: eggs.id }, 201));
+    })
+    .mockReturnValueOnce(failed.promise);
   const { user } = renderAt("/grocery", {
-    "GET /api/v1/grocery": get,
+    "GET /api/v1/grocery": () => (added ? readAfterRetry() : json({ items: [flour] })),
     "POST /api/v1/grocery": post,
   });
   const input = await screen.findByLabelText<HTMLInputElement>("Add an item");
@@ -61,13 +67,14 @@ test("a failed addition can be retried and the controls wait for the retry's ref
   expect(input.value).toBe("eggs");
   expectWritesDisabled(false);
 
+  fireEvent(window, new Event("focus"));
   await user.click(addButton());
   await waitFor(() => {
-    expect(get).toHaveBeenCalledTimes(2);
+    expect(readAfterRetry).toHaveBeenCalled();
   });
   expect(screen.queryByRole("alert")).toBeNull();
   expectWritesDisabled(true);
-  refresh.resolve(json({ items: [flour, eggs] }));
+  refresh.resolve([flour, eggs]);
   await screen.findByRole("checkbox", { name: "eggs" });
   expect(input.value).toBe("");
   expect(post).toHaveBeenCalledTimes(2);

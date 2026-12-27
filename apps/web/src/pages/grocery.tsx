@@ -60,7 +60,7 @@ function Items({ items, refresh }: { items: readonly Item[]; refresh: () => Prom
   const add = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     const text = typed.trim();
-    // Submitting the form directly can bypass the disabled Add button.
+    // A direct form submission can bypass the disabled Add button.
     if (saving || text === "") return;
     const submittedEdit = edits.current;
     await save(
