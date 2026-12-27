@@ -84,7 +84,7 @@ test("a ref with a slash stays one segment from the library through editing and 
   const edit = await link("Edit");
   expect(edit.getAttribute("href")).toBe(`${path}/edit`);
   await user.click(edit);
-  const step = await screen.findByRole("textbox", { name: "Step brown" });
+  const step = await screen.findByRole("textbox", { name: "Step 1 (toast)" });
   expect(router.state.location.pathname).toBe(`${path}/edit`);
   expect(requests).toContain(`GET ${api}`);
   await user.type(step, " Slowly.");
@@ -201,7 +201,7 @@ test.each(["extract", "inline"])("%s returns to the nested parent recipe", async
     [`POST ${api}/inline`]: () => json(updated, 201),
   });
   if (action === "extract") {
-    await user.click(await screen.findByRole("checkbox", { name: "Select brown" }));
+    await user.click(await screen.findByRole("checkbox", { name: "Select Step 1 (toast)" }));
     await user.type(screen.getByRole("textbox", { name: "Name of the new recipe" }), "Crisp");
     await user.click(await button("Extract"));
   } else {

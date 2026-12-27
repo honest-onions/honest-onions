@@ -58,7 +58,7 @@ describe.each([
 
   test("saves the whites port and leaves the yolks output unchanged", async () => {
     const { user, saved } = open(version);
-    await user.click(await button("Delete whip"));
+    await user.click(await button("Delete Step 2 (whip)"));
     await user.click(await button("Save"));
     await waitFor(() => {
       expect(saved).toHaveLength(1);
@@ -71,7 +71,7 @@ describe.each([
 
   test("Undo restores the final step and the original outputs", async () => {
     const { user, checked } = open(version);
-    await user.click(await button("Delete whip"));
+    await user.click(await button("Delete Step 2 (whip)"));
     await waitFor(() => {
       expect(checked.at(-1)?.implementation.nodes).toHaveLength(2);
     });

@@ -28,10 +28,19 @@ export function EditorNode(props: {
   readonly onInline: (node: string) => Promise<void>;
 }) {
   const { node, nodes, settled, bad, ticked, matches, findings, review, inlineDisabled } = props;
+  const steps = nodes.filter((other) => other.kind === "op");
+  const nameOf = (id: string) => {
+    const index = steps.findIndex((step) => step.id === id);
+    const step = steps[index];
+    if (!step) return id;
+    const action = step.technique === "step" ? step.text.trim() : step.technique.replace(/[-_]+/gu, " ");
+    return `Step ${String(index + 1)}${action ? " (" + action + ")" : ""}`;
+  };
+  const name = nameOf(node.id);
   const amount = amountOf(node);
   const product = productOf(node);
   return (
-    <section aria-label={node.id} className="editor-node">
+    <section aria-label={name} className="editor-node">
       {review === undefined ? (
         <label className="editor-select">
           <input
@@ -41,7 +50,7 @@ export function EditorNode(props: {
               props.onToggle(node.id);
             }}
           />
-          {`Select ${node.id}`}
+          {`Select ${name}`}
         </label>
       ) : (
         <button
@@ -51,7 +60,7 @@ export function EditorNode(props: {
             review.onSelect(node.id);
           }}
         >
-          {`Show source for ${node.id}`}
+          {`Show source for ${name}`}
         </button>
       )}
       {review !== undefined && node.provenance?.inferred === true ? (
@@ -59,7 +68,7 @@ export function EditorNode(props: {
       ) : null}
       {node.kind === "op" ? (
         <label>
-          {`Step ${node.id}`}
+          {name}
           <textarea
             key={settled}
             defaultValue={node.text}
@@ -126,7 +135,7 @@ export function EditorNode(props: {
             props.onDrop(node.id);
           }}
         >
-          {`Delete ${node.id}`}
+          {`Delete ${name}`}
         </button>
         {[...new Set(dependencies(node))].map((from) => (
           <button
@@ -136,13 +145,13 @@ export function EditorNode(props: {
               props.onDisconnect(from, node.id);
             }}
           >
-            {`Remove ${from} from ${node.id}`}
+            {`Remove ${nameOf(from)} from ${name}`}
           </button>
         ))}
       </div>
       {node.kind === "op" || node.kind === "discard" ? (
         <label>
-          {`Add an input to ${node.id}`}
+          {`Add an input to ${name}`}
           <select
             value=""
             onChange={(event) => {

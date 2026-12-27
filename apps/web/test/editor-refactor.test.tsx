@@ -61,12 +61,12 @@ const nameBox = () => screen.findByRole<HTMLInputElement>("textbox", { name: "Na
 async function open(status?: number) {
   const api = fake(status);
   const view = renderAt("/recipes/toast/edit", api.routes);
-  await screen.findByRole("textbox", { name: "Step brown" });
+  await screen.findByRole("textbox", { name: "Step 1 (toast)" });
   return { ...api, ...view };
 }
 
 async function choose(view: Awaited<ReturnType<typeof open>>) {
-  await view.user.click(await tick("brown"));
+  await view.user.click(await tick("Step 1 (toast)"));
   await view.user.type(await nameBox(), "Crisp toast");
 }
 
@@ -74,17 +74,17 @@ describe("extracting from the editor", () => {
   test("needs a ticked node and a name", async () => {
     const view = await open();
     expect((await button("Extract")).disabled).toBe(true);
-    await view.user.click(await tick("brown"));
+    await view.user.click(await tick("Step 1 (toast)"));
     expect((await button("Extract")).disabled).toBe(true);
     await view.user.type(await nameBox(), "Crisp toast");
     expect((await button("Extract")).disabled).toBe(false);
-    await view.user.click(await tick("brown"));
+    await view.user.click(await tick("Step 1 (toast)"));
     expect((await button("Extract")).disabled).toBe(true);
   });
 
   test("sends the ticked nodes in the recipe's order with the name, then shows the recipe", async () => {
     const view = await open();
-    await view.user.click(await tick("spread"));
+    await view.user.click(await tick("Step 2 (spread)"));
     await choose(view);
     await view.user.click(await button("Extract"));
     await waitFor(() => {
@@ -134,7 +134,7 @@ describe("inlining from the editor", () => {
 test("unsaved edits must be saved or undone before extracting or inlining", async () => {
   const view = await open();
   await choose(view);
-  const step = await screen.findByRole("textbox", { name: "Step brown" });
+  const step = await screen.findByRole("textbox", { name: "Step 1 (toast)" });
   await view.user.type(step, " Well.");
   await view.user.tab();
   expect((await button("Extract")).disabled).toBe(true);
