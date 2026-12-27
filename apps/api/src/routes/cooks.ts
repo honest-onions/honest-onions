@@ -363,7 +363,7 @@ function stepAdditions(n: XNode, exp: Expansion, lib: Library): z.infer<typeof C
     const id = from.slice(prefix.length).split("/")[0] ?? from;
     return {
       from,
-      name: fillText(`{${id}}`, impl, lib, {}, undefined, optionOf),
+      name: fillText(`{${id}}`, impl, lib, {}, undefined, optionOf, () => src?.product),
       amount: edge === undefined || more.length > 0 ? null : edgeAmount(lib, edge, src),
     };
   });
