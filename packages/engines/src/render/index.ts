@@ -92,6 +92,7 @@ function amountWithPath(amount: string, path: string): string {
 
 /**
  * Fills "{id}" placeholders with Product names (inputs, uses, choices) or state values.
+ * Open inputs use the Product bound by this recipe instance when supplied.
  * @experimental
  */
 export function fillText(

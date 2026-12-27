@@ -11,7 +11,7 @@ const tea = (id: string, product: string, qty: string) => ({
   qty: "1 {mug}",
   measured: "after",
   select: { implementation: "make-tea" },
-  bind: { sweetener: { product, qty } },
+  bind: { sweet: { product, qty } },
 });
 
 const lib = buildLibrary([
@@ -29,8 +29,8 @@ const lib = buildLibrary([
         produces: [{ port: "out", product: "tea" }],
         params: { mugs: { kind: "scale", default: "1 {mug}" } },
         nodes: [
-          { id: "sweetener", kind: "input", product: "sweetener", open: true },
-          { id: "stir", kind: "op", technique: "stir", text: "Stir in {sweetener}.", in: ["sweetener"] },
+          { id: "sweet", kind: "input", product: "sweetener", open: true },
+          { id: "stir", kind: "op", technique: "stir", text: "Stir in {sweet}.", in: ["sweet"] },
         ],
         outputs: { out: { from: "stir" } },
       },
