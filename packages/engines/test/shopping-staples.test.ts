@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Bundle, FORMAT, parseQuantity, parseStrictJson } from "@honestonions/recipe-schema";
 import { buildLibrary, expand } from "../src/core/index.ts";
-import { shoppingList } from "../src/scale/index.ts";
+import { shoppingList, shoppingListForCooks } from "../src/scale/index.ts";
 
 const dir = join(import.meta.dirname, "../../../fixtures/recipes");
 const lib = buildLibrary(
@@ -34,7 +34,11 @@ function buy(product: string, amounts: string[], onHand: string[] = []) {
   const exp = expand(store, "mix-it");
   expect(store.issues).toEqual([]);
   expect(exp.issues).toEqual([]);
-  return shoppingList(exp, store, new Map([[product, onHand.map((q) => parseQuantity(q))]])).lines[0];
+  return shoppingListForCooks(
+    [{ cook: "home", exp }],
+    store,
+    onHand.map((q) => ({ product, qty: parseQuantity(q) })),
+  ).list.lines[0];
 }
 
 describe("US staple packages (#42)", () => {
@@ -63,6 +67,7 @@ describe("US staple packages (#42)", () => {
     expect(buy("egg", ["14 {egg}"], ["2 {egg}"])?.totals).toEqual(["1 dozen (need 12 eggs)"]);
     expect(buy("egg", ["2 {egg}"], ["3 {egg}"])?.totals).toEqual([]);
     expect(buy("egg", ["11-13 {egg}"])?.totals).toEqual(["2 dozen (need 11–13 eggs)"]);
+    expect(buy("egg", ["11-13 {egg}"])?.surplus).toBe("11 eggs");
   });
 });
 

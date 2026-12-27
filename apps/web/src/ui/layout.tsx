@@ -6,6 +6,7 @@ import { useWrite } from "./useWrite.ts";
 
 const NAV = [
   { to: "/library", label: "Library" },
+  { to: "/agenda", label: "Meal agenda" },
   { to: "/grocery", label: "Grocery" },
   { to: "/import", label: "Import" },
   { to: "/members", label: "Members" },

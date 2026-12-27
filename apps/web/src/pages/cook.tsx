@@ -6,6 +6,9 @@ import { useLoad } from "../api/useLoad.ts";
 import { armSound } from "../ui/alarm.ts";
 import { Loaded } from "../ui/loaded.tsx";
 import { Page } from "../ui/page.tsx";
+import { FocusTranscript } from "../ui/focus-transcript.tsx";
+import { StepMedia } from "../ui/step-media.tsx";
+import type { Timer } from "../ui/timers.tsx";
 import { rangeOf, runningTimers, Timers, useAlarms, useNow } from "../ui/timers.tsx";
 import { useWakeLock } from "../ui/useWakeLock.ts";
 import { useWrite } from "../ui/useWrite.ts";
@@ -284,8 +287,56 @@ function Focus({ cook }: { cook: Cook }) {
     void record("timer-start", step.node);
   };
 
+  const next = (step: Step) => {
+    void record(passive(step) ? "step-start" : "step-done", step.node);
+  };
+
+  const stopTimer = (timer: Timer) => {
+    void record("timer-stop", timer.node);
+  };
+
+  const available = current === undefined ? running : [current, ...running];
+  const startable = available.filter(offerTimer);
+
+  const scope = JSON.stringify([
+    cook.id,
+    current?.node,
+    running.map((step) => step.node),
+    startable.map((step) => step.node),
+    timers.map((timer) => [timer.node, timer.startedAt]),
+  ]);
+
   return (
     <>
+      <FocusTranscript
+        scope={scope}
+        saving={saving}
+        current={
+          current === undefined
+            ? undefined
+            : {
+                node: current.node,
+                text: current.text,
+                run: () => {
+                  next(current);
+                },
+              }
+        }
+        starts={startable.map((step) => ({
+          node: step.node,
+          text: step.text,
+          run: () => {
+            startTimer(step);
+          },
+        }))}
+        stops={timers.map((timer) => ({
+          node: timer.node,
+          text: timer.text,
+          run: () => {
+            stopTimer(timer);
+          },
+        }))}
+      />
       <section aria-label="Now">
         {current === undefined ? (
           <p className="cook-now">{running.length === 0 ? "All done." : "Waiting on what's running."}</p>
@@ -293,6 +344,7 @@ function Focus({ cook }: { cook: Cook }) {
           <>
             <p className="cook-now">{current.text}</p>
             <Warnings step={current} />
+            <StepMedia cookId={cook.id} step={current} />
             {current.recipe === null ? null : <p>{current.recipe}</p>}
             {current.ingredients.length === 0 ? null : (
               <ul>
@@ -309,7 +361,7 @@ function Focus({ cook }: { cook: Cook }) {
               className="cook-next"
               disabled={saving}
               onClick={() => {
-                void record(passive(current) ? "step-start" : "step-done", current.node);
+                next(current);
               }}
             >
               Next
@@ -348,14 +400,7 @@ function Focus({ cook }: { cook: Cook }) {
       >
         Replan
       </button>
-      <Timers
-        timers={timers}
-        now={now}
-        saving={saving}
-        onStop={(timer) => {
-          void record("timer-stop", timer.node);
-        }}
-      />
+      <Timers timers={timers} now={now} saving={saving} onStop={stopTimer} />
       {running.length === 0 ? null : (
         <section aria-label="Running">
           <h2>Running</h2>
@@ -364,6 +409,7 @@ function Focus({ cook }: { cook: Cook }) {
               <li key={step.node}>
                 {step.text}
                 <Warnings step={step} />
+                <StepMedia cookId={cook.id} step={step} />
                 {additionsFor(step)}
                 <button
                   type="button"
@@ -447,7 +493,7 @@ export function CookPage() {
   return (
     <Page title={title}>
       <Loaded load={cook} failure={failureOf}>
-        {(data) => <Focus cook={data} />}
+        {(data) => (data.id === id ? <Focus key={data.id} cook={data} /> : null)}
       </Loaded>
     </Page>
   );
