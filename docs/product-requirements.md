@@ -229,8 +229,11 @@ See the [review records](legal-posture.md#selected-records-for-richard).
       - household equipment and preferences;
       - reproducibility, since the same version gives the same plan.
   - The day-one auto-conversion still has to be good enough to compete with those apps.
-- **G7. Readability under composition** ([#34](https://github.com/richard-berg/honest-onions/issues/34)).
-  - Transcluding "sweat onions" into a parent must read naturally ("sweat the onions and celery in the Dutch oven"). That needs parameterized child prose and a renderer that compiles to a flat, printable recipe.
+- **G7. Readability under composition (Settled)** ([#34](https://github.com/richard-berg/honest-onions/issues/34)).
+  - A parent can use “sweat onions” to say “sweat the onions and celery in the Dutch oven.”
+  - The [child template](domain-model.md#instructions-for-a-child-recipe) is the source of truth. The parent binds slots such as `{ingredients}` and `{vessel}`.
+  - The pure engine fills these slots deterministically. Build only templates now. [Issue 35](https://github.com/richard-berg/honest-onions/issues/35) covers the flat, printable recipe.
+  - Later, an optional language model pass outside the engine may polish the text and cache it per Version.
   - Over-DRY is also a risk, the "left-pad problem". Commons norms should discourage trivial extractions.
 - **G8. Scaling non-linearity** ([#5](https://github.com/richard-berg/honest-onions/issues/5)).
   - Problem areas: baking chemistry, pan geometry and bake time, seasoning, and discrete units (eggs).
