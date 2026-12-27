@@ -44,3 +44,31 @@ export const refs = pgTable(
     tenantPolicy(),
   ],
 );
+
+/** A fork's original upstream ref and immutable common base, independent of subsequent ref moves. */
+export const forkBases = pgTable(
+  "fork_bases",
+  {
+    namespaceId: namespaceId(),
+    fork: text("fork").notNull(),
+    upstream: text("upstream").notNull(),
+    base: text("base").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.namespaceId, table.fork] }),
+    foreignKey({
+      columns: [table.namespaceId, table.fork],
+      foreignColumns: [refs.namespaceId, refs.name],
+    }),
+    foreignKey({
+      columns: [table.namespaceId, table.upstream],
+      foreignColumns: [refs.namespaceId, refs.name],
+    }),
+    foreignKey({
+      columns: [table.namespaceId, table.base],
+      foreignColumns: [objects.namespaceId, objects.id],
+    }),
+    check("fork_bases_distinct_refs", sql`${table.fork} <> ${table.upstream}`),
+    tenantPolicy(),
+  ],
+);

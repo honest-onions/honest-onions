@@ -1,0 +1,302 @@
+// @vitest-environment jsdom
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { createMemoryRouter } from "react-router";
+import { expect, test, vi } from "vitest";
+import { createApiClient } from "../src/api/client.ts";
+import { App } from "../src/app.tsx";
+import { routes } from "../src/routes.tsx";
+import { createFocusInput, FocusInput, FocusTranscript, type Transcript } from "../src/ui/focus-transcript.tsx";
+import { json, renderAt, type FakeApi } from "./render.tsx";
+
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const region = (name: string) => screen.findByRole("region", { name });
+const status = () => screen.getByRole("status").textContent;
+
+function harness() {
+  const input = createFocusInput();
+  const next = vi.fn();
+  const start = vi.fn();
+  const stop = vi.fn();
+  const view = (scope: string, saving = false) => (
+    <FocusInput.Provider value={input}>
+      <FocusTranscript
+        scope={scope}
+        saving={saving}
+        current={{ node: "mix", text: "Mix.", run: next }}
+        starts={[{ node: "mix", text: "Mix.", run: start }]}
+        stops={[
+          { node: "bake", text: "Bake.", run: stop },
+          { node: "cool", text: "Cool.", run: stop },
+        ]}
+      />
+    </FocusInput.Provider>
+  );
+  const send = (event: Transcript) => {
+    act(() => {
+      input.send(event);
+    });
+  };
+  return { input, next, start, stop, view, send };
+}
+
+test("ambiguous wording never guesses an action", () => {
+  const h = harness();
+  render(h.view("one"));
+  h.send(h.input.capture("next or stop timer"));
+  expect(status()).toContain("next or stop timer");
+  expect(h.next).not.toHaveBeenCalled();
+  expect(h.stop).not.toHaveBeenCalled();
+  expect(h.start).not.toHaveBeenCalled();
+});
+
+test("recognition without an active Cook cannot become actionable later", () => {
+  const h = harness();
+  const early = h.input.capture("next");
+  h.send(early);
+  const page = render(h.view("one"));
+  h.send(early);
+  expect(h.next).not.toHaveBeenCalled();
+  const late = h.input.capture("next");
+  page.unmount();
+  h.send(late);
+  render(h.view("one"));
+  h.send(late);
+  expect(h.next).not.toHaveBeenCalled();
+});
+
+test("a changed screen invalidates choices and delayed recognition even after returning", () => {
+  const h = harness();
+  const page = render(h.view("one"));
+  h.send(h.input.capture("stop timer"));
+  const delayed = h.input.capture("next");
+  expect(screen.getByText("Which timer?")).toBeDefined();
+  page.rerender(h.view("two"));
+  expect(screen.queryByText("Which timer?")).toBeNull();
+  page.rerender(h.view("one"));
+  h.send(delayed);
+  expect(h.next).not.toHaveBeenCalled();
+  expect(h.stop).not.toHaveBeenCalled();
+});
+
+test("touch and spoken cancellation consume the choice without replay", () => {
+  const h = harness();
+  const page = render(h.view("one"));
+  const first = h.input.capture("stop timer");
+  h.send(first);
+  fireEvent.click(button("Cancel"));
+  page.rerender(h.view("one"));
+  h.send({ ...first });
+  expect(screen.queryByText("Which timer?")).toBeNull();
+
+  const second = h.input.capture("stop timer");
+  h.send(second);
+  h.send(h.input.capture("cancel"));
+  h.send(second);
+  expect(status()).toContain("cancelled");
+  expect(screen.queryByText("Which timer?")).toBeNull();
+  expect(h.stop).not.toHaveBeenCalled();
+});
+
+test("a rerender preserves deduplication and rejects out-of-order events", () => {
+  const h = harness();
+  const page = render(h.view("one"));
+  const old = h.input.capture("next");
+  const event = h.input.capture("  START   TIMER! ");
+  h.send(event);
+  page.rerender(h.view("one"));
+  h.send({ ...event });
+  h.send(old);
+  expect(h.start).toHaveBeenCalledTimes(1);
+  expect(h.next).not.toHaveBeenCalled();
+});
+
+test("recognition during saving is discarded", () => {
+  const h = harness();
+  const page = render(h.view("one", true));
+  const event = h.input.capture("next");
+  h.send(event);
+  page.rerender(h.view("one"));
+  h.send(event);
+  expect(h.next).not.toHaveBeenCalled();
+});
+
+const step = (node: string, text: string) => ({
+  node,
+  text,
+  ingredients: [],
+  recipe: null,
+});
+
+const task = (node: string, load: number) => ({
+  node,
+  load,
+  start: -600,
+  end: 0,
+  resources: load === 0 ? ["oven"] : ["cook"],
+  range: { min: 600 },
+});
+
+const recorded = (type: string, node: string) => ({
+  id: `${type}-${node}`,
+  type,
+  node,
+  text: null,
+  at: new Date().toISOString(),
+});
+
+function apiFor(events: ReturnType<typeof recorded>[] = []) {
+  const posted: unknown[] = [];
+  const body = {
+    id: "c1",
+    ref: "cake",
+    version: "sha-256:cake",
+    title: "Cake",
+    params: {},
+    choose: {},
+    serveBy: "2026-12-20T18:00:00.000Z",
+    mode: "jit",
+    kitchen: "typical-us-apartment",
+    steps: [step("mix", "Mix."), step("bake", "Bake."), step("cool", "Cool.")],
+    timeline: {
+      mode: "jit",
+      tasks: [task("mix", 100), task("bake", 0), task("cool", 100)],
+      goals: { F: 0, S: 0, O: 0 },
+      issues: [],
+    },
+    events,
+  };
+  const fake: FakeApi = {
+    "GET /api/v1/cooks/c1": () => json(body),
+    "POST /api/v1/cooks/c1/events": async (request) => {
+      posted.push(await request.json());
+      return json({ id: `local-${String(posted.length)}`, at: new Date().toISOString() }, 201);
+    },
+  };
+  return { fake, posted };
+}
+
+/** The same App, routes and fake transport as renderAt, with a recognition provider. */
+async function openCook(events: ReturnType<typeof recorded>[] = []) {
+  const { fake, posted } = apiFor(events);
+  const input = createFocusInput();
+  const requests: string[] = [];
+  const api = createApiClient(async (request) => {
+    const key = `${request.method} ${new URL(request.url).pathname}`;
+    requests.push(key);
+    return (await fake[key]?.(request)) ?? json({ status: 404 }, 404);
+  });
+  const router = createMemoryRouter(routes, { initialEntries: ["/cooks/c1"] });
+  const page = render(
+    <FocusInput.Provider value={input}>
+      <App api={api} router={router} />
+    </FocusInput.Provider>,
+  );
+  await region("Now");
+  const say = (text: string) => {
+    const event = input.capture(text);
+    act(() => {
+      input.send(event);
+    });
+    return event;
+  };
+  return { input, posted, requests, say, router, page };
+}
+
+test("Cook keeps its touch controls without an input provider", async () => {
+  const { fake, posted } = apiFor();
+  const { user } = renderAt("/cooks/c1", fake);
+  await region("Now");
+  expect(screen.queryByRole("region", { name: "Voice commands" })).toBeNull();
+  await user.click(button("Next"));
+  await waitFor(() => {
+    expect(posted).toEqual([{ type: "step-done", node: "mix" }]);
+  });
+});
+
+test("real Next completes hands-on work and starts passive work exactly once", async () => {
+  const cook = await openCook();
+  const first = cook.say("next step");
+  expect(status()).toContain("next step");
+  await waitFor(() => {
+    expect(screen.getByRole("region", { name: "Now" }).textContent).toContain("Bake.");
+  });
+  act(() => {
+    cook.input.send({ ...first });
+  });
+  expect(cook.posted).toHaveLength(1);
+  cook.say("next");
+  expect((await region("Running")).textContent).toContain("Bake.");
+  expect(cook.posted).toEqual([
+    { type: "step-done", node: "mix" },
+    { type: "step-start", node: "bake" },
+  ]);
+});
+
+test("real timer actions send only Cook events and leave touch controls available", async () => {
+  const cook = await openCook();
+  cook.say("start timer");
+  const timers = await region("Timers");
+  expect(within(timers).getByRole("button", { name: "Stop" })).toBeDefined();
+  expect(button("Next")).toBeDefined();
+  cook.say("stop timer");
+  await waitFor(() => {
+    expect(screen.queryByRole("region", { name: "Timers" })).toBeNull();
+  });
+  expect(cook.posted).toEqual([
+    { type: "timer-start", node: "mix" },
+    { type: "timer-stop", node: "mix" },
+  ]);
+  expect(cook.requests.filter((request) => request.startsWith("POST "))).toEqual([
+    "POST /api/v1/cooks/c1/events",
+    "POST /api/v1/cooks/c1/events",
+  ]);
+});
+
+test("multiple eligible starts require a choice unless the current timer is named", async () => {
+  const cook = await openCook([recorded("step-start", "bake")]);
+  cook.say("start timer");
+  expect(button(/Start timer — Bake/)).toBeDefined();
+  expect(button(/Start timer — Mix/)).toBeDefined();
+  expect(cook.posted).toEqual([]);
+  cook.say("cancel");
+  cook.say("start current timer");
+  await region("Timers");
+  expect(cook.posted).toEqual([{ type: "timer-start", node: "mix" }]);
+});
+
+test("multiple running timers stay unchanged until one is selected", async () => {
+  const cook = await openCook([recorded("timer-start", "mix"), recorded("timer-start", "bake")]);
+  const event = cook.say("stop timer");
+  expect(cook.posted).toEqual([]);
+  expect(screen.getAllByRole("button", { name: "Stop" })).toHaveLength(2);
+  fireEvent.click(button(/Stop timer — Bake/));
+  await waitFor(() => {
+    expect(screen.getAllByRole("button", { name: "Stop" })).toHaveLength(1);
+  });
+  act(() => {
+    cook.input.send(event);
+  });
+  expect(cook.posted).toEqual([{ type: "timer-stop", node: "bake" }]);
+});
+
+test("touch navigation makes a captured command stale", async () => {
+  const cook = await openCook();
+  const delayed = cook.input.capture("start timer");
+  fireEvent.click(button("Next"));
+  await waitFor(() => {
+    expect(screen.getByRole("region", { name: "Now" }).textContent).toContain("Bake.");
+  });
+  act(() => {
+    cook.input.send(delayed);
+  });
+  expect(cook.posted).toEqual([{ type: "step-done", node: "mix" }]);
+});
+
+test("a completed Cook has no current step to advance", async () => {
+  const cook = await openCook(["mix", "bake", "cool"].map((node) => recorded("step-done", node)));
+  cook.say("next");
+  expect(status()).toContain("No current step");
+  cook.say("start timer");
+  expect(status()).toContain("No matching timer");
+  expect(cook.posted).toEqual([]);
+});

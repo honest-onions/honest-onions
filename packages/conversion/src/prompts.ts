@@ -3,7 +3,7 @@
 import { EXAMPLE_BUNDLE, EXAMPLE_SOURCE } from "./example.ts";
 import { renderSource, type ConversionSource } from "./source.ts";
 
-export const PROMPT_VERSION = "4";
+export const PROMPT_VERSION = "5";
 
 export interface Message {
   readonly role: "system" | "user" | "assistant";
@@ -91,6 +91,10 @@ Nodes. Node ids are unique within the recipe.
 - A wait step (chill, rest, proof, marinate) has "storage" with "max", the longest its result may wait, but
   only when the source states that limit. Never estimate one. Give "condition" where the source names the
   place; without one it means where the food already is. A range for the step itself stays in "duration".
+- Only when the source explicitly requires immediate use ("toss immediately" or "while still hot"), put
+  "storage": [{"max": "90 s"}] on the op that produces the food. Omit "condition" for this as-made limit.
+  This allows two station moves and a hand wash. Keep an explicit time limit from the source instead.
+  Heat alone, the order of steps and advice to serve warm do not imply immediate use.
 - A drain or strain has an "out" port for each part, such as "out": {"solids": {"product": "<id>"},
   "liquid": {"product": "<id>"}}. A later step takes a part as "<node>.<port>"; a part thrown away goes to a
   discard node.

@@ -11,6 +11,7 @@ import {
   cmp,
   convertQuantity,
   div,
+  displayQuantity,
   formatQuantity,
   isNamedUnit,
   mul,
@@ -87,9 +88,11 @@ function need(exp: Expansion, product: string, unit: string): Rational | undefin
   const like = parseQuantity(`1 ${unit}`);
   let total = ZERO;
   for (const q of leaves(exp, product)) {
-    const t = convertQuantity(q, like, conversionsOf(lib, product))?.terms[0];
-    if (!t) return undefined;
-    total = add(total, t.hi ?? t.lo);
+    for (const term of q.terms) {
+      const t = convertQuantity({ terms: [term] }, like, conversionsOf(lib, product))?.terms[0];
+      if (!t) return undefined;
+      total = add(total, t.hi ?? t.lo);
+    }
   }
   return total;
 }
@@ -104,7 +107,9 @@ const names = (unit: string) => {
 function bought(total: string, candidates: readonly string[]): { count: Rational; unit: string } {
   const m = /^(\d+) (.+?)(?: \(need .+\))?$/.exec(total);
   expect(m, `a whole-number total: ${total}`).not.toBeNull();
-  const unit = candidates.find((u) => names(u).includes(m![2]!));
+  // A bag label also states the fixture's package size. Check that before using the unit.
+  const label = m![2]!;
+  const unit = candidates.find((u) => names(u).includes(label) || (u === "{bag}" && /^× [45] lb bag$/.test(label)));
   expect(unit, `a known unit in ${total}`).toBeDefined();
   return { count: rat(BigInt(m![1]!)), unit: unit! };
 }
@@ -119,7 +124,13 @@ function linesWithPurchaseUnits(root: string, params: Record<string, string>) {
       expect(amounts).toHaveLength(line.parts.length);
       expect(line.totals).toHaveLength(1);
       const units = [...purchaseUnits(line.product), ...amounts.flatMap((q) => q.terms.flatMap((t) => t.unit ?? []))];
-      return { exp, line, buy: bought(line.totals[0]!, units) };
+      const buy = bought(line.totals[0]!, units);
+      if (buy.unit === "{bag}") {
+        const size = conversionsOf(lib, line.product).find((f) => f.qty === "1 {bag}")?.equals;
+        expect(size).toBeDefined();
+        expect(line.totals[0]).toContain(" × " + displayQuantity(parseQuantity(size!)) + " bag (need ");
+      }
+      return { exp, line, buy };
     });
 }
 

@@ -118,6 +118,22 @@ describe("prompts", () => {
     }
   });
 
+  test("only an explicit immediate-use instruction adds an as-made limit to the producer", () => {
+    for (const prompt of [build, infer]) {
+      expect(prompt).toContain("Only when the source explicitly requires immediate use");
+      expect(prompt).toContain('"toss immediately" or "while still hot"');
+      expect(prompt).toContain('"storage": [{"max": "90 s"}] on the op that produces the food');
+      expect(prompt).toContain("Keep an explicit time limit from the source instead");
+      expect(prompt).toContain("advice to serve warm do not imply immediate use");
+    }
+    const proposal = reply((_, nodes) => {
+      const producer = nodes[4];
+      if (!producer) throw new Error("missing example producer");
+      Object.assign(producer, { storage: [{ max: "90 s" }] });
+    });
+    expect(problemsOf(proposal)).toEqual([]);
+  });
+
   test("ask for what to buy when a line measures only the prepped food", () => {
     for (const prompt of [build, infer]) {
       expect(prompt).toContain('"qty": "~1 {lemon}", "measured": "before"');
@@ -159,7 +175,7 @@ describe("prompts", () => {
 });
 
 test("a prompt version caches apart, and another version's directory can still be read", () => {
-  expect(PROMPT_VERSION).toBe("4");
-  expect(conversionsDirectory("data/", "some-model")).toBe("data/conversions/some-model/prompt-4");
+  expect(PROMPT_VERSION).toBe("5");
+  expect(conversionsDirectory("data/", "some-model")).toBe("data/conversions/some-model/prompt-5");
   expect(conversionsDirectory("data/", "some-model", "1")).toBe("data/conversions/some-model/prompt-1");
 });
