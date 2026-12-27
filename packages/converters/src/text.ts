@@ -12,11 +12,11 @@ const NAMED_ENTITIES: Readonly<Record<string, string>> = {
   quot: '"',
 };
 
-/** A tag starts with a letter, "/", "!", or "?"; "<5" has none of those and is text. */
-const TAG = /<\/?[a-zA-Z!?][^>]*>/g;
+/** Consume whole comments and tags, including any angle brackets inside quoted attributes. */
+const TAG = /<!--.*?(?:-->|$)|<\/?(?:[!?][^>]*|[a-zA-Z](?:[^<>"']|"[^"]*"|'[^']*')*)>/gs;
 
-/** Where one instruction ends and the next begins, in the source's own markup. */
-const BREAK = /\r\n|\r|\n|<br\s*\/?>|<\/p\s*>|<\/li\s*>/gi;
+/** Only a br tag (bare, self-closing, or with attributes) or a closing p or li ends a step. */
+const BREAK_TAG = /^<br(?:\s|\/?>)|^<\/(?:p|li)\s*>$/i;
 
 const ENTITY = /&(?:#x([0-9a-fA-F]+)|#(\d+)|(amp|apos|gt|lt|nbsp|quot));/g;
 
@@ -40,16 +40,22 @@ function decodeEntities(text: string): string {
   );
 }
 
+/** Decode entities only after handling the source markup, so escaped tags stay text. */
+function normalizeText(text: string): string {
+  return decodeEntities(text).replace(/\s+/gu, " ").trim().normalize("NFC");
+}
+
 /** One piece of text: tags removed, entities decoded, whitespace collapsed, NFC. */
 export function cleanText(raw: string): string {
-  return decodeEntities(raw.replace(TAG, "")).replace(/\s+/gu, " ").trim().normalize("NFC");
+  return normalizeText(raw.replace(TAG, ""));
 }
 
 /** The steps one raw instruction string holds: split at line breaks, `</p>`, `</li>`, and `<br>`; empty pieces dropped. */
 export function textPieces(raw: string): string[] {
   return raw
-    .split(BREAK)
-    .map(cleanText)
+    .replace(TAG, (tag) => (BREAK_TAG.test(tag) ? "\n" : ""))
+    .split(/[\r\n]+/)
+    .map(normalizeText)
     .filter((piece) => piece !== "");
 }
 
