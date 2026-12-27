@@ -255,130 +255,156 @@ export function expand(lib: Library, rootId: string, opts: ExpandOptions = {}): 
       outputs: {},
     };
   }
-  let issues: string[] = [];
-  const choiceConflicts = new Set<string>();
-  const nodes: XNode[] = [];
-  const dropped: Dropped[] = [];
-  const selections: Selection[] = [];
-  const decisions: Decision[] = [];
-  const aliases = new Map<string, string>();
+  return new ExpansionBuilder(lib, rootId, opts).build(root);
+}
+
+/** All mutable state belongs to one expansion, including its nested batches. */
+class ExpansionBuilder {
+  private readonly lib: Library;
+  private readonly rootId: string;
+  private readonly opts: ExpandOptions;
+  private issues: string[] = [];
+  private readonly choiceConflicts = new Set<string>();
+  private readonly nodes: XNode[] = [];
+  private readonly dropped: Dropped[] = [];
+  private readonly selections: Selection[] = [];
+  private readonly decisions: Decision[] = [];
+  private readonly aliases = new Map<string, string>();
   /** Each expanded use's child outputs, so a parent can draw a byproduct port as "use.port". */
-  const usePorts = new Map<string, { prefix: string; outputs: Implementation["outputs"] }>();
-  let subs: Sub[] = [];
-  const batches = new Map<string, Batch>();
+  private readonly usePorts = new Map<string, { prefix: string; outputs: Implementation["outputs"] }>();
+  private subs: Sub[] = [];
+  private readonly batches = new Map<string, Batch>();
 
-  const rootParams = initParams(root, opts.params ?? {}, issues);
-  visit({
-    impl: root,
-    prefix: "",
-    factor: rootParams.factor,
-    quantities: rootParams.quantities,
-    state: rootParams.state,
-    bindings: {},
-    fixed: new Map(),
-    stack: [root.id],
-    approx: false,
-  });
-  batchShared();
+  constructor(lib: Library, rootId: string, opts: ExpandOptions) {
+    this.lib = lib;
+    this.rootId = rootId;
+    this.opts = opts;
+  }
 
-  const byPath = new Map(nodes.map((n) => [n.path, n]));
-  const nodeOf = (ref: string) => (byPath.has(ref) ? ref : ref.slice(0, ref.lastIndexOf(".")));
-  const resolve = (ref: string): string | undefined => {
-    let cur = ref;
-    for (let hops = 0; hops < 64; hops++) {
-      const node = cur.includes(".") ? cur.slice(0, cur.lastIndexOf(".")) : cur;
-      const use = node !== cur ? usePorts.get(node) : undefined;
-      if (use) {
-        const out = use.outputs[cur.slice(node.length + 1)];
-        if (!out) {
-          issues.push(`${ref}: the sub-recipe has no output ${cur.slice(node.length + 1)}`);
-          return undefined;
-        }
-        cur = `${use.prefix}/${out.from}`;
-        continue;
-      }
-      const next = aliases.get(node);
-      if (next === undefined) return byPath.has(node) ? cur : undefined;
-      cur = next;
-    }
-    issues.push(`alias loop at ${ref}`);
-    return undefined;
-  };
-  const drawnPools = new Set<string>();
-  for (const n of nodes) {
-    n.inputs = n.inputs.flatMap((e) => {
-      const from = resolve(e.from);
-      if (from === undefined) return [];
-      // Count resolved draws, so skipped steps don't turn a single use into a shared pool.
-      const src = byPath.get(nodeOf(from));
-      if (src?.equivalent || src?.boundFrom !== undefined) {
-        if (drawnPools.has(src.path)) src.sharedPool = true;
-        drawnPools.add(src.path);
-      }
-      return [{ ...e, from }];
+  build(root: Implementation): Expansion {
+    const rootParams = initParams(root, this.opts.params ?? {}, this.issues);
+    this.visit({
+      impl: root,
+      prefix: "",
+      factor: rootParams.factor,
+      quantities: rootParams.quantities,
+      state: rootParams.state,
+      bindings: {},
+      fixed: new Map(),
+      stack: [root.id],
+      approx: false,
     });
-    n.after = n.after.flatMap((a) => {
-      const path = resolve(a);
-      return path === undefined ? [] : [nodeOf(path)];
-    });
-    if (n.control) {
-      n.control = n.control.flatMap((edge): XControlEdge[] => {
-        if (edge.type === "start-when") {
-          const from = resolve(edge.from);
-          return from === undefined ? [] : [{ ...edge, from: nodeOf(from) }];
+    this.batchShared();
+    return this.finish(root, rootParams);
+  }
+
+  /** Resolve references after batching, then order each output's dependencies. */
+  private finish(root: Implementation, rootParams: ReturnType<typeof initParams>): Expansion {
+    const { rootId, nodes, issues, selections, decisions, dropped, batches, aliases, usePorts } = this;
+    const byPath = new Map(nodes.map((n) => [n.path, n]));
+    const nodeOf = (ref: string) => (byPath.has(ref) ? ref : ref.slice(0, ref.lastIndexOf(".")));
+    const resolve = (ref: string): string | undefined => {
+      let cur = ref;
+      for (let hops = 0; hops < 64; hops++) {
+        const node = cur.includes(".") ? cur.slice(0, cur.lastIndexOf(".")) : cur;
+        const use = node !== cur ? usePorts.get(node) : undefined;
+        if (use) {
+          const out = use.outputs[cur.slice(node.length + 1)];
+          if (!out) {
+            issues.push(`${ref}: the sub-recipe has no output ${cur.slice(node.length + 1)}`);
+            return undefined;
+          }
+          cur = `${use.prefix}/${out.from}`;
+          continue;
         }
-        const withPath = resolve(edge.with);
-        return withPath === undefined ? [] : [{ ...edge, with: nodeOf(withPath) }];
+        const next = aliases.get(node);
+        if (next === undefined) return byPath.has(node) ? cur : undefined;
+        cur = next;
+      }
+      issues.push(`alias loop at ${ref}`);
+      return undefined;
+    };
+    const drawnPools = new Set<string>();
+    for (const n of nodes) {
+      n.inputs = n.inputs.flatMap((e) => {
+        const from = resolve(e.from);
+        if (from === undefined) return [];
+        // Count resolved draws, so skipped steps don't turn a single use into a shared pool.
+        const src = byPath.get(nodeOf(from));
+        if (src?.equivalent || src?.boundFrom !== undefined) {
+          if (drawnPools.has(src.path)) src.sharedPool = true;
+          drawnPools.add(src.path);
+        }
+        return [{ ...e, from }];
       });
+      n.after = n.after.flatMap((a) => {
+        const path = resolve(a);
+        return path === undefined ? [] : [nodeOf(path)];
+      });
+      if (n.control) {
+        n.control = n.control.flatMap((edge): XControlEdge[] => {
+          if (edge.type === "start-when") {
+            const from = resolve(edge.from);
+            return from === undefined ? [] : [{ ...edge, from: nodeOf(from) }];
+          }
+          const withPath = resolve(edge.with);
+          return withPath === undefined ? [] : [{ ...edge, with: nodeOf(withPath) }];
+        });
+      }
     }
+    const depsOf = (n: XNode) => [
+      ...n.inputs.map((e) => nodeOf(e.from)),
+      ...n.after,
+      ...(n.control ?? []).flatMap((edge) => (edge.type === "start-when" ? [nodeOf(edge.from)] : [])),
+    ];
+    // Depth-first from each output, so each sub-recipe lands just before its consumer.
+    const seq: XNode[] = [];
+    const seen = new Set<string>();
+    const dfs = (path: string) => {
+      const n = byPath.get(path);
+      if (!n || seen.has(path)) return;
+      seen.add(path);
+      for (const d of depsOf(n)) dfs(d);
+      seq.push(n);
+    };
+    const outputs: Record<string, string> = {};
+    for (const { port } of root.produces) {
+      const out = resolve(root.outputs[port]!.from);
+      if (out) dfs((outputs[port] = nodeOf(out)));
+    }
+    for (const n of nodes) dfs(n.path);
+    this.dropStateUnused(seq, outputs, depsOf);
+    const ordered = topoOrder(
+      seq.map((n) => ({ ...n, id: n.path })),
+      (n) => depsOf(n),
+    ).map(({ id: _id, ...n }) => n);
+    const rounded = rootParams.rounded ? { rounded: rootParams.rounded } : {};
+    return {
+      root: rootId,
+      factor: rootParams.factor,
+      nodes: ordered,
+      selections,
+      decisions,
+      batches: [...batches.values()],
+      dropped,
+      issues,
+      warnings: ratioWarnings(ordered),
+      outputs,
+      ...rounded,
+    };
   }
-  const depsOf = (n: XNode) => [
-    ...n.inputs.map((e) => nodeOf(e.from)),
-    ...n.after,
-    ...(n.control ?? []).flatMap((edge) => (edge.type === "start-when" ? [nodeOf(edge.from)] : [])),
-  ];
-  // Depth-first from each output, so each sub-recipe lands just before its consumer.
-  const seq: XNode[] = [];
-  const seen = new Set<string>();
-  const dfs = (path: string) => {
-    const n = byPath.get(path);
-    if (!n || seen.has(path)) return;
-    seen.add(path);
-    for (const d of depsOf(n)) dfs(d);
-    seq.push(n);
-  };
-  const outputs: Record<string, string> = {};
-  for (const { port } of root.produces) {
-    const out = resolve(root.outputs[port]!.from);
-    if (out) dfs((outputs[port] = nodeOf(out)));
-  }
-  for (const n of nodes) dfs(n.path);
-  dropStateUnused();
-  const ordered = topoOrder(
-    seq.map((n) => ({ ...n, id: n.path })),
-    (n) => depsOf(n),
-  ).map(({ id: _id, ...n }) => n);
-  const rounded = rootParams.rounded ? { rounded: rootParams.rounded } : {};
-  return {
-    root: rootId,
-    factor: rootParams.factor,
-    nodes: ordered,
-    selections,
-    decisions,
-    batches: [...batches.values()],
-    dropped,
-    issues,
-    warnings: ratioWarnings(ordered),
-    outputs,
-    ...rounded,
-  };
 
   /**
    * Drops an input whose only consumers are ops a state guard skipped: nothing left draws it and no
    * output comes from it, so it isn't bought. An optional input, left out or included, is reported
    * as state-unused rather than optional.
    */
-  function dropStateUnused(): void {
+  private dropStateUnused(
+    seq: XNode[],
+    outputs: Record<string, string>,
+    depsOf: (n: XNode) => readonly string[],
+  ): void {
+    const { dropped, nodes } = this;
     const guarded = new Set<string>();
     for (const d of dropped) {
       if (d.reason !== "state-guard" || d.node.kind !== "op" || !d.node.in) continue;
@@ -406,14 +432,14 @@ export function expand(lib: Library, rootId: string, opts: ExpandOptions = {}): 
   }
 
   /** The batch key of a use: same recipe, version, port, measure, state (but for one progressive state it can be split along), and resolved choices; null if it binds parent inputs. */
-  function keyOf(s: Sub): string | null {
+  private keyOf(s: Sub): string | null {
     if (Object.keys(s.use.bind ?? {}).length) return null;
-    const inner = decisions
+    const inner = this.decisions
       .filter((d) => d.path.startsWith(`${s.path}/`))
       .map((d) => `${d.path.slice(s.path.length + 1)}=${d.option}`)
       .sort();
     const version = "implementation" in s.use.select ? (s.use.select.version ?? "") : "";
-    const loose = splitKey(s);
+    const loose = this.splitKey(s);
     const state = Object.entries(s.state)
       .filter(([k]) => k !== loose)
       .sort();
@@ -421,14 +447,14 @@ export function expand(lib: Library, rootId: string, opts: ExpandOptions = {}): 
   }
 
   /** The one progressive state a batch may be split along: exactly one op of the child depends on it. */
-  function splitKey(s: Sub): string | undefined {
-    const keys = Object.keys(s.state).filter((k) => lib.products.get(s.use.product)?.state?.[k]?.progressive);
+  private splitKey(s: Sub): string | undefined {
+    const keys = Object.keys(s.state).filter((k) => this.lib.products.get(s.use.product)?.state?.[k]?.progressive);
     if (keys.length !== 1) return undefined;
     const [k] = keys as [string];
-    return dependentOps(s.child, k).length === 1 ? k : undefined;
+    return this.dependentOps(s.child, k).length === 1 ? k : undefined;
   }
 
-  function dependentOps(impl: Implementation, key: string) {
+  private dependentOps(impl: Implementation, key: string) {
     const names = Object.entries(impl.params)
       .filter(([n, p]) => p.kind === "state" && stateKey(n, p.of) === key)
       .map(([n]) => n);
@@ -449,18 +475,18 @@ export function expand(lib: Library, rootId: string, opts: ExpandOptions = {}): 
    * Splits a batch made to its highest state: each lower state's share comes out where the one
    * state-dependent op reaches it (a copy of that op at the lower state), and the rest carries on.
    */
-  function split(name: string, group: Sub[], key: string, top: string): void {
+  private split(name: string, group: Sub[], key: string, top: string): void {
     const { child, use } = group[0]!;
-    const values = lib.products.get(use.product)!.state![key]!.values;
+    const values = this.lib.products.get(use.product)!.state![key]!.values;
     const out = `${name}/${child.outputs[group[0]!.port]!.from}`;
     const portion = (s: Sub, from: string) =>
-      (nodes.find((n) => n.path === s.path)!.inputs = [{ from, qty: s.demand }]);
+      (this.nodes.find((n) => n.path === s.path)!.inputs = [{ from, qty: s.demand }]);
     for (const s of group) if (s.state[key] === top) portion(s, out);
     const levels = [...new Set(group.map((s) => s.state[key]!))]
       .filter((v) => v !== top)
       .sort((a, b) => values.indexOf(a) - values.indexOf(b));
-    const [op] = dependentOps(child, key);
-    const d = op && nodes.find((n) => n.path === `${name}/${op.id}`);
+    const [op] = this.dependentOps(child, key);
+    const d = op && this.nodes.find((n) => n.path === `${name}/${op.id}`);
     if (!op || !d) return;
     const pname = Object.entries(child.params).find(([n, p]) => p.kind === "state" && stateKey(n, p.of) === key)![0];
     let cur = d.inputs;
@@ -479,7 +505,7 @@ export function expand(lib: Library, rootId: string, opts: ExpandOptions = {}): 
           after: [...d.after, ...taken],
           ...(reached ? { reached } : {}),
         };
-        nodes.push(at);
+        this.nodes.push(at);
         reached = { [pname]: v };
         from = at.path;
         cur = [{ from: at.path, qty: "remainder" }];
@@ -496,38 +522,39 @@ export function expand(lib: Library, rootId: string, opts: ExpandOptions = {}): 
   }
 
   /** Removes everything expanded under `prefix` (a use's or a batch's path). */
-  function prune(prefix: string): void {
+  private prune(prefix: string): void {
     const under = (p: string) => p.startsWith(`${prefix}/`);
     const keep = <T>(list: T[], at: (x: T) => string) =>
       list.splice(0, list.length, ...list.filter((x) => !under(at(x))));
-    keep(nodes, (n) => n.path);
-    keep(selections, (s) => s.at);
-    keep(decisions, (d) => d.path);
-    keep(dropped, (d) => d.path);
+    keep(this.nodes, (n) => n.path);
+    keep(this.selections, (s) => s.at);
+    keep(this.decisions, (d) => d.path);
+    keep(this.dropped, (d) => d.path);
     // A batch replaces the use's expansion, but the cook's ignored picks still belong to their original paths.
-    issues = issues.filter((i) => choiceConflicts.has(i) || (!under(i) && !i.startsWith(`${prefix}: `)));
-    subs = subs.filter((s) => !under(s.path));
-    for (const k of [...aliases.keys()]) if (under(k)) aliases.delete(k);
-    for (const k of [...usePorts.keys()]) if (under(k)) usePorts.delete(k);
+    this.issues = this.issues.filter((i) => this.choiceConflicts.has(i) || (!under(i) && !i.startsWith(`${prefix}: `)));
+    this.subs = this.subs.filter((s) => !under(s.path));
+    for (const k of [...this.aliases.keys()]) if (under(k)) this.aliases.delete(k);
+    for (const k of [...this.usePorts.keys()]) if (under(k)) this.usePorts.delete(k);
   }
 
   /**
    * Makes a sub-recipe once for every use with the same batch key: one expansion at the summed
    * demand, and a portion node per use. The cook can keep them separate (`batch:<impl>=separate`).
    */
-  function batchShared(): void {
+  private batchShared(): void {
     const names = new Map<string, string>();
     const separate = new Set<string>();
     const depth = (p: string) => p.split("/").length;
     for (let round = 0; round < 100; round++) {
-      for (const s of subs) if (s.key === undefined) s.key = keyOf(s);
+      for (const s of this.subs) if (s.key === undefined) s.key = this.keyOf(s);
       const groups = new Map<string, Sub[]>();
-      for (const s of subs) if (s.key && !separate.has(s.key)) groups.set(s.key, [...(groups.get(s.key) ?? []), s]);
+      for (const s of this.subs)
+        if (s.key && !separate.has(s.key)) groups.set(s.key, [...(groups.get(s.key) ?? []), s]);
       for (const key of names.keys()) if (!groups.has(key) && !separate.has(key)) groups.set(key, []);
       const changed = [...groups.entries()]
         .filter(([key, g]) => {
           const name = names.get(key);
-          const current = name ? (batches.get(name)?.members.map((m) => m.path) ?? []) : [];
+          const current = name ? (this.batches.get(name)?.members.map((m) => m.path) ?? []) : [];
           return g.length > 1 ? g.map((s) => s.path).join("|") !== current.join("|") : current.length > 0;
         })
         .sort(
@@ -539,11 +566,11 @@ export function expand(lib: Library, rootId: string, opts: ExpandOptions = {}): 
       let name = names.get(key);
       if (name !== undefined && group.length < 2) {
         names.delete(key);
-        decisions.splice(
-          decisions.findIndex((d) => d.path === name),
+        this.decisions.splice(
+          this.decisions.findIndex((d) => d.path === name),
           1,
         );
-        dissolve(name, group[0]);
+        this.dissolve(name, group[0]);
         continue;
       }
       if (name === undefined) {
@@ -552,13 +579,13 @@ export function expand(lib: Library, rootId: string, opts: ExpandOptions = {}): 
         name = stem;
         for (let i = 2; taken.has(name); i++) name = `${stem}-${i}`;
         names.set(key, name);
-        const pick = opts.choose?.[name];
+        const pick = this.opts.choose?.[name];
         if (pick !== undefined && pick !== "together" && pick !== "separate")
-          issues.push(`${name}: unknown option ${pick}`);
+          this.issues.push(`${name}: unknown option ${pick}`);
         const option = pick === "separate" ? "separate" : "together";
-        decisions.push({
+        this.decisions.push({
           path: name,
-          impl: rootId,
+          impl: this.rootId,
           options: ["together", "separate"],
           option,
           by: pick === option ? "cook" : "default",
@@ -568,48 +595,48 @@ export function expand(lib: Library, rootId: string, opts: ExpandOptions = {}): 
           continue;
         }
       }
-      rebuild(name, group);
+      this.rebuild(name, group);
     }
-    issues.push("batching did not settle");
+    this.issues.push("batching did not settle");
   }
 
   /** Removes a batch's own expansion and selection. */
-  function unbatch(name: string): void {
-    prune(name);
-    selections.splice(0, selections.length, ...selections.filter((s) => s.at !== name));
-    batches.delete(name);
+  private unbatch(name: string): void {
+    this.prune(name);
+    this.selections.splice(0, this.selections.length, ...this.selections.filter((s) => s.at !== name));
+    this.batches.delete(name);
   }
 
   /** A batch left with one use (or none) dissolves: that use expands on its own again. */
-  function dissolve(name: string, s: Sub | undefined): void {
-    unbatch(name);
+  private dissolve(name: string, s: Sub | undefined): void {
+    this.unbatch(name);
     if (s?.batch !== name) return;
-    nodes.splice(
-      nodes.findIndex((n) => n.path === s.path),
+    this.nodes.splice(
+      this.nodes.findIndex((n) => n.path === s.path),
       1,
     );
-    selections.splice(
-      selections.findIndex((x) => x.at === s.path),
+    this.selections.splice(
+      this.selections.findIndex((x) => x.at === s.path),
       1,
     );
-    subs = subs.filter((x) => x !== s);
-    expandUse(s.use, s.path, s.parent, s.base);
+    this.subs = this.subs.filter((x) => x !== s);
+    this.expandUse(s.use, s.path, s.parent, s.base);
   }
 
-  function rebuild(name: string, group: Sub[]): void {
-    unbatch(name);
+  private rebuild(name: string, group: Sub[]): void {
+    this.unbatch(name);
     const [first] = group as [Sub, ...Sub[]];
     for (const s of group) {
       if (s.batch === name) continue;
-      s.inner = decisions.filter((d) => d.path.startsWith(`${s.path}/`));
-      prune(s.path);
-      const at = selections.findIndex((x) => x.at === s.path);
+      s.inner = this.decisions.filter((d) => d.path.startsWith(`${s.path}/`));
+      this.prune(s.path);
+      const at = this.selections.findIndex((x) => x.at === s.path);
       // The batch reports what is made and left over; a member keeps only its own demand.
-      const { made: _made, surplus: _surplus, ...own } = selections[at]!;
-      selections[at] = { ...own, problems: [], batch: name };
-      aliases.delete(s.path);
-      usePorts.set(s.path, { prefix: name, outputs: s.child.outputs });
-      nodes.push({
+      const { made: _made, surplus: _surplus, ...own } = this.selections[at]!;
+      this.selections[at] = { ...own, problems: [], batch: name };
+      this.aliases.delete(s.path);
+      this.usePorts.set(s.path, { prefix: name, outputs: s.child.outputs });
+      this.nodes.push({
         ...s.base,
         product: s.use.product,
         qty: s.demand,
@@ -619,8 +646,8 @@ export function expand(lib: Library, rootId: string, opts: ExpandOptions = {}): 
       s.batch = name;
     }
     const { child, use } = first;
-    const loose = splitKey(first);
-    const values = loose ? lib.products.get(use.product)!.state![loose]!.values : [];
+    const loose = this.splitKey(first);
+    const values = loose ? this.lib.products.get(use.product)!.state![loose]!.values : [];
     const top = loose
       ? group.map((s) => s.state[loose]!).sort((a, b) => values.indexOf(b) - values.indexOf(a))[0]!
       : undefined;
@@ -639,7 +666,7 @@ export function expand(lib: Library, rootId: string, opts: ExpandOptions = {}): 
       .filter((q) => q !== undefined)
       .sort((a, b) => compareQuantities(b, a)!)[0];
     const make = step ? roundUp(measure, step) : measure;
-    const problems = check(child, use, make, { ...state }, first.parent);
+    const problems = this.check(child, use, make, { ...state }, first.parent);
     const sel: Selection = {
       at: name,
       product: use.product,
@@ -650,11 +677,11 @@ export function expand(lib: Library, rootId: string, opts: ExpandOptions = {}): 
       override: false,
       problems: problems.map((p) => p.text),
     };
-    const at = selections.push(sel) - 1;
-    for (const p of problems) issues.push(`${name}: ${child.id}: ${p.text}`);
+    const at = this.selections.push(sel) - 1;
+    for (const p of problems) this.issues.push(`${name}: ${child.id}: ${p.text}`);
     const fixed = new Map((first.inner ?? []).map((d) => [d.path.slice(first.path.length + 1), d.option]));
     const made =
-      expandChild(
+      this.expandChild(
         child,
         use.measured,
         make,
@@ -668,16 +695,16 @@ export function expand(lib: Library, rootId: string, opts: ExpandOptions = {}): 
       ) ?? (make !== measure ? make : undefined);
     if (made) {
       const surplus = minus(made, measure);
-      selections[at] = { ...sel, made, ...(surplus ? { surplus } : {}) };
+      this.selections[at] = { ...sel, made, ...(surplus ? { surplus } : {}) };
     }
     // The batch reproduces the first use's decisions; keep who made them.
-    for (const [i, d] of decisions.entries()) {
+    for (const [i, d] of this.decisions.entries()) {
       if (!d.path.startsWith(`${name}/`)) continue;
       const orig = first.inner?.find((o) => o.path === `${first.path}/${d.path.slice(name.length + 1)}`);
-      if (orig) decisions[i] = { ...d, by: orig.by, ...(orig.ambiguous ? { ambiguous: true } : {}) };
+      if (orig) this.decisions[i] = { ...d, by: orig.by, ...(orig.ambiguous ? { ambiguous: true } : {}) };
     }
-    if (loose) split(name, group, loose, top!);
-    batches.set(name, {
+    if (loose) this.split(name, group, loose, top!);
+    this.batches.set(name, {
       path: name,
       impl: child.id,
       product: use.product,
@@ -687,7 +714,7 @@ export function expand(lib: Library, rootId: string, opts: ExpandOptions = {}): 
   }
 
   /** Parent's fix, then the cook's pick, then a saved preference, then the author's default. */
-  function decide(
+  private decide(
     f: Frame,
     node: Node,
     path: string,
@@ -696,28 +723,28 @@ export function expand(lib: Library, rootId: string, opts: ExpandOptions = {}): 
     cookAll?: string,
   ): string | undefined {
     const record = (option: string, by: DecidedBy, ambiguous = false) => {
-      decisions.push({ path, impl: f.impl.id, options, option, by, ...(ambiguous ? { ambiguous } : {}) });
+      this.decisions.push({ path, impl: f.impl.id, options, option, by, ...(ambiguous ? { ambiguous } : {}) });
       return option;
     };
     const fixed = f.fixed.get(node.id);
-    const cook = opts.choose?.[path];
+    const cook = this.opts.choose?.[path];
     const option = fixed ?? cook ?? cookAll;
     if (option !== undefined) {
       if (!options.includes(option)) {
-        issues.push(`${path}: unknown option ${option}`);
+        this.issues.push(`${path}: unknown option ${option}`);
         return undefined;
       }
       if (fixed !== undefined && cook !== undefined && cook !== fixed) {
         const conflict = `${path}: the parent recipe fixed ${fixed}; the cook's ${cook} is ignored`;
-        if (!choiceConflicts.has(conflict)) issues.push(conflict);
-        choiceConflicts.add(conflict);
+        if (!this.choiceConflicts.has(conflict)) this.issues.push(conflict);
+        this.choiceConflicts.add(conflict);
       }
       return record(option, fixed !== undefined ? "parent" : "cook");
     }
-    const pref = opts.prefs?.choices?.[`${f.impl.id}/${node.id}`];
+    const pref = this.opts.prefs?.choices?.[`${f.impl.id}/${node.id}`];
     if (pref !== undefined && options.includes(pref)) return record(pref, "preference");
-    if (node.kind === "choice" && opts.prefs?.pins) {
-      const pins = opts.prefs.pins;
+    if (node.kind === "choice" && this.opts.prefs?.pins) {
+      const pins = this.opts.prefs.pins;
       const matches = options.filter((k) => {
         const o = node.options[k]!;
         return "select" in o && pins[o.product] === pinLabel(o.select);
@@ -729,15 +756,22 @@ export function expand(lib: Library, rootId: string, opts: ExpandOptions = {}): 
   }
 
   /** An optional node is a yes/no decision; true when it is left out. */
-  function omitted(f: Frame, node: Node, path: string): boolean {
+  private omitted(f: Frame, node: Node, path: string): boolean {
     if (!node.optional || (node.kind === "input" && node.open)) return false;
-    const d = decide(f, node, path, ["omit", "include"], "omit", opts.includeOptional ? "include" : undefined);
+    const d = this.decide(
+      f,
+      node,
+      path,
+      ["omit", "include"],
+      "omit",
+      this.opts.includeOptional ? "include" : undefined,
+    );
     if (d === "include") return false;
-    dropped.push({ path, impl: f.impl.id, node, reason: "optional" });
+    this.dropped.push({ path, impl: f.impl.id, node, reason: "optional" });
     return true;
   }
 
-  function visit(f: Frame): void {
+  private visit(f: Frame): void {
     const { impl, prefix } = f;
     for (const node of impl.nodes) {
       const path = prefix + node.id;
@@ -747,7 +781,7 @@ export function expand(lib: Library, rootId: string, opts: ExpandOptions = {}): 
         node,
         factor: f.factor,
         state: f.state,
-        inputs: "in" in node && node.in ? node.in.map((i) => edge(i, f)) : [],
+        inputs: "in" in node && node.in ? node.in.map((i) => this.edge(i, f)) : [],
         after: node.kind === "op" ? (node.after ?? []).map((a) => prefix + a) : [],
         ...(node.kind === "op" && node.control
           ? {
@@ -761,32 +795,32 @@ export function expand(lib: Library, rootId: string, opts: ExpandOptions = {}): 
       };
       switch (node.kind) {
         case "input": {
-          if (omitted(f, node, path)) continue;
+          if (this.omitted(f, node, path)) continue;
           const binding = node.open ? f.bindings[node.id] : undefined;
           if (node.open && !binding) {
-            dropped.push({ path, impl: impl.id, node, reason: "unbound-open-input" });
+            this.dropped.push({ path, impl: impl.id, node, reason: "unbound-open-input" });
             continue;
           }
           const product = binding?.product ?? node.product;
           const xn: XNode = { ...base, product };
-          if (node.equivalent) xn.equivalent = qty(node.equivalent.qty, f, node.scaling);
+          if (node.equivalent) xn.equivalent = this.qty(node.equivalent.qty, f, node.scaling);
           if (binding?.from) {
             xn.boundFrom = binding.from;
             xn.inputs = [{ from: binding.from, ...(binding.qty ? { qty: binding.qty } : {}) }];
           } else if (binding) {
-            if (binding.qty && binding.qty !== "remainder") Object.assign(xn, inputAmount(product, binding.qty));
-          } else if (node.qty) Object.assign(xn, inputAmount(product, qty(node.qty, f, node.scaling)));
-          nodes.push(xn);
+            if (binding.qty && binding.qty !== "remainder") Object.assign(xn, this.inputAmount(product, binding.qty));
+          } else if (node.qty) Object.assign(xn, this.inputAmount(product, this.qty(node.qty, f, node.scaling)));
+          this.nodes.push(xn);
           continue;
         }
         case "choice": {
-          if (omitted(f, node, path)) continue;
-          const key = decide(f, node, path, Object.keys(node.options), node.default);
+          if (this.omitted(f, node, path)) continue;
+          const key = this.decide(f, node, path, Object.keys(node.options), node.default);
           if (key === undefined) continue;
           const option = node.options[key]!;
           if ("select" in option) {
             const use: UseNode = { id: node.id, kind: "use", ...option };
-            expandUse(use, path, f, { ...base, node: use, option: key });
+            this.expandUse(use, path, f, { ...base, node: use, option: key });
             continue;
           }
           // An empty set is omitted in canonical form. Check before filtering out utility components.
@@ -796,12 +830,12 @@ export function expand(lib: Library, rootId: string, opts: ExpandOptions = {}): 
             ?.filter((input) => !input.utility)
             .map(({ product, qty }) => ({ product, qty, key: canonicalJson({ product, qty }) }))
             .sort((a, b) => compareCodeUnits(a.key, b.key))
-            .map((input) => ({ product: input.product, ...inputAmount(input.product, qty(input.qty, f)) }));
-          nodes.push({
+            .map((input) => ({ product: input.product, ...this.inputAmount(input.product, this.qty(input.qty, f)) }));
+          this.nodes.push({
             ...base,
             option: key,
             ...(option.product ? { product: option.product } : {}),
-            ...(option.qty ? inputAmount(option.product, qty(option.qty, f)) : {}),
+            ...(option.qty ? this.inputAmount(option.product, this.qty(option.qty, f)) : {}),
             ...(blend ? { blend } : {}),
           });
           continue;
@@ -811,51 +845,51 @@ export function expand(lib: Library, rootId: string, opts: ExpandOptions = {}): 
             ([k, allowed]) => !([] as string[]).concat(allowed).includes(f.state[k] ?? ""),
           );
           if (guard) {
-            dropped.push({ path, impl: impl.id, node, reason: "state-guard" });
+            this.dropped.push({ path, impl: impl.id, node, reason: "state-guard" });
             const first = node.in?.[0];
-            if (first !== undefined) aliases.set(path, prefix + refOf(first));
+            if (first !== undefined) this.aliases.set(path, prefix + refOf(first));
             continue;
           }
-          if (omitted(f, node, path)) {
+          if (this.omitted(f, node, path)) {
             const first = node.in?.[0];
-            if (first !== undefined) aliases.set(path, prefix + refOf(first));
+            if (first !== undefined) this.aliases.set(path, prefix + refOf(first));
             continue;
           }
-          nodes.push(base);
+          this.nodes.push(base);
           continue;
         }
         case "discard":
-          if (omitted(f, node, path)) continue;
-          nodes.push(base);
+          if (this.omitted(f, node, path)) continue;
+          this.nodes.push(base);
           continue;
         case "use":
-          if (omitted(f, node, path)) continue;
-          expandUse(node, path, f, base);
+          if (this.omitted(f, node, path)) continue;
+          this.expandUse(node, path, f, base);
           continue;
       }
     }
   }
 
   /** Keep the exact scaled amount alongside the count whenever a Product requires rounding. */
-  function inputAmount(product: string | undefined, exact: Quantity) {
-    const qty = product === undefined ? exact : roundToCount(lib, product, exact);
+  private inputAmount(product: string | undefined, exact: Quantity) {
+    const qty = product === undefined ? exact : roundToCount(this.lib, product, exact);
     return qty === exact ? { qty } : { qty, exact };
   }
 
   /** Of several accepted values, the one made: first in the Product's order (the list is a set, so its own order can't say). */
-  function stateMade(product: string, key: string, accepted: string | string[]): string {
+  private stateMade(product: string, key: string, accepted: string | string[]): string {
     if (!Array.isArray(accepted)) return accepted;
-    const order = lib.products.get(product)?.state?.[key]?.values ?? [];
+    const order = this.lib.products.get(product)?.state?.[key]?.values ?? [];
     const rank = (v: string) => (order.includes(v) ? order.indexOf(v) : order.length);
     return accepted.toSorted((a, b) => rank(a) - rank(b) || compareCodeUnits(a, b))[0]!;
   }
 
-  function expandUse(use: UseNode, path: string, f: Frame, base: XNode): void {
-    const demand = qty(use.qty, f);
+  private expandUse(use: UseNode, path: string, f: Frame, base: XNode): void {
+    const demand = this.qty(use.qty, f);
     const state: Record<string, string> = Object.fromEntries(
-      Object.entries(use.state ?? {}).map(([k, v]) => [k, stateMade(use.product, k, v)]),
+      Object.entries(use.state ?? {}).map(([k, v]) => [k, this.stateMade(use.product, k, v)]),
     );
-    const whatIf = opts.select?.[use.product];
+    const whatIf = this.opts.select?.[use.product];
     const pin: Pin = whatIf === undefined ? use.select : whatIf === "buy" ? { buy: {} } : { implementation: whatIf };
     const selection = {
       at: path,
@@ -869,45 +903,45 @@ export function expand(lib: Library, rootId: string, opts: ExpandOptions = {}): 
     };
     if ("buy" in pin) {
       const problems = use.measured === "after" ? [] : ["a bought Product is measured as bought (measured: after)"];
-      selections.push({ ...selection, problems });
-      for (const p of problems) issues.push(`${path}: buy: ${p}`);
-      nodes.push({ ...base, product: use.product, qty: demand, bought: true });
+      this.selections.push({ ...selection, problems });
+      for (const p of problems) this.issues.push(`${path}: buy: ${p}`);
+      this.nodes.push({ ...base, product: use.product, qty: demand, bought: true });
       return;
     }
     const implId = pin.implementation;
-    const child = lib.implementations.get(implId);
+    const child = this.lib.implementations.get(implId);
     // "Make at least one recipe": the minimum is in the use's own units and doesn't scale.
-    const step = child && stepOf(use, child, demand, path);
+    const step = child && this.stepOf(use, child, demand, path);
     const make = step ? roundUp(demand, step) : demand;
     const problems = !child
       ? [{ text: `unknown implementation ${implId}`, fatal: true }]
       : child.maturity === "L0"
         ? [{ text: `${child.id} is L0 and cannot be used as a sub-recipe`, fatal: true }]
-        : check(child, use, make, state, f);
+        : this.check(child, use, make, state, f);
     const sel: Selection = { ...selection, problems: problems.map((p) => p.text) };
-    const at = selections.push(sel) - 1;
-    for (const p of problems) issues.push(`${path}: ${implId}: ${p.text}`);
+    const at = this.selections.push(sel) - 1;
+    for (const p of problems) this.issues.push(`${path}: ${implId}: ${p.text}`);
     if (!child || problems.some((p) => p.fatal)) {
-      nodes.push({ ...base, product: use.product, qty: demand, unresolved: true });
+      this.nodes.push({ ...base, product: use.product, qty: demand, unresolved: true });
       return;
     }
-    const port = portFor(lib, child, use.product)!.port;
+    const port = portFor(this.lib, child, use.product)!.port;
     const pdefault = demandParam(child, use.measured)![1].default;
-    const measure = inParamUnits(demand, pdefault, use, child, port)!;
-    const stepMeasure = step && inParamUnits(step, pdefault, use, child, port);
-    const makeMeasure = make === demand ? measure : inParamUnits(make, pdefault, use, child, port)!;
+    const measure = this.inParamUnits(demand, pdefault, use, child, port)!;
+    const stepMeasure = step && this.inParamUnits(step, pdefault, use, child, port);
+    const makeMeasure = make === demand ? measure : this.inParamUnits(make, pdefault, use, child, port)!;
     const bindings: Record<string, Binding> = {};
     for (const [k, b] of Object.entries(use.bind ?? {})) {
       bindings[k] = {
-        ...(b.from ? edge({ from: b.from, qty: b.qty }, f) : {}),
+        ...(b.from ? this.edge({ from: b.from, qty: b.qty }, f) : {}),
         ...(b.product ? { product: b.product } : {}),
-        ...(!b.from && b.qty ? { qty: b.qty === "remainder" ? "remainder" : qty(b.qty, f) } : {}),
+        ...(!b.from && b.qty ? { qty: b.qty === "remainder" ? "remainder" : this.qty(b.qty, f) } : {}),
       };
     }
     // The outermost recipe's fix wins; keys under this use's id address the child.
     const fixed = new Map(Object.entries(use.choose ?? {}));
     for (const [k, v] of f.fixed) if (k.startsWith(`${use.id}/`)) fixed.set(k.slice(use.id.length + 1), v);
-    const made = expandChild(
+    const made = this.expandChild(
       child,
       use.measured,
       makeMeasure,
@@ -920,11 +954,11 @@ export function expand(lib: Library, rootId: string, opts: ExpandOptions = {}): 
       f.approx,
     );
     if (made || make !== demand) {
-      const back = made ? convertQuantity(made, demand, outputFacts(use, child, port)) : make;
+      const back = made ? convertQuantity(made, demand, this.outputFacts(use, child, port)) : make;
       const surplus = back && minus(back, demand);
-      selections[at] = { ...sel, made: made ?? makeMeasure, ...(surplus ? { surplus } : {}) };
+      this.selections[at] = { ...sel, made: made ?? makeMeasure, ...(surplus ? { surplus } : {}) };
     }
-    subs.push({
+    this.subs.push({
       path,
       use,
       base,
@@ -936,22 +970,22 @@ export function expand(lib: Library, rootId: string, opts: ExpandOptions = {}): 
       ...(stepMeasure ? { step: stepMeasure } : {}),
       state,
     });
-    aliases.set(path, `${path}/${child.outputs[port]!.from}`);
-    usePorts.set(path, { prefix: path, outputs: child.outputs });
+    this.aliases.set(path, `${path}/${child.outputs[port]!.from}`);
+    this.usePorts.set(path, { prefix: path, outputs: child.outputs });
   }
 
   /** A use's `step` in its demand's units; undefined (with an issue) when the two don't compare. */
-  function stepOf(use: UseNode, child: Implementation, demand: Quantity, path: string): Quantity | undefined {
-    if (!use.step || opts.trim) return undefined;
-    const port = portFor(lib, child, use.product);
+  private stepOf(use: UseNode, child: Implementation, demand: Quantity, path: string): Quantity | undefined {
+    if (!use.step || this.opts.trim) return undefined;
+    const port = portFor(this.lib, child, use.product);
     if (!port) return undefined;
-    const step = convertQuantity(parseQuantity(use.step), demand, outputFacts(use, child, port.port));
-    if (!step) issues.push(`${path}: step ${use.step} not comparable with ${formatQuantity(demand)}`);
+    const step = convertQuantity(parseQuantity(use.step), demand, this.outputFacts(use, child, port.port));
+    if (!step) this.issues.push(`${path}: step ${use.step} not comparable with ${formatQuantity(demand)}`);
     return step;
   }
 
   /** Visits a pinned child at a demand in its param units; returns what it makes when whole steps round the demand up. */
-  function expandChild(
+  private expandChild(
     child: Implementation,
     measured: "before" | "after",
     measure: Quantity,
@@ -964,7 +998,7 @@ export function expand(lib: Library, rootId: string, opts: ExpandOptions = {}): 
     approxIn: boolean,
   ): Quantity | undefined {
     const [pname, param] = demandParam(child, measured)!;
-    const made = batchMade(child, pname, param, measure);
+    const made = this.batchMade(child, pname, param, measure);
     const factor = quantityRatio(made, parseQuantity(param.default))!;
     const approx = approxIn || made.terms[0]!.approx;
     const quantities = new Map<string, Quantity>([[pname, made]]);
@@ -973,7 +1007,7 @@ export function expand(lib: Library, rootId: string, opts: ExpandOptions = {}): 
       if (p.kind === "state") childState[k] = state[stateKey(k, p.of)] ?? p.default;
       else if (k !== pname) quantities.set(k, scaled(parseQuantity(p.default), factor, approx));
     }
-    visit({
+    this.visit({
       impl: child,
       prefix: `${path}/`,
       factor,
@@ -989,31 +1023,33 @@ export function expand(lib: Library, rootId: string, opts: ExpandOptions = {}): 
   }
 
   /** The parent's demand in the child's param units; only output measures convert, through the child's output facts, then the Product's. */
-  function inParamUnits(
+  private inParamUnits(
     demand: Quantity,
     paramDefault: string,
     use: UseNode,
     child: Implementation,
     port: string,
   ): Quantity | undefined {
-    return convertQuantity(demand, parseQuantity(paramDefault), outputFacts(use, child, port));
+    return convertQuantity(demand, parseQuantity(paramDefault), this.outputFacts(use, child, port));
   }
 
   /** What a child makes for a demand in its param units: whole steps, and under `trim` at least its `applies.min`. */
-  function batchMade(impl: Implementation, pname: string, param: { step?: string | undefined }, measure: Quantity) {
-    const min = opts.trim ? impl.applies?.[pname]?.min : undefined;
+  private batchMade(impl: Implementation, pname: string, param: { step?: string | undefined }, measure: Quantity) {
+    const min = this.opts.trim ? impl.applies?.[pname]?.min : undefined;
     const floor = min === undefined ? undefined : parseQuantity(min);
     const least = floor && (compareQuantities(measure, floor) ?? 0) < 0 ? floor : measure;
     return param.step ? roundUp(least, parseQuantity(param.step)) : least;
   }
 
-  function outputFacts(use: UseNode, child: Implementation, port: string) {
+  private outputFacts(use: UseNode, child: Implementation, port: string) {
     const made = child.produces.find((p) => p.port === port)!.product;
-    return use.measured === "after" ? [...(child.outputs[port]?.conversions ?? []), ...conversionsOf(lib, made)] : [];
+    return use.measured === "after"
+      ? [...(child.outputs[port]?.conversions ?? []), ...conversionsOf(this.lib, made)]
+      : [];
   }
 
   /** Why the pinned Implementation can't serve this use. Fatal problems leave the use unexpanded (bought). */
-  function check(
+  private check(
     impl: Implementation,
     use: UseNode,
     demand: Quantity,
@@ -1021,37 +1057,37 @@ export function expand(lib: Library, rootId: string, opts: ExpandOptions = {}): 
     f: Frame,
   ): { text: string; fatal: boolean }[] {
     const fatal = (text: string) => [{ text, fatal: true }];
-    const port = portFor(lib, impl, use.product);
+    const port = portFor(this.lib, impl, use.product);
     if (!port) return fatal(`does not produce ${use.product}`);
     if (f.stack.includes(impl.id)) return fatal("cycle");
     if (f.stack.length >= MAX_DEPTH) return fatal("too deep");
     const dp = demandParam(impl, use.measured);
     if (!dp) return fatal(`no param measuring the ${use.measured === "before" ? "input" : "output"}`);
     const [pname, param] = dp;
-    const measure = inParamUnits(demand, param.default, use, impl, port.port);
+    const measure = this.inParamUnits(demand, param.default, use, impl, port.port);
     if (!measure) return fatal(`demand ${formatQuantity(demand)} not comparable with ${pname} ${param.default}`);
     for (const [k, v] of Object.entries(state)) {
       const sp = Object.entries(impl.params).find(([name, p]) => p.kind === "state" && stateKey(name, p.of) === k);
       if (!sp) return fatal(`cannot make state ${k}=${v}`);
-      const values = lib.products.get(use.product)?.state?.[k]?.values;
+      const values = this.lib.products.get(use.product)?.state?.[k]?.values;
       if (values && !values.includes(v)) return fatal(`unknown state ${k}=${v}`);
     }
-    const made = batchMade(impl, pname, param, measure);
+    const made = this.batchMade(impl, pname, param, measure);
     return appliesIssues(impl, pname, measure, made, demand).map((text) => ({ text, fatal: false }));
   }
 
-  function edge(item: InItem, f: Frame): XEdge {
+  private edge(item: InItem, f: Frame): XEdge {
     if (typeof item === "string") return { from: f.prefix + item };
     return {
       from: f.prefix + item.from,
-      ...(item.qty ? { qty: item.qty === "remainder" ? "remainder" : qty(item.qty, f, "edge") } : {}),
+      ...(item.qty ? { qty: item.qty === "remainder" ? "remainder" : this.qty(item.qty, f, "edge") } : {}),
       ...(item.as_needed ? { asNeeded: true } : {}),
       ...(item.requires ? { requires: item.requires } : {}),
       ...(item.interject ? { interject: item.interject } : {}),
     };
   }
 
-  function qty(q: string, f: Frame, scaling: Scaling = "linear"): Quantity {
+  private qty(q: string, f: Frame, scaling: Scaling = "linear"): Quantity {
     if (q.startsWith("$")) {
       const name = q.slice(1);
       if (f.shownDemand?.name === name) return f.shownDemand.qty;
