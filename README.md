@@ -34,6 +34,7 @@ For project setup and command examples, see [Contributing](CONTRIBUTING.md). The
 |---|---|
 | [Checks and builds](CONTRIBUTING.md#check-and-build) | `pnpm verify`, `pnpm test`, `pnpm typecheck`, `pnpm lint`, `pnpm format`, `pnpm format:check`, `pnpm check:action-pins`, `pnpm build` |
 | [Recipes](CONTRIBUTING.md#recipes) | `pnpm hon`, `pnpm schema` |
+| [Mobile demo](apps/mobile/) | `pnpm --filter @honestonions/mobile start`, `pnpm --filter @honestonions/mobile typecheck` |
 | [Application](CONTRIBUTING.md#the-app) | `pnpm --filter @honestonions/api start`, `pnpm --filter @honestonions/web dev`, `pnpm --filter @honestonions/web build`, `pnpm --filter @honestonions/web preview`, `pnpm api:client`, `pnpm --filter @honestonions/db db:generate`, `pnpm db:seed` |
 | [Research](CONTRIBUTING.md#research) | `pnpm --filter @honestonions/corpora start`, `pnpm --filter @honestonions/corpora fdc`, `pnpm --filter @honestonions/conversion start`, `pnpm --filter @honestonions/conversion eval`, `pnpm --filter @honestonions/conversion intermediates` |
 | [Automation](docs/operator-guide.md#commands) | `pnpm drive`, `pnpm bakeoff`, `pnpm pi:runs`, `pnpm agent:merge`, `pnpm pi:usage`, `pnpm claude:usage` |
@@ -55,6 +56,7 @@ The [root license](LICENSE) covers the Honest Onions app and root project code (
 | Directory | License | Contents |
 |---|---|---|
 | [apps/api](apps/api/) | [AGPL-3.0-only](apps/api/LICENSE) | API server |
+| [apps/mobile](apps/mobile/) | [AGPL-3.0-only](apps/mobile/LICENSE) | Read-only Expo demo with synthetic data |
 | [apps/web](apps/web/) | [AGPL-3.0-only](apps/web/LICENSE) | Web client · [Notices](apps/web/THIRD_PARTY.md) |
 | [packages/conversion](packages/conversion/) | [AGPL-3.0-only](packages/conversion/LICENSE) | Model-assisted conversion |
 | [packages/corpora](packages/corpora/) | [AGPL-3.0-only](packages/corpora/LICENSE) | Corpus evaluation tools |

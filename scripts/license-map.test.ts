@@ -15,6 +15,7 @@ const texts = {
 const licenses = {
   ".": "AGPL-3.0-only",
   "apps/api": "AGPL-3.0-only",
+  "apps/mobile": "AGPL-3.0-only",
   "apps/web": "AGPL-3.0-only",
   "packages/conversion": "AGPL-3.0-only",
   "packages/corpora": "AGPL-3.0-only",
