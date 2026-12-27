@@ -15,7 +15,14 @@ import {
   productName,
   resolveEquipment,
 } from "@honestonions/engines/core";
-import { displayDraw, endpointWarnings, fillText, stepText } from "@honestonions/engines/render";
+import {
+  displayEdgeAmount,
+  displaySourceEquivalent,
+  endpointWarnings,
+  fillText,
+  isWholeDraw,
+  stepText,
+} from "@honestonions/engines/render";
 import { type Progress, type Timeline, replan, schedule, setting, stationDataOf } from "@honestonions/engines/schedule";
 import { EquipmentSnapshot, EquipmentTypes, type Implementation, Ref } from "@honestonions/recipe-schema";
 import { loadLexicon } from "@honestonions/techniques";
@@ -338,15 +345,9 @@ function stepIngredients(n: XNode, exp: Expansion, lib: Library): z.infer<typeof
     if (src === undefined || !isFetched(src)) continue;
     const product = src.product ?? (src.node.kind === "input" ? src.node.product : undefined);
     if (product === undefined) continue;
-    out.push({ name: productName(lib, product), amount: edgeAmount(lib, edge, src) });
+    out.push({ name: productName(lib, product), amount: displayEdgeAmount(lib, edge, src) });
   }
   return out;
-}
-
-/** Show the edge's own amount, falling back to the source amount when it draws from the whole input. */
-function edgeAmount(lib: Library, edge: XNode["inputs"][number], src: XNode | undefined): string | null {
-  const qty = edge.qty ?? src?.qty;
-  return qty === undefined ? null : displayDraw(lib, src, qty, edge.asNeeded);
 }
 
 /** What is added to a step while it runs: one entry per source its interjecting edges draw from, in their order. */
@@ -364,7 +365,7 @@ function stepAdditions(n: XNode, exp: Expansion, lib: Library): z.infer<typeof C
     return {
       from,
       name: fillText(`{${id}}`, impl, lib, {}, undefined, optionOf, () => src?.product),
-      amount: edge === undefined || more.length > 0 ? null : edgeAmount(lib, edge, src),
+      amount: edge === undefined || more.length > 0 ? null : displayEdgeAmount(lib, edge, src),
     };
   });
 }
@@ -379,7 +380,7 @@ function warningsOf(node: XNode["node"]): { warnings?: string[] } {
  * What the cook reads for each timeline task, and an L0 recipe's ops in the order written when it has none.
  * The stored timeline is not recomputed; the words come from expanding the stored Version as it was stored.
  */
-function cookSteps(
+export function cookSteps(
   loaded: LoadedRecipe | undefined,
   timeline: z.infer<typeof CookTimelineSchema>,
   params: Record<string, string>,
@@ -399,6 +400,7 @@ function cookSteps(
       }));
   const expansion = expand(loaded.library, loaded.root, { params, choose });
   const at = new Map(expansion.nodes.map((node) => [node.path, node]));
+  const visitedSources = new Set<string>();
   return timeline.tasks.map((task): z.infer<typeof CookStepSchema> => {
     if (task.inferred) return inferredStep(task);
     const node = at.get(task.node);
@@ -406,9 +408,38 @@ function cookSteps(
     const recipe = node.path.includes("/") ? (loaded.library.implementations.get(node.impl)?.name ?? node.impl) : null;
     const additions = stepAdditions(node, expansion, loaded.library);
     const warnings = warningsOf(node.node);
+    // Show shared totals and whole bound inputs once, outside the step's draw amounts.
+    let text = stepText(node, expansion, loaded.library);
+    for (const edge of node.inputs) {
+      let src = at.get(nodeOfRef(edge.from));
+      // Parent-fed inputs aren't fetched separately. Keep the child's own measure
+      // visible when the instruction has no placeholder for it.
+      let wholeDraw = src !== undefined && isWholeDraw(src, edge.qty);
+      let shared = false;
+      let showBinding =
+        src?.boundFrom !== undefined && !(node.node.kind === "op" && node.node.text.includes(`{${src.node.id}}`));
+      while (src && !visitedSources.has(src.path)) {
+        visitedSources.add(src.path);
+        shared ||= src.sharedPool === true;
+        if (shared || (showBinding && wholeDraw)) {
+          const total = displaySourceEquivalent(loaded.library, src);
+          if (total) text += ` (${total}${shared && !src.sharedPool ? " total across steps" : ""})`;
+        }
+        // Each parent-fed open input has one binding edge, resolved by expansion.
+        const binding = src.boundFrom === undefined ? undefined : src.inputs[0];
+        if (!binding) break;
+        src = at.get(nodeOfRef(binding.from));
+        // A whole binding can still feed several partial draws inside the child.
+        const wholeInput = src !== undefined && isWholeDraw(src, binding.qty);
+        wholeDraw &&= wholeInput;
+        // Sharing a partial allocation doesn't make its parent's entire stock shared.
+        shared &&= wholeInput;
+        showBinding = true;
+      }
+    }
     return {
       node: task.node,
-      text: stepText(node, expansion, loaded.library),
+      text,
       ingredients: stepIngredients(node, expansion, loaded.library),
       recipe,
       ...(additions.length === 0 ? {} : { additions }),

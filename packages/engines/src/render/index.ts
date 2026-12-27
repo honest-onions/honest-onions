@@ -9,6 +9,9 @@ import {
   implementationId,
   ZERO,
   cmp,
+  formatQuantity,
+  quantityToBase,
+  termToBase,
   sub,
   div,
   eq,
@@ -57,6 +60,19 @@ const amountText = (lib: Library, product: string, q: string | undefined) =>
     ? qtyText(q)
     : displayAmount(lib, product, parseQuantity(q));
 
+/** Keep the equivalent after the ingredient name, so named units still match the noun. */
+interface IngredientAmount {
+  readonly amount: string;
+  readonly suffix: string;
+}
+
+function ingredientAmount(primary: string, other: string | undefined, node: Node): IngredientAmount {
+  if (!other) return { amount: primary, suffix: "" };
+  const measured = node.kind === "input" && node.equivalent?.measured;
+  const basis = measured ? ` ${measured} prep` : "";
+  return primary ? { amount: primary, suffix: ` (${other}${basis})` } : { amount: other, suffix: basis };
+}
+
 /** Whether two words name one noun, in either number: "egg", "eggs". */
 const sameNoun = (a: string, b: string): boolean => a === b || pluralizeNamed(a) === b || a === pluralizeNamed(b);
 
@@ -100,7 +116,7 @@ export function fillText(
   impl: Implementation,
   lib: Library,
   state: Readonly<Record<string, string>> = {},
-  amountOf: (id: string) => string | undefined = () => undefined,
+  amountOf: (id: string) => string | IngredientAmount | undefined = () => undefined,
   optionOf: (id: string) => string | undefined = () => undefined,
   boundProductOf?: (id: string) => string | undefined,
 ): string {
@@ -109,8 +125,9 @@ export function fillText(
     if (state[id] !== undefined) return state[id];
     const n = byId.get(id);
     if (!n) return whole;
-    const amount = amountOf(id);
-    const named = (name: string) => (amount ? amountWithName(amount, name) : name);
+    const shown = amountOf(id);
+    const { amount, suffix } = typeof shown === "object" ? shown : { amount: shown, suffix: "" };
+    const named = (name: string) => (amount ? amountWithName(amount, name) + suffix : name);
     if (n.kind === "input" || n.kind === "use") {
       const bound = n.kind === "input" && n.open ? boundProductOf?.(id) : undefined;
       return named(productName(lib, bound ?? n.product));
@@ -253,11 +270,11 @@ export function renderImplementation(
     for (const n of impl.nodes) {
       const opt = n.optional ? " (optional)" : "";
       if (n.kind === "input") {
-        L.push(
-          n.open
-            ? `     - (open) ${productName(lib, n.product)}${opt}`
-            : `     - ${amountText(lib, n.product, n.qty)} ${productName(lib, n.product)}${n.utility ? " (utility)" : ""}${opt}`,
-        );
+        const primary = n.open ? "(open)" : amountText(lib, n.product, n.qty);
+        const { amount, suffix } = ingredientAmount(primary, amountText(lib, n.product, n.equivalent?.qty), n);
+        const name = productName(lib, n.product);
+        const label = n.equivalent ? amountWithName(amount, name) : `${amount} ${name}`;
+        L.push(`     - ${label}${suffix}${!n.open && n.utility ? " (utility)" : ""}${opt}`);
       } else if (n.kind === "use") {
         const st = n.state ? ` [${Object.values(n.state).join(", ")}]` : "";
         L.push(
@@ -390,6 +407,18 @@ export function renderExpansion(exp: Expansion, lib: Library): string {
       L.push(`  ${p.port}: ${productName(lib, p.product)} ← ${exp.outputs[p.port] ?? from}${rest ? ` (${left})` : ""}`);
     }
   }
+  // Shared pools and unlinked L1 ingredients have measures that don't belong to a single step.
+  const linked = new Set(
+    exp.nodes.flatMap((n) =>
+      n.node.kind === "op" || n.node.kind === "discard" ? n.inputs.map((e) => nodeOfRef(e.from)) : [],
+    ),
+  );
+  const sources = exp.nodes.flatMap((n) => {
+    if (!n.sharedPool && linked.has(n.path)) return [];
+    const shown = displaySourceEquivalent(lib, n);
+    return shown ? [`  - ${shown}`] : [];
+  });
+  if (sources.length) L.push("", "source equivalents:", ...sources);
   L.push("", "steps:");
   let i = 0;
   for (const n of exp.nodes) {
@@ -423,6 +452,8 @@ function countDifference(exact: Quantity, used: Quantity): string {
   return `${displayQuantity({ terms: [amount] })} ${more ? "more" : "less"}`;
 }
 
+const drawLimit = (amount: string, asNeeded?: boolean) => (asNeeded ? `up to ${amount}` : amount);
+
 /**
  * How much a step takes from its source Product, with as-needed amounts shown as limits.
  * @experimental
@@ -435,7 +466,98 @@ export function displayDraw(
 ): string {
   const product = src?.product ?? (src?.node.kind === "input" ? src.node.product : undefined);
   const amount = qty === "remainder" ? "the rest" : displayAmount(lib, product, qty);
-  return asNeeded ? `up to ${amount}` : amount;
+  return drawLimit(amount, asNeeded);
+}
+
+/** A parent-fed open input carries the parent's scaled measure on its binding edge. */
+function sourceQuantity(src: XNode): Quantity | undefined {
+  const bound = src.boundFrom ? src.inputs[0]?.qty : undefined;
+  return src.qty ?? (bound === "remainder" ? undefined : bound);
+}
+
+/**
+ * A draw takes the whole input when unmeasured or when it matches the scaled source amount.
+ * @experimental
+ */
+export function isWholeDraw(src: XNode, qty: XEdge["qty"]): boolean {
+  if (qty === undefined) return true;
+  if (qty === "remainder") return false;
+  // A percentage is relative to this input, even if its parent also supplied a percentage.
+  if (qty.terms.some((t) => t.unit === "%")) {
+    return qty.terms.every((t) => t.unit === "%") && sameMeasure(qty, parseQuantity("100 %"));
+  }
+  const source = sourceQuantity(src);
+  return source !== undefined && sameMeasure(qty, source);
+}
+
+function sameMeasure(a: Quantity, b: Quantity): boolean {
+  if (formatQuantity(a) === formatQuantity(b)) return true;
+  // Don't infer equivalence across different qualifiers or affine units.
+  if ([...a.terms, ...b.terms].some((t) => t.bound || t.approx || !termToBase(t))) return false;
+  const upper = (q: Quantity): Quantity => ({ terms: q.terms.map((t) => ({ ...t, lo: t.hi ?? t.lo })) });
+  const equalTotals = (x: Quantity, y: Quantity) => {
+    const left = quantityToBase(x);
+    const right = quantityToBase(y);
+    return (
+      left.size === right.size &&
+      [...left].every(([key, total]) => {
+        const other = right.get(key);
+        return other !== undefined && eq(total, other);
+      })
+    );
+  };
+  return equalTotals(a, b) && equalTotals(upper(a), upper(b));
+}
+
+/** The whole input's measures, never the amount of an explicit partial draw. */
+function sourceAmount(lib: Library, src: XNode, asNeeded?: boolean): IngredientAmount | undefined {
+  if (!src.qty && !src.equivalent) return undefined;
+  const qty = sourceQuantity(src);
+  const primary = qty ? displayDraw(lib, src, qty) : "";
+  const other = src.equivalent && displayDraw(lib, src, src.equivalent);
+  const { amount, suffix } = ingredientAmount(primary, other, src.node);
+  return { amount: drawLimit(amount, asNeeded), suffix };
+}
+
+/**
+ * A named source's measures, with a shared pool explicitly labelled as a total.
+ * @experimental
+ */
+export function displaySourceEquivalent(lib: Library, src: XNode): string | undefined {
+  if (!src.equivalent || !src.product) return undefined;
+  const shown = sourceAmount(lib, src);
+  if (!shown) return undefined;
+  const label = amountWithName(shown.amount, productName(lib, src.product)) + shown.suffix;
+  return src.sharedPool ? `${label} total across steps` : label;
+}
+
+/** A shared input's primary amount can still limit an as-needed draw, but its equivalent belongs to the total. */
+function implicitAmount(lib: Library, src: XNode, asNeeded?: boolean): IngredientAmount | undefined {
+  if (!src.sharedPool) return sourceAmount(lib, src, asNeeded);
+  return asNeeded && src.qty ? { amount: displayDraw(lib, src, src.qty, asNeeded), suffix: "" } : undefined;
+}
+
+/** Keep the draw's own units and limit, even when it takes the whole input. */
+function explicitAmount(
+  lib: Library,
+  src: XNode | undefined,
+  qty: Quantity | "remainder",
+  asNeeded?: boolean,
+): IngredientAmount {
+  const amount = displayDraw(lib, src, qty, asNeeded);
+  if (!src?.equivalent || src.sharedPool || !isWholeDraw(src, qty)) return { amount, suffix: "" };
+  return ingredientAmount(amount, displayDraw(lib, src, src.equivalent), src.node);
+}
+
+/**
+ * The amount a cook fetches for one draw, including the source's equivalent for whole inputs.
+ * @experimental
+ */
+export function displayEdgeAmount(lib: Library, edge: XEdge, src: XNode | undefined): string | null {
+  const shown = edge.qty
+    ? explicitAmount(lib, src, edge.qty, edge.asNeeded)
+    : src && implicitAmount(lib, src, edge.asNeeded);
+  return shown ? shown.amount + shown.suffix : null;
 }
 
 /** A purchase supplies its full amount only as the limit for an as-needed draw without a quantity. */
@@ -457,8 +579,11 @@ export function stepText(n: XNode, exp: Expansion, lib: Library): string {
     const e = n.inputs.find((x) => nodeOfRef(x.from) === path || x.from.startsWith(`${path}/`));
     const source = e?.qty ? nodeOfRef(e.from) : path;
     const src = exp.nodes.find((x) => x.path === source);
-    if (e?.qty) return `${displayDraw(lib, src, e.qty, e.asNeeded)} of the`;
-    return src?.qty && showSourceAmount(src, e) ? displayDraw(lib, src, src.qty, e?.asNeeded) : undefined;
+    if (e?.qty) {
+      const { amount, suffix } = explicitAmount(lib, src, e.qty, e.asNeeded);
+      return { amount: `${amount} of the`, suffix };
+    }
+    return src && showSourceAmount(src, e) ? implicitAmount(lib, src, e?.asNeeded) : undefined;
   };
   const optionOf = (id: string) => exp.decisions.find((d) => d.path === prefix + id)?.option;
   const boundProductOf = (id: string) => exp.nodes.find((x) => x.path === prefix + id)?.product;
@@ -477,8 +602,10 @@ function splitShare(n: XNode, exp: Expansion): string | undefined {
 function edgeText(e: XEdge, exp: Expansion, lib: Library): string {
   const src = exp.nodes.find((n) => n.path === e.from || e.from.startsWith(n.path + "."));
   let label = e.from;
-  if (src?.qty && (showSourceAmount(src, e) || src.batch))
-    label = amountWithPath(displayDraw(lib, src, src.qty, e.qty === undefined && e.asNeeded), e.from);
+  if (src && (showSourceAmount(src, e) || src.batch)) {
+    const shown = implicitAmount(lib, src, e.qty === undefined && e.asNeeded);
+    if (shown) label = amountWithPath(shown.amount, e.from) + shown.suffix;
+  }
   if (e.qty) label += ` (${displayDraw(lib, src, e.qty)}${e.asNeeded ? ", as needed" : ""})`;
   return label;
 }

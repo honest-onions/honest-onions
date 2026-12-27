@@ -105,6 +105,10 @@ export interface XNode {
   /** On a split batch's continuing step: the lower state the food has already reached. */
   reached?: Readonly<Record<string, string>>;
   qty?: Quantity;
+  /** The source's second measure at this recipe's scale, independent of purchase rounding. */
+  equivalent?: Quantity;
+  /** Multiple resolved draws share this input's equivalent. */
+  sharedPool?: true;
   /** The exact scaled amount, where `qty` was rounded to a whole count (the Product's `round_to`). */
   exact?: Quantity;
   option?: string;
@@ -274,8 +278,8 @@ export function expand(lib: Library, rootId: string, opts: ExpandOptions = {}): 
   });
   batchShared();
 
-  const present = new Set(nodes.map((n) => n.path));
-  const nodeOf = (ref: string) => (present.has(ref) ? ref : ref.slice(0, ref.lastIndexOf(".")));
+  const byPath = new Map(nodes.map((n) => [n.path, n]));
+  const nodeOf = (ref: string) => (byPath.has(ref) ? ref : ref.slice(0, ref.lastIndexOf(".")));
   const resolve = (ref: string): string | undefined => {
     let cur = ref;
     for (let hops = 0; hops < 64; hops++) {
@@ -291,16 +295,24 @@ export function expand(lib: Library, rootId: string, opts: ExpandOptions = {}): 
         continue;
       }
       const next = aliases.get(node);
-      if (next === undefined) return present.has(node) ? cur : undefined;
+      if (next === undefined) return byPath.has(node) ? cur : undefined;
       cur = next;
     }
     issues.push(`alias loop at ${ref}`);
     return undefined;
   };
+  const drawnPools = new Set<string>();
   for (const n of nodes) {
     n.inputs = n.inputs.flatMap((e) => {
       const from = resolve(e.from);
-      return from === undefined ? [] : [{ ...e, from }];
+      if (from === undefined) return [];
+      // Count resolved draws, so skipped steps don't turn a single use into a shared pool.
+      const src = byPath.get(nodeOf(from));
+      if (src?.equivalent || src?.boundFrom !== undefined) {
+        if (drawnPools.has(src.path)) src.sharedPool = true;
+        drawnPools.add(src.path);
+      }
+      return [{ ...e, from }];
     });
     n.after = n.after.flatMap((a) => {
       const path = resolve(a);
@@ -317,7 +329,6 @@ export function expand(lib: Library, rootId: string, opts: ExpandOptions = {}): 
       });
     }
   }
-  const byPath = new Map(nodes.map((n) => [n.path, n]));
   const depsOf = (n: XNode) => [
     ...n.inputs.map((e) => nodeOf(e.from)),
     ...n.after,
@@ -748,22 +759,19 @@ export function expand(lib: Library, rootId: string, opts: ExpandOptions = {}): 
       switch (node.kind) {
         case "input": {
           if (omitted(f, node, path)) continue;
-          if (node.open) {
-            const b = f.bindings[node.id];
-            if (!b) {
-              dropped.push({ path, impl: impl.id, node, reason: "unbound-open-input" });
-              continue;
-            }
-            const xn: XNode = { ...base, product: b.product ?? node.product };
-            if (b.from) {
-              xn.boundFrom = b.from;
-              xn.inputs = [{ from: b.from, ...(b.qty ? { qty: b.qty } : {}) }];
-            } else if (b.qty && b.qty !== "remainder") use(xn, b.qty);
-            nodes.push(xn);
+          const binding = node.open ? f.bindings[node.id] : undefined;
+          if (node.open && !binding) {
+            dropped.push({ path, impl: impl.id, node, reason: "unbound-open-input" });
             continue;
           }
-          const xn: XNode = { ...base, product: node.product };
-          if (node.qty) use(xn, qty(node.qty, f, node.scaling));
+          const xn: XNode = { ...base, product: binding?.product ?? node.product };
+          if (node.equivalent) xn.equivalent = qty(node.equivalent.qty, f, node.scaling);
+          if (binding?.from) {
+            xn.boundFrom = binding.from;
+            xn.inputs = [{ from: binding.from, ...(binding.qty ? { qty: binding.qty } : {}) }];
+          } else if (binding) {
+            if (binding.qty && binding.qty !== "remainder") use(xn, binding.qty);
+          } else if (node.qty) use(xn, qty(node.qty, f, node.scaling));
           nodes.push(xn);
           continue;
         }
