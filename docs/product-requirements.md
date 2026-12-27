@@ -249,17 +249,13 @@ The common search terms were `Honest Onions`, `Honest Onion`, `HonestOnions`, `H
     - video.
 
     That isn't a v1; it's a roadmap.
-  - **Proposal:**
-    - Define **M0 "dogfood"**:
-      - web plus PWA;
-      - one household;
-      - Paprika import;
-      - LLM conversion to L2;
-      - focus mode with a scheduler;
-      - a grocery list.
-    - Treat the "v1" list as a **v1.0 store launch**, staged after M0.
-    - Move voice and video per step to v1.x unless a cheap path appears. Video drives storage and egress cost.
-  - **Settled by roadmap D1 (2026-10-11):** M0 dogfood → v1.0 store launch → v1.x (voice, video per step).
+  - The **original proposal** included a PWA for M0 and suggested deferring voice and video per step unless a cheap way to support them emerged. Video adds storage and egress costs.
+  - **Scope settled by [roadmap D1](roadmap.md#decision-log) (2026-10-11)**
+    - **M0 "dogfood"** covers an online-only [web client](https://github.com/richard-berg/honest-onions/issues/103) for one household, Paprika and URL import, LLM conversion to L2 with review, the library, recipe view, scaling, focus mode with the scheduler and a grocery list.
+    - **v1.0 store launch** groups the remaining v1 features, including native apps and offline access. **v1.x** includes voice and video per step.
+  - **Continuous development (roadmap D13, 2026-12-26, [#177](https://github.com/richard-berg/honest-onions/issues/177))**
+    - Family use provides ongoing feedback. File individual problems as they arise, with the affected workflow and steps to reproduce them.
+    - Milestones group features we'd like to release together. Independent work can start and land across milestones once its prerequisites are met. No trial period, alpha sign-off, coordinated release or completed milestone is required. External actions still need separate authorization.
 - **G2. Legal review** ([#88](https://github.com/richard-berg/honest-onions/issues/88), [#89](https://github.com/richard-berg/honest-onions/issues/89)) of the crawl posture, EU database right, ToS (including the CC0 publish dedication and the relicense clause), and the paraphrase-and-publish flow. Get a cheap, scoped consult before crawling anything at scale. The questions are in [legal-posture.md](legal-posture.md).
 - **G3. Licensing:** *Settled* (roadmap D2): a CLA plus an AGPL §7 app-store permission. Tactus should follow.
 - **G4. Shared mutable household state** ([#105](https://github.com/richard-berg/honest-onions/issues/105)).
