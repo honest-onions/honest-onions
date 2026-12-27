@@ -35,6 +35,10 @@ import { type Library, conversionsOf } from "../core/library.ts";
 import { compareCodeUnits } from "../core/order.ts";
 
 import { estimateNutrition, type NutritionEstimate, type NutritionFacts } from "./nutrition.ts";
+/**
+ * Nutrient facts, estimates and gaps for resolved ingredients.
+ * @experimental
+ */
 export type { NutritionEstimate, NutritionFacts, NutrientAmount, NutrientTotals, NutritionGap } from "./nutrition.ts";
 
 /**
