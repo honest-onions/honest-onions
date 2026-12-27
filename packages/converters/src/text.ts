@@ -15,8 +15,8 @@ const NAMED_ENTITIES: Readonly<Record<string, string>> = {
 /** A tag starts with a letter, "/", "!", or "?"; "<5" has none of those and is text. */
 const TAG = /<\/?[a-zA-Z!?][^>]*>/g;
 
-/** Where one instruction ends and the next begins, in the source's own markup. */
-const BREAK = /\r\n|\r|\n|<br\s*\/?>|<\/p\s*>|<\/li\s*>/gi;
+/** Instruction boundaries. Attributes need whitespace after br, and a quoted ">" stays inside the tag. */
+const BREAK = /\r\n|\r|\n|<br(?:\/|\s(?:[^<>"']|"[^"]*"|'[^']*')*)?>|<\/p\s*>|<\/li\s*>/gi;
 
 const ENTITY = /&(?:#x([0-9a-fA-F]+)|#(\d+)|(amp|apos|gt|lt|nbsp|quot));/g;
 
