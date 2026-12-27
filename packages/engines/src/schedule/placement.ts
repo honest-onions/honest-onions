@@ -30,11 +30,10 @@ interface Group {
 }
 
 /**
- * Components of no-wait edges, each laid out by a small backward placement of its own: every member as
- * late as its in-group consumers and the cook and equipment allow. Waits the layout can't avoid (a
- * no-wait output with other no-wait steps between it and its consumer) are recorded in `forced`, as
- * the least that edge can wait.
-
+ * Group operations linked by no-wait edges. Work back from each consumer.
+ * Place each operation as late as the cook and the equipment allow.
+ * Other operations in the group can cause an unavoidable wait.
+ * Record the shortest such wait for each edge in `forced`.
  * @experimental
  */
 export function buildGroups(ops: Map<string, Op>, forced: Map<string, number>, pools: Pools): Group[] {
@@ -193,12 +192,13 @@ export function place(
       }
     }
     const all = [...placed.values()];
-    /** The group's members placed at `anchor`, each as long as its windows allow, each stateful need bound to the first item that takes it; undefined if anything doesn't fit. */
+    /** Place the group at `anchor`. Use the longest durations its windows allow.
+     * Bind each stateful need to the first available item. Return `undefined` if any step cannot fit. */
     const tryAt = (anchor: number, reserve = keep, enforceGap = true): Placed[] | undefined => {
       const out: Placed[] = [];
       for (const { op, off } of members) {
         const asked = anchor + off;
-        // A lone step that is safe to leave may be shortened within its range to end where it was asked to (#381).
+        // For a group of one step that can run unattended, try a shorter duration within range to meet the target.
         const squeezed =
           members.length === 1 && windowSpan(windows, op, asked) === undefined
             ? squeeze(windows, op, asked)
@@ -412,7 +412,9 @@ interface TetherTask {
  */
 export const stepOfTask = (t: TetherTask): string | undefined => t.addition?.to ?? t.path;
 
-/** Whether two overlapping tasks break a tethered technique's station restriction (#396).
+/** Check whether overlapping tasks would pull the cook away from a required station.
+ * Parts of the same step can overlap. If a technique ties the cook to a station,
+ * other work that needs the cook must share that known station.
  * @experimental
  */
 export function breaksTether(a: TetherTask, b: TetherTask): boolean {
@@ -647,10 +649,11 @@ export function preheats(placed: readonly Placed[], stateful: StatefulLanes): Pl
 }
 
 /**
- * The inferred moves between two steps at different stations: for each loaded step B with a station whose latest
- * earlier loaded step ends at least a move before it at another station, a `move@<station>` right before B, or
- * right after that earlier step when the first place is outside the windows or breaks a tether.
-
+ * Insert a move when the cook changes stations and the gap allows it.
+ * Compare each step that needs the cook with the last earlier work to finish.
+ * Skip the move if a scheduled passive task starts and finishes in the gap.
+ * Try the slot just before the next step, then the slot just after the previous one.
+ * Use the first slot that respects availability, other work and station restrictions.
  * @experimental
  */
 export function movesFor(placed: readonly Placed[], move: number, windows: readonly Window[]): Placed[] {
@@ -702,9 +705,10 @@ export function movesFor(placed: readonly Placed[], move: number, windows: reado
 }
 
 /**
- * The inferred hand-washes (#422): for each step that handled raw food directly, a `wash@sink` task of `wash`
- * seconds before the cook's next loaded step, right after the raw step or else right before that next step.
-
+ * After direct contact with raw food, find the next step that needs the cook.
+ * Try to place a hand wash at the sink immediately after the raw step.
+ * Otherwise, try to finish just before the next step or the walk to its station.
+ * Skip the wash if neither slot fits.
  * @experimental
  */
 export function washesFor(placed: readonly Placed[], wash: number, move: number, windows: readonly Window[]): Placed[] {
