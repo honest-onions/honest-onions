@@ -490,9 +490,10 @@ export function displaySourceEquivalent(lib: Library, src: XNode): string | unde
   return src.sharedPool ? `${label} total across steps` : label;
 }
 
-/** A shared pool has no implicit amount per draw. */
+/** A shared input's primary amount can still limit an as-needed draw, but its equivalent belongs to the total. */
 function implicitAmount(lib: Library, src: XNode, asNeeded?: boolean): IngredientAmount | undefined {
-  return src.sharedPool ? undefined : sourceAmount(lib, src, asNeeded);
+  if (!src.sharedPool) return sourceAmount(lib, src, asNeeded);
+  return asNeeded && src.qty ? { amount: displayDraw(lib, src, src.qty, asNeeded), suffix: "" } : undefined;
 }
 
 /**

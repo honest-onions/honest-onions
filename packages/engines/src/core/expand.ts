@@ -107,7 +107,7 @@ export interface XNode {
   qty?: Quantity;
   /** The source's second measure at this recipe's scale, independent of purchase rounding. */
   equivalent?: Quantity;
-  /** Multiple draws share this unquantified input's equivalent. */
+  /** Multiple resolved draws share this input's equivalent. */
   sharedPool?: true;
   /** The exact scaled amount, where `qty` was rounded to a whole count (the Product's `round_to`). */
   exact?: Quantity;
@@ -308,7 +308,7 @@ export function expand(lib: Library, rootId: string, opts: ExpandOptions = {}): 
       if (from === undefined) return [];
       // Count resolved draws, so skipped steps don't turn a single use into a shared pool.
       const src = byPath.get(nodeOf(from));
-      if (src?.equivalent && !src.qty) {
+      if (src?.equivalent) {
         if (drawnPools.has(src.path)) src.sharedPool = true;
         drawnPools.add(src.path);
       }

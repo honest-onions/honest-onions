@@ -1,4 +1,6 @@
-import { Bundle, FORMAT, parseQuantity } from "@honestonions/recipe-schema";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { Bundle, FORMAT, parseQuantity, parseStrictJson } from "@honestonions/recipe-schema";
 import { expect, it } from "vitest";
 import { buildLibrary, expand } from "../src/core/index.ts";
 import { displayEdgeAmount, renderExpansion, renderImplementation, renderShopping } from "../src/render/index.ts";
@@ -178,6 +180,67 @@ it("shows a shared input's equivalent once as the source total, leaving both dra
   const basil = exp.nodes.find((n) => n.path === "basil");
   expect(displayEdgeAmount(seasoning, { from: "basil" }, basil)).toBeNull();
   expect(displayEdgeAmount(seasoning, { from: "basil", qty: parseQuantity("1 [tsp_us]") }, basil)).toBe("1 tsp");
+});
+
+it("shows the risotto butter equivalent once and keeps the measured draw and remainder separate", () => {
+  const dir = join(import.meta.dirname, "../../../fixtures/recipes");
+  const library = buildLibrary(
+    readdirSync(dir)
+      .filter((f) => f.endsWith(".json"))
+      .map((f) => Bundle.parse(parseStrictJson(readFileSync(join(dir, f), "utf8")))),
+  );
+  const exp = expand(library, "risotto-corn-pressure-cooker");
+  expect(exp.issues).toEqual([]);
+  const text = renderExpansion(exp, library);
+  expect(text).toContain("6 tbsp unsalted butter (45 g) total across steps");
+  expect(text.match(/45 g/g)).toHaveLength(1);
+  expect(text).toContain("2 tbsp of the unsalted butter");
+  expect(text).toContain("the rest of the unsalted butter");
+  expect(text).toContain("← cut_corn.kernels, butter (2 tbsp)");
+  expect(text).toContain("← butter (the rest),");
+});
+
+it("keeps as-needed limits separate from a quantified input's shared equivalent", () => {
+  const library = buildLibrary([
+    Bundle.parse({
+      format: FORMAT,
+      products: [{ id: "oil", name: "oil" }],
+      implementations: [
+        {
+          id: "warm-oil",
+          produces: [{ port: "out", product: "oil" }],
+          params: { batches: { kind: "scale", default: "1 {batch}" } },
+          nodes: [
+            { id: "oil", kind: "input", product: "oil", qty: "3 [tsp_us]", equivalent: { qty: "14 g" } },
+            {
+              id: "warm",
+              kind: "op",
+              technique: "heat",
+              text: "Warm {oil}.",
+              in: [{ from: "oil", qty: "1 [tsp_us]", as_needed: true }],
+            },
+            {
+              id: "add",
+              kind: "op",
+              technique: "stir",
+              text: "Add {oil}.",
+              in: ["warm", { from: "oil", as_needed: true }],
+            },
+          ],
+          outputs: { out: { from: "add" } },
+        },
+      ],
+    }),
+  ]);
+  const exp = expand(library, "warm-oil");
+  expect(exp.issues).toEqual([]);
+  const text = renderExpansion(exp, library);
+  expect(text).toContain("3 tsp oil (14 g) total across steps");
+  expect(text.match(/14 g/g)).toHaveLength(1);
+  expect(text).toContain("Warm up to 1 tsp of the oil.");
+  expect(text).toContain("← oil (1 tsp, as needed)");
+  expect(text).toContain("Add up to 3 tsp oil.");
+  expect(text).toContain("← warm, up to 3 tsp oil");
 });
 
 it("uses the Product's pinch display for equivalents while keeping the scaled measure exact", () => {

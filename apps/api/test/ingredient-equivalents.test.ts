@@ -114,3 +114,58 @@ test.each([
     ],
   });
 });
+
+test.each([
+  { draw: { qty: "remainder" }, amount: "the rest", phrase: "the rest of the stock" },
+  { draw: { qty: "remainder", as_needed: true }, amount: "up to the rest", phrase: "up to the rest of the stock" },
+  { draw: { qty: "1/4 [cup_us]", as_needed: true }, amount: "up to ½ cup", phrase: "up to ½ cup of the stock" },
+  { draw: { as_needed: true }, amount: "up to 2 cups", phrase: "up to 2 cups stock" },
+])("Cook shows the stock equivalent once across a measured draw and $amount", ({ draw, amount, phrase }) => {
+  const version = Version.parse({
+    ...soup,
+    implementation: {
+      ...soup.implementation,
+      nodes: [
+        ...soup.implementation.nodes,
+        {
+          id: "finish",
+          kind: "op",
+          technique: "simmer",
+          text: "Add {stock}.",
+          time: { attention: "passive", duration: "5 min" },
+          in: ["simmer", { from: "stock", ...draw, interject: { at: "2 min" } }],
+        },
+      ],
+      outputs: { out: { from: "finish" } },
+    },
+  });
+  const library = buildLibrary([
+    Bundle.parse({
+      format: FORMAT,
+      products: ["soup", "onion", "basil", "stock"].map((id) => ({ id, name: id })),
+      implementations: [version.implementation],
+    }),
+  ]);
+  const root = version.implementation.id;
+  const params = { volume: "2 [cup_us]" };
+  const expansion = expand(library, root, { params });
+  expect(expansion.issues).toEqual([]);
+  const timeline = CookTimelineSchema.parse(schedule(expansion, library));
+  expect(timeline.issues).toEqual([]);
+  const steps = cookSteps({ library, root, version, issues: library.issues }, timeline, params, {});
+  expect(steps[0]?.text).toContain(
+    "with 1 cup of the stock. Add 2 tbsp basil. (2 cups stock (480 ml) total across steps)",
+  );
+  expect(
+    steps
+      .map((step) => step.text)
+      .join("\n")
+      .match(/480 ml/g),
+  ).toHaveLength(1);
+  expect(steps[0]?.ingredients).toContainEqual({ name: "stock", amount: "1 cup" });
+  expect(steps[1]).toMatchObject({
+    text: `Add ${phrase}.`,
+    ingredients: [{ name: "stock", amount }],
+    additions: [{ from: "stock", name: "stock", amount }],
+  });
+});
