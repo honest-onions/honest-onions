@@ -75,7 +75,7 @@ function recipe(nodes: readonly { readonly id: string }[]) {
 }
 
 const times = (tl: Timeline) => tl.tasks.map((t) => [t.node, t.start, t.end]);
-const washes = (tl: Timeline) => tl.tasks.filter((t) => t.node.startsWith("wash@"));
+const washes = (tl: Timeline) => tl.tasks.filter((t) => t.kind === "wash");
 
 /** Chop on the board, then fry in the skillet: counter, then stove. */
 const chopThenFry = (product: string) =>
@@ -93,7 +93,7 @@ describe("hand-washing after raw food (#422)", () => {
     ]);
     expect(washes(tl)[0]).toMatchObject({
       load: 100,
-      inferred: true,
+      kind: "wash",
       resources: ["cook"],
       range: { min: 30, max: 30 },
     });

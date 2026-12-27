@@ -69,7 +69,7 @@ export const CookEventTypeSchema = z
   .openapi("CookEventType", { description: "What a cook recorded." });
 
 export const CookTaskSchema = z
-  .object({
+  .strictObject({
     node: z.string().openapi({ description: "The expanded node path." }),
     start: z.number().int().openapi({ description: "Seconds relative to serving; before it is negative." }),
     end: z.number().int(),
@@ -77,10 +77,9 @@ export const CookTaskSchema = z
     resources: z.array(z.string()).openapi({ description: "`cook`, and each equipment type the task uses." }),
     range: z.object({ min: z.number().int(), max: z.number().int().optional() }),
     settings: z.record(z.string(), z.string()).optional(),
-    inferred: z
-      .literal(true)
-      .optional()
-      .openapi({ description: "A preheat, temperature change, cleaning, move, or hand-wash the scheduler added." }),
+    kind: z.enum(["step", "preheat", "clean", "move", "wash", "storage"]),
+    target: z.string().optional(),
+    phase: z.enum(["enter", "exit"]).optional(),
     defaulted: z.literal(true).optional().openapi({
       description: "The step says nothing about time, and its attention is the Technique's default from the lexicon.",
     }),
@@ -99,6 +98,11 @@ export const CookTaskSchema = z
           "When food is added while the step runs: from which node, when (seconds relative to serving), and the cook's seconds.",
       }),
   })
+  .refine((task) => {
+    if (task.kind === "step") return task.target === undefined && task.phase === undefined;
+    if (task.kind === "storage") return task.phase !== undefined && task.target === undefined;
+    return Boolean(task.target?.trim()) && task.phase === undefined;
+  }, "Task metadata must match its kind")
   .openapi("CookTask", { description: "One step of a Cook, when it starts and ends, and what it occupies." });
 
 /** `schedule()`'s timeline as stored at creation: its mode, tasks, goals, and every issue the cook should know. */
@@ -374,14 +378,22 @@ function eventNodes(timeline: z.infer<typeof CookTimelineSchema>, impl: Implemen
   return nodes;
 }
 
-/** What an inferred task the scheduler added says: a preheat's equipment type and state, a cleaning, a move, or a hand-wash. */
-function inferredStep(task: z.infer<typeof CookTaskSchema>): z.infer<typeof CookStepSchema> {
-  const name = task.node.replace(/^(preheat|clean|move|wash)@/, "").replace(/#\d+$/, "");
-  if (task.node.startsWith("clean@"))
+/** Display the scheduler's action independently of the Cook event ID. */
+function scheduledStep(task: z.infer<typeof CookTaskSchema>): z.infer<typeof CookStepSchema> {
+  if (task.kind === "storage")
+    return {
+      node: task.node,
+      text: task.phase === "enter" ? "Put the food into storage." : "Take the food out of storage.",
+      ingredients: [],
+      recipe: null,
+    };
+  const name = task.target;
+  if (name === undefined) throw new Error("Missing scheduler task target");
+  if (task.kind === "clean")
     return { node: task.node, text: `Clean the ${name.replace(/-/g, " ")}.`, ingredients: [], recipe: null };
-  if (task.node.startsWith("move@"))
+  if (task.kind === "move")
     return { node: task.node, text: `Go to the ${name.replace(/-/g, " ")}.`, ingredients: [], recipe: null };
-  if (task.node.startsWith("wash@"))
+  if (task.kind === "wash")
     return {
       node: task.node,
       text: `Wash your hands at the ${name.replace(/-/g, " ")}.`,
@@ -471,7 +483,7 @@ export function cookSteps(
   const at = new Map(expansion.nodes.map((node) => [node.path, node]));
   const visitedSources = new Set<string>();
   return timeline.tasks.map((task): z.infer<typeof CookStepSchema> => {
-    if (task.inferred) return inferredStep(task);
+    if (task.kind !== "step") return scheduledStep(task);
     const node = at.get(task.node);
     if (node === undefined) return { node: task.node, text: "", ingredients: [], recipe: null };
     const recipe = node.path.includes("/") ? (loaded.library.implementations.get(node.impl)?.name ?? node.impl) : null;
@@ -518,8 +530,18 @@ export function cookSteps(
 }
 
 /** A stored timeline as the engines read it: a task's `range.max` and other optional fields are absent, not undefined. */
-// Every stored Cook uses both resources. Keep the public response contract unchanged.
+// Every stored Cook uses both resources. They remain optional in public responses.
 const StoredTimeline = CookTimelineSchema.required({ lexicon: true, stations: true });
+
+function taskAction(task: z.infer<typeof CookTaskSchema>) {
+  if (task.kind === "step") return { kind: task.kind } as const;
+  if (task.kind === "storage") {
+    if (!task.phase) throw new Error("Missing storage phase");
+    return { kind: task.kind, phase: task.phase } as const;
+  }
+  if (!task.target) throw new Error("Missing task target");
+  return { kind: task.kind, target: task.target } as const;
+}
 
 function timelineOf(stored: z.infer<typeof StoredTimeline>): Timeline {
   return {
@@ -534,7 +556,7 @@ function timelineOf(stored: z.infer<typeof StoredTimeline>): Timeline {
       resources: task.resources,
       range: task.range.max === undefined ? { min: task.range.min } : { min: task.range.min, max: task.range.max },
       ...(task.settings === undefined ? {} : { settings: task.settings }),
-      ...(task.inferred === undefined ? {} : { inferred: task.inferred }),
+      ...taskAction(task),
       ...(task.defaulted === undefined ? {} : { defaulted: task.defaulted }),
       ...(task.imputedKeep === undefined ? {} : { imputedKeep: task.imputedKeep }),
       ...(task.stored === undefined ? {} : { stored: task.stored }),

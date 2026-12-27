@@ -11,6 +11,7 @@ import {
 import {
   type Expansion,
   type Library,
+  type TaskAction,
   type XEdge,
   type XNode,
   compareCodeUnits,
@@ -28,7 +29,7 @@ export interface MiseTimeline {
     readonly node: string;
     readonly start: number;
     readonly end: number;
-    readonly inferred?: true;
+    readonly kind: TaskAction["kind"];
     readonly additions?: readonly {
       readonly from: string;
       readonly at: number;
@@ -279,7 +280,7 @@ export function buildMise(exp: Expansion, timeline: MiseTimeline, lib: Library, 
   const pending: PendingBowl[] = [];
 
   for (const task of timeline.tasks) {
-    if (task.inferred) continue;
+    if (task.kind !== "step") continue;
     const op = byPath.get(task.node);
     if (op?.node.kind !== "op") continue;
 

@@ -12,6 +12,7 @@ const task = (node: string, min: number, max?: number) => ({
   end: 0,
   load: 0,
   resources: ["oven"],
+  kind: "step" as const,
   range: max === undefined ? { min } : { min, max },
 });
 const step = (node: string, text: string) => ({ node, text, ingredients: [], recipe: null });

@@ -32,7 +32,18 @@ export function tasksStored(ops: Map<string, Op>, placed: readonly Placed[], lib
     const stored = op ? storedIn(op, ops, placed, lib) : undefined;
     return stored === undefined
       ? []
-      : [{ node: p.path, start: p.start, end: p.end, load: p.load, resources: [], range: { min: 0 }, stored }];
+      : [
+          {
+            kind: "step",
+            node: p.path,
+            start: p.start,
+            end: p.end,
+            load: p.load,
+            resources: [],
+            range: { min: 0 },
+            stored,
+          },
+        ];
   });
 }
 
@@ -81,6 +92,7 @@ export function withStorageSteps(
       if (!timing) return undefined;
       const { written, node, dur, range, load, safe } = timing;
       const op: Op = {
+        action: { kind: "storage", phase: which },
         x: {
           ...producer.x,
           path: node,
@@ -330,7 +342,8 @@ export function storageSteps(
           load,
           resources: load ? ["cook"] : [],
           range: rangeOf(range),
-          inferred: true,
+          kind: "storage",
+          phase: which,
         },
       ];
     };

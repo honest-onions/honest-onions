@@ -82,9 +82,9 @@ export function replan(
     const op = ops.get(node);
     for (const slice of op ? additionsOf(op, start, end) : []) placed.set(slice.path, slice);
   };
-  for (const d of progress.done) if (!isTransition(d.node)) fix(d.node, d.start, d.end);
+  for (const d of progress.done) if (!isTransition(planned.get(d.node))) fix(d.node, d.start, d.end);
   for (const r of progress.running) {
-    if (isTransition(r.node)) continue;
+    if (isTransition(planned.get(r.node))) continue;
     const t = planned.get(r.node);
     // A running step keeps its start and lasts its planned length, unless `now` is already past that.
     if (t !== undefined && !placed.has(r.node))
@@ -108,7 +108,7 @@ export function replan(
       start: t.start,
       end: t.end,
       load: t.load,
-      station: taskStation(t.node) ?? op?.station,
+      station: taskStation(t) ?? op?.station,
       raw: op?.raw,
     };
   };
@@ -145,7 +145,7 @@ export function replan(
   // the actual setter past our initial estimate. Never move fixed progress.
   const fixed = new Map(placed);
   const remaining = timeline.tasks
-    .filter((t) => !fixed.has(t.node) && !isTransition(t.node))
+    .filter((t) => !fixed.has(t.node) && !isTransition(t))
     .sort((a, b) => a.start - b.start || cmpStr(a.node, b.node));
 
   const placePending = (): boolean => {
@@ -339,7 +339,7 @@ export function replan(
   });
   const tasks = all
     .flatMap((p): Task[] => {
-      if (isTransition(p.path)) {
+      if (isTransition(p.inferred)) {
         return p.inferred === undefined
           ? []
           : [
@@ -350,7 +350,8 @@ export function replan(
                 load: p.load,
                 resources: p.load > 0 ? ["cook"] : [],
                 range: p.inferred.range,
-                inferred: true,
+                kind: p.inferred.kind,
+                target: p.inferred.target,
               },
             ];
       }
@@ -385,27 +386,29 @@ export function replan(
  * same hands-on step keeps its name, and one the plan didn't have takes a number the plan didn't use.
  */
 function plannedNames(transitions: readonly Placed[], steps: readonly Placed[], timeline: Timeline): Placed[] {
-  const inferred = new Set(timeline.tasks.filter((t) => t.inferred).map((t) => t.node));
+  const inferred = new Set(timeline.tasks.filter((t) => t.kind !== "step").map((t) => t.node));
   const handsOn = (tasks: readonly TimedStep[]) =>
     tasks
       .filter((t) => t.load > 0 && t.end > t.start && !inferred.has(t.path))
       .sort((a, b) => a.start - b.start || cmpStr(a.path, b.path));
-  const kind = (path: string) => path.replace(/#\d+$/, "");
-  const key = (t: TimedStep, after: readonly TimedStep[]) =>
-    `${kind(t.path)} ${after.find((s) => s.start >= t.end)?.path ?? ""}`;
+  const key = (action: { kind: string; target: string }, end: number, after: readonly TimedStep[]) =>
+    JSON.stringify([action.kind, action.target, after.find((s) => s.start >= end)?.path]);
   const planned = timeline.tasks.map((t) => ({ path: t.node, start: t.start, end: t.end, load: t.load }));
   const plannedSteps = handsOn(planned);
   const names = new Map<string, string[]>();
-  for (const t of planned.filter((p) => isTransition(p.path))) {
-    const k = key(t, plannedSteps);
-    names.set(k, [...(names.get(k) ?? []), t.path]);
+  for (const t of timeline.tasks) {
+    if (t.kind !== "move" && t.kind !== "wash") continue;
+    const k = key(t, t.end, plannedSteps);
+    names.set(k, [...(names.get(k) ?? []), t.node]);
   }
   const used = new Set(planned.map((t) => t.path));
   const now = handsOn(steps.filter((s) => !s.addition));
   return transitions.map((t) => {
-    const name = names.get(key(t, now))?.shift();
+    const action = t.inferred;
+    if (!action || !isTransition(action)) throw new Error("Missing transition metadata");
+    const name = names.get(key(action, t.end, now))?.shift();
     if (name !== undefined) return { ...t, path: name };
-    const base = kind(t.path);
+    const base = `${action.kind}@${action.target}`;
     let path = base;
     for (let n = 2; used.has(path); n++) path = `${base}#${n}`;
     used.add(path);

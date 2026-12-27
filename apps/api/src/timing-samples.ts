@@ -1,5 +1,6 @@
 import type { schema } from "@honestonions/db";
 import { compareCodeUnits } from "@honestonions/engines/core";
+import type { Task } from "@honestonions/engines/schedule";
 import type { cookSteps } from "./routes/cooks.ts";
 
 /** Current household permission, with the beginning of its uninterrupted opt-in period. */
@@ -11,7 +12,10 @@ export type TimingConsent =
 export type TimingCook = Readonly<Pick<typeof schema.cooks.$inferSelect, "namespaceId" | "id" | "version">> & {
   readonly steps: readonly Pick<ReturnType<typeof cookSteps>[number], "node">[];
   readonly timeline: {
-    readonly tasks: readonly { readonly node: string; readonly inferred?: true | undefined }[];
+    readonly tasks: readonly {
+      readonly node: string;
+      readonly kind: Task["kind"];
+    }[];
   };
 };
 
@@ -59,7 +63,7 @@ export function collectTimingSamples(
 
   // cookSteps() supplies expanded paths and L0 op ids. Scheduler-added tasks
   // have no stable recipe node to which an observation could be attributed.
-  const inferred = new Set(cook.timeline.tasks.filter((task) => task.inferred).map((task) => task.node));
+  const inferred = new Set(cook.timeline.tasks.filter((task) => task.kind !== "step").map((task) => task.node));
   const nodes = new Set(cook.steps.map((step) => step.node));
   const observations = new Map<string, Observation>();
   const excluded = new Set<string>();

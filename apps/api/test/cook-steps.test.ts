@@ -43,7 +43,7 @@ interface Step {
 }
 
 interface Cook {
-  timeline: { tasks: { node: string; inferred?: true }[] };
+  timeline: { tasks: { node: string; kind: string }[] };
   steps: Step[];
 }
 
@@ -122,7 +122,7 @@ describe("a cook's steps", () => {
     const { library, expansion } = await expanded();
     const rendered = renderExpansion(expansion, library);
     // The scheduler words its own moves and washes, so only the recipe's steps are in the rendering.
-    const inferred = new Set(pie.timeline.tasks.filter((task) => task.inferred).map((task) => task.node));
+    const inferred = new Set(pie.timeline.tasks.filter((task) => task.kind !== "step").map((task) => task.node));
     for (const step of pie.steps.filter((each) => !inferred.has(each.node))) {
       expect(step.text).not.toContain("{");
       expect(rendered).toContain(step.text);
@@ -184,7 +184,7 @@ describe("a cook's steps", () => {
       }),
     );
     const roast = await cook("roast");
-    expect(roast.timeline.tasks.filter((task) => task.inferred)).toHaveLength(1);
+    expect(roast.timeline.tasks.filter((task) => task.kind !== "step")).toHaveLength(1);
     expect(stepAt(roast, "preheat@oven")).toEqual({
       node: "preheat@oven",
       text: "Set the oven to 350 °F.",

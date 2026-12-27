@@ -115,9 +115,23 @@ describe("replan() with stations (#429)", () => {
     const opts = { stations: stations() };
     const plan = schedule(exp, l, opts);
     expect(plan.tasks.find((t) => t.node === "simmer")?.additions?.map((a) => a.at)).toEqual([-330]);
-    expect(plan.tasks.filter((t) => t.node.startsWith("move@"))).toEqual([]);
+    expect(plan.tasks.filter((t) => t.kind === "move")).toEqual([]);
     expect(plan.issues).toEqual([]);
     expect(validateTimeline(exp, l, plan, opts)).toEqual([]);
+  });
+
+  it("retains an opaque event ID for the same move before the same step", () => {
+    const { l, exp } = recipe(
+      [input("onion", "water"), op("chop", ["onion"], ["board"]), op("fry", ["chop"], ["skillet"])],
+      ["fry"],
+    );
+    const opts = { stations: stations() };
+    const plan = schedule(exp, l, opts);
+    const saved = { ...plan, tasks: plan.tasks.map((t) => (t.kind === "move" ? { ...t, node: "walk-17" } : t)) };
+    const again = replan(exp, l, saved, { now: 0, done: [], running: [{ node: "chop", start: -630 }] }, opts);
+    expect(again.tasks.filter((t) => t.kind === "move")).toMatchObject([
+      { node: "walk-17", kind: "move", target: "stove", start: 0, end: 30 },
+    ]);
   });
 
   it("still walks between stations when a running step is late", () => {

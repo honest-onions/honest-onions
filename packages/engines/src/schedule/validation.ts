@@ -2,6 +2,7 @@ import { type Expansion, type Library } from "../core/index.ts";
 import { fmt } from "./fmt.ts";
 import { occupancyOf, type Occupancy, type People } from "./people.ts";
 import {
+  type Task,
   type Window,
   type ScheduleOptions,
   type Goals,
@@ -237,15 +238,13 @@ export function vesselProblems(
 }
 
 /** @experimental */
-export const isTransition = (node: string) => node.startsWith("move@") || node.startsWith("wash@");
+export const isTransition = (task: Pick<Task, "kind"> | undefined) => task?.kind === "move" || task?.kind === "wash";
 
-/** The station a move or wash task works at, from its node name (`move@stove`, `wash@sink#2`).
+/** The station assigned when a transition was created.
  * @experimental
  */
-export const taskStation = (node: string): string | undefined => {
-  const prefix = node.startsWith("move@") ? "move@" : node.startsWith("wash@") ? "wash@" : undefined;
-  return prefix === undefined ? undefined : node.slice(prefix.length).split("#")[0];
-};
+export const taskStation = (task: Task): string | undefined =>
+  isTransition(task) && "target" in task ? task.target : undefined;
 
 /** A timeline's tasks as the scheduler's `Placed`, with each stateful need bound as the task's resources say.
  * @experimental
@@ -255,9 +254,9 @@ export function placedOf(ops: Map<string, Op>, timeline: Timeline, stateful: Sta
   return timeline.tasks.flatMap((t): Placed[] => {
     const op = ops.get(t.node);
     // An inferred preheat sets each stateful resource it names, with the item to itself; a move or wash sets no heat.
-    const heat: Heat[] = isTransition(t.node)
+    const heat: Heat[] = isTransition(t)
       ? []
-      : t.inferred
+      : t.kind !== "step"
         ? Object.entries(t.settings ?? {}).flatMap(([r, state]): Heat[] => {
             const lane = [...stateful.keys()].find((l) => r === l || r.startsWith(`${l} `));
             if (!lane) return [];
@@ -297,7 +296,7 @@ export function placedOf(ops: Map<string, Op>, timeline: Timeline, stateful: Sta
       load: t.load,
       needs,
       heat,
-      station: taskStation(t.node) ?? op?.station,
+      station: taskStation(t) ?? op?.station,
       tethered: op?.tethered,
       raw: op?.raw,
     };

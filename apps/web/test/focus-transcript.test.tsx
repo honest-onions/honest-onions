@@ -133,6 +133,7 @@ const task = (node: string, load: number) => ({
   start: -600,
   end: 0,
   resources: load === 0 ? ["oven"] : ["cook"],
+  kind: "step" as const,
   range: { min: 600 },
 });
 

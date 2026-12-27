@@ -1,5 +1,5 @@
 import { type Interjection } from "@honestonions/recipe-schema";
-import { type EquipmentRegistry, type ResolvedEquipment, type XNode } from "../core/index.ts";
+import { type TaskAction, type EquipmentRegistry, type ResolvedEquipment, type XNode } from "../core/index.ts";
 import { type StationData } from "./stations.ts";
 import { type Limit, limitOfEntry } from "./storage.ts";
 
@@ -44,7 +44,9 @@ export interface ScheduleOptions {
 }
 
 /** @experimental */
-export interface Task {
+export type Task = TaskFields & TaskAction;
+
+interface TaskFields {
   /** Expanded node path. */
   readonly node: string;
   readonly start: number;
@@ -57,8 +59,6 @@ export interface Task {
   readonly range: { readonly min: number; readonly max?: number };
   /** The state each stateful resource is in for this task, by resource: `{ oven: "375 [degF]" }`. */
   readonly settings?: Readonly<Record<string, string>>;
-  /** Added by the scheduler, not a step of the recipe: a preheat or a temperature change. */
-  readonly inferred?: true;
   /** The step says nothing about time, and its attention is the Technique's default from the lexicon. */
   readonly defaulted?: true;
   /** How long the output may wait, in seconds, when that limit is imputed (no storage max written) and the output does wait. */
@@ -279,6 +279,9 @@ export interface Op {
   stored?: true;
   /** Added by the scheduler, not a step of the recipe: a cleaning (#348). */
   readonly cleaning?: true;
+  readonly action?:
+    | { readonly kind: "clean"; readonly target: string }
+    | { readonly kind: "storage"; readonly phase: "enter" | "exit" };
   /** The station the step works at, when stations are given. */
   readonly station?: string | undefined;
   /** The step's technique keeps the cook at its station (#396). */
@@ -295,7 +298,11 @@ export interface Placed {
   readonly load: number;
   readonly needs: readonly Need[];
   readonly heat: readonly Heat[];
-  readonly inferred?: { readonly range: Task["range"] };
+  readonly inferred?: {
+    readonly range: Task["range"];
+    readonly kind: "preheat" | "move" | "wash";
+    readonly target: string;
+  };
   /** A vessel kept for a waiting output, while placing: not a task. */
   readonly hold?: true;
   /** An addition to another task: a slice of the cook inside it. */
