@@ -71,15 +71,21 @@ async function startImport(
   });
 }
 
-/** The uids the household already imported, and the Product ids its recipes' stems must not take. */
-async function heldBy(db: NodePgDatabase, namespaceId: string): Promise<{ skipUids: string[]; productIds: string[] }> {
+/** Separates this import's saved sources from the household's other Paprika uids. */
+async function heldBy(db: NodePgDatabase, namespaceId: string, savedRefs: ReadonlySet<string> = new Set()) {
   return withNamespace(db, namespaceId, async (tx) => {
-    const uids = await tx.select({ uid: schema.sources.paprikaUid }).from(schema.sources);
+    const sources = await tx
+      .select({ ref: schema.sources.ref, uid: schema.sources.paprikaUid })
+      .from(schema.sources)
+      .where(eq(schema.sources.namespaceId, namespaceId));
+    const savedUids = new Map<string, string | null>();
+    const skipUids: string[] = [];
+    for (const { ref, uid } of sources) {
+      if (savedRefs.has(ref)) savedUids.set(ref, uid);
+      else if (uid !== null) skipUids.push(uid);
+    }
     const productIds = await tx.select({ id: schema.products.id }).from(schema.products);
-    return {
-      skipUids: uids.flatMap(({ uid }) => (uid === null ? [] : [uid])),
-      productIds: productIds.map(({ id }) => id),
-    };
+    return { savedUids, skipUids, productIds: productIds.map(({ id }) => id) };
   });
 }
 
@@ -101,18 +107,8 @@ async function heldUrl(db: NodePgDatabase, namespaceId: string, url: string): Pr
   return rows.length > 0;
 }
 
-/**
- * Stores one bundle whole in one transaction: its first Version, the ref that names it, its Product, its
- * private source text, and the import row's new `imported` count and `recipes`. Returns the ref and title the
- * import added, so the import can list them.
- */
-async function storeBundle(
-  db: NodePgDatabase,
-  namespaceId: string,
-  bundle: Bundle,
-  paprikaUid: string | null,
-  progress: { importId: string; imported: number; recipes: { ref: string; title: string }[] },
-): Promise<{ ref: string; title: string }> {
+/** The first Version and private source that identify a converted recipe on both storage and replay. */
+function importedRecipe(bundle: Bundle) {
   const [implementation] = bundle.implementations;
   const product = bundle.products?.[0];
   const source = bundle.sources?.[0];
@@ -129,6 +125,58 @@ async function storeBundle(
     directions: implementation.nodes.flatMap((node) => (node.kind === "op" ? [node.text] : [])),
     notes: implementation.notes ?? [],
   };
+  return { product, version, id, added, sourceId, body };
+}
+
+/** Matches a recipe without a uid against its source and immutable first Version, even if the ref moved. */
+async function wasStored(db: NodePgDatabase, namespaceId: string, bundle: Bundle): Promise<boolean> {
+  const { id, added, sourceId, body } = importedRecipe(bundle);
+  const rows = await withNamespace(db, namespaceId, (tx) =>
+    tx
+      .select({ id: schema.sources.id })
+      .from(schema.sources)
+      .innerJoin(
+        schema.objects,
+        and(eq(schema.objects.namespaceId, schema.sources.namespaceId), eq(schema.objects.id, id)),
+      )
+      .where(
+        and(
+          eq(schema.sources.namespaceId, namespaceId),
+          eq(schema.sources.ref, added.ref),
+          eq(schema.sources.id, sourceId),
+          eq(schema.sources.body, body),
+          // A parentless Version elsewhere in this household is insufficient.
+          // Follow this ref's first-parent history through subsequent edits.
+          sql`exists (
+            with recursive lineage(id) as (
+              select target from refs where namespace_id = ${namespaceId} and name = ${added.ref}
+              union
+              select o.body->'parents'->>0 from lineage l
+              join objects o on o.namespace_id = ${namespaceId} and o.id = l.id
+              where o.body->'parents'->>0 is not null
+            )
+            select 1 from lineage where id = ${id}
+          )`,
+        ),
+      ),
+  );
+  return rows.length > 0;
+}
+
+/**
+ * Stores one bundle whole in one transaction: its first Version, the ref that names it, its Product, its
+ * private source text, and the import row's new `imported` count and `recipes`. Returns the ref and title the
+ * import added, so the import can list them.
+ */
+async function storeBundle(
+  db: NodePgDatabase,
+  namespaceId: string,
+  bundle: Bundle,
+  paprikaUid: string | null,
+  progress: { importId: string; imported: number; recipes: { ref: string; title: string }[] },
+): Promise<{ ref: string; title: string }> {
+  const { product, version, id, added, sourceId, body } = importedRecipe(bundle);
+  const { ref } = added;
   const stored = await commitVersions(
     db,
     namespaceId,
@@ -157,15 +205,22 @@ async function runPaprikaImport(db: NodePgDatabase, payload: unknown): Promise<v
   const row = await startImport(db, namespaceId, importId);
   if (row === undefined) return;
 
-  const held = await heldBy(db, namespaceId);
-  const takenStems = await takenStemsOf(db, namespaceId, held.productIds);
+  // Replay this import's entries with their original stems, including any uids repeated within the archive.
+  const savedRefs = new Set(row.recipes.map(({ ref }) => ref));
+  const { savedUids, skipUids, productIds } = await heldBy(db, namespaceId, savedRefs);
+  const takenStems = await takenStemsOf(db, namespaceId, productIds);
 
+  const replay = new Map<Bundle, { base: string; rebuild: (stem: string) => Bundle }>();
   let parsed: ReturnType<typeof fromPaprika>;
   try {
     parsed = fromPaprika(Buffer.from(row.archive ?? "", "base64"), {
       retrieved: row.createdAt.toISOString().slice(0, 10),
-      takenStems,
-      skipUids: held.skipUids,
+      takenStems: takenStems.filter((stem) => !savedRefs.has(stem)),
+      savedUids,
+      skipUids,
+      onUidless(bundle, base, rebuild) {
+        if (savedRefs.size) replay.set(bundle, { base, rebuild });
+      },
     });
   } catch (error) {
     const errorMessage =
@@ -177,8 +232,7 @@ async function runPaprikaImport(db: NodePgDatabase, payload: unknown): Promise<v
   const { bundles, uids, skipped } = parsed;
   const added = [...row.recipes];
   let imported = row.imported;
-  // The recipes this import already stored come back as duplicates; don't count them twice.
-  let duplicates = Math.max(0, parsed.duplicates - row.recipes.length);
+  let duplicates = parsed.duplicates;
   const total = bundles.length + parsed.duplicates + skipped.length;
   try {
     await setImport(db, namespaceId, importId, {
@@ -187,6 +241,9 @@ async function runPaprikaImport(db: NodePgDatabase, payload: unknown): Promise<v
       failures: skipped,
     });
 
+    const inconsistent = savedUids.size !== imported || savedUids.size !== added.length;
+    imported = added.length;
+    const occupied = new Set([...takenStems, ...savedRefs, ...bundles.map((b) => importedRecipe(b).added.ref)]);
     const seen = new Set<string>();
     for (const [index, bundle] of bundles.entries()) {
       const uid = uids[index];
@@ -195,12 +252,53 @@ async function runPaprikaImport(db: NodePgDatabase, payload: unknown): Promise<v
         duplicates += 1;
         continue;
       }
-      const stored = await storeBundle(db, namespaceId, bundle, uid ?? null, { importId, imported, recipes: added });
-      added.push(stored);
       if (uid !== undefined) seen.add(uid);
+
+      // Older retries could store the same uid-less entry twice. A write count is not an archive position.
+      const ref = bundle.products?.[0]?.id;
+      let pending = bundle;
+      if (uid !== undefined && ref !== undefined && savedRefs.delete(ref)) continue;
+      const recipe = replay.get(bundle);
+      if (recipe && ref !== undefined) {
+        // A title collision can put an earlier entry in a later saved slot.
+        // Try its original ref first, then the remaining refs for that stem.
+        if (savedRefs.has(ref) && savedUids.get(ref) === null && (await wasStored(db, namespaceId, bundle))) {
+          savedRefs.delete(ref);
+          continue;
+        }
+        let matched = false;
+        const candidates = [
+          ...Array.from(savedRefs).filter(
+            (key) =>
+              key !== ref &&
+              (key === recipe.base ||
+                (key.startsWith(recipe.base + "-") && /^\d+$/.test(key.slice(recipe.base.length + 1)))),
+          ),
+        ];
+        for (const candidate of candidates) {
+          if (!savedRefs.has(candidate) || savedUids.get(candidate) !== null) continue;
+          if (!(await wasStored(db, namespaceId, recipe.rebuild(candidate)))) continue;
+          savedRefs.delete(candidate);
+          matched = true;
+          break;
+        }
+        if (matched) continue;
+        if (savedUids.has(ref)) {
+          const fresh = nextFree(occupied, recipe.base);
+          occupied.add(fresh);
+          pending = recipe.rebuild(fresh);
+        }
+      }
+      const stored = await storeBundle(db, namespaceId, pending, uid ?? null, { importId, imported, recipes: added });
+      added.push(stored);
       imported += 1;
     }
 
+    // Preserve every committed ref, but don't claim success for a checkpoint with extra writes.
+    if (inconsistent || savedRefs.size > 0) {
+      await setImport(db, namespaceId, importId, { imported, duplicates, recipes: added });
+      throw new Error("inconsistent import progress");
+    }
     await setImport(db, namespaceId, importId, { status: "done", imported, duplicates, recipes: added, archive: null });
   } catch (error) {
     await setImport(db, namespaceId, importId, { status: "failed", error: "import failed", archive: null });
