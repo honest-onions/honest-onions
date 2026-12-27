@@ -139,3 +139,55 @@ it("shows a scaled equivalent even before the ingredient is linked to a step, wi
     { product: "mint", totals: [], unquantified: [{ path: "leaves", text: "to taste" }] },
   ]);
 });
+
+const seasoning = buildLibrary([
+  Bundle.parse({
+    format: FORMAT,
+    products: [
+      { id: "basil", name: "basil" },
+      { id: "salt-table", name: "table salt", conversions: [{ qty: "1 {pinch}", equals: "1/16 [tsp_us]" }] },
+      { id: "sauce", name: "sauce" },
+    ],
+    implementations: [
+      {
+        id: "sauce",
+        produces: [{ port: "out", product: "sauce" }],
+        params: { batches: { kind: "scale", default: "1 {batch}" } },
+        nodes: [
+          { id: "basil", kind: "input", product: "basil", equivalent: { qty: "1 [tbs_us]" } },
+          { id: "salt", kind: "input", product: "salt-table", qty: "1 g", equivalent: { qty: "1/2 {pinch}" } },
+          { id: "mix", kind: "op", technique: "mix", text: "Mix {basil} with {salt}.", in: ["basil", "salt"] },
+          { id: "finish", kind: "op", technique: "stir", text: "Stir in {basil}.", in: ["mix", "basil"] },
+        ],
+        outputs: { out: { from: "finish" } },
+      },
+    ],
+  }),
+]);
+
+it("shows a shared input's equivalent once as the source total, leaving both draws unmeasured", () => {
+  const exp = expand(seasoning, "sauce");
+  expect(exp.issues).toEqual([]);
+  const text = renderExpansion(exp, seasoning);
+  expect(text).toContain("source equivalents:\n  - 1 tbsp basil total across steps");
+  expect(text.match(/1 tbsp/g)).toHaveLength(1);
+  expect(text).toContain("Mix basil with");
+  expect(text).toContain("← basil,");
+  expect(text).toContain("Stir in basil.");
+  expect(text).toContain("← mix, basil");
+  const basil = exp.nodes.find((n) => n.path === "basil");
+  expect(displayEdgeAmount(seasoning, { from: "basil" }, basil)).toBeNull();
+  expect(displayEdgeAmount(seasoning, { from: "basil", qty: parseQuantity("1 [tsp_us]") }, basil)).toBe("1 tsp");
+});
+
+it("uses the Product's pinch display for equivalents while keeping the scaled measure exact", () => {
+  expect(seasoning.issues).toEqual([]);
+  const impl = seasoning.implementations.get("sauce")!;
+  expect(renderImplementation(impl, seasoning)).toContain("1 g table salt (1 pinch)");
+  const base = expand(seasoning, impl.id);
+  expect(renderExpansion(base, seasoning)).toContain("1 g table salt (1 pinch)");
+  expect(base.nodes.find((n) => n.path === "salt")?.equivalent).toEqual(parseQuantity("1/2 {pinch}"));
+  const exp = expand(seasoning, impl.id, { params: { batches: "8 {batch}" } });
+  expect(renderExpansion(exp, seasoning)).toContain("8 g table salt (about ¼ tsp)");
+  expect(exp.nodes.find((n) => n.path === "salt")?.equivalent).toEqual(parseQuantity("4 {pinch}"));
+});

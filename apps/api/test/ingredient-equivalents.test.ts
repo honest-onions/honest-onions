@@ -62,3 +62,55 @@ test("Cook shows the equivalent even without a primary quantity and keeps explic
     },
   ]);
 });
+
+test.each([
+  { volume: "1 [cup_us]", total: "1 tbsp", salt: "1 pinch" },
+  { volume: "8 [cup_us]", total: "8 tbsp", salt: "about ¼ tsp" },
+])("Cook shows one shared total and applies pinch display to an equivalent at $volume", ({ volume, total, salt }) => {
+  const version = Version.parse({
+    ...soup,
+    implementation: {
+      ...soup.implementation,
+      nodes: [
+        ...soup.implementation.nodes,
+        { id: "salt", kind: "input", product: "salt-table", equivalent: { qty: "1/2 {pinch}" } },
+        {
+          id: "finish",
+          kind: "op",
+          technique: "stir",
+          text: "Stir in {basil} and {salt}.",
+          time: { attention: "active", duration: "1 min" },
+          in: ["simmer", "basil", "salt"],
+        },
+      ],
+      outputs: { out: { from: "finish" } },
+    },
+  });
+  const library = buildLibrary([
+    Bundle.parse({
+      format: FORMAT,
+      products: [
+        ...["soup", "onion", "basil", "stock"].map((id) => ({ id, name: id })),
+        { id: "salt-table", name: "table salt", conversions: [{ qty: "1 {pinch}", equals: "1/16 [tsp_us]" }] },
+      ],
+      implementations: [version.implementation],
+    }),
+  ]);
+  const root = version.implementation.id;
+  const params = { volume };
+  const expansion = expand(library, root, { params });
+  expect(expansion.issues).toEqual([]);
+  const timeline = CookTimelineSchema.parse(schedule(expansion, library));
+  expect(timeline.issues).toEqual([]);
+  const steps = cookSteps({ library, root, version, issues: library.issues }, timeline, params, {});
+  expect(steps[0]?.text).toContain(`Add basil. (${total} basil total across steps)`);
+  expect(steps[0]?.ingredients).toContainEqual({ name: "basil", amount: null });
+  expect(steps[0]?.additions).toEqual([{ from: "basil", name: "basil", amount: null }]);
+  expect(steps[1]).toMatchObject({
+    text: `Stir in basil and ${salt} table salt.`,
+    ingredients: [
+      { name: "basil", amount: null },
+      { name: "table salt", amount: salt },
+    ],
+  });
+});

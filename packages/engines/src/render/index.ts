@@ -63,11 +63,10 @@ interface IngredientAmount {
   readonly suffix: string;
 }
 
-function ingredientAmount(primary: string, equivalent: Quantity | undefined, node: Node): IngredientAmount {
-  if (!equivalent) return { amount: primary, suffix: "" };
+function ingredientAmount(primary: string, other: string | undefined, node: Node): IngredientAmount {
+  if (!other) return { amount: primary, suffix: "" };
   const measured = node.kind === "input" && node.equivalent?.measured;
   const basis = measured ? ` ${measured} prep` : "";
-  const other = displayQuantity(equivalent);
   return primary ? { amount: primary, suffix: ` (${other}${basis})` } : { amount: other, suffix: basis };
 }
 
@@ -269,7 +268,7 @@ export function renderImplementation(
       const opt = n.optional ? " (optional)" : "";
       if (n.kind === "input") {
         const primary = n.open ? "(open)" : amountText(lib, n.product, n.qty);
-        const { amount, suffix } = ingredientAmount(primary, n.equivalent && parseQuantity(n.equivalent.qty), n);
+        const { amount, suffix } = ingredientAmount(primary, amountText(lib, n.product, n.equivalent?.qty), n);
         const name = productName(lib, n.product);
         const label = n.equivalent ? amountWithName(amount, name) : `${amount} ${name}`;
         L.push(`     - ${label}${suffix}${!n.open && n.utility ? " (utility)" : ""}${opt}`);
@@ -405,18 +404,18 @@ export function renderExpansion(exp: Expansion, lib: Library): string {
       L.push(`  ${p.port}: ${productName(lib, p.product)} ← ${exp.outputs[p.port] ?? from}${rest ? ` (${left})` : ""}`);
     }
   }
-  // L1 ingredients can have measures before the author links them to any step.
+  // Shared pools and unlinked L1 ingredients have measures that don't belong to a single step.
   const linked = new Set(
     exp.nodes.flatMap((n) =>
       n.node.kind === "op" || n.node.kind === "discard" ? n.inputs.map((e) => nodeOfRef(e.from)) : [],
     ),
   );
-  const unlinked = exp.nodes.flatMap((n) => {
-    if (!n.equivalent || !n.product || linked.has(n.path)) return [];
-    const shown = sourceAmount(lib, n);
-    return shown ? [`  - ${amountWithName(shown.amount, productName(lib, n.product))}${shown.suffix}`] : [];
+  const sources = exp.nodes.flatMap((n) => {
+    if (!n.sharedPool && linked.has(n.path)) return [];
+    const shown = displaySourceEquivalent(lib, n);
+    return shown ? [`  - ${shown}`] : [];
   });
-  if (unlinked.length) L.push("", "source equivalents:", ...unlinked);
+  if (sources.length) L.push("", "source equivalents:", ...sources);
   L.push("", "steps:");
   let i = 0;
   for (const n of exp.nodes) {
@@ -474,8 +473,26 @@ function sourceAmount(lib: Library, src: XNode, asNeeded?: boolean): IngredientA
   const bound = src.boundFrom ? src.inputs[0]?.qty : undefined;
   const qty = src.qty ?? (bound === "remainder" ? undefined : bound);
   const primary = qty ? displayDraw(lib, src, qty) : "";
-  const { amount, suffix } = ingredientAmount(primary, src.equivalent, src.node);
+  const other = src.equivalent && displayDraw(lib, src, src.equivalent);
+  const { amount, suffix } = ingredientAmount(primary, other, src.node);
   return { amount: drawLimit(amount, asNeeded), suffix };
+}
+
+/**
+ * A named source's measures, with a shared pool explicitly labelled as a total.
+ * @experimental
+ */
+export function displaySourceEquivalent(lib: Library, src: XNode): string | undefined {
+  if (!src.equivalent || !src.product) return undefined;
+  const shown = sourceAmount(lib, src);
+  if (!shown) return undefined;
+  const label = amountWithName(shown.amount, productName(lib, src.product)) + shown.suffix;
+  return src.sharedPool ? `${label} total across steps` : label;
+}
+
+/** A shared pool has no implicit amount per draw. */
+function implicitAmount(lib: Library, src: XNode, asNeeded?: boolean): IngredientAmount | undefined {
+  return src.sharedPool ? undefined : sourceAmount(lib, src, asNeeded);
 }
 
 /**
@@ -484,7 +501,7 @@ function sourceAmount(lib: Library, src: XNode, asNeeded?: boolean): IngredientA
  */
 export function displayEdgeAmount(lib: Library, edge: XEdge, src: XNode | undefined): string | null {
   if (edge.qty) return displayDraw(lib, src, edge.qty, edge.asNeeded);
-  const shown = src && sourceAmount(lib, src, edge.asNeeded);
+  const shown = src && implicitAmount(lib, src, edge.asNeeded);
   return shown ? shown.amount + shown.suffix : null;
 }
 
@@ -508,7 +525,7 @@ export function stepText(n: XNode, exp: Expansion, lib: Library): string {
     const source = e?.qty ? nodeOfRef(e.from) : path;
     const src = exp.nodes.find((x) => x.path === source);
     if (e?.qty) return `${displayDraw(lib, src, e.qty, e.asNeeded)} of the`;
-    return src && showSourceAmount(src, e) ? sourceAmount(lib, src, e?.asNeeded) : undefined;
+    return src && showSourceAmount(src, e) ? implicitAmount(lib, src, e?.asNeeded) : undefined;
   };
   const optionOf = (id: string) => exp.decisions.find((d) => d.path === prefix + id)?.option;
   const boundProductOf = (id: string) => exp.nodes.find((x) => x.path === prefix + id)?.product;
@@ -528,7 +545,7 @@ function edgeText(e: XEdge, exp: Expansion, lib: Library): string {
   const src = exp.nodes.find((n) => n.path === e.from || e.from.startsWith(n.path + "."));
   let label = e.from;
   if (src && (showSourceAmount(src, e) || src.batch)) {
-    const shown = sourceAmount(lib, src, e.qty === undefined && e.asNeeded);
+    const shown = implicitAmount(lib, src, e.qty === undefined && e.asNeeded);
     if (shown) label = amountWithPath(shown.amount, e.from) + shown.suffix;
   }
   if (e.qty) label += ` (${displayDraw(lib, src, e.qty)}${e.asNeeded ? ", as needed" : ""})`;

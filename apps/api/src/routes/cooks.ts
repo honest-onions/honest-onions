@@ -15,7 +15,13 @@ import {
   productName,
   resolveEquipment,
 } from "@honestonions/engines/core";
-import { displayEdgeAmount, endpointWarnings, fillText, stepText } from "@honestonions/engines/render";
+import {
+  displayEdgeAmount,
+  displaySourceEquivalent,
+  endpointWarnings,
+  fillText,
+  stepText,
+} from "@honestonions/engines/render";
 import { type Progress, type Timeline, replan, schedule, setting, stationDataOf } from "@honestonions/engines/schedule";
 import { EquipmentSnapshot, EquipmentTypes, type Implementation, Ref } from "@honestonions/recipe-schema";
 import { loadLexicon } from "@honestonions/techniques";
@@ -393,6 +399,7 @@ export function cookSteps(
       }));
   const expansion = expand(loaded.library, loaded.root, { params, choose });
   const at = new Map(expansion.nodes.map((node) => [node.path, node]));
+  const shownPools = new Set<string>();
   return timeline.tasks.map((task): z.infer<typeof CookStepSchema> => {
     if (task.inferred) return inferredStep(task);
     const node = at.get(task.node);
@@ -400,9 +407,18 @@ export function cookSteps(
     const recipe = node.path.includes("/") ? (loaded.library.implementations.get(node.impl)?.name ?? node.impl) : null;
     const additions = stepAdditions(node, expansion, loaded.library);
     const warnings = warningsOf(node.node);
+    // Give the source total once, on its first use in timeline order, outside the draw amounts.
+    let text = stepText(node, expansion, loaded.library);
+    for (const edge of node.inputs) {
+      const src = at.get(nodeOfRef(edge.from));
+      if (!src?.sharedPool || shownPools.has(src.path)) continue;
+      const total = displaySourceEquivalent(loaded.library, src);
+      if (total) text += ` (${total})`;
+      shownPools.add(src.path);
+    }
     return {
       node: task.node,
-      text: stepText(node, expansion, loaded.library),
+      text,
       ingredients: stepIngredients(node, expansion, loaded.library),
       recipe,
       ...(additions.length === 0 ? {} : { additions }),
