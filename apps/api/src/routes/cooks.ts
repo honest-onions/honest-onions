@@ -430,7 +430,10 @@ export function cookSteps(
         if (!binding) break;
         src = at.get(nodeOfRef(binding.from));
         // A whole binding can still feed several partial draws inside the child.
-        wholeDraw = wholeDraw && src !== undefined && isWholeDraw(src, binding.qty);
+        const wholeInput = src !== undefined && isWholeDraw(src, binding.qty);
+        wholeDraw &&= wholeInput;
+        // Sharing a partial allocation doesn't make its parent's entire stock shared.
+        shared &&= wholeInput;
         showBinding = true;
       }
     }
