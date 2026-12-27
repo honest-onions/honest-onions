@@ -1,6 +1,9 @@
 import { describe, expect, test } from "vitest";
 import { findRecipes, jsonLdBlocks } from "../src/index.ts";
 
+const recipe = { "@type": "Recipe", name: "Plum ice" };
+const valid = `<script type="application/ld+json">${JSON.stringify(recipe)}</script>`;
+
 describe("jsonLdBlocks", () => {
   test.each([
     'data-type="application/ld+json"',
@@ -9,16 +12,26 @@ describe("jsonLdBlocks", () => {
     'type="application/ld+json-extra"',
     "type=application/ld+json2",
     "type='application/ld+json other'",
+    'type="application/ld+json\u00a0"',
   ])("ignores a misleading script with %s before the page's Recipe", (attributes) => {
-    const recipe = { "@type": "Recipe", name: "Plum ice" };
-    const html = `
-      <script ${attributes}>{"@type":"Recipe","name":"Decoy"}</script>
-      <script type="application/ld+json">${JSON.stringify(recipe)}</script>`;
-    expect(findRecipes(jsonLdBlocks(html))).toEqual([recipe]);
+    const decoy = `<script ${attributes}>{"@type":"Recipe","name":"Decoy"}</script>`;
+    expect(findRecipes(jsonLdBlocks(decoy + valid))).toEqual([recipe]);
   });
 
-  test("reads the media type before its parameters and skips quoted punctuation in other attributes", () => {
-    const html = '<script title="2 > 1" type="application/ld+json; charset=utf-8">{"@type":"Recipe"}</script>';
+  test.each(["<!-- <script> -->", '<div title="<script>"></div>', '<script>const example = "<!--";</script>'])(
+    "keeps the next Recipe visible after %s",
+    (prefix) => {
+      expect(jsonLdBlocks(prefix + valid)).toEqual([recipe]);
+    },
+  );
+
+  test("ignores a commented-out Recipe without stripping comment text from JSON", () => {
+    const html = `<!-- ${valid} --><script type=application/ld+json>{"name":"<!-- ice -->"}</script>`;
+    expect(jsonLdBlocks(html)).toEqual([{ name: "<!-- ice -->" }]);
+  });
+
+  test("allows quoted punctuation, ASCII whitespace and media type parameters", () => {
+    const html = '<script title="2 > 1" type=" \tapplication/ld+json ; charset=utf-8">{"@type":"Recipe"}</script>';
     expect(jsonLdBlocks(html)).toEqual([{ "@type": "Recipe" }]);
   });
 
