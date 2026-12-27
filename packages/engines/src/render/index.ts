@@ -2,6 +2,7 @@ import {
   type Implementation,
   type Node,
   type Quantity,
+  type Rational,
   type StorageCondition,
   type StorageEntry,
   FORMAT,
@@ -379,11 +380,17 @@ export function renderExpansion(exp: Expansion, lib: Library): string {
       );
     }
   }
-  const counted = exp.nodes.flatMap(({ path, exact, qty }) =>
-    exact && qty
-      ? [`  ${path}: ${displayQuantity(exact)} scaled, use ${displayQuantity(qty)} (${countDifference(exact, qty)})`]
-      : [],
-  );
+  const counted: string[] = [];
+  const count = (label: string, { exact, qty }: Pick<XNode, "exact" | "qty">) => {
+    if (exact && qty)
+      counted.push(
+        `  ${label}: ${displayQuantity(exact)} scaled, use ${displayQuantity(qty)} (${countDifference(exact, qty)})`,
+      );
+  };
+  for (const n of exp.nodes) {
+    count(n.path, n);
+    for (const input of n.blend ?? []) count(`${n.path} (${productName(lib, input.product)})`, input);
+  }
   if (counted.length) L.push("", "rounded to whole counts:", ...counted);
   if (exp.warnings.length) L.push("", "warnings:", ...exp.warnings.map((s) => `  ! ${s}`));
   if (exp.decisions.length) {
@@ -446,10 +453,16 @@ function countDifference(exact: Quantity, used: Quantity): string {
   const [x] = exact.terms;
   const [u] = used.terms;
   if (!x || !u) return "";
-  const d = sub(u.lo, x.lo);
-  const more = cmp(d, ZERO) >= 0;
-  const amount = { approx: false, lo: more ? d : sub(ZERO, d), ...(u.unit ? { unit: u.unit } : {}) };
-  return `${displayQuantity({ terms: [amount] })} ${more ? "more" : "less"}`;
+  const difference = (d: Rational) => {
+    if (eq(d, ZERO)) return "unchanged";
+    const more = cmp(d, ZERO) > 0;
+    const amount = { approx: false, lo: more ? d : sub(ZERO, d), ...(u.unit ? { unit: u.unit } : {}) };
+    return `${displayQuantity({ terms: [amount] })} ${more ? "more" : "less"}`;
+  };
+  const lower = difference(sub(u.lo, x.lo));
+  if (!x.hi) return lower;
+  const upper = difference(sub(u.hi ?? u.lo, x.hi));
+  return `lower end ${lower}, upper end ${upper}`;
 }
 
 const drawLimit = (amount: string, asNeeded?: boolean) => (asNeeded ? `up to ${amount}` : amount);
@@ -460,11 +473,11 @@ const drawLimit = (amount: string, asNeeded?: boolean) => (asNeeded ? `up to ${a
  */
 export function displayDraw(
   lib: Library,
-  src: XNode | undefined,
+  src: XNode | { product: string } | undefined,
   qty: Quantity | "remainder",
   asNeeded?: boolean,
 ): string {
-  const product = src?.product ?? (src?.node.kind === "input" ? src.node.product : undefined);
+  const product = src?.product ?? (src && "node" in src && src.node.kind === "input" ? src.node.product : undefined);
   const amount = qty === "remainder" ? "the rest" : displayAmount(lib, product, qty);
   return drawLimit(amount, asNeeded);
 }

@@ -9,6 +9,7 @@ import {
   ONE,
   ZERO,
   add,
+  canonicalJson,
   ceil,
   cmp,
   compareQuantities,
@@ -112,6 +113,8 @@ export interface XNode {
   /** The exact scaled amount, where `qty` was rounded to a whole count (the Product's `round_to`). */
   exact?: Quantity;
   option?: string;
+  /** Scaled pantry ingredients of a selected blend, with the same count rounding as individual inputs. */
+  readonly blend?: readonly { product: string; qty: Quantity; exact?: Quantity }[];
   /** Open input fed by an edge from the parent, so it is not bought separately. */
   boundFrom?: string;
   /** A `use` pinned to a purchase: a shopping-list leaf. */
@@ -764,14 +767,15 @@ export function expand(lib: Library, rootId: string, opts: ExpandOptions = {}): 
             dropped.push({ path, impl: impl.id, node, reason: "unbound-open-input" });
             continue;
           }
-          const xn: XNode = { ...base, product: binding?.product ?? node.product };
+          const product = binding?.product ?? node.product;
+          const xn: XNode = { ...base, product };
           if (node.equivalent) xn.equivalent = qty(node.equivalent.qty, f, node.scaling);
           if (binding?.from) {
             xn.boundFrom = binding.from;
             xn.inputs = [{ from: binding.from, ...(binding.qty ? { qty: binding.qty } : {}) }];
           } else if (binding) {
-            if (binding.qty && binding.qty !== "remainder") use(xn, binding.qty);
-          } else if (node.qty) use(xn, qty(node.qty, f, node.scaling));
+            if (binding.qty && binding.qty !== "remainder") Object.assign(xn, inputAmount(product, binding.qty));
+          } else if (node.qty) Object.assign(xn, inputAmount(product, qty(node.qty, f, node.scaling)));
           nodes.push(xn);
           continue;
         }
@@ -785,9 +789,21 @@ export function expand(lib: Library, rootId: string, opts: ExpandOptions = {}): 
             expandUse(use, path, f, { ...base, node: use, option: key });
             continue;
           }
-          const xn: XNode = { ...base, option: key, ...(option.product ? { product: option.product } : {}) };
-          if (option.qty) use(xn, qty(option.qty, f));
-          nodes.push(xn);
+          // An empty set is omitted in canonical form. Check before filtering out utility components.
+          const inputs = option.inputs?.length ? option.inputs : undefined;
+          // Order the pantry fields by their canonical JSON before scaling.
+          const blend = inputs
+            ?.filter((input) => !input.utility)
+            .map(({ product, qty }) => ({ product, qty, key: canonicalJson({ product, qty }) }))
+            .sort((a, b) => compareCodeUnits(a.key, b.key))
+            .map((input) => ({ product: input.product, ...inputAmount(input.product, qty(input.qty, f)) }));
+          nodes.push({
+            ...base,
+            option: key,
+            ...(option.product ? { product: option.product } : {}),
+            ...(option.qty ? inputAmount(option.product, qty(option.qty, f)) : {}),
+            ...(blend ? { blend } : {}),
+          });
           continue;
         }
         case "op": {
@@ -820,10 +836,10 @@ export function expand(lib: Library, rootId: string, opts: ExpandOptions = {}): 
     }
   }
 
-  /** Sets an input's amount, rounded to a whole count where its Product says so. */
-  function use(x: XNode, exact: Quantity): void {
-    x.qty = x.product === undefined ? exact : roundToCount(lib, x.product, exact);
-    if (x.qty !== exact) x.exact = exact;
+  /** Keep the exact scaled amount alongside the count whenever a Product requires rounding. */
+  function inputAmount(product: string | undefined, exact: Quantity) {
+    const qty = product === undefined ? exact : roundToCount(lib, product, exact);
+    return qty === exact ? { qty } : { qty, exact };
   }
 
   /** Of several accepted values, the one made: first in the Product's order (the list is a set, so its own order can't say). */

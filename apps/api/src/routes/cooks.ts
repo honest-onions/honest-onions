@@ -337,12 +337,17 @@ function isFetched(src: XNode): boolean {
   return src.node.kind === "use" && src.bought === true;
 }
 
-/** The step's ingredients: one entry per input edge whose source the cook fetches, with its amount. */
+/** Pantry ingredients in edge order, listing each component when a step takes a whole blend. */
 function stepIngredients(n: XNode, exp: Expansion, lib: Library): z.infer<typeof CookStepIngredientSchema>[] {
   const out: z.infer<typeof CookStepIngredientSchema>[] = [];
   for (const edge of n.inputs) {
     const src = exp.nodes.find((x) => x.path === edge.from);
     if (src === undefined || !isFetched(src)) continue;
+    if (src.blend && edge.qty === undefined) {
+      for (const input of src.blend)
+        out.push({ name: productName(lib, input.product), amount: displayDraw(lib, input, input.qty, edge.asNeeded) });
+      continue;
+    }
     const product = src.product ?? (src.node.kind === "input" ? src.node.product : undefined);
     if (product === undefined) continue;
     out.push({ name: productName(lib, product), amount: displayEdgeAmount(lib, edge, src) });
