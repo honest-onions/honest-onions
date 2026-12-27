@@ -63,6 +63,9 @@ test.each([
   ["1 [cup_us]", "100 %", true],
   ["1 [cup_us]", "50 %", false],
   ["1 [cup_us] + 1 [tbs_us]", "1 [cup_us] + 1 [tbs_us]", true],
+  ["1 [cup_us] + 1 [tbs_us]", "17 [tbs_us]", true],
+  ["1-2 [cup_us]", "16-32 [tbs_us]", true],
+  ["1-2 [cup_us]", "16-24 [tbs_us]", false],
   ["1-2 [cup_us]", "1 [cup_us]", false],
   ["1-2 [cup_us]", "1-2 [cup_us]", true],
 ] as const)("Cook distinguishes a draw of %s from %s", (source, qty, whole) => {
@@ -78,6 +81,30 @@ test.each([
   const [step] = steps([stock, simmer], "simmer", { yield: "200 g" });
   expect(step!.text.includes("480 ml")).toBe(whole);
   expect(step!.ingredients[0]!.amount?.includes("480 ml")).toBe(whole);
+});
+
+test("taking half of a half-bound input does not take the whole equivalent", () => {
+  const soup = {
+    ...recipe,
+    id: "make-soup",
+    nodes: [
+      { id: "base", kind: "input", product: "oil", open: true, equivalent: { qty: "6 [tbs_us]" } },
+      { id: "mix", kind: "op", technique: "mix", text: "Mix {base}.", time, in: [{ from: "base", qty: "50 %" }] },
+    ],
+    outputs: { out: { from: "mix" } },
+  };
+  const oil = { id: "oil", kind: "input", product: "oil", qty: "80 g" };
+  const batch = {
+    id: "batch",
+    kind: "use",
+    product: "soup",
+    qty: "100 g",
+    measured: "after",
+    select: { implementation: soup.id },
+    bind: { base: { from: "oil", qty: "50 %" } },
+  };
+  const [step] = steps([oil, batch], "batch", {}, soup);
+  expect(step!.text).not.toContain("6 tbsp");
 });
 
 const equivalent = { qty: "6 [tbs_us]" };

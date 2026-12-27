@@ -9,8 +9,9 @@ import {
   implementationId,
   ZERO,
   cmp,
-  compareQuantities,
   formatQuantity,
+  quantityToBase,
+  termToBase,
   sub,
   div,
   eq,
@@ -481,14 +482,31 @@ function sourceQuantity(src: XNode): Quantity | undefined {
 export function isWholeDraw(src: XNode, qty: XEdge["qty"]): boolean {
   if (qty === undefined) return true;
   if (qty === "remainder") return false;
-  const draw = formatQuantity(qty);
-  if (draw === "100 %") return true;
+  // A percentage is relative to this input, even if its parent also supplied a percentage.
+  if (qty.terms.some((t) => t.unit === "%")) {
+    return qty.terms.every((t) => t.unit === "%") && sameMeasure(qty, parseQuantity("100 %"));
+  }
   const source = sourceQuantity(src);
-  if (!source) return false;
-  if (draw === formatQuantity(source)) return true;
-  // A point matching a range endpoint or a bound isn't the full source.
-  const point = (q: Quantity) => q.terms.every((t) => !t.hi && !t.bound && !t.approx);
-  return point(qty) && point(source) && compareQuantities(qty, source) === 0;
+  return source !== undefined && sameMeasure(qty, source);
+}
+
+function sameMeasure(a: Quantity, b: Quantity): boolean {
+  if (formatQuantity(a) === formatQuantity(b)) return true;
+  // Don't infer equivalence across different qualifiers or affine units.
+  if ([...a.terms, ...b.terms].some((t) => t.bound || t.approx || !termToBase(t))) return false;
+  const upper = (q: Quantity): Quantity => ({ terms: q.terms.map((t) => ({ ...t, lo: t.hi ?? t.lo })) });
+  const equalTotals = (x: Quantity, y: Quantity) => {
+    const left = quantityToBase(x);
+    const right = quantityToBase(y);
+    return (
+      left.size === right.size &&
+      [...left].every(([key, total]) => {
+        const other = right.get(key);
+        return other !== undefined && eq(total, other);
+      })
+    );
+  };
+  return equalTotals(a, b) && equalTotals(upper(a), upper(b));
 }
 
 /** The whole input's measures, never the amount of an explicit partial draw. */
