@@ -41,6 +41,7 @@ import { type CommitResult, commitVersions } from "../commit.ts";
 import { getRef, getVersion, listRefs } from "../objects.ts";
 import { problem, problemResponses, toValidationErrors } from "../problems.ts";
 import { type LoadedRecipe, loadDraft, loadRecipe } from "../recipes.ts";
+import { optionalChoices } from "../optional-choices.ts";
 import { householdOf, jsonOf } from "../request.ts";
 
 /**
@@ -128,6 +129,7 @@ export const RecipeViewSchema = z
         options: z.array(z.string()),
         option: z.string(),
         by: z.enum(["parent", "cook", "preference", "default"]),
+        optional: z.object({ label: z.string(), group: z.string() }).optional(),
       }),
     ),
     card: z.string().openapi({ description: "The recipe as written, at any scale." }),
@@ -135,6 +137,7 @@ export const RecipeViewSchema = z
       .string()
       .nullable()
       .openapi({ description: "The expansion at the chosen params and choices; null for an L0 recipe." }),
+    optionalShopping: z.array(z.object({ path: z.string(), name: z.string() })).optional(),
     shopping: z.array(
       z.object({
         product: z.string(),
@@ -705,7 +708,9 @@ export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
       });
 
     const expansion = expand(loaded.library, loaded.root, { params, choose });
-    const shopping = shoppingList(expansion, loaded.library).lines.map((line) => ({
+    const optional = optionalChoices(expansion.decisions, loaded.library);
+    const list = shoppingList(expansion, loaded.library);
+    const shopping = list.lines.map((line) => ({
       product: line.product,
       name: productName(loaded.library, line.product),
       totals: [...line.totals],
@@ -719,7 +724,18 @@ export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
         options: [...d.options],
         option: d.option,
         by: d.by,
+        ...(optional.has(d.path) ? { optional: optional.get(d.path) } : {}),
       })),
+      ...(list.optional.length
+        ? {
+            optionalShopping: list.optional.map((o) => ({
+              path: o.path,
+              name:
+                (optional.get(o.path)?.label ?? (o.product ? productName(loaded.library, o.product) : o.path)) +
+                (o.text ? " (" + o.text + ")" : ""),
+            })),
+          }
+        : {}),
       expanded: renderExpansion(expansion, loaded.library),
       shopping,
       issues: [...loaded.issues, ...expansion.issues],
