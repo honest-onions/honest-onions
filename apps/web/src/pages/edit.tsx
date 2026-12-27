@@ -1,6 +1,6 @@
 import { graphIssues } from "@honestonions/engines/core";
 import { Version, type Node } from "@honestonions/recipe-schema";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import type { Schemas } from "../api/client.ts";
 import { useApi } from "../api/context.ts";
@@ -31,7 +31,6 @@ import { Page } from "../ui/page.tsx";
 import { DraftGraph } from "../ui/recipe-graph.tsx";
 import { useWrite } from "../ui/useWrite.ts";
 
-type Checked = Schemas["CheckedDraft"];
 type Match = Schemas["ProductMatch"];
 type Recipe = Schemas["Recipe"];
 
@@ -99,7 +98,6 @@ export function Editor(props: {
   const [past, setPast] = useState<readonly Version[]>([]);
   const [settled, setSettled] = useState(0);
   const [bad, setBad] = useState<Readonly<Record<string, boolean>>>({});
-  const [checked, setChecked] = useState<Checked>();
   const [matches, setMatches] = useState<Readonly<Record<string, readonly Match[]>>>({});
   const { saving, message, write } = useWrite();
   const [ticked, setTicked] = useState<ReadonlySet<string>>(() => new Set());
@@ -109,24 +107,14 @@ export function Editor(props: {
   // The graph problems the head already had: the draft only blocks a save with ones of its own.
   const [headIssues] = useState(() => new Set(graphIssues(head.implementation)));
 
-  // The check runs on the loaded draft and again after every change to it; only the latest answer lands.
-  useEffect(() => {
-    let live = true;
-    const settle = (answer: Checked | undefined) => {
-      if (live && answer !== undefined) setChecked(answer);
-    };
-    api.POST("/api/v1/recipes/{ref}/check", { params: { path: { ref: recipeRef } }, body: draft }).then(
-      ({ data, response }) => {
-        settle(response.ok ? data : undefined);
-      },
-      () => {
-        settle(undefined);
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, [api, draft, recipeRef]);
+  // Undo can restore the same draft object. Each change needs its own check before showing diagnostics.
+  const checkDraft = useCallback(
+    (signal: AbortSignal) =>
+      api.POST("/api/v1/recipes/{ref}/check", { params: { path: { ref: recipeRef } }, body: draft, signal }),
+    [api, draft, recipeRef],
+  );
+  const check = useLoad(checkDraft);
+  const checked = check.state === "ready" ? check.data : undefined;
 
   /** Makes `next` the draft, keeping the one it replaces as an undo step. */
   const commit = (next: Version) => {
