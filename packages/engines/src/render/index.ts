@@ -10,6 +10,7 @@ import {
   ZERO,
   cmp,
   compareQuantities,
+  formatQuantity,
   sub,
   div,
   eq,
@@ -479,8 +480,15 @@ function sourceQuantity(src: XNode): Quantity | undefined {
  */
 export function isWholeDraw(src: XNode, qty: XEdge["qty"]): boolean {
   if (qty === undefined) return true;
+  if (qty === "remainder") return false;
+  const draw = formatQuantity(qty);
+  if (draw === "100 %") return true;
   const source = sourceQuantity(src);
-  return qty !== "remainder" && source !== undefined && compareQuantities(qty, source) === 0;
+  if (!source) return false;
+  if (draw === formatQuantity(source)) return true;
+  // A point matching a range endpoint or a bound isn't the full source.
+  const point = (q: Quantity) => q.terms.every((t) => !t.hi && !t.bound && !t.approx);
+  return point(qty) && point(source) && compareQuantities(qty, source) === 0;
 }
 
 /** The whole input's measures, never the amount of an explicit partial draw. */

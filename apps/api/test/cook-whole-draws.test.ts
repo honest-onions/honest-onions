@@ -59,6 +59,27 @@ test.each([
   },
 );
 
+test.each([
+  ["1 [cup_us]", "100 %", true],
+  ["1 [cup_us]", "50 %", false],
+  ["1 [cup_us] + 1 [tbs_us]", "1 [cup_us] + 1 [tbs_us]", true],
+  ["1-2 [cup_us]", "1 [cup_us]", false],
+  ["1-2 [cup_us]", "1-2 [cup_us]", true],
+] as const)("Cook distinguishes a draw of %s from %s", (source, qty, whole) => {
+  const stock = { id: "stock", kind: "input", product: "stock", qty: source, equivalent: { qty: "240 mL" } };
+  const simmer = {
+    id: "simmer",
+    kind: "op",
+    technique: "simmer",
+    text: "Add {stock}.",
+    time,
+    in: [{ from: "stock", qty }],
+  };
+  const [step] = steps([stock, simmer], "simmer", { yield: "200 g" });
+  expect(step!.text.includes("480 ml")).toBe(whole);
+  expect(step!.ingredients[0]!.amount?.includes("480 ml")).toBe(whole);
+});
+
 const equivalent = { qty: "6 [tbs_us]" };
 test.each([
   { parent: {}, child: { equivalent }, draw: {}, text: "Mix.", expected: "Mix. (6 tbsp oil)" },
