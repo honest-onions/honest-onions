@@ -715,11 +715,19 @@ export interface components {
                 option: string;
                 /** @enum {string} */
                 by: "parent" | "cook" | "preference" | "default";
+                optional?: {
+                    label: string;
+                    group: string;
+                };
             }[];
             /** @description The recipe as written, at any scale. */
             card: string;
             /** @description The expansion at the chosen params and choices; null for an L0 recipe. */
             expanded: string | null;
+            optionalShopping?: {
+                path: string;
+                name: string;
+            }[];
             shopping: {
                 product: string;
                 name: string;
