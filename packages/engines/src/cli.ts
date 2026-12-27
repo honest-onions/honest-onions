@@ -15,6 +15,7 @@ import {
   Version,
 } from "@honestonions/recipe-schema";
 import { loadLexicon } from "@honestonions/techniques";
+import { focusSteps, renderFocus } from "./render/index.ts";
 import {
   type Preferences,
   type Recipe,
@@ -32,7 +33,8 @@ import {
   storageAttentionIssues,
   techniqueIssues,
 } from "./core/index.ts";
-import { criticalPath, renderTimeline, schedule, stationDataOf } from "./schedule/index.ts";
+import { clock, criticalPath, fmt, renderTimeline, schedule, setting, stationDataOf } from "./schedule/index.ts";
+
 import { shoppingList, trimBatches } from "./scale/index.ts";
 import { renderExpansion, renderImplementation, renderReview, renderShopping, renderTrim } from "./render/index.ts";
 import { formatSuggestion, lintImplementation, renderLint, renderMetrics, structureMetrics } from "./lint/index.ts";
@@ -52,6 +54,7 @@ const USAGE = `usage: pnpm hon <command> [options]
                                ('pnpm schema' also formats it)
   trim <impl> [opts]           suggest sub-recipe batch sizes that waste the least (advisory)
   deps <product>               recipes that depend on a Product (directly or through pinned sub-recipes) [first pin]
+  focus <impl> [opts]          a guided sequence with timers and parallel work (schedule options)
   schedule <impl> [opts]       a timeline backward from the deadline, for one cook in a kitchen
 options:
   --fixtures <dir>             default: fixtures/recipes
@@ -301,6 +304,7 @@ function main(argv: string[]): number {
         console.log(`  ${d.impl}  [${d.pin}]${d.via.length > 1 ? `  (via ${d.via.slice(1).join(" → ")})` : ""}`);
       return 0;
     }
+    case "focus":
     case "schedule": {
       const minutes = (hhmm: string) => {
         const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm);
@@ -363,7 +367,22 @@ function main(argv: string[]): number {
         ...(start !== undefined ? { available: [[start, 0]] } : {}),
       });
       const extra = [...exp.issues, ...kitchen.issues];
-      console.log(renderTimeline({ ...tl, issues: [...extra, ...tl.issues] }, exp, serveBy));
+      const issues = [...extra, ...tl.issues];
+
+      if (cmd === "focus") {
+        const steps = focusSteps(tl, exp, lib);
+        const text = renderFocus(steps, {
+          clock: (at) => clock(at, serveBy),
+          duration: fmt,
+          setting,
+        });
+        const warnings = exp.warnings.length ? "\n\nwarnings:\n" + exp.warnings.map((w) => `  ! ${w}`).join("\n") : "";
+        const problems = issues.length ? "\n\nissues:\n" + issues.map((i) => `  ! ${i}`).join("\n") : "";
+        console.log(text + warnings + problems);
+        return 0;
+      }
+
+      console.log(renderTimeline({ ...tl, issues }, exp, serveBy));
       return 0;
     }
     default:
