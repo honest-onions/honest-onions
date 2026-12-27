@@ -83,6 +83,9 @@ import {
   madeStorage,
 } from "../core/index.ts";
 import { fmt, setting } from "./fmt.ts";
+import { occupancyOf, type Occupancy, type People } from "./people.ts";
+
+export type { People } from "./people.ts";
 
 export { fmt, setting } from "./fmt.ts";
 export { clock, renderTimeline } from "./text.ts";
@@ -2394,7 +2397,7 @@ function closeAtStations(a: GapTask, b: GapTask, move: number, wash: number): bo
   return needed > 0 && gap < needed;
 }
 
-/** Whether [start, end) fits the cook, every pool the op needs, and any tether, given what's placed. */
+/** Whether the cook, equipment and station restrictions permit this placement. */
 function free(
   placed: readonly Placed[],
   start: number,
@@ -2402,23 +2405,42 @@ function free(
   op: TetherTask & { readonly needs: readonly Need[] },
   checkTether = true,
 ): boolean {
-  if (end <= start) return true;
+  return blockingResource(placed, start, end, op, checkTether) === undefined;
+}
+
+/** The first resource preventing this placement, or undefined when it fits. */
+function blockingResource(
+  placed: readonly Placed[],
+  start: number,
+  end: number,
+  op: TetherTask & { readonly needs: readonly Need[] },
+  checkTether: boolean,
+  occupancy?: Occupancy,
+): string | undefined {
+  if (end <= start) return undefined;
   const over = placed.filter((x) => x.start < end && x.end > start && x.end > x.start);
-  if (!over.length) return true;
+  if (!over.length) return undefined;
+
+  const person = occupancy?.(stepOfTask(op));
   const points = [start, ...over.map((x) => x.start).filter((s) => s > start)];
+
   for (const t of points) {
     const at = over.filter((x) => x.start <= t && x.end > t);
-    if (checkTether && at.some((x) => breaksTether(op, x))) return false;
-    if (op.load > 0 && at.reduce((s, x) => s + x.load, 0) + op.load > 100) return false;
+    const own = occupancy === undefined ? at : at.filter((x) => occupancy(stepOfTask(x)) === person);
+
+    if (checkTether && own.some((x) => breaksTether(op, x))) return person?.name ?? "the cook";
+    if (op.load > 0 && own.reduce((s, x) => s + x.load, 0) + op.load > 100) return person?.name ?? "the cook";
+
+    // Equipment remains shared across all people.
     for (const need of op.needs) {
       const used = at.reduce(
         (s, x) => s + x.needs.filter((n) => n.lane === need.lane).reduce((a, n) => a + n.units, 0),
         0,
       );
-      if (used + need.units > need.capacity) return false;
+      if (used + need.units > need.capacity) return `the ${need.lane}`;
     }
   }
-  return true;
+  return undefined;
 }
 
 interface Span {
@@ -2705,12 +2727,19 @@ function validate(
   forced: ReadonlyMap<string, number>,
   stateful: StatefulLanes,
   windows: readonly Window[],
+  occupancy?: Occupancy,
 ): string[] {
   const at = new Map(placed.map((p) => [p.path, p]));
   const out: string[] = [];
   for (const op of ops.values()) {
     const me = at.get(op.x.path)!;
-    out.push(...windowProblem(windows, { node: op.x.path, load: op.load, safe: op.safe }, me));
+    const person = occupancy?.(op.x.path);
+    const subject = { node: op.x.path, load: op.load, safe: op.safe };
+    const problems = windowProblem(windows, subject, me);
+
+    if (person !== undefined && !problems.length) problems.push(...windowProblem(person.windows, subject, me));
+
+    out.push(...problems.map((issue) => (person === undefined ? issue : `${person.name}: ${issue}`)));
     for (const c of op.control) {
       const partner = at.get(c.op);
       if (!partner) continue;
@@ -2751,7 +2780,9 @@ function validate(
   // Loads only rise when a task starts, so checking each task against those that started before it covers every instant.
   const order = [...placed].sort((a, b) => a.start - b.start || cmpStr(a.path, b.path));
   order.forEach((p, i) => {
-    if (!free(order.slice(0, i), p.start, p.end, p, false)) out.push(`${p.path}: over-books the cook or equipment`);
+    const resource = blockingResource(order.slice(0, i), p.start, p.end, p, false, occupancy);
+    if (resource !== undefined)
+      out.push(`${p.path}: over-books ${occupancy === undefined ? "the cook or equipment" : resource}`);
   });
   const tetherSeen = new Set<string>();
   const running = placed.filter((p) => p.end > p.start).sort((a, b) => a.start - b.start || cmpStr(a.path, b.path));
@@ -2762,6 +2793,7 @@ function validate(
       const b = running[j];
       if (b === undefined) continue;
       if (b.start >= a.end) break;
+      if (occupancy !== undefined && occupancy(stepOfTask(a)) !== occupancy(stepOfTask(b))) continue;
       if (!breaksTether(a, b)) continue;
       const aTethered = a.tethered === true;
       const tethered = aTethered ? a : b;
@@ -2771,10 +2803,12 @@ function validate(
       const key = [otherPath, tetheredPath].sort(cmpStr).join("\u0000");
       if (tetherSeen.has(key)) continue;
       tetherSeen.add(key);
+      const person = occupancy?.(tetheredPath);
+      const who = person?.name ?? "the cook";
       out.push(
         tethered.station === undefined
-          ? `${otherPath}: needs the cook while ${tetheredPath} keeps them there`
-          : `${otherPath}: needs the cook while ${tetheredPath} keeps them at the ${tethered.station}`,
+          ? `${otherPath}: needs ${who} while ${tetheredPath} keeps them there`
+          : `${otherPath}: needs ${who} while ${tetheredPath} keeps them at the ${tethered.station}`,
       );
     }
   }
@@ -2911,8 +2945,11 @@ export function validateTimeline(
   exp: Expansion,
   lib: Library,
   timeline: Timeline,
-  opts: ScheduleOptions = {},
+  opts: ScheduleOptions & { readonly people?: People } = {},
 ): string[] {
+  const occupancy = opts.people === undefined ? undefined : occupancyOf(timeline, opts.people, windowsOf);
+  if (Array.isArray(occupancy)) return occupancy;
+
   const stateful = statefulLanes(opts);
   const built = buildOps(exp, lib, opts, stateful, []);
   const kept = heldCleanings(addCleanings(keptAhead(built.ops, storedBy(timeline)), opts, stateful), timeline);
@@ -2920,7 +2957,14 @@ export function validateTimeline(
   const { pools } = built;
   const forced = new Map<string, number>();
   buildGroups(ops, forced, pools);
-  return validate(ops, placedOf(ops, timeline, stateful, pools), forced, stateful, windowsOf(opts.available));
+  return validate(
+    ops,
+    placedOf(ops, timeline, stateful, pools),
+    forced,
+    stateful,
+    windowsOf(opts.available),
+    occupancy,
+  );
 }
 
 /** The steps whose output the timeline stores. */
