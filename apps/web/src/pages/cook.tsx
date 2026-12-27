@@ -7,6 +7,7 @@ import { armSound } from "../ui/alarm.ts";
 import { Loaded } from "../ui/loaded.tsx";
 import { Page } from "../ui/page.tsx";
 import { FocusTranscript } from "../ui/focus-transcript.tsx";
+import { StepMedia } from "../ui/step-media.tsx";
 import type { Timer } from "../ui/timers.tsx";
 import { rangeOf, runningTimers, Timers, useAlarms, useNow } from "../ui/timers.tsx";
 import { useWakeLock } from "../ui/useWakeLock.ts";
@@ -343,6 +344,7 @@ function Focus({ cook }: { cook: Cook }) {
           <>
             <p className="cook-now">{current.text}</p>
             <Warnings step={current} />
+            <StepMedia cookId={cook.id} step={current} />
             {current.recipe === null ? null : <p>{current.recipe}</p>}
             {current.ingredients.length === 0 ? null : (
               <ul>
@@ -407,6 +409,7 @@ function Focus({ cook }: { cook: Cook }) {
               <li key={step.node}>
                 {step.text}
                 <Warnings step={step} />
+                <StepMedia cookId={cook.id} step={step} />
                 {additionsFor(step)}
                 <button
                   type="button"
