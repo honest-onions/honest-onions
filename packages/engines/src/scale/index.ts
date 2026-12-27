@@ -13,6 +13,8 @@ import {
   displayRational,
   displayScale,
   div,
+  formatRational,
+  isKitchen,
   isNamedUnit,
   measureKey,
   mul,
@@ -37,6 +39,8 @@ export interface ShoppingLine {
   readonly product: string;
   /** One display string per measure (volume, mass, count, named unit) that could not be combined. */
   readonly totals: readonly string[];
+  /** What remains from a retail package after meeting the high end of the need. */
+  readonly surplus?: string;
   readonly parts: readonly { path: string; qty: string }[];
   readonly unquantified: readonly { path: string; text: string }[];
 }
@@ -247,6 +251,7 @@ export interface ShoppingMeasure {
  */
 export interface ShoppingPurchase {
   readonly total: string;
+  readonly packageSurplus?: string;
   readonly need: Term;
   readonly buy: Term;
   readonly surplus: Term;
@@ -347,6 +352,7 @@ export function shoppingListForCooks(
     lines.push({
       product,
       totals: purchases.map((purchase) => purchase.total),
+      ...(purchases[0]?.packageSurplus ? { surplus: purchases[0].packageSurplus } : {}),
       parts,
       unquantified: group.unquantified,
     });
@@ -488,6 +494,16 @@ function shoppingPurchases(product: string, demand: readonly Term[], facts: Fact
 
 type Facts = Parameters<typeof convertQuantity>[2];
 
+/** Keep tiny needs in their own unit. Rounding a package fraction to an eighth can multiply the demand. */
+function exactAmount(t: Term): string {
+  const show = (n: Rational) => (isKitchen(n) ? displayRational(n) : formatRational(n));
+  const many = cmp(t.hi ?? t.lo, rat(1)) > 0;
+  const def = t.unit && !isNamedUnit(t.unit) ? unitDef(t.unit) : undefined;
+  const name = t.unit?.slice(1, -1) ?? "";
+  const label = def ? (many ? def.plural : def.singular) : many && name ? pluralizeNamed(name) : name;
+  return `${t.approx ? "about " : ""}${show(t.lo)}${t.hi ? "–" + show(t.hi) : ""}${label ? " " + label : ""}`;
+}
+
 /** The total in the biggest purchase unit that wastes at most one of the smallest (6 sticks, not 2 lb, for 5½ sticks). */
 function inPurchaseUnits(terms: readonly Term[], units: readonly string[], facts: Facts): ShoppingPurchase | undefined {
   const totals: { unit: string; lo: Rational; hi: Rational; approx: boolean }[] = [];
@@ -509,7 +525,26 @@ function inPurchaseUnits(terms: readonly Term[], units: readonly string[], facts
   totals.sort((a, b) => cmp(a.hi, b.hi));
   const smallest = totals[totals.length - 1]!;
   const pick = totals.find((t) => cmp(mul(sub(ceil(t.hi), t.hi), div(smallest.hi, t.hi)), rat(1)) <= 0) ?? smallest;
-  return formatBuy(pick.unit, pick.lo, pick.hi, pick.approx);
+  const purchase = formatBuy(pick.unit, pick.lo, pick.hi, pick.approx);
+  if (pick.unit !== "{bag}" && pick.unit !== "{dozen}") return purchase;
+  const size = facts.find((f) => f.qty === "1 " + pick.unit)?.equals;
+  const sums = accumulate(terms);
+  const [sum] = sums.values();
+  if (!size || !sum || sums.size !== 1) return purchase;
+  const count = ceil(pick.hi);
+  const label = pick.unit === "{bag}" ? "× " + displayQuantity(parseQuantity(size)) + " bag" : "dozen";
+  const amount = totalTerm(sum);
+  const countUnit = facts.find((f) => f.qty === "1" && f.equals === size.replace(/^\d+ /, "1 "))?.equals;
+  const unit = countUnit && parseQuantity(countUnit).terms[0]?.unit;
+  const need = !amount.unit && unit ? { ...amount, unit } : amount;
+  const surplus = mul(div(need.hi ?? need.lo, pick.hi), sub(count, pick.hi));
+  return {
+    ...purchase,
+    total: `${displayRational(count)} ${label} (need ${exactAmount(need)})`,
+    ...(cmp(surplus, ZERO) > 0
+      ? { packageSurplus: exactAmount({ lo: surplus, approx: need.approx, ...(need.unit ? { unit: need.unit } : {}) }) }
+      : {}),
+  };
 }
 
 function accumulate(terms: readonly Term[]): Map<MeasureKey, Acc> {

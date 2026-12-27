@@ -6,6 +6,9 @@
     "exercises": ["Products-only bundle; display names for staples"]
   },
   "sources": [
+    { "id": "src-sugar-bag", "title": "Granulated sugar, 4 lb", "publisher": "Domino Sugar", "url": "https://www.dominosugar.com/products/granulated-sugar", "retrieved": "2026-12-27", "via": "web", "license_status": "facts-only" },
+    { "id": "src-flour-bag", "title": "King Arthur all-purpose flour, 5 lb", "publisher": "Target", "url": "https://www.target.com/p/-/A-14777928", "retrieved": "2026-12-27", "via": "web", "license_status": "facts-only" },
+    { "id": "src-eggs-dozen", "title": "Large eggs, 12 count", "publisher": "Target", "url": "https://www.target.com/p/-/A-94684069", "retrieved": "2026-12-27", "via": "web", "license_status": "facts-only" },
     {
       "id": "src-fdc-butter",
       "title": "Butter, without salt (FDC ID 173430, SR Legacy)",
@@ -43,7 +46,7 @@
   "products": [
     { "id": "heavy-cream", "name": "heavy cream", "allergens": ["dairy"], "storage": [{ "condition": "fridge, opened", "max": "7 d", "note": "a bought carton, once opened; USDA FoodKeeper (ultrapasteurized whipping cream): 1 week" }], "purchase_units": ["[cup_us]", "[pt_us]", "[qt_us]"], "conversions": [{ "qty": "1 [cup_us]", "equals": "238 g", "provenance": { "spans": ["src-fdc-cream portion cup"], "note": "verified against the FDC API 2026-12-23" } }] },
     { "id": "half-and-half", "name": "half-and-half", "allergens": ["dairy"] },
-    { "id": "sugar-granulated", "name": "granulated sugar" },
+    { "id": "sugar-granulated", "name": "granulated sugar", "purchase_units": ["{bag}"], "conversions": [{ "qty": "1 {bag}", "equals": "4 [lb_av]", "provenance": { "spans": ["src-sugar-bag"], "note": "Default US retail package when no store size is known (#42)." } }] },
     { "id": "salt-table", "name": "table salt", "conversions": [{ "qty": "1 {pinch}", "equals": "1/16 [tsp_us]", "provenance": { "authored": ["equals"], "note": "the US kitchen convention (#41)" } }] },
     { "id": "vanilla-extract", "name": "vanilla extract" },
     { "id": "egg-yolk", "name": "egg yolk", "allergens": ["egg"], "round_to": "1 {egg}" },
@@ -57,7 +60,7 @@
     { "id": "rhubarb", "name": "rhubarb" },
     { "id": "orange-juice", "name": "orange juice" },
     { "id": "water", "name": "water" },
-    { "id": "flour-all-purpose", "name": "all-purpose flour", "allergens": ["gluten", "wheat"] },
+    { "id": "flour-all-purpose", "name": "all-purpose flour", "allergens": ["gluten", "wheat"], "purchase_units": ["{bag}"], "conversions": [{ "qty": "1 {bag}", "equals": "5 [lb_av]", "provenance": { "spans": ["src-flour-bag"], "note": "Default US retail package when no store size is known (#42)." } }] },
     { "id": "flour-gluten-free", "name": "gluten-free all-purpose flour" },
     { "id": "wheat-berries", "name": "wheat berries", "allergens": ["gluten", "wheat"] },
     { "id": "cornmeal-yellow-fine", "name": "fine yellow cornmeal" },
@@ -92,7 +95,7 @@
         }
       ]
     },
-    { "id": "egg", "name": "egg", "allergens": ["egg"], "round_to": "1 {egg}" },
+    { "id": "egg", "name": "egg", "allergens": ["egg"], "round_to": "1 {egg}", "purchase_units": ["{dozen}"], "conversions": [{ "qty": "1", "equals": "1 {egg}", "provenance": { "note": "A bare count of whole eggs in a recipe counts individual eggs." } }, { "qty": "1 {dozen}", "equals": "12 {egg}", "provenance": { "spans": ["src-eggs-dozen"], "note": "Default US retail package when no store size is known (#42)." } }] },
     { "id": "sour-cream", "name": "sour cream", "allergens": ["dairy"] },
     { "id": "buttermilk-powder", "name": "cultured buttermilk powder", "allergens": ["dairy"] },
     { "id": "nut-milk", "name": "nut milk", "allergens": ["tree-nut"] },
