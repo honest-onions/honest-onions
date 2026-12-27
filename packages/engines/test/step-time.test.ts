@@ -1,0 +1,48 @@
+import { describe, expect, it } from "vitest";
+import { estimateStepTime } from "../src/schedule/index.ts";
+
+describe("personal step time (#657)", () => {
+  const prior = 120;
+
+  it("returns the unchanged commons estimate without history", () => {
+    expect(estimateStepTime(prior, [])).toStrictEqual({ seconds: prior, multiplier: 1 });
+  });
+
+  it("moves from the prior toward the observed 0.75 duration ratio as evidence grows", () => {
+    expect(estimateStepTime(prior, [90]).multiplier).toBeCloseTo(0.95);
+    expect(estimateStepTime(prior, [90, 90, 90, 90]).multiplier).toBe(0.875);
+    expect(estimateStepTime(prior, Array<number>(12).fill(90)).multiplier).toBe(0.8125);
+  });
+
+  it("uses the two middle times for even histories and returns only the private estimate", () => {
+    const history = Object.freeze([180, 144]);
+    expect(estimateStepTime(prior, history)).toStrictEqual({ seconds: 134, multiplier: 134 / 120 });
+  });
+
+  it("bounds the effect of a lone interruption or implausibly short timing", () => {
+    expect(estimateStepTime(prior, [3600]).seconds).toBe(144);
+    expect(estimateStepTime(prior, [1]).seconds).toBe(108);
+  });
+
+  it.each([0, -1, 1.5, NaN, Infinity])("rejects invalid seconds (%s) without echoing history", (invalid) => {
+    expect(() => estimateStepTime(invalid, [])).toThrow(RangeError);
+    expect(() => estimateStepTime(prior, [invalid])).toThrow(RangeError);
+  });
+
+  // Synthetic repeats of one step. Fit on history only and score both forecasts on the same later runs.
+  const heldOut = [86, 91, 93];
+  function meanAbsoluteError(seconds: number): number {
+    return heldOut.reduce((sum, actual) => sum + Math.abs(seconds - actual), 0) / heldOut.length;
+  }
+
+  it.each([
+    { scenario: "no history", history: [], mae: 30 },
+    { scenario: "consistently faster", history: [84, 90, 90, 96], mae: 15 },
+    { scenario: "one long interruption", history: [84, 90, 90, 3600], mae: 15 },
+    { scenario: "sparse history", history: [90], mae: 24 },
+  ])("$scenario gives $mae s held-out mean absolute error against 30 s for the prior", ({ history, mae }) => {
+    const estimate = estimateStepTime(prior, history);
+    expect(meanAbsoluteError(prior)).toBe(30);
+    expect(meanAbsoluteError(estimate.seconds)).toBe(mae);
+  });
+});
