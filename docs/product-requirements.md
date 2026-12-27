@@ -172,7 +172,7 @@ Decisions marked **Settled** stand unless the user reopens them. Items marked **
     - The recipe format id is the vendor-neutral `recipe-graph/<version>`, independent of the app name (ADR-015), so that other apps can adopt it.
   - **Fallback:** Seventh Clove.
   - **Baker gap:** use laminated dough as secondary imagery, e.g. a croissant cross-section beside the onion rings. The timing-honesty promise covers baking too: hidden overnight chills, proofing "until doubled", and nonlinear scaling.
-  - **Still to check:** trademarks in classes 9/42 and app-store collisions ⚠️ ([#90](https://github.com/richard-berg/honest-onions/issues/90)), and the price of each domain at registration ([#91](https://github.com/richard-berg/honest-onions/issues/91)).
+  - **⚠️ Open:** Richard's review of the [preliminary name search](#preliminary-name-search) ([#90](https://github.com/richard-berg/honest-onions/issues/90)) and the price of each domain at registration ([#91](https://github.com/richard-berg/honest-onions/issues/91)).
   - **Renamed 2026-10-11:** the repo, folder, packages and fixtures moved from the codename `grapheaty` (roadmap R9).
 - **Owned domains (pre-decision):** grapheaty.com and sporkanddagger.com.
 - **Constraint when naming:** the general audience doesn't care about graph theory, so the name should sell calm and accurate cooking, not data structures. Nerd puns can live in sub-brands, e.g. the CLI or the format name.
@@ -192,7 +192,7 @@ Decisions marked **Settled** stand unless the user reopens them. Items marked **
      - The onion cross-section works as the visual identity. Concentric rings suggest layers (sub-recipes) and growth rings (history). "Onion architecture" is a bonus nod for developers.
      - Risk: a folksy tone. Counter it with a sleek secondary identity: a lowercase geometric wordmark in monochrome.
      - Short forms: people say the full name. Code, the CLI and the file extension use `hon`.
-     - Avoid "HO" (slang), "Onions" (The Onion; Tor onion routing) and bare "Honest" (The Honest Company and Honest Tea ⚠️, not checked in classes 9/42).
+     - Avoid "HO" (slang), "Onions" (The Onion; Tor onion routing) and bare "Honest" (see [The Honest Company and Honest Tea](#selected-records-for-richard)).
      - Gap: the mascot is savory.
   2. **Seventh Clove:**
      - It passes every filter and sorts well alphabetically. The joke: "the recipe said one clove."
@@ -206,6 +206,35 @@ Decisions marked **Settled** stand unless the user reopens them. Items marked **
   - **Garlic Orchard:** "GO" collides with the Go language.
   - **Roux Grove:** fails the hear-once spelling test.
   - **Honest Butter / Honest Honey:** too predictable after "Honest", so too folksy.
+
+### Preliminary name search
+
+**2026-12-27 · ⚠️ R9 remains open.** Neither register returned the proposed name or mascot in classes 9 or 42. No matching title surfaced in the US store results. **Honest Cooking Kitchen** is the closest app found. It shares the first word, audience and recipe tools. **HONEST GREENS** and **HONEST ABOUT INGREDIENTS** also pair “Honest” with food-related software.
+
+#### Search coverage
+
+The common search terms were `Honest Onions`, `Honest Onion`, `HonestOnions`, `HonestOnion` and `The Honest Onion`. Counts include unrelated results.
+
+- **[USPTO Trademark Search](https://tmsearch.uspto.gov/) (2026-12-27).** US federal marks, live and dead. `CM:"<term>" AND IC:(009 OR 042)` returned no results for any of the five terms. Neither did `CM:(honest* AND onion*)` or `CM:honestonion*` with the same classes. Also checked `Honest Cooking`, `Honest Greens`, `Honest Label Foods`, `The Honest Company` and `Honest Tea`, including `CM:honest` with `ON:"the honest company"` or `ON:"honest tea"` and an all-class search for `Honest Tea`. Broadened to `CM:honest` with `GS:(recipe* OR cooking)` and, for live marks, `GS:(food OR nutrition OR meal OR recipes OR kitchen OR cooking)`.
+- **EUIPO eSearch plus (2026-12-27).** All-class searches returned zero trade marks for [plural](https://euipo.europa.eu/eSearch/#basic/1+1+1+1/100+100+100+100/Honest%20Onions), [singular](https://euipo.europa.eu/eSearch/#basic/1+1+1+1/100+100+100+100/Honest%20Onion) and the other three forms. Also checked `Honest Cooking`, `The Honest Company`, `Honest Co` and `Honest Tea`. The class filter returned unrelated classes. To identify marks in class 9 or 42, we checked the Nice classes displayed on all 294 [records with Honest in the name](https://euipo.europa.eu/eSearch/#advanced/trademarks/1/100/n1=MarkVerbalElementText&v1=Honest&o1=AND&c1=CONTAINS&sf=ApplicationNumber&so=asc), including international registrations designating the EU.
+- **Apple App Store (2026-12-27).** US software catalog, limit 50 per query. [Plural](https://itunes.apple.com/search?term=Honest%20Onions&entity=software&country=us&limit=50) and [singular](https://itunes.apple.com/search?term=Honest%20Onion&entity=software&country=us&limit=50) returned 1 and 2 apps, with 7, 7 and 5 for the remaining terms in order. Both surfaced [Sassy Onion](https://apps.apple.com/us/app/sassy-onion/id6762931159) (SASSY ONION INC., Food & Drink), a restaurant ordering app.
+- **Google Play (2026-12-27).** US English, Apps, first page. [Plural](https://play.google.com/store/search?q=Honest%20Onions&c=apps&hl=en&gl=US) and [singular](https://play.google.com/store/search?q=Honest%20Onion&c=apps&hl=en&gl=US) each returned 30 listings, including onion browsers and VPNs. Both joined forms explicitly returned no results. `The Honest Onion` returned 30 listings.
+- **Additional searches in both stores** included `Honest Onions Recipes`, `Honest Food` and `Honest Recipes`. The last query returned Kalle Bergman's **Honest Cooking Kitchen** on [Apple](https://apps.apple.com/us/app/honest-cooking-kitchen/id6753175603) and [Google Play](https://play.google.com/store/apps/details?id=com.honestcooking.honest_cooking). Both Food & Drink listings advertise recipe search, shopping lists and guided cooking. Features are from the listings only.
+
+#### Selected records for Richard
+
+| Listed mark and owner | Status and overlap on 2026-12-27 |
+|---|---|
+| HONEST GREENS · Honest Greens Barcelona, S.A.U. | [EU 017084641](https://euipo.europa.eu/eSearch/#details/trademarks/017084641) registered for food and ordering publications (9), software development and hosted order management (42). Similar “Honest + vegetable” name. Its Food & Drink apps [Honest Greens](https://play.google.com/store/apps/details?id=com.srhonestgreen) and [Hg - Eat Real](https://apps.apple.com/us/app/hg-eat-real/id1236188773) focus on restaurant orders. |
+| HONEST ABOUT INGREDIENTS · Transparency Initiative, LLC | [US 98374822](https://tsdr.uspto.gov/#caseNumber=98374822&caseSearchType=US_APPLICATION&caseType=DEFAULT&searchType=statusSearch) registered, [EU 019055203](https://euipo.europa.eu/eSearch/#details/trademarks/019055203) withdrawn. The class 9 app explains ingredients to shoppers by reading labels. Honest Onions also presents ingredient information to cooks. |
+| THE HONEST CO. THE HONEST CO. · The Honest Company, Inc. | [US 86788804](https://tsdr.uspto.gov/#caseNumber=86788804&caseSearchType=US_APPLICATION&caseType=DEFAULT&searchType=statusSearch) registered, [EU designation 1281277](https://euipo.europa.eu/eSearch/#details/trademarks/W01281277) removed from the register. The class 9 apps cover family information and shopping, a different use of mobile software. [HONEST OMNI-ANALYTICS](https://tsdr.uspto.gov/#caseNumber=90449028&caseSearchType=US_APPLICATION&caseType=DEFAULT&searchType=statusSearch) (US, class 42 business analytics software) was abandoned. |
+| HONEST TEA · Honest Tea, Inc. | [US 86179374](https://tsdr.uspto.gov/#caseNumber=86179374&caseSearchType=US_APPLICATION&caseType=DEFAULT&searchType=statusSearch) registered for tea drinks (30), [EU 005134507](https://euipo.europa.eu/eSearch/#details/trademarks/005134507) registered for food, beverages and hospitality (30, 32, 43). The [expired EU HONEST TEA REAL TEA . REAL TASTE . HONEST . T COMMUNITY GREEN design](https://euipo.europa.eu/eSearch/#details/trademarks/002511343) covered cafés and restaurants in class 42. The overlap is food branding. |
+| EAT HONEST, EAT BEAUTIFUL · Food Feedback, Inc. | [US 86046621](https://tsdr.uspto.gov/#caseNumber=86046621&caseSearchType=US_APPLICATION&caseType=DEFAULT&searchType=statusSearch) and [FOOD FEEDBACK EAT HONEST, EAT BEAUTIFUL](https://tsdr.uspto.gov/#caseNumber=86046662&caseSearchType=US_APPLICATION&caseType=DEFAULT&searchType=statusSearch) both cancelled. Class 9 software for sharing and discussing meals and cooking overlaps directly with recipe communities. |
+| FD FARMERS DIRECT HONEST COFFEE · FarmersDirect Holding B.V. | [EU 018429417](https://euipo.europa.eu/eSearch/#details/trademarks/018429417) registered. Class 9 includes mobile apps, messaging and online shopping software. The name pairs “Honest” with a food product. |
+| HONEST LABEL FOODS · Honest Label Foods, LLC | [US 85190811](https://tsdr.uspto.gov/#caseNumber=85190811&caseSearchType=US_APPLICATION&caseType=DEFAULT&searchType=statusSearch) cancelled, [EU designation 1086602](https://euipo.europa.eu/eSearch/#details/trademarks/W01086602) removed. Class 9 software for looking up and contributing product data. |
+| ONION OBSESSION · Peri & Sons Farms, Inc. | [US 97259667](https://tsdr.uspto.gov/#caseNumber=97259667&caseSearchType=US_APPLICATION&caseType=DEFAULT&searchType=statusSearch) registered. Found via `CM:(onion OR onions) AND IC:(009 OR 042) AND GS:(recipe* OR cooking OR meal* OR ingredient*)`. Its class 9 downloadable recipe newsletters share “Onion” and the cooking audience. |
+
+**⚠️ Limits and domain decision ([#91](https://github.com/richard-berg/honest-onions/issues/91)).** These public results cannot establish legal clearance or reserve a store title. EU member states’ national registers, unregistered uses, phonetic and logo similarities, and other storefronts remain unchecked. Ranked results can change. Richard retains naming and legal decisions, including whether to consider Seventh Clove (unscreened). For both singular and plural domains, weigh the cooking app and food marks above separately from availability and price.
 
 ## Open design gaps
 - **G1. v1 scope is far too large for a hobby project.**
