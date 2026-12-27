@@ -229,3 +229,29 @@ test("reading a Cook keeps pinches when the blend's salt fact starts at zero", a
     amount: "4 pinches",
   });
 });
+
+test.each(["100 %", "1/2 [cup_us]"])("a whole draw of %s lists blend ingredients", async (qty) => {
+  const version = batterWithDraw({ from: "base", qty });
+  const measured = Version.parse({
+    ...version,
+    implementation: {
+      ...version.implementation,
+      nodes: version.implementation.nodes.map((node) =>
+        node.kind === "choice"
+          ? {
+              ...node,
+              options: {
+                ...node.options,
+                blend: { ...node.options["blend"], product: "pancake-mix", qty: "1/2 [cup_us]" },
+              },
+            }
+          : node,
+      ),
+    },
+  });
+  const cook = await setup({ versions: [measured] });
+  const steps = await cook("batter", "blend");
+  const ingredients = steps.find((step) => step.node === "mix")?.ingredients;
+  expect(ingredients).toContainEqual({ name: "oat flour", amount: "10 g" });
+  expect(ingredients?.map((ingredient) => ingredient.name)).not.toContain("pancake mix");
+});

@@ -16,6 +16,7 @@ import {
   resolveEquipment,
 } from "@honestonions/engines/core";
 import {
+  displayDraw,
   displayEdgeAmount,
   displaySourceEquivalent,
   endpointWarnings,
@@ -343,7 +344,7 @@ function stepIngredients(n: XNode, exp: Expansion, lib: Library): z.infer<typeof
   for (const edge of n.inputs) {
     const src = exp.nodes.find((x) => x.path === edge.from);
     if (src === undefined || !isFetched(src)) continue;
-    if (src.blend && edge.qty === undefined) {
+    if (src.blend && isWholeDraw(src, edge.qty)) {
       for (const input of src.blend)
         out.push({ name: productName(lib, input.product), amount: displayDraw(lib, input, input.qty, edge.asNeeded) });
       continue;
