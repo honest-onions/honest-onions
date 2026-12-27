@@ -9,6 +9,7 @@ import {
   implementationId,
   ZERO,
   cmp,
+  compareQuantities,
   sub,
   div,
   eq,
@@ -466,12 +467,26 @@ export function displayDraw(
   return drawLimit(amount, asNeeded);
 }
 
+/** A parent-fed open input carries the parent's scaled measure on its binding edge. */
+function sourceQuantity(src: XNode): Quantity | undefined {
+  const bound = src.boundFrom ? src.inputs[0]?.qty : undefined;
+  return src.qty ?? (bound === "remainder" ? undefined : bound);
+}
+
+/**
+ * A draw takes the whole input when unmeasured or when it matches the scaled source amount.
+ * @experimental
+ */
+export function isWholeDraw(src: XNode, qty: XEdge["qty"]): boolean {
+  if (qty === undefined) return true;
+  const source = sourceQuantity(src);
+  return qty !== "remainder" && source !== undefined && compareQuantities(qty, source) === 0;
+}
+
 /** The whole input's measures, never the amount of an explicit partial draw. */
 function sourceAmount(lib: Library, src: XNode, asNeeded?: boolean): IngredientAmount | undefined {
   if (!src.qty && !src.equivalent) return undefined;
-  // A parent-fed open input carries the parent's scaled measure on its binding edge.
-  const bound = src.boundFrom ? src.inputs[0]?.qty : undefined;
-  const qty = src.qty ?? (bound === "remainder" ? undefined : bound);
+  const qty = sourceQuantity(src);
   const primary = qty ? displayDraw(lib, src, qty) : "";
   const other = src.equivalent && displayDraw(lib, src, src.equivalent);
   const { amount, suffix } = ingredientAmount(primary, other, src.node);
@@ -496,13 +511,26 @@ function implicitAmount(lib: Library, src: XNode, asNeeded?: boolean): Ingredien
   return asNeeded && src.qty ? { amount: displayDraw(lib, src, src.qty, asNeeded), suffix: "" } : undefined;
 }
 
+/** Keep the draw's own units and limit, even when it takes the whole input. */
+function explicitAmount(
+  lib: Library,
+  src: XNode | undefined,
+  qty: Quantity | "remainder",
+  asNeeded?: boolean,
+): IngredientAmount {
+  const amount = displayDraw(lib, src, qty, asNeeded);
+  if (!src?.equivalent || src.sharedPool || !isWholeDraw(src, qty)) return { amount, suffix: "" };
+  return ingredientAmount(amount, displayDraw(lib, src, src.equivalent), src.node);
+}
+
 /**
  * The amount a cook fetches for one draw, including the source's equivalent for whole inputs.
  * @experimental
  */
 export function displayEdgeAmount(lib: Library, edge: XEdge, src: XNode | undefined): string | null {
-  if (edge.qty) return displayDraw(lib, src, edge.qty, edge.asNeeded);
-  const shown = src && implicitAmount(lib, src, edge.asNeeded);
+  const shown = edge.qty
+    ? explicitAmount(lib, src, edge.qty, edge.asNeeded)
+    : src && implicitAmount(lib, src, edge.asNeeded);
   return shown ? shown.amount + shown.suffix : null;
 }
 
@@ -525,7 +553,10 @@ export function stepText(n: XNode, exp: Expansion, lib: Library): string {
     const e = n.inputs.find((x) => nodeOfRef(x.from) === path || x.from.startsWith(`${path}/`));
     const source = e?.qty ? nodeOfRef(e.from) : path;
     const src = exp.nodes.find((x) => x.path === source);
-    if (e?.qty) return `${displayDraw(lib, src, e.qty, e.asNeeded)} of the`;
+    if (e?.qty) {
+      const { amount, suffix } = explicitAmount(lib, src, e.qty, e.asNeeded);
+      return { amount: `${amount} of the`, suffix };
+    }
     return src && showSourceAmount(src, e) ? implicitAmount(lib, src, e?.asNeeded) : undefined;
   };
   const optionOf = (id: string) => exp.decisions.find((d) => d.path === prefix + id)?.option;

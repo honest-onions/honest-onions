@@ -20,6 +20,7 @@ import {
   displaySourceEquivalent,
   endpointWarnings,
   fillText,
+  isWholeDraw,
   stepText,
 } from "@honestonions/engines/render";
 import { type Progress, type Timeline, replan, schedule, setting, stationDataOf } from "@honestonions/engines/schedule";
@@ -411,7 +412,12 @@ export function cookSteps(
     let text = stepText(node, expansion, loaded.library);
     for (const edge of node.inputs) {
       let src = at.get(nodeOfRef(edge.from));
-      let wholeBinding = false;
+      // Parent-fed inputs aren't fetched separately. Keep the child's own measure
+      // visible when the instruction has no placeholder for it.
+      let wholeBinding =
+        src?.boundFrom !== undefined &&
+        isWholeDraw(src, edge.qty) &&
+        !(node.node.kind === "op" && node.node.text.includes(`{${src.node.id}}`));
       while (src && !visitedSources.has(src.path)) {
         visitedSources.add(src.path);
         if (src.sharedPool || wholeBinding) {
@@ -421,8 +427,8 @@ export function cookSteps(
         // Each parent-fed open input has one binding edge, resolved by expansion.
         const binding = src.boundFrom === undefined ? undefined : src.inputs[0];
         if (!binding) break;
-        wholeBinding = binding.qty === undefined;
         src = at.get(nodeOfRef(binding.from));
+        wholeBinding = src !== undefined && isWholeDraw(src, binding.qty);
       }
     }
     return {
