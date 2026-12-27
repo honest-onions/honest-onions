@@ -1,0 +1,13 @@
+{
+  "buildId": "synthetic-android-23",
+  "buildRevision": "0123456789abcdef0123456789abcdef01234567",
+  "sourceRevision": "0123456789abcdef0123456789abcdef01234567",
+  "sourceUrl": "https://source.example.org/archive/0123456789abcdef0123456789abcdef01234567/source.tar.gz",
+  "permissionSha256": "4249c9c5c073aeb6cd33957e04fdcdc4deb831ce05bd4ef53eec62cbd38d515d",
+  "listingNotice": "Honest Onions is free software under the GNU Affero General Public License version 3. Get the complete Corresponding Source at https://source.example.org/archive/0123456789abcdef0123456789abcdef01234567/source.tar.gz",
+  "retention": {
+    "owner": "Example archive team",
+    "whileOffered": true,
+    "yearsAfterLastOffer": 3
+  }
+}
