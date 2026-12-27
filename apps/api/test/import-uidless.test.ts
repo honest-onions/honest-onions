@@ -24,7 +24,7 @@ async function setup() {
   const namespaceId = await createHousehold(db, "mine");
 
   // Supply previously committed refs to resume an import after the worker stopped.
-  const run = async (entries: unknown[], recipes: schema.ImportRecipe[] = []) => {
+  const run = async (entries: unknown[], recipes: schema.ImportRecipe[] = [], imported = recipes.length) => {
     const bytes = zipSync(
       Object.fromEntries(entries.map((entry, i) => [`${i}.paprikarecipe`, gzipSync(strToU8(JSON.stringify(entry)))])),
     );
@@ -37,7 +37,7 @@ async function setup() {
           archive: Buffer.from(bytes).toString("base64"),
           status: recipes.length === 0 ? "queued" : "running",
           total: recipes.length === 0 ? null : entries.length,
-          imported: recipes.length,
+          imported,
           recipes,
         })
         .returning({ id: schema.imports.id });
@@ -150,9 +150,16 @@ test.each([{ servings: "2" }, { source_url: "https://example.com/other" }])(
     const { run, refs } = await setup();
     const toast = recipe("Toast");
     const saved = await run([toast, toast]);
-    const result = await run([toast, { ...toast, ...difference }], saved.recipes);
-    expect(result).toMatchObject({ status: "failed", error: "import failed", recipes: saved.recipes });
-    expect((await refs()).map(({ ref }) => ref.name)).toEqual(["toast", "toast-2"]);
+    const result = await run([toast, { ...toast, ...difference }, recipe("Jam", "j")], saved.recipes);
+    expect(result).toMatchObject({
+      status: "failed",
+      error: "import failed",
+      imported: 4,
+      archive: null,
+      recipes: [...saved.recipes, { ref: "toast-3", title: "Toast" }, { ref: "jam", title: "Jam" }],
+    });
+    expect((await refs()).map(({ ref }) => ref.name)).toEqual(["jam", "toast", "toast-2", "toast-3"]);
+    expect(await run([recipe("Jam", "j")])).toMatchObject({ imported: 0, duplicates: 1 });
   },
 );
 
@@ -186,4 +193,18 @@ test("only occurrences stored by this import count toward its identical recipes 
     recipes: [...saved.recipes, { ref: "toast-3", title: "Toast" }],
   });
   expect((await refs()).map(({ ref }) => ref.name)).toEqual(["toast", "toast-2", "toast-3"]);
+});
+
+test("a stale count reports failure after importing later recipes", async () => {
+  const { run, refs } = await setup();
+  const toast = recipe("Toast");
+  const saved = await run([toast]);
+  const result = await run([toast, recipe("Jam", "j")], saved.recipes, 2);
+  expect(result).toMatchObject({
+    status: "failed",
+    imported: 2,
+    archive: null,
+    recipes: [...saved.recipes, { ref: "jam", title: "Jam" }],
+  });
+  expect((await refs()).map(({ ref }) => ref.name)).toEqual(["jam", "toast"]);
 });

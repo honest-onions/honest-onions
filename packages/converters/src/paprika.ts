@@ -117,6 +117,8 @@ export function fromPaprika(
     readonly takenStems?: Iterable<string>;
     /** Stems from earlier attempts at this import, reserved for replay with the same uid (null for none). */
     readonly savedUids?: ReadonlyMap<string, string | null>;
+    /** A retry can rebuild the whole bundle under a fresh stem after comparing the stored Version. */
+    readonly onUidless?: (bundle: Bundle, base: string, rebuild: (stem: string) => Bundle) => void;
     /** Paprika uids the household already holds; an entry with one is counted and left out. */
     readonly skipUids?: Iterable<string>;
     /** Size limits for the archive's recipe entries; defaults to 16 MiB per gunzipped entry and 96 MiB total. */
@@ -163,15 +165,22 @@ export function fromPaprika(
         const saved = source.savedUids?.get(candidate);
         return taken.has(candidate) || (saved !== undefined && saved !== (uid ?? null));
       };
-      const stem = nextFree({ has: occupied }, idStemOf(name));
-      const bundle = fromSchemaOrg(forConversion(held), {
-        retrieved: source.retrieved,
-        via: VIA,
-        note: UNPARSED_NOTE,
-        slug: stem,
-      });
+      const base = idStemOf(name);
+      const stem = nextFree({ has: occupied }, base);
+      const rebuild = (slug: string) =>
+        withNotes(
+          fromSchemaOrg(forConversion(held), {
+            retrieved: source.retrieved,
+            via: VIA,
+            note: UNPARSED_NOTE,
+            slug,
+          }),
+          notesOf(held),
+        );
+      const bundle = rebuild(stem);
+      if (uid === undefined) source.onUidless?.(bundle, base, rebuild);
       taken.add(stem);
-      bundles.push(withNotes(bundle, notesOf(held)));
+      bundles.push(bundle);
       uids.push(uid);
     } catch (error) {
       if (error instanceof ArchiveTooLargeError) throw error;

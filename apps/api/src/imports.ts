@@ -145,6 +145,18 @@ async function wasStored(db: NodePgDatabase, namespaceId: string, bundle: Bundle
           eq(schema.sources.ref, added.ref),
           eq(schema.sources.id, sourceId),
           eq(schema.sources.body, body),
+          // A parentless Version elsewhere in this household is insufficient.
+          // Follow this ref's first-parent history through subsequent edits.
+          sql`exists (
+            with recursive lineage(id) as (
+              select target from refs where namespace_id = ${namespaceId} and name = ${added.ref}
+              union
+              select o.body->'parents'->>0 from lineage l
+              join objects o on o.namespace_id = ${namespaceId} and o.id = l.id
+              where o.body->'parents'->>0 is not null
+            )
+            select 1 from lineage where id = ${id}
+          )`,
         ),
       ),
   );
@@ -198,6 +210,7 @@ async function runPaprikaImport(db: NodePgDatabase, payload: unknown): Promise<v
   const { savedUids, skipUids, productIds } = await heldBy(db, namespaceId, savedRefs);
   const takenStems = await takenStemsOf(db, namespaceId, productIds);
 
+  const replay = new Map<Bundle, { base: string; rebuild: (stem: string) => Bundle }>();
   let parsed: ReturnType<typeof fromPaprika>;
   try {
     parsed = fromPaprika(Buffer.from(row.archive ?? "", "base64"), {
@@ -205,6 +218,9 @@ async function runPaprikaImport(db: NodePgDatabase, payload: unknown): Promise<v
       takenStems: takenStems.filter((stem) => !savedRefs.has(stem)),
       savedUids,
       skipUids,
+      onUidless(bundle, base, rebuild) {
+        if (savedRefs.size) replay.set(bundle, { base, rebuild });
+      },
     });
   } catch (error) {
     const errorMessage =
@@ -225,7 +241,9 @@ async function runPaprikaImport(db: NodePgDatabase, payload: unknown): Promise<v
       failures: skipped,
     });
 
-    if (savedUids.size !== imported || savedUids.size !== added.length) throw new Error("inconsistent import progress");
+    const inconsistent = savedUids.size !== imported || savedUids.size !== added.length;
+    imported = added.length;
+    const occupied = new Set([...takenStems, ...savedRefs, ...bundles.map((b) => importedRecipe(b).added.ref)]);
     const seen = new Set<string>();
     for (const [index, bundle] of bundles.entries()) {
       const uid = uids[index];
@@ -238,18 +256,49 @@ async function runPaprikaImport(db: NodePgDatabase, payload: unknown): Promise<v
 
       // Older retries could store the same uid-less entry twice. A write count is not an archive position.
       const ref = bundle.products?.[0]?.id;
-      if (ref !== undefined && savedRefs.delete(ref)) {
-        if (uid === undefined && !(await wasStored(db, namespaceId, bundle)))
-          throw new Error("saved recipe does not match the archive");
-        continue;
+      let pending = bundle;
+      if (uid !== undefined && ref !== undefined && savedRefs.delete(ref)) continue;
+      const recipe = replay.get(bundle);
+      if (recipe && ref !== undefined) {
+        // A title collision can put an earlier entry in a later saved slot.
+        // Try its original ref first, then the remaining refs for that stem.
+        if (savedRefs.has(ref) && savedUids.get(ref) === null && (await wasStored(db, namespaceId, bundle))) {
+          savedRefs.delete(ref);
+          continue;
+        }
+        let matched = false;
+        const candidates = [
+          ...Array.from(savedRefs).filter(
+            (key) =>
+              key !== ref &&
+              (key === recipe.base ||
+                (key.startsWith(recipe.base + "-") && /^\d+$/.test(key.slice(recipe.base.length + 1)))),
+          ),
+        ];
+        for (const candidate of candidates) {
+          if (!savedRefs.has(candidate) || savedUids.get(candidate) !== null) continue;
+          if (!(await wasStored(db, namespaceId, recipe.rebuild(candidate)))) continue;
+          savedRefs.delete(candidate);
+          matched = true;
+          break;
+        }
+        if (matched) continue;
+        if (savedUids.has(ref)) {
+          const fresh = nextFree(occupied, recipe.base);
+          occupied.add(fresh);
+          pending = recipe.rebuild(fresh);
+        }
       }
-      const stored = await storeBundle(db, namespaceId, bundle, uid ?? null, { importId, imported, recipes: added });
+      const stored = await storeBundle(db, namespaceId, pending, uid ?? null, { importId, imported, recipes: added });
       added.push(stored);
       imported += 1;
     }
 
     // Preserve every committed ref, but don't claim success for a checkpoint with extra writes.
-    if (savedRefs.size > 0) throw new Error("unmatched saved recipes");
+    if (inconsistent || savedRefs.size > 0) {
+      await setImport(db, namespaceId, importId, { imported, duplicates, recipes: added });
+      throw new Error("inconsistent import progress");
+    }
     await setImport(db, namespaceId, importId, { status: "done", imported, duplicates, recipes: added, archive: null });
   } catch (error) {
     await setImport(db, namespaceId, importId, { status: "failed", error: "import failed", archive: null });
