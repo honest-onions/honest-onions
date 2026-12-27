@@ -5,6 +5,8 @@ name: CI
 # Deploy independently selects successful main pushes.
 on:
   pull_request:
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [main]
 
@@ -82,9 +84,9 @@ jobs:
           node-version-file: .node-version
       - run: node scripts/check-action-pins.ts
 
-  # Catch a bad base image or dependency on the PR. Deploy builds the selected main image.
+  # Catch a bad base image or dependency on PRs and merge groups. Deploy builds the selected main image.
   docker:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
