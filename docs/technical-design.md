@@ -383,6 +383,10 @@ Adopts Tactus ADR-020's "Cheap-model builders" (2026-11-27), adapted. Routine en
   - No Docker in the devcontainer; Node 24.
   - **Review cadence** (operator, 2026-11-28, replacing review after every build): the builder has earned more trust (#136–#138 built correctly with no questions), and the gates catch the rules that matter mechanically, so a strong model reviews a sample: a batch of about 10 builds (`agent:merge` counts them since the last review's `Reviewed-through:` trailer), any build that failed or was held, and a red-team of every control a milestone added before it closes (`.claude/skills/review-build`). Findings are filed only when they affect M0 (roadmap D1) or the format; the rest go to one post-M0 hardening issue. The harness is frozen: it changes only for a failed build or a stumble seen in 3 or more builds.
 
+- **Standing exception to the harness freeze** (operator, 2026-12-26, #548). Factual corrections to descriptive text in harness documentation, including `AGENTS.md`, need no failed build or repeated stumble. Verify each correction against the current repository. Examples include descriptions of files, packages, paths, sizes and project status. Where a heading or path suffices, omit the file size.
+  - The freeze still applies to executable behavior and to any change in what an agent may, must or should do. This includes permissions, instructions, guards, protected paths, review requirements, workflows, tests and gates. Split mixed edits and review the behavioral part separately under the existing rules.
+  - All access controls, operator approvals, reviews and CI requirements still apply. The broader harness review (#500) remains deferred.
+
 ## Hard rules (draft)
 - Recipe content is only mutated by creating new Versions; refs move by CAS.
 - Version canonicalization and hashing are frozen within a format major version (ADR-013 #2).

@@ -1,6 +1,6 @@
 ---
 name: review-build
-description: "Review cheap-model (DeepSeek via Pi) builds of briefed Honest Onions issues, and the M0 driver's own builds and briefs, as a sample: a batch of about 10 (pnpm agent:merge says when; scripts/drive.sh starts it on Opus in the container), any build that failed twice or was held, or a milestone red-team. Pulls the Pi session logs out of the devcontainer, checks each commit with scripts/review-check.ts, has a Haiku agent list stumbles only where a log shows trouble, red-teams the controls the builds add, triages findings against M0, and changes the harness only for failures or repeated stumbles. Use when the operator says \"review the builds since <sha>\", \"review the build of #N\", names a Pi session id, or asks how offloaded builds went."
+description: "Review cheap-model (DeepSeek via Pi) builds of briefed Honest Onions issues, and the M0 driver's own builds and briefs, as a sample: a batch of about 10 (pnpm agent:merge says when; scripts/drive.sh starts it on Opus in the container), any build that failed twice or was held, or a milestone red-team. Pulls the Pi session logs out of the devcontainer, checks each commit with scripts/review-check.ts, has a Haiku agent list stumbles only where a log shows trouble, red-teams the controls the builds add, triages findings against M0, and applies the harness freeze and its exception for verified factual documentation corrections. Use when the operator says \"review the builds since <sha>\", \"review the build of #N\", names a Pi session id, or asks how offloaded builds went."
 argument-hint: <since sha | issue numbers | Pi session id>
 ---
 
@@ -29,6 +29,8 @@ Builds land as PRs that the operator merges in batches with `pnpm agent:merge`, 
 
 ## What a review is for
 **Every stop, workaround, operator question, and "Spec adaptation" is a gap upstream**: in the brief (`.claude/skills/harden-spec`), the prompt (`.pi/prompts/issue.md`), `AGENTS.md`, the skills, or a gate. The builder is rarely the weak link. But **the harness is frozen** (operator, 2026-11-28): change it only for a build that failed (above) or a stumble seen in 3 or more builds, and list one-offs in the report instead. Fixing every stumble is how orchestration ate the time M0 needs.
+
+**Standing exception (ADR-017, #548).** Factual corrections to descriptive text in harness documentation, including `AGENTS.md`, need no failed build or repeated stumble. Verify each correction against the current repository. The freeze still applies to changes in executable behavior or in what agents may, must or should do. Split mixed edits and review behavioral changes separately. All access controls, operator approvals, reviews and CI requirements still apply.
 
 **Where the Opus time goes (operator, 2026-11-28).** Scripts and cheaper models do the reading: `scripts/review-check.ts` checks the commit against the brief, and the `build-log-reader` agent (Haiku) lists the transcript's stumbles. You read their output, the source diff, and the excerpts they point to, never the whole transcript. Spend the rest on red-teaming: since briefs are no longer proven against a reference build, **the sampled reviews and the milestone red-teams are the only places anyone attacks the code**.
 

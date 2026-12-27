@@ -9,7 +9,7 @@
 - GitHub is the sole synchronization and integration channel. Share changes by published SHA and PR. Only publish when authorized, stage explicit paths and merge through a checked PR on the reviewed head. If a branch exists or moves, stop and inspect GitHub. Leave a conflicting PR intact, report it and continue unrelated work. Use a new worktree and PR for a replacement and repeat verification and review.
 - Agents never deploy, trigger deployment workflows or mutate a running app. Only the designated release process may deploy verified GitHub main.
 
-Honest Onions (`hon` in code, `@honestonions/*` on npm, honestonions.org) is a FOSS (AGPL) recipe app built on **recipes as code**: recipes are versioned, composable, typed DAGs. A parent depends on an abstract **Product** ("whipped cream, soft peaks"), and interchangeable **Implementations** (recipes) produce it. Today the repo holds design docs, golden fixtures, and pure-engine prototypes, and the start of the app (`apps/`) in a pnpm workspace (TypeScript 7, Vitest). Status and phases: `README.md` and `docs/roadmap.md`.
+Honest Onions (`hon` in code, `@honestonions/*` on npm, honestonions.org) is a FOSS (AGPL) recipe app built on **recipes as code**: recipes are versioned, composable, typed DAGs. A parent depends on an abstract **Product** ("whipped cream, soft peaks"), and interchangeable **Implementations** (recipes) produce it. The repo holds design docs, golden fixtures, pure recipe engines, an API and a web client (`apps/`) in a pnpm workspace (TypeScript 7, Vitest). See `README.md` and `docs/roadmap.md` for status and phases.
 
 ## Task scope
 
@@ -53,7 +53,7 @@ Run `pnpm verify` as is: don't pipe it into `tail`, `head`, or `grep`, or redire
 Starred rules are mechanical: tests in `scripts/` or lint fail on them, and lint ignores `eslint-disable` comments. If code truly needs an exception, stop and ask.
 
 1. **Pure engines\*:** no I/O, clock (`Date`), randomness, `process`, `console`, `fetch`, or timers in `packages/engines/src` (except `cli.ts`) or `packages/recipe-schema/src`. Deterministic output, in a defined order.
-2. **License tiers\*:** MIT packages (`recipe-schema`, later `converters`) never import the MPL-2.0 engines. Engines never import `reference-data` (CC0); they take it as an argument, and only the CLI and tests read it.
+2. **License tiers\*:** MIT packages (`recipe-schema`, `converters`) never import the MPL-2.0 engines. Engines never import `reference-data` (CC0); they take it as an argument, and only the CLI and tests read it.
 3. **Engine folders\*:** `core` imports no other folder; `scale`, `schedule`, and `lint` import `core`; `render` imports `core` and `scale`.
 4. **The format:** canonical form and content hashes (`contentId()`) are frozen within a format major version. A schema or canonical change is a `format-change` issue with exact text in the approved task.
 5. **Golden files:** fixtures, `packages/reference-data/`, and existing tests change only where the approved task names them. `pnpm verify` lists every one you changed.
@@ -77,8 +77,13 @@ Read `.agents/skills/honest-onions-domain/SKILL.md` before touching any code. Ev
 | Path | What |
 |---|---|
 | `packages/recipe-schema` (MIT) | Zod schemas, quantity grammar, units, rationals, strict JSON, canonical form, content ids |
+| `packages/converters` (MIT) | Import and export adapters for recipe formats |
 | `packages/engines` (MPL-2.0) | `src/core`, `scale`, `schedule`, `lint`, `render` (subpath exports), and `src/cli.ts` (`pnpm hon`) |
+| `packages/conversion` (AGPL-3.0-only) | LLM pipeline for converting recipe text to draft L2 recipe graphs |
+| `packages/corpora` (AGPL-3.0-only) | Loaders and statistics for local recipe corpora used in conversion research |
+| `packages/techniques` (CC-BY-4.0) | Technique lexicon of cooking verbs and their scheduling defaults |
 | `packages/reference-data` (CC0) | Equipment types and sample kitchens, as JSON |
+| `packages/household-sync` (AGPL-3.0-only) | Household state sync prototype with server-ordered, per-field updates |
 | `packages/db` (AGPL-3.0) | Drizzle + Postgres: tables in `src/schema`, migrations, `withNamespace()` and `tenantPolicy()` (row-level security), graphile-worker jobs. Tests get Postgres from `startTestServer()` (`@honestonions/db/testing`, no Docker); copy `test/database.test.ts` |
 | `apps/api` (AGPL-3.0) | Hono + zod-openapi: `createApp(deps)` in `src/app.ts`, problem+json in `src/problems.ts`, one file per route group in `src/routes/` (copy `health.ts`); `test/app.test.ts` is the test pattern |
 | `apps/web` (AGPL-3.0) | React + Vite SPA: screens in `src/pages/` (routed in `src/routes.tsx`), the API only through `useApi()` (copy `pages/members.tsx`: `useLoad` + `<Loaded>`), styles in `src/styles.css`. Component tests in `test/*.test.tsx` start with `// @vitest-environment jsdom` and use `renderAt()` from `test/render.tsx` (copy `test/app.test.tsx`). The API serves the built client when `WEB_DIST` is set |

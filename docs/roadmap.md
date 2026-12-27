@@ -88,6 +88,7 @@ The Project is a copy of the Tactus project layout.
   - Strong-model review by sample: about every 10 builds, any failed build, and a red-team at each milestone.
   - Red-team findings are filed only when they affect M0 or the format; the rest go to one post-M0 hardening issue.
   - The harness is frozen except for failed builds and stumbles seen in 3 or more builds. Tactus shares this process, so a speed-up in one helps both.
+  - **Standing exception [settled 2026-12-26, #548].** The freeze exempts factual corrections to descriptive text in harness documentation when the current repository confirms the correction (ADR-017). Agent instructions and executable behavior remain subject to the freeze. Access controls, approvals, review and CI still apply. The broader harness review (#500) remains deferred.
 - **D7 [settled 2026-12-19] Start M0 now, autonomously:**
   - M0 starts now instead of after the Tactus cutover, in parallel with Tactus. Every M0 epic stays in scope, including the editor (#100) and the sync protocol (#97).
   - A Claude Code session in the devcontainer drives the work (`.claude/skills/drive`): it briefs issues, runs the cheap builders, builds the strong-model ("Pair") tasks itself, and merges green PRs. It stops for the operator only for a real decision (product direction, spend, accounts and credentials, reversing a *Settled* doc) or an intractable problem.

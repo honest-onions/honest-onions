@@ -12,8 +12,9 @@ These role and branch permissions apply only to an explicitly authorized driver 
 
 - **The driver** (roadmap D7, D11): an autonomous session in the devcontainer (`pnpm drive`) works through the backlog: `--driver claude|pi` chooses the driver harness (default `claude`) and `--agent pi|claude` chooses who builds Agent issues (default `pi`; `--driver pi --agent claude` is refused). A Claude driver briefs issues and runs Pi, or builds with its own subagents (`--agent claude`), builds Pair issues itself, and merges green PRs. A Pi driver handles the same duties but queues reviews for Claude (never runs `review-build` and never claims a strong-model review), keeps `specs/` and issue briefs read-only unless `--allow-pi-specs` is passed, builds only code-shaped Pair issues, never changes the harness, golden data, or the format, and exits on a Pi outage. Commits use harness-and-model identities (`scripts/identity.ts`). The driver pushes only its own branches (`drive/<n>-<id>`, `specs/…`), never `main` (`scripts/driver-guard.ts`), and asks the operator only for a real decision or an intractable problem, by labeling the issue `needs-operator`.
 - **The harness is frozen.** Change the prompts, skills, guard, or gates only for a build that failed (it stopped and needed the operator, wrong code landed, or CI went red) or a stumble seen in 3 or more builds (`.claude/skills/review-build`).
+- **Standing exception (ADR-017, #548).** Factual corrections to descriptive text in harness documentation, including `AGENTS.md`, need neither trigger. Verify each correction against the current repository. The freeze still applies to changes in executable behavior or in what agents may, must or should do. Split mixed edits and review behavioral changes separately.
 
-The protected paths listed in AGENTS.md remain subject to operator authorization. Keep the harness frozen except for a failed build or a problem seen in at least three builds. Retain all required reviews.
+The protected paths listed in AGENTS.md remain subject to operator authorization. All role restrictions, access controls and CI requirements still apply. Retain all required reviews.
 
 Stop and escalate if the same check fails three times. Use the dedicated builder instructions for the brief and provided tests.
 
@@ -97,7 +98,7 @@ Only:
 For each: label the issue `needs-operator`, and comment with the question, the options, your recommendation, and what's blocked on it. Then move on to other work: never wait.
 
 ## Quality floor (the slop budget)
-The operator accepts some tech debt for speed, not broken gates. Never weaken a check: no lint suppressions, no `.skip`, no editing a test's expectation to match your output, no `--no-verify`. Golden fixtures change only with a reason in the PR. Shortcuts you knowingly take go as one line each in #141 (post-M0 hardening). The harness (AGENTS.md, `.claude/`, `.pi/`, `scripts/` gates) changes only under the freeze rule (a failed build, or a stumble seen in 3 or more builds) and for the foundation edits in step 5.
+The operator accepts some tech debt for speed, not broken gates. Never weaken a check: no lint suppressions, no `.skip`, no editing a test's expectation to match your output, no `--no-verify`. Golden fixtures change only with a reason in the PR. Shortcuts you knowingly take go as one line each in #141 (post-M0 hardening). The harness (AGENTS.md, `.claude/`, `.pi/`, `scripts/` gates) changes only under the freeze rule above (including its factual documentation exception) and for the foundation edits in step 5.
 
 ## 7. End
 Finish with a short report of what you did (issues, PRs, merges, anything filed for the operator), and then **one final line, exactly one of**:
