@@ -3,6 +3,7 @@ import { findRecipes, jsonLdBlocks } from "../src/index.ts";
 
 const recipe = { "@type": "Recipe", name: "Plum ice" };
 const valid = `<script type="application/ld+json">${JSON.stringify(recipe)}</script>`;
+const decoy = '{"@type":"Recipe","name":"Decoy"}';
 
 describe("jsonLdBlocks", () => {
   test.each([
@@ -14,8 +15,18 @@ describe("jsonLdBlocks", () => {
     "type='application/ld+json other'",
     'type="application/ld+json\u00a0"',
   ])("ignores a misleading script with %s before the page's Recipe", (attributes) => {
-    const decoy = `<script ${attributes}>{"@type":"Recipe","name":"Decoy"}</script>`;
-    expect(findRecipes(jsonLdBlocks(decoy + valid))).toEqual([recipe]);
+    const html = `<script ${attributes}>${decoy}</script>${valid}`;
+    expect(findRecipes(jsonLdBlocks(html))).toEqual([recipe]);
+  });
+
+  test.each(["textarea", "title", "style"])("keeps the Recipe after a literal <script> in %s", (element) => {
+    const html = `<${element}><script></${element}>${valid}`;
+    expect(jsonLdBlocks(html)).toEqual([recipe]);
+  });
+
+  test.each(["textarea", "title", "style"])("ignores a complete example script in %s", (element) => {
+    const html = `<${element} class="example"><script type=application/ld+json>${decoy}</script></${element.toUpperCase()}>${valid}`;
+    expect(jsonLdBlocks(html)).toEqual([recipe]);
   });
 
   test.each(["<!-- <script> -->", '<div title="<script>"></div>', '<script>const example = "<!--";</script>'])(

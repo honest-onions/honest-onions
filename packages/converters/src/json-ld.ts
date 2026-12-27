@@ -1,10 +1,13 @@
 // The JSON-LD a web page embeds, read without a DOM: the input `findRecipes` and `fromSchemaOrg` take.
 
-// Read each attribute with its value so a quoted example of type="..." stays part of that value.
+// Read attributes with their values so a quoted example of type="..." stays inside its attribute.
 const ATTRIBUTE = /([^\t\n\f\r =]+)(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"([^"]*)"|'([^']*)'|([^\t\n\f\r ]+)))?/g;
 
-// Only HTML ASCII whitespace may surround the media type before any parameters.
+// Only HTML whitespace may surround the media type before any parameters.
 const JSON_LD = /^[\t\n\f\r ]*application\/ld\+json[\t\n\f\r ]*(?:;|$)/i;
+
+// Only the matching end tag has meaning inside script data, raw text and escapable raw text.
+const TEXT_ELEMENTS = new Set(["script", "style", "title", "textarea", "iframe", "xmp", "noembed", "noframes"]);
 
 function isJsonLd(attributes: string): boolean {
   for (const [, name, doubleQuoted, singleQuoted, unquoted] of attributes.matchAll(ATTRIBUTE)) {
@@ -16,18 +19,21 @@ function isJsonLd(attributes: string): boolean {
 /** Every JSON-LD block of a page that parses, in document order. */
 export function jsonLdBlocks(html: string): unknown[] {
   const blocks: unknown[] = [];
-  // Consume comments and whole opening tags so a literal <script> inside either cannot start a block.
-  const tags = /<!--[\s\S]*?(?:-->|$)|<([a-z][^\t\n\f\r <>]*)([\t\n\f\r ](?:[^"'<>]|"[^"]*"|'[^']*')*)?>/gi;
-  const endScript = /<\/script[\t\n\f\r ]*>/gi;
+  // Consume whole comments and opening tags, including any quoted <script> or > in an attribute.
+  const tags = /<!--.*?(?:-->|$)|<([a-z][^\t\n\f\r <>]*)([\t\n\f\r ](?:[^"'<>]|"[^"]*"|'[^']*')*)?>/gis;
+  const endTags = /<\/([a-z]+)[\t\n\f\r ]*>/gi;
   for (let tag = tags.exec(html); tag !== null; tag = tags.exec(html)) {
-    if (tag[1]?.toLowerCase() !== "script") continue;
-    // Script bodies are raw text, including any apparent tags or comments.
+    const name = tag[1]?.toLowerCase();
+    if (name === undefined || !TEXT_ELEMENTS.has(name)) continue;
+
     const start = tags.lastIndex;
-    endScript.lastIndex = start;
-    const end = endScript.exec(html);
+    endTags.lastIndex = start;
+    let end = endTags.exec(html);
+    while (end !== null && end[1]?.toLowerCase() !== name) end = endTags.exec(html);
     if (end === null) break;
-    tags.lastIndex = endScript.lastIndex;
-    if (!isJsonLd(tag[2] ?? "")) continue;
+    tags.lastIndex = endTags.lastIndex;
+
+    if (name !== "script" || !isJsonLd(tag[2] ?? "")) continue;
     let parsed: unknown;
     try {
       parsed = JSON.parse(html.slice(start, end.index));
