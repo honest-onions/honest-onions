@@ -141,8 +141,18 @@ export function dependencies(node: Node): string[] {
   return deps;
 }
 
+/** An input or use can draw its quantity only from a declared scale or quantity param. */
+function quantityParamIssue(impl: Implementation, node: Node): string | undefined {
+  if ((node.kind !== "input" && node.kind !== "use") || !node.qty?.startsWith("$")) return undefined;
+  const name = node.qty.slice(1);
+  const param = Object.hasOwn(impl.params, name) ? impl.params[name] : undefined;
+  if (!param) return `${impl.id}/${node.id}: unknown param ${node.qty}`;
+  if (param.kind === "state") return `${impl.id}/${node.id}: state param ${node.qty} is not a quantity`;
+  return undefined;
+}
+
 /**
- * Missing outputs, invalid quantity defaults and recipe graph cycles that prevent expansion.
+ * Missing outputs, invalid quantity references or defaults and recipe graph cycles that prevent expansion.
  * @experimental
  */
 export function unusableRecipe(impl: Implementation): {
@@ -152,7 +162,10 @@ export function unusableRecipe(impl: Implementation): {
   issues: string[];
 } {
   const { outputIssues, paramAndCycleIssues, ...problems } = recipeChecks(impl);
-  return { ...problems, issues: [...outputIssues, ...paramAndCycleIssues] };
+  const quantityIssues = impl.nodes
+    .map((node) => quantityParamIssue(impl, node))
+    .filter((issue) => issue !== undefined);
+  return { ...problems, issues: [...outputIssues, ...quantityIssues, ...paramAndCycleIssues] };
 }
 
 /** Keep the two groups separate so graphIssues can report node and reference issues between them. */
@@ -266,11 +279,8 @@ export function graphIssues(impl: Implementation): string[] {
         if (!b.from && !b.product) at(n, `bind ${k} needs 'from' or 'product'`);
       }
     }
-    if ((n.kind === "input" || n.kind === "use") && typeof n.qty === "string" && n.qty.startsWith("$")) {
-      const param = params[n.qty.slice(1)];
-      if (!param) at(n, `unknown param ${n.qty}`);
-      else if (param.kind === "state") at(n, `state param ${n.qty} is not a quantity`);
-    }
+    const quantityIssue = quantityParamIssue(impl, n);
+    if (quantityIssue !== undefined) issues.push(quantityIssue);
     if (n.kind === "input" && n.open && n.qty) at(n, "open inputs take their quantity from the parent's bind");
   }
   for (const [label, from] of outputs) {
