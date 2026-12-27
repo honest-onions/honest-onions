@@ -80,3 +80,12 @@ For maintainers tracing the reasons behind the [project phases](roadmap.md).
   - We retired the four-week family trial and the formal alpha sign-off requirement. File each problem as it arises during family use, with the affected workflow and steps to reproduce it.
   - Milestones group features we'd like to ship together. Independent work can start and land across milestones as soon as its prerequisites are met, without waiting for a usage target, a coordinated release or milestone completion.
   - Technical dependencies still apply. External actions such as publishing packages or deploying the app still require separate authorization.
+
+## Technique lexicon
+
+**Settled 2026-10-11.** The operator selected a controlled vocabulary for [Techniques](domain-model.md#technique-lexicon).
+Seed sources include the flow-graph Ac verbs, the UQAC action vocabulary, and the planned lexicon from Kumbhakern and colleagues.
+[Issue 64](https://github.com/richard-berg/honest-onions/issues/64) tracks the lexicon work.
+
+**Settled 2026-11-01.** The operator specified the polling defaults for intermittent work in [issue 123](https://github.com/richard-berg/honest-onions/issues/123).
+That issue also records which techniques require supervision even when the equipment permits unattended work.
