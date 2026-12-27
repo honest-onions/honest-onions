@@ -1,5 +1,5 @@
 {
-  "note": "The conversion gold set (#160): hand-converted L2 bundles of recipes from the operator's Paprika library. Only ids and reasons are committed; recipe text and graphs stay outside git, in ~/private/gold/ (<id>.json, sources/<id>.json).",
+  "note": "The conversion gold set (#160): hand-converted L2 bundles of recipes from the operator's Paprika library. Only ids and reasons are committed; recipe text and graphs stay outside git, in ~/private/gold/ (<id>.json, sources/<id>.json). For explicit immediate use, mark the producing op with an as-made storage maximum of 90 s for two station moves and a hand wash. Use an explicit time limit from the source instead when given. Heat alone or serving warm does not qualify.",
   "recipes": [
     {
       "id": "banana-bread",
