@@ -1,57 +1,30 @@
 /**
- * schedule v0 (#25): backward list scheduling from the deadline for one cook. @experimental
+ * The scheduler works back from serving time. It measures time in seconds.
+ * Zero is the serving deadline. Negative times come before serving.
  *
- * Model (domain model › Cook › Schedule, settled in #24 and #123):
- * - times are integer seconds relative to the deadline T = 0 (negative = before serving);
- * - each op is a task with its typical duration (the middle of a range); the cook is a resource with
- *   100% capacity (`active` 100%, `passive` 0%; `intermittent` the time per check over the check interval,
- *   from the op or its Technique in the lexicon, with an issue when neither says);
- * - with a Technique lexicon (`opts.lexicon`), an intermittent op's checks are spread evenly inside it and
- *   moved later where two would collide; without one, it takes no time and is reported as hands-off;
- * - each equipment slot an op uses takes units (count × holds) from the kitchen's items that can serve
- *   it, whatever their type, preferring the first, only while the op runs; a stateful slot (an oven)
- *   takes them from the first serving type only;
- * - a vessel (a type marked `vessel`) also holds a step's output until the next step that uses the same
- *   recipe slot and draws on it starts (#27). When placement as above leaves such a wait in a vessel
- *   another step needs, the rules run again keeping it free (#347); what still collides is reported;
- * - data and `after` edges are finish-to-start; an edge's wait stays within the producer's storage
- *   `max` (`0 s` forbids waiting), and ops joined by no-wait edges are placed as one rigid group;
- * - the limit is the as-made one. Only when that breaks a constraint are the rules run again letting each
- *   output wait in a listed condition that keeps it longer (make-ahead, #30), and that timeline wins if it
- *   breaks fewer; a task whose output waits past its as-made limit names the condition;
- * - a control edge pins an op to another's start (start-when, plus its `offset`) or end (finish-together);
- *   data edges win, and a pin the timeline can't meet is placed as close as they allow and reported;
- * - the root's outputs are ready by T, within their own storage;
- * - an interjected input (#135) is ready by its point in the running op, not by the op's start; each addition is a
- *   slice of the whole cook (15 s unless it says), adding nothing to an op that already takes it. Points are measured on
- *   the op's typical duration, except "before end", which follows the step when it stretches;
- * - stateful equipment (#26; a type with a `preheat` default: the oven) is tracked per item. An op's
- *   state on it is its `effects`, else its `settings`, else the one its recipe's preheats set (else
- *   "on"); ops sharing an item at once need the same state and fit its `holds` (racks). An op with
- *   `effects` changes the state itself (a `preheat` op takes the whole item, and comes before its
- *   recipe's steps at that state). Any other run of one state starts with an inferred preheat of the
- *   type's duration, with the item empty and no cook load, added after placement;
- * - the cook's availability windows (#310) are the times the cook is present: a step with a cook load
- *   lies wholly inside one window, and a passive step crosses a gap between windows only when it is
- *   safe to leave: every kitchen type it uses is unattended-safe and its Technique isn't never
- *   unattended. It must start and end when the cook is present, and it stretches from its typical
- *   duration up to its range's max to reach a window when its typical end lands in a gap. A step
- *   that placement can't fit is placed anyway, and reported.
+ * Each operation needs time, equipment and a share of the cook's attention.
+ * One cook supplies 100 percent. Active work takes all of it. Passive work takes none.
+ * Intermittent work uses the time per check and the interval between checks.
+ * The scheduler reports missing polling data. A lexicon can supply defaults.
  *
- * Algorithm: groups are placed in reverse topological order, each as late as its placed consumers,
- * the deadline, and the resources allow. The latest feasible start is always the upper bound, just
- * before a placed task starts, or against a window's edges, so those are the only candidates. Among
- * ready groups, a priority rule picks which one gets the latest slot:
- * - `perishable`: the shortest storage limit on its outgoing edges first (short waits: F);
- * - `critical`: the longest chain of work before it first (a late first step: S);
- * - `heat`: the longest hold on a stateful item first (a 24-hour bath), then as `perishable`, so short
- *   runs at other states fit around it and runs at the same state share it (#10).
- * Ties go to the smaller node path, so the result is deterministic. Relaxed mode then looks for the
- * latest slot (in 1-minute steps, up to 12 h earlier, within storage limits and the availability
- * windows) that keeps every 20-minute window's cook load at or under 70%, and falls back to the plain
- * latest slot. All rules run; the timeline that breaks the fewest hard constraints wins, then the
- * better by the mode's goals in order, with the settled tolerance. The runs that keep vessels free
- * place a held step right after what takes its food, and win only by breaking fewer constraints.
+ * Inputs and ordering constraints set the latest finish for each operation.
+ * An interjection needs its input at the time of the addition.
+ * A control can align starts or finishes. Data dependencies take priority.
+ * Operations with no wait between them move as one group.
+ * The scheduler first tries the storage limit for food as made.
+ * It also tries longer storage when the first plan breaks a constraint.
+ *
+ * Ordinary equipment is occupied during use. Vessels can hold food between uses.
+ * An oven can share space among steps at the same temperature.
+ * Each temperature change needs time to heat an empty oven.
+ * Active work must fit inside a window when the cook is present.
+ * Only work safe to leave unattended can span a gap between windows.
+ *
+ * Each run gives priority to short storage limits, long dependency chains or long equipment holds.
+ * The node path breaks ties. Relaxed mode also looks for spare capacity.
+ * The fewest hard violations win. The mode's goals break remaining ties.
+ * The timeline reports any constraints it could not meet.
+ * @experimental
  */
 import {
   type Implementation,
@@ -74,7 +47,6 @@ import {
   type ResolvedEquipment,
   type XNode,
   canServe,
-  isA,
   nearestOps,
   nodeOfRef,
   slotTypes,
@@ -85,6 +57,10 @@ import {
 import { fmt, setting } from "./fmt.ts";
 import { occupancyOf, type Occupancy, type People } from "./people.ts";
 
+import { span, seconds, num } from "./duration.ts";
+import { stationFor, takesRaw, moveTime, washTime, type StationData } from "./stations.ts";
+import { type Limit, storageStep, stepsTime, limitOf, limitOfEntry, aheadOf } from "./storage.ts";
+export { stationOf, type StationData } from "./stations.ts";
 export type { People } from "./people.ts";
 
 export { fmt, setting } from "./fmt.ts";
@@ -119,19 +95,6 @@ export interface PollingLexicon {
 }
 
 /** @experimental */
-export interface StationData {
-  readonly stations: readonly { readonly id: string; readonly equipment: readonly string[] }[];
-  /** Default move time, a quantity string ("~30 s"). */
-  readonly move: string;
-  /** Default hand-wash time. */
-  readonly wash: string;
-  /** Raw Product ids. */
-  readonly rawProducts: readonly string[];
-  /** Technique ids whose steps keep the cook at their station. */
-  readonly tetheredTechniques: readonly string[];
-}
-
-/** @experimental */
 export interface ScheduleOptions {
   readonly mode?: Mode;
   /** The kitchen, resolved (#63), and the registry that says which types serve which slots. Without it, equipment is unconstrained. */
@@ -144,52 +107,6 @@ export interface ScheduleOptions {
   readonly stations?: StationData;
   /** When each output is served, by output port: integer seconds relative to the deadline T = 0 (negative = before). An output not named is served at T. */
   readonly serveBy?: Readonly<Record<string, number>>;
-}
-
-/**
- * The station of the first used slot that has one.
- * @experimental
- */
-export function stationOf(slots: readonly (readonly string[])[], data: StationData): string | undefined {
-  for (const names of slots) {
-    for (const name of names) {
-      const station = data.stations.find((s) => s.equipment.includes(name));
-      if (station !== undefined) return station.id;
-    }
-  }
-  return undefined;
-}
-
-/** The station of the slot types of the equipment a step uses, in order. */
-function stationFor(x: XNode, lib: Library, data: StationData): string | undefined {
-  if (x.node.kind !== "op") return undefined;
-  const impl = lib.implementations.get(x.impl);
-  if (!impl) return undefined;
-  const slots = (x.node.uses ?? []).flatMap((slot) => {
-    const spec = impl.equipment?.[slot];
-    return spec === undefined ? [] : [slotTypes(spec)];
-  });
-  return stationOf(slots, data);
-}
-
-/** Whether an op's direct inputs reach a raw Product leaf through non-op nodes only (#422). */
-function takesRaw(x: XNode, byPath: ReadonlyMap<string, XNode>, lib: Library, stations: StationData): boolean {
-  const stack = x.inputs.map((e) => nodeOfRef(e.from));
-  const seen = new Set<string>();
-  while (stack.length) {
-    const path = stack.pop();
-    if (path === undefined || seen.has(path)) continue;
-    seen.add(path);
-    const source = byPath.get(path);
-    if (source === undefined || source.node.kind === "op") continue;
-    if (source.inputs.length) {
-      for (const e of source.inputs) stack.push(nodeOfRef(e.from));
-      continue;
-    }
-    const product = source.product;
-    if (product !== undefined && stations.rawProducts.some((raw) => isA(lib, product, raw))) return true;
-  }
-  return false;
 }
 
 /** @experimental */
@@ -264,14 +181,6 @@ const ADDITION_COST = 15;
 const RELAXED_STEP = 60;
 const RELAXED_REACH = 12 * 3600;
 
-/** The time to walk between stations, in seconds; 0 when stations are absent or the move time isn't a time. */
-const moveTime = (stations: StationData | undefined): number =>
-  stations === undefined ? 0 : (span(stations.move)?.typ ?? 0);
-
-/** The time to wash hands, in seconds; 0 when stations are absent or the wash time isn't a time. */
-const washTime = (stations: StationData | undefined): number =>
-  stations === undefined ? 0 : (span(stations.wash)?.typ ?? 0);
-
 /** What an op needs of the kitchen for one recipe slot, before it is bound to types. */
 interface Want {
   /** The slot's path. */
@@ -314,12 +223,6 @@ interface Edge {
 interface Enter {
   readonly from: string;
   readonly interject: Interjection;
-}
-
-/** A storage limit in seconds, and whether it was imputed (no max written) rather than authored. */
-interface Limit {
-  readonly max: number | undefined;
-  readonly imputed: boolean;
 }
 
 /** An output's deadline: its storage limit and its serve-by time in seconds relative to T = 0. */
@@ -734,12 +637,9 @@ function withStorageSteps(
     const limit = limitOfEntry(entry);
     const kept = { max: limit.max, ...(limit.imputed ? { imputed: true } : {}) };
     const step = (which: "enter" | "exit"): Op | undefined => {
-      const written = entry[which];
-      if (!written) return undefined;
-      const time = written.time;
-      const d = typeof time?.duration === "string" ? span(time.duration) : undefined;
-      const attention = !time ? "active" : typeof time.attention === "string" ? time.attention : time.attention.class;
-      const node = `${path}:${which}`;
+      const timing = storageStep(path, entry, which);
+      if (!timing) return undefined;
+      const { written, node, dur, range, load, safe } = timing;
       const op: Op = {
         x: {
           ...producer.x,
@@ -748,13 +648,13 @@ function withStorageSteps(
           inputs: [],
           after: [],
         },
-        dur: d?.min ?? 0,
-        range: d ? { min: d.min, max: d.max } : { min: 0, max: undefined },
-        load: attention === "active" ? 100 : 0,
+        dur,
+        range,
+        load,
         poll: undefined,
         needs: [],
         heat: [],
-        safe: attention === "passive",
+        safe,
         enters: [],
         preds: [],
         succs: [],
@@ -916,7 +816,7 @@ function storedIn(
   if (!storage || (asMade && !op.stored)) return undefined;
   const { end, waitFor } = waitsOf(op, ops, placed);
   const wait = Math.max(0, ...op.succs.map(waitFor), ...(op.deadline ? [op.deadline.at - end] : []));
-  if (wait <= (asMade ? limitOfEntry(asMade).max : IMPUTED(undefined))) return undefined;
+  if (wait <= limitOfEntry(asMade).max) return undefined;
   const fits = storage
     .flatMap((s) =>
       s.condition ? [{ condition: s.condition, max: limitOfEntry(s).max, steps: stepsTime(s), exit: !!s.exit }] : [],
@@ -966,30 +866,20 @@ function storageSteps(
     );
     const consumer = Math.min(...ends);
     const step = (which: "enter" | "exit", from: number, dir: 1 | -1): Task[] => {
-      const written = entry[which];
-      if (!written) return [];
-      const time = written.time;
-      const d = typeof time?.duration === "string" ? span(time.duration) : undefined;
-      const dur = d?.min ?? 0;
-      const attention = !time ? "active" : typeof time.attention === "string" ? time.attention : time.attention.class;
+      const timing = storageStep(t.node, entry, which);
+      if (!timing) return [];
+      const { node, dur, range, load, safe } = timing;
       const [start, end] = dir === 1 ? [from, from + dur] : [from - dur, from];
-      const node = `${t.node}:${which}`;
       // Not placed against the cook's other work yet, but an issue is reported where a step falls outside the windows.
-      issues.push(
-        ...windowProblem(
-          windows,
-          { node, load: attention === "passive" ? 0 : 100, safe: attention === "passive" },
-          { start, end },
-        ),
-      );
+      issues.push(...windowProblem(windows, { node, load: safe ? 0 : 100, safe }, { start, end }));
       return [
         {
           node,
           start,
           end,
-          load: attention === "active" ? 100 : 0,
-          resources: attention === "active" ? ["cook"] : [],
-          range: d ? rangeOf({ min: d.min, max: d.max }) : { min: 0 },
+          load,
+          resources: load ? ["cook"] : [],
+          range: rangeOf(range),
           inferred: true,
         },
       ];
@@ -997,13 +887,6 @@ function storageSteps(
     return [...step("enter", t.end, 1), ...(Number.isFinite(consumer) ? step("exit", consumer, -1) : [])];
   });
 }
-
-/** The least time an entry's written `enter` and `exit` steps take together; a step with no plain duration takes none. */
-const stepsTime = (s: StorageEntry): number =>
-  [s.enter, s.exit].reduce(
-    (sum, step) => sum + (typeof step?.time?.duration === "string" ? (span(step.time.duration)?.min ?? 0) : 0),
-    0,
-  );
 
 const rangeOf = (r: { readonly min: number; readonly max: number | undefined }): Task["range"] =>
   r.max === undefined ? { min: r.min } : { min: r.min, max: r.max };
@@ -1519,31 +1402,6 @@ function durationOf(x: XNode, d: string | Record<string, string>, byPath: Map<st
   };
 }
 
-function span(text: string): { min: number; typ: number; max: number | undefined } | undefined {
-  let min = 0;
-  let typ = 0;
-  let max: number | undefined = 0;
-  for (const t of parseQuantity(text).terms) {
-    const b = termToBase(t);
-    if (!b || b.key !== "time") return undefined;
-    const lo = num(b.lo);
-    const hi = b.hi ? num(b.hi) : lo;
-    if (t.bound === ">=") {
-      min += lo;
-      typ += lo;
-      max = undefined;
-    } else if (t.bound === "<=") {
-      typ += lo;
-      if (max !== undefined) max += lo;
-    } else {
-      min += lo;
-      typ += (lo + hi) / 2;
-      if (max !== undefined) max += hi;
-    }
-  }
-  return { min: Math.round(min), typ: Math.round(typ), max: max === undefined ? undefined : Math.round(max) };
-}
-
 /** The middle of a single-term quantity, in its measure's base unit. */
 function mid(q: Quantity | "remainder" | undefined): { readonly key: string; readonly v: number } | undefined {
   const [term, ...rest] = q === undefined || q === "remainder" ? [] : q.terms;
@@ -1907,57 +1765,6 @@ function storageFor(p: XNode, lib: Library): readonly StorageEntry[] | undefined
   const product = impl.produces.find((x) => x.port === port)?.product;
   return impl.outputs[port]!.storage ?? (product ? madeStorage(storageOf(lib, product)) : undefined);
 }
-
-/**
- * As made if listed, else the most lenient condition (choosing and entering a condition is #30).
- * Where no max is written, one is imputed by condition from USDA FSIS guidance (operator, 2026-11-01, #10):
- * out of refrigeration 2 hours (the Danger Zone rule; as made, or any other condition), refrigerated
- * leftovers 3 days (FSIS: 3 to 4), frozen 3 months (FSIS: 3 to 4, for quality).
- */
-function limitOf(storage: readonly StorageEntry[] | undefined): Limit {
-  if (!storage) return limitOfEntry(undefined);
-  const asMade = storage.find((s) => !s.condition);
-  return asMade ? limitOfEntry(asMade) : longest(storage.map(limitOfEntry));
-}
-
-/** A limit that is there: every storage entry has one, written or imputed. */
-interface Kept extends Limit {
-  readonly max: number;
-}
-
-/** One entry's limit: its `max`, else the imputed one. */
-const limitOfEntry = (s: StorageEntry | undefined): Kept =>
-  s?.max !== undefined ? { max: seconds(s.max), imputed: false } : { max: IMPUTED(s?.condition), imputed: true };
-
-const longest = (limits: readonly Kept[]): Kept =>
-  limits.reduce((best, l) => (l.max > best.max || (l.max === best.max && best.imputed && !l.imputed) ? l : best), {
-    max: 0,
-    imputed: true,
-  });
-
-/**
- * What a listed condition adds over the as-made entry: its longest limit, when that is longer. A condition with
- * no `max` counts only if it imputes more than the out-of-refrigeration 2 hours.
- */
-function aheadOf(storage: readonly StorageEntry[] | undefined): Limit | undefined {
-  const asMade = storage?.find((s) => !s.condition);
-  if (!storage || !asMade) return undefined;
-  const listed = storage.filter(
-    (s) => s.condition && (s.max !== undefined || IMPUTED(s.condition) > IMPUTED(undefined)),
-  );
-  if (!listed.length) return undefined;
-  const best = longest(listed.map(limitOfEntry));
-  return best.max > limitOfEntry(asMade).max ? best : undefined;
-}
-
-const IMPUTED = (condition: string | undefined): number =>
-  condition && /fridge|refrigerat/i.test(condition)
-    ? 3 * 86400
-    : condition && /freez/i.test(condition)
-      ? 3 * 2629800
-      : 2 * 3600;
-
-const seconds = (q: string) => span(q)?.typ ?? 0;
 
 // ---- rigid groups: ops joined by no-wait edges move together ----
 
@@ -2718,9 +2525,9 @@ function measure(ops: Map<string, Op>, placed: readonly Placed[]): Goals {
   return { F: Math.round(F * 1000) / 1000, S, O: Math.round(O) };
 }
 
-/** Hard-constraint violations: order, waits beyond storage (or beyond what a no-wait group forces), outputs not ready by T, over-booked resources, stateful items at the wrong state, and steps outside the cook's availability. */
 const IMPUTED_NOTE = " (imputed: no storage limit is written; set one on the recipe)";
 
+/** Check order, storage, output deadlines, resource capacity, equipment states and the cook's availability. */
 function validate(
   ops: Map<string, Op>,
   placed: readonly Placed[],
@@ -3631,7 +3438,6 @@ function must<T>(map: ReadonlyMap<string, T>, key: string): T {
   return value;
 }
 
-const num = (r: { readonly n: bigint; readonly d: bigint }) => Number(r.n) / Number(r.d);
 const cmpStr = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const cmpNums = (a: readonly number[], b: readonly number[]) => {
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
