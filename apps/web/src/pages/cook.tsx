@@ -72,11 +72,11 @@ function timeOf(when: Date | string): string {
   return new Date(when).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
-/** The server's clock offset from this device's, from a Cook's `now`; zero when it's missing or unparseable. */
-function offsetOf(now: string | undefined): number {
-  if (now === undefined) return 0;
-  const server = Date.parse(now);
-  return Number.isNaN(server) ? 0 : server - Date.now();
+/** The device time when the Cook arrived and the server's offset then, or zero for a missing or invalid time. */
+function sampleClock(now: string | undefined) {
+  const device = Date.now();
+  const server = now === undefined ? device : Date.parse(now);
+  return { device, offset: Number.isNaN(server) ? 0 : server - device };
 }
 
 /** The server's events plus this visit's that the server's list doesn't have, in `at` order (a stable sort). */
@@ -155,7 +155,7 @@ function Focus({ cook }: { cook: Cook }) {
   const [serverEvents, setServerEvents] = useState<readonly Recorded[]>(cook.events);
   const [visitEvents, setVisitEvents] = useState<readonly Recorded[]>([]);
   const events = useMemo(() => mergeEvents(serverEvents, visitEvents), [serverEvents, visitEvents]);
-  const [offset, setOffset] = useState(() => offsetOf(cook.now));
+  const [clock, setClock] = useState(() => sampleClock(cook.now));
   const { saving, message, write } = useWrite();
   const [replan, setReplan] = useState<Replan>();
   const [replanFailed, setReplanFailed] = useState(false);
@@ -222,7 +222,7 @@ function Focus({ cook }: { cook: Cook }) {
   }, [api, cook.id]);
 
   // Fetches the Cook every ten seconds while the page is open, one request at a time, so another device's
-  // events show here. Only events and the clock offset come from the answer; a failed refetch is silent.
+  // events show here. Only events and the clock come from the answer; a failed refetch is silent.
   useEffect(() => {
     let alive = true;
     let inFlight = false;
@@ -237,7 +237,7 @@ function Focus({ cook }: { cook: Cook }) {
         });
         if (!alive || !response.ok || data === undefined) return;
         setServerEvents(data.events);
-        setOffset(offsetOf(data.now));
+        setClock(sampleClock(data.now));
       } catch {
         // A failed refetch is silent; the next one still runs.
       } finally {
@@ -258,7 +258,9 @@ function Focus({ cook }: { cook: Cook }) {
   // Keep the clock ticking for both countdowns and overruns.
   const timers = runningTimers(cook.steps, cook.timeline.tasks, events);
   const deviceNow = useNow(timers.length > 0 || startedAt.size > 0);
-  const now = deviceNow + offset;
+  // The last tick can predate a poll, especially after an idle spell. Observe new timers at least as late as
+  // the response that brought them so already elapsed endpoints stay silent.
+  const now = Math.max(deviceNow, clock.device) + clock.offset;
   useAlarms(timers, now);
 
   // Replans once each time a running step passes its longest time, so the cook sees the new serve time.
