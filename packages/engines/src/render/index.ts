@@ -101,6 +101,7 @@ export function fillText(
   state: Readonly<Record<string, string>> = {},
   amountOf: (id: string) => string | undefined = () => undefined,
   optionOf: (id: string) => string | undefined = () => undefined,
+  boundProductOf?: (id: string) => string | undefined,
 ): string {
   const byId = new Map(impl.nodes.map((n) => [n.id, n]));
   return text.replace(/\{([a-z0-9_-]+)\}/g, (whole, id: string) => {
@@ -109,7 +110,10 @@ export function fillText(
     if (!n) return whole;
     const amount = amountOf(id);
     const named = (name: string) => (amount ? amountWithName(amount, name) : name);
-    if (n.kind === "input" || n.kind === "use") return named(productName(lib, n.product));
+    if (n.kind === "input" || n.kind === "use") {
+      const bound = n.kind === "input" && n.open ? boundProductOf?.(id) : undefined;
+      return named(productName(lib, bound ?? n.product));
+    }
     if (n.kind === "choice") {
       const p = n.options[optionOf(id) ?? n.default]?.product;
       return named(p ? productName(lib, p) : id);
@@ -456,7 +460,8 @@ export function stepText(n: XNode, exp: Expansion, lib: Library): string {
     return src?.qty && showSourceAmount(src, e) ? displayDraw(lib, src, src.qty, e?.asNeeded) : undefined;
   };
   const optionOf = (id: string) => exp.decisions.find((d) => d.path === prefix + id)?.option;
-  return fillText(n.node.text, impl, lib, n.state, amountOf, optionOf);
+  const boundProductOf = (id: string) => exp.nodes.find((x) => x.path === prefix + id)?.product;
+  return fillText(n.node.text, impl, lib, n.state, amountOf, optionOf, boundProductOf);
 }
 
 /** A use's share taken out of a split batch before the rest goes on to a later state: a step for the cook. */
