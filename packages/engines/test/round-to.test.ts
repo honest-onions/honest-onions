@@ -51,7 +51,10 @@ describe("whole counts (#41)", () => {
   });
 
   it("totals the rounded amounts in the shopping list", () => {
-    expect(line("spaghetti-carbonara-bacon", "egg", "2 {serving}")?.totals).toEqual(["2 eggs"]);
+    const eggs = line("spaghetti-carbonara-bacon", "egg", "2 {serving}");
+    expect(eggs?.parts.map((part) => part.qty)).toEqual(["2 eggs"]);
+    expect(eggs?.totals).toEqual(["1 dozen (need 2 eggs)"]);
+    expect(eggs?.surplus).toBe("10 eggs");
   });
 });
 

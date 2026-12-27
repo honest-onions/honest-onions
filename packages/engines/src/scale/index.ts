@@ -13,6 +13,8 @@ import {
   displayRational,
   displayScale,
   div,
+  formatRational,
+  isKitchen,
   isNamedUnit,
   measureKey,
   mul,
@@ -37,6 +39,8 @@ export interface ShoppingLine {
   readonly product: string;
   /** One display string per measure (volume, mass, count, named unit) that could not be combined. */
   readonly totals: readonly string[];
+  /** What remains from whole packages after meeting even the high end of the need. */
+  readonly surplus?: string;
   readonly parts: readonly { path: string; qty: string }[];
   readonly unquantified: readonly { path: string; text: string }[];
 }
@@ -208,7 +212,11 @@ interface Acc {
  * With a library, one Product's amounts in different dimensions merge through its conversion facts.
  * @experimental
  */
-export function shoppingList(exp: Expansion, lib?: Library): ShoppingList {
+export function shoppingList(
+  exp: Expansion,
+  lib?: Library,
+  usableInventory?: ReadonlyMap<string, readonly Quantity[]>,
+): ShoppingList {
   const groups = new Map<
     string,
     { terms: Term[]; parts: { path: string; qty: string }[]; unq: { path: string; text: string }[] }
@@ -246,16 +254,23 @@ export function shoppingList(exp: Expansion, lib?: Library): ShoppingList {
     .map(([product, g]) => {
       const facts = lib ? conversionsOf(lib, product) : [];
       const terms = lib ? merged(g.terms, facts) : g.terms;
-      const bought = lib && inPurchaseUnits(terms, lib.products.get(product)?.purchase_units ?? [], facts);
+      const need = deductStock(terms, usableInventory?.get(product) ?? [], facts);
+      const bought = lib && inPurchaseUnits(need, lib.products.get(product)?.purchase_units ?? [], facts);
       // A pinch total big enough to measure is shown in the measure, like each part.
-      const sum = [...accumulate(terms).values()].map((a) => {
+      const sum = [...accumulate(need).values()].map((a) => {
         if (a.unit !== "{pinch}") return a;
         const [t] = shown(product, { terms: [{ approx: a.approx, lo: a.base, hi: a.hiBase, unit: a.unit }] }).terms;
         const [measured] = t && t.unit !== a.unit ? accumulate([t]).values() : [];
         return measured ?? a;
       });
-      const totals = bought ? [bought] : sum.map((a) => showTotal(a));
-      return { product, totals, parts: g.parts, unquantified: g.unq };
+      const totals = bought ? [bought.text] : sum.map((a) => showTotal(a));
+      return {
+        product,
+        totals,
+        parts: g.parts,
+        unquantified: g.unq,
+        ...(bought?.surplus ? { surplus: bought.surplus } : {}),
+      };
     })
     .sort((a, b) => compareCodeUnits(a.product, b.product));
   return { lines, optional };
@@ -263,8 +278,71 @@ export function shoppingList(exp: Expansion, lib?: Library): ShoppingList {
 
 type Facts = Parameters<typeof convertQuantity>[2];
 
+/** Only deduct stock we can reconcile with the requirement. Leave unrelated measures separate. */
+function deductStock(terms: readonly Term[], stock: readonly Quantity[], facts: Facts): readonly Term[] {
+  if (!stock.length && !facts.some((f) => f.qty === "1 {bag}" || f.qty === "1 {dozen}")) return terms;
+  // Combine compatible measures before subtracting inventory. A single
+  // purchase can cover several lines, including counts and named units.
+  const sums = new Map<MeasureKey, Acc>();
+  for (const [key, amount] of accumulate(terms)) {
+    let merged = false;
+    for (const prior of sums.values()) {
+      const converted = convertQuantity({ terms: [asTerm(amount)] }, { terms: [asTerm(prior)] }, facts)?.terms[0];
+      const value = converted && termToBase(converted);
+      if (!value) continue;
+      prior.base = add(prior.base, value.lo);
+      prior.hiBase = add(prior.hiBase, value.hi ?? value.lo);
+      prior.approx ||= amount.approx;
+      merged = true;
+      break;
+    }
+    if (!merged) sums.set(key, amount);
+  }
+  for (const item of stock) {
+    for (const term of item.terms) {
+      if (term.bound === "<=") continue;
+      for (const sum of sums.values()) {
+        if (cmp(sum.hiBase, ZERO) === 0) continue;
+        const like = { terms: [{ approx: false, lo: rat(1), ...(sum.unit ? { unit: sum.unit } : {}) }] };
+        const converted = convertQuantity({ terms: [term] }, like, facts)?.terms[0];
+        const amount = converted && termToBase(converted);
+        if (!amount || cmp(amount.lo, ZERO) <= 0) continue;
+        sum.base = cmp(sum.base, amount.lo) > 0 ? sub(sum.base, amount.lo) : ZERO;
+        sum.hiBase = cmp(sum.hiBase, amount.lo) > 0 ? sub(sum.hiBase, amount.lo) : ZERO;
+        sum.approx ||= term.approx;
+        break;
+      }
+    }
+  }
+  return [...sums.values()].filter((a) => cmp(a.hiBase, ZERO) > 0).map(asTerm);
+}
+
+function asTerm(a: Acc): Term {
+  const per = a.unit && !isNamedUnit(a.unit) ? (unitDef(a.unit)?.toBase ?? rat(1)) : rat(1);
+  return {
+    approx: a.approx,
+    lo: div(a.base, per),
+    ...(cmp(a.base, a.hiBase) === 0 ? {} : { hi: div(a.hiBase, per) }),
+    ...(a.unit ? { unit: a.unit } : {}),
+  };
+}
+
+/** Keep tiny needs in their own unit. Rounding a package fraction to an eighth can multiply the demand. */
+function exactAmount(t: Term): string {
+  const show = (n: Rational) => (isKitchen(n) ? displayRational(n) : formatRational(n));
+  const many = cmp(t.hi ?? t.lo, rat(1)) > 0;
+  const def = t.unit && !isNamedUnit(t.unit) ? unitDef(t.unit) : undefined;
+  const name = t.unit?.slice(1, -1) ?? "";
+  const label = def ? (many ? def.plural : def.singular) : many && name ? pluralizeNamed(name) : name;
+  return `${t.approx ? "about " : ""}${show(t.lo)}${t.hi ? "–" + show(t.hi) : ""}${label ? " " + label : ""}`;
+}
+
 /** The total in the biggest purchase unit that wastes at most one of the smallest (6 sticks, not 2 lb, for 5½ sticks). */
-function inPurchaseUnits(terms: readonly Term[], units: readonly string[], facts: Facts): string | undefined {
+function inPurchaseUnits(
+  terms: readonly Term[],
+  units: readonly string[],
+  facts: Facts,
+): { text: string; surplus?: string } | undefined {
   const totals: { unit: string; lo: Rational; hi: Rational; approx: boolean }[] = [];
   for (const unit of units) {
     let lo = ZERO,
@@ -284,7 +362,25 @@ function inPurchaseUnits(terms: readonly Term[], units: readonly string[], facts
   totals.sort((a, b) => cmp(a.hi, b.hi));
   const smallest = totals[totals.length - 1]!;
   const pick = totals.find((t) => cmp(mul(sub(ceil(t.hi), t.hi), div(smallest.hi, t.hi)), rat(1)) <= 0) ?? smallest;
-  return formatBuy(pick.unit, pick.lo, pick.hi, pick.approx);
+  const size = facts.find((f) => f.qty === "1 " + pick.unit)?.equals;
+  const [sum] = accumulate(terms).values();
+  if (size && sum && (pick.unit === "{bag}" || pick.unit === "{dozen}")) {
+    const count = ceil(pick.hi);
+    const label = pick.unit === "{bag}" ? "× " + displayQuantity(parseQuantity(size)) + " bag" : "dozen";
+    const amount = asTerm(sum);
+    const countUnit = facts.find((f) => f.qty === "1" && f.equals === size.replace(/^\d+ /, "1 "))?.equals;
+    const unit = countUnit && parseQuantity(countUnit).terms[0]?.unit;
+    const need = !amount.unit && unit ? { ...amount, unit } : amount;
+    const left = sub(count, pick.hi);
+    const surplus = mul(div(need.hi ?? need.lo, pick.hi), left);
+    return {
+      text: `${displayRational(count)} ${label} (need ${exactAmount(need)})`,
+      ...(cmp(surplus, ZERO) > 0
+        ? { surplus: exactAmount({ lo: surplus, approx: need.approx, ...(need.unit ? { unit: need.unit } : {}) }) }
+        : {}),
+    };
+  }
+  return { text: formatBuy(pick.unit, pick.lo, pick.hi, pick.approx) };
 }
 
 function accumulate(terms: readonly Term[]): Map<MeasureKey, Acc> {
