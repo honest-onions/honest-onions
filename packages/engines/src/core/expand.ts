@@ -1012,20 +1012,8 @@ export function expand(lib: Library, rootId: string, opts: ExpandOptions = {}): 
       const values = lib.products.get(use.product)?.state?.[k]?.values;
       if (values && !values.includes(v)) return fatal(`unknown state ${k}=${v}`);
     }
-    const bounds = impl.applies?.[pname];
-    // Bounds apply to what is made: a demand below the min that the child's whole-batch step rounds up to it is fine (operator, 2026-11-01, #126).
     const made = batchMade(impl, pname, param, measure);
-    const makes = made === measure ? "" : ` (makes ${formatQuantity(made)})`;
-    return [
-      bounds?.min && compareQuantities(made, parseQuantity(bounds.min))! < 0
-        ? `${formatQuantity(demand)}${makes} is below its min ${bounds.min}`
-        : "",
-      bounds?.max && compareQuantities(made, parseQuantity(bounds.max))! > 0
-        ? `${formatQuantity(demand)}${makes} is above its max ${bounds.max}`
-        : "",
-    ]
-      .filter(Boolean)
-      .map((text) => ({ text, fatal: false }));
+    return appliesIssues(impl, pname, measure, made, demand).map((text) => ({ text, fatal: false }));
   }
 
   function edge(item: InItem, f: Frame): XEdge {
@@ -1170,11 +1158,37 @@ export function demandParam(impl: Implementation, measured: "before" | "after") 
   );
 }
 
+/** Check what is made after rounding, but show the demand in the caller's units. */
+function appliesIssues(
+  impl: Implementation,
+  name: string,
+  measure: Quantity,
+  made: Quantity,
+  demand = measure,
+): string[] {
+  const bounds = impl.applies?.[name];
+  const makes = made === measure ? "" : ` (makes ${formatQuantity(made)})`;
+  return [
+    bounds?.min && compareQuantities(made, parseQuantity(bounds.min))! < 0
+      ? `${formatQuantity(demand)}${makes} is below its min ${bounds.min}`
+      : "",
+    bounds?.max && compareQuantities(made, parseQuantity(bounds.max))! > 0
+      ? `${formatQuantity(demand)}${makes} is above its max ${bounds.max}`
+      : "",
+  ].filter(Boolean);
+}
+
 function initParams(impl: Implementation, overrides: Readonly<Record<string, string>>, issues: string[]) {
   let factor: Rational = ONE;
   let rounded: { param: string; asked: Quantity; made: Quantity } | undefined;
   const quantities = new Map<string, Quantity>();
   const state: Record<string, string> = {};
+
+  function setQuantity(name: string, asked: Quantity, made = asked) {
+    quantities.set(name, made);
+    for (const issue of appliesIssues(impl, name, asked, made)) issues.push(`param ${name}=${issue}`);
+  }
+
   for (const [k, p] of Object.entries(impl.params)) {
     const override = Object.hasOwn(overrides, k) ? overrides[k] : undefined;
     if (p.kind === "state") {
@@ -1182,8 +1196,9 @@ function initParams(impl: Implementation, overrides: Readonly<Record<string, str
       continue;
     }
     if (override === undefined) continue;
-    let q = parseQuantity(override);
-    const askedRatio = quantityRatio(q, parseQuantity(p.default));
+    const asked = parseQuantity(override);
+    const paramDefault = parseQuantity(p.default);
+    const askedRatio = quantityRatio(asked, paramDefault);
     if (askedRatio === undefined) {
       issues.push(`param ${k}=${override} not comparable with default ${p.default}`);
       continue;
@@ -1192,16 +1207,14 @@ function initParams(impl: Implementation, overrides: Readonly<Record<string, str
       issues.push(`param ${k}=${override} is not above zero`);
       continue;
     }
-    if (p.step) {
-      const made = roundUp(q, parseQuantity(p.step));
-      if (made !== q) [rounded, q] = [{ param: k, asked: q, made }, made];
-    }
-    factor = quantityRatio(q, parseQuantity(p.default)) ?? askedRatio;
-    quantities.set(k, q);
+    const made = p.step ? roundUp(asked, parseQuantity(p.step)) : asked;
+    if (made !== asked) rounded = { param: k, asked, made };
+    factor = quantityRatio(made, paramDefault) ?? askedRatio;
+    setQuantity(k, asked, made);
   }
   for (const [k, p] of Object.entries(impl.params)) {
     if (p.kind === "state" || quantities.has(k)) continue;
-    quantities.set(k, scaled(parseQuantity(p.default), factor, false));
+    setQuantity(k, scaled(parseQuantity(p.default), factor, false));
   }
   for (const name of Object.keys(overrides)) {
     if (!Object.hasOwn(impl.params, name)) issues.push(`unknown param ${name}`);
