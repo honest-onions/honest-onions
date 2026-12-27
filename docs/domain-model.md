@@ -121,6 +121,15 @@ Tested on the 100 most frequent intermediate names from R3: [research/product-st
       - *Proposed:* where the source plates a component with no amount ("a small mound of pine nut powder", "orbits of sauce"), the author writes an estimate per portion and marks it authored.
   - **Portions** (*Settled* by the operator 2026-10-13 and 2026-10-14): **every dish Product carries a serving fact**, written as a conversion (`8 {serving}` = `1 {pie}`; `1 {serving}` = `5/4 [cup_us]`); the library flags any Product counted in `{serving}` without one. A recipe's `{serving}` param counts the Product's servings. A menu that asks for servings goes through the fact; it may override it by writing the Product's own unit (soup: `1 [cup_us] per {guest}` as a starter).
 
+### Instructions for a child recipe
+
+**Settled** in [the decision on child prose](https://github.com/richard-berg/honest-onions/issues/34).
+The child's template is the source of truth. The parent supplies the values for slots such as `{ingredients}` and `{vessel}`.
+For example, a parent can use “sweat onions” to say “sweat the onions and celery in the Dutch oven.”
+
+The pure engine fills these slots deterministically. [Printable recipes](https://github.com/richard-berg/honest-onions/issues/35) implement this rule.
+Only templates are in scope now. A later, optional language model pass outside the engine may polish the text and cache it per Version.
+
 ## Version (immutable, content-addressed)
 - **Identity:**
   - SHA-256 over **RFC 8785 (JCS)** canonical JSON plus our canonicalization rules (technical-design ADR-002), written as `sha-256:<hex>` so the algorithm can change later (*Settled* 2026-10-11; ID format revised after R4a);
@@ -707,8 +716,4 @@ Each open question is tracked as an issue; record the outcome here (marked *Sett
   - **Q11** (*Settled* 2026-12-25, [#120](https://github.com/richard-berg/honest-onions/issues/120)). Keep the full source measurement in `as_written` alongside the resolved quantity. See [Source measurements, Cook rounding and purchases](#source-measurements-cook-rounding-and-purchases).
 - **Q14, equipment state as a side effect** (*Settled* by the operator 2026-12-25, [#121](https://github.com/richard-berg/honest-onions/issues/121)). See [Operation effects and validity windows](#operation-effects-and-validity-windows).
 - **Product taxonomy and state algebra (G13).** This blocks L3. *Proposed* in *Product › State algebra*, awaiting operator review. ([#58](https://github.com/richard-berg/honest-onions/issues/58))
-- **Parameterized child prose (G7)** ([#34](https://github.com/richard-berg/honest-onions/issues/34)). Options:
-  - template slots bound by the parent (`{ingredients}`, `{vessel}`);
-  - LLM rendering at compile time, cached per Version;
-  - both.
 - **Namespacing for canonical Products vs Implementations** ([#60](https://github.com/richard-berg/honest-onions/issues/60)). Should Products be global (one shared registry, as in Wikidata) while Implementations stay namespaced (as on GitHub)?
