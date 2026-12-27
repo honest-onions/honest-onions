@@ -1,8 +1,10 @@
 # R6: sync for mutable household state
 
-A desk evaluation for [#344](https://github.com/richard-berg/honest-onions/issues/344), ahead of the prototype in [#105](https://github.com/richard-berg/honest-onions/issues/105) ([ADR-005](../technical-design.md#adr-005-two-sync-models-recipes-settled-by-use-2026-12-20-household-state-proposed-spike-in-r6)). All claims were read on 2026-12-21: ✅ means an official page or repository says it, ⚠️ means it is unverified or our own inference. Nothing was run.
+**Decision** ([ADR-005](../technical-design.md#adr-005-two-sync-models-settled), [#105](https://github.com/richard-berg/honest-onions/issues/105)). Start offline household work from the server-ordered grocery prototype. M0 stays online-only. The operator [chose free hosting](https://github.com/richard-berg/honest-onions/issues/479) on 2026-12-25 and dropped the second prototype.
 
-**Recommendation (*Proposed*):** prototype **PowerSync** and **hand-rolled LWW per field**.
+PowerSync, ElectricSQL and Zero would need a continuously connected replication service. The list does not require character-level merging, and a document CRDT such as Automerge or Loro would need a design for server queries and isolation. The existing prototype keeps household isolation in Postgres and can be self-hosted with the AGPL app.
+
+The [desk evaluation](https://github.com/richard-berg/honest-onions/issues/344) below describes the options as of 2026-12-21. ✅ marks a claim from an official page or repository and ⚠️ marks an inference or unverified claim. Only the in-house prototype was tested.
 
 ## What the choice has to do
 
@@ -60,7 +62,7 @@ Adopting one therefore means spending money, which is the operator's call.
 
 ## For the prototype (#105)
 
-Build the same grocery list both ways and compare:
+The original comparison asked four questions about a shared grocery list. The hosting decision limits the experiment to the in-house implementation.
 
 1. Two to four devices edit offline and reconnect: nothing lost, and one tick never undoes another.
 2. A second household never receives the first one's rows.
@@ -69,13 +71,13 @@ Build the same grocery list both ways and compare:
 
 ## Prototype: hand-rolled ([#478](https://github.com/richard-berg/honest-onions/issues/478), 2026-12-23)
 
-`packages/household-sync` is the grocery list on hand-rolled LWW per field. No app imports it. PowerSync is not yet prototyped ([#479](https://github.com/richard-berg/honest-onions/issues/479)).
+`packages/household-sync` is the grocery list on hand-rolled LWW per field. No app imports it.
 
 **The design.** A device queues operations, `put` (the fields it changed) and `delete`, with ids it chose. One request pushes the queue and pulls the rows changed since the device's cursor, in one transaction under RLS. A list, such as the recipes that added an item, is one field per entry.
 
 **What the tests show,** against a real Postgres:
 
-1. Three devices editing offline, syncing in any order, lose nothing, and end up equal. A tick does not undo a rename. A resent request is applied once.
+1. Three devices editing different fields offline converge in any sync order. A tick does not undo a rename. A resent request is applied once.
 2. A second household gets none of the first one's rows, even when it reuses a row id.
 3. A pantry needed no code of its own, because every kind of state shares one table of JSON fields.
 4. It needs only the API and Postgres: no replication and no extra service, so ⚠️ (inference) no new monthly cost.
@@ -88,4 +90,14 @@ Build the same grocery list both ways and compare:
 - Two devices that add the same Product offline make two items. The list would have to merge them when it shows them, or derive an item's id from its Product.
 - One generic table is not the current `grocery_items` table. Adopting this means either moving household state into it, losing typed columns, or giving each real table a sequence number and delete markers, which makes item 3 no longer free.
 
-**Not built:** an HTTP route, a device store (SQLite), telling devices to sync, checking field values at the boundary, pruning delete markers and operation ids, and versioning the fields between old and new clients.
+## Two-device replay ([#644](https://github.com/richard-berg/honest-onions/issues/644))
+
+The [replay tests](../../packages/household-sync/test/offline-grocery.test.ts) compare both replicas against Postgres after reconnecting in each order. A phone changes “milk” to “oat milk” while a tablet changes it to “soy milk”. When the tablet reconnects last, both replicas end up with “soy milk”. Reverse the order and both show “oat milk”. A lost reply and a retry of the earlier operation do not reverse that outcome. The server records each operation ID within its household, so another household can reuse the same IDs without seeing these rows.
+
+A stale tick cannot revive a deleted item. Two new rows with different IDs for the same milk survive as two items. Retrying one add with the same operation ID leaves just that add.
+
+## Before shipping offline support
+
+Revisit how to present stale overwrites, deletions and duplicate adds. Decide how long to retain operation IDs and delete markers, how to handle older clients and whether to keep typed tables. Add an authenticated route, field validation and a way to notify devices of changes.
+
+The tests use in-memory device queues. Check durable storage and restart recovery on Expo, isolation when switching accounts and behavior on four devices. The web client has no offline store. Test browser persistence separately if offline web support is adopted.

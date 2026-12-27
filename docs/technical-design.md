@@ -112,7 +112,10 @@ Prices and limits are order-of-magnitude figures as of 2026-10. Verify them befo
 - **Why:** offline-first needs them on the device, and pure engines are the best target for unsupervised AI agents.
 - **Golden corpus:** `fixtures/recipes/`, hand-authored hard cases (see the R4 close-out epic, [#1](https://github.com/richard-berg/honest-onions/issues/1)).
 
-## ADR-005 Two sync models (recipes Settled by use, 2026-12-20; household state Proposed, spike in R6)
+## ADR-005 Two sync models (Settled)
+
+Recipes were settled by use on 2026-12-20. The household decision follows the [free hosting choice](https://github.com/richard-berg/honest-onions/issues/479) of 2026-12-25.
+
 1. **Recipes and history:**
    - git-like sync of immutable objects: have/want negotiation, then a CAS on refs;
    - a concurrent offline ref move becomes an auto-created branch that the user merges;
@@ -124,13 +127,13 @@ Prices and limits are order-of-magnitude figures as of 2026-10. Verify them befo
      - a hosted local-first sync engine on Postgres (PowerSync, ElectricSQL, Zero);
      - a CRDT library (Automerge, Yjs, Loro);
      - hand-rolled LWW-per-field with server ordering;
-   - **Open:** pick one after the spike ([#105](https://github.com/richard-berg/honest-onions/issues/105)). The choice must be self-hostable under the AGPL.
-   - **Desk evaluation** (*Proposed*, #344, [household-sync](research/household-sync.md)): prototype PowerSync and hand-rolled LWW-per-field. Engines that use logical replication keep the Neon compute awake.
+   - **Settled** ([#105](https://github.com/richard-berg/honest-onions/issues/105)). Use the [grocery prototype](research/household-sync.md) as the basis for offline work. Each device queues changes by field. The server serializes writes per household in Postgres and applies each operation ID once. The last new write received for a field wins. A delete takes precedence over edits to that row.
+   - The AGPL implementation can run with the existing API and Postgres. It needs neither a replication subscriber nor a separate sync service. Keep M0 online-only. Revisit stale writes, deletes, duplicate items and durable client storage before shipping offline support.
 - **Storage:**
   - device: SQLite (expo-sqlite);
   - web: SQLite-WASM on OPFS.
   - **M0 (*Settled* 2026-10-11, D1):** the web client is online-only. Offline storage arrives with the Expo apps in v1.0. A web PWA with offline support is reconsidered after v1.0.
-  - **M0 household state (*Settled* 2026-10-11):** plain server state (Postgres plus refetch or push). The R6 spike happens before v1.0 offline work.
+  - **M0 household state (*Settled* 2026-10-11):** plain server state (Postgres plus refetch or push). The R6 prototype runs separately from the app.
 
 ## ADR-006 Import and conversion pipeline (Settled 2026-10-11, revised 2026-12-25)
 - **Runtime** ([#56](https://github.com/richard-berg/honest-onions/issues/56)). Production imports stay in TypeScript, with no Python sidecar or new in-house port.
@@ -401,6 +404,6 @@ Tracked in the [Honest Onions Project](https://github.com/users/richard-berg/pro
 1. Evaluate parser-assisted refinement on the reviewed gold set ([#162](https://github.com/richard-berg/honest-onions/issues/162)) following the [R3 conversion spike](research/conversion-spike.md) ([#49](https://github.com/richard-berg/honest-onions/issues/49)).
 2. Golden fixtures and schema v0, R4 ([#1](https://github.com/richard-berg/honest-onions/issues/1)); format spec and conformance ([#14](https://github.com/richard-berg/honest-onions/issues/14)).
 3. Prototype engines: scale and schedule, R5 ([#22](https://github.com/richard-berg/honest-onions/issues/22)).
-4. Sync spike for mutable household state, R6, deferred until before v1.0 offline ([#105](https://github.com/richard-berg/honest-onions/issues/105)).
+4. Before shipping offline support, revisit the [R6 findings](research/household-sync.md) for shared household state (ADR-005).
 5. Legal consult, G2 ([#88](https://github.com/richard-berg/honest-onions/issues/88), [#89](https://github.com/richard-berg/honest-onions/issues/89)); licensing mechanics, G3 ([#77](https://github.com/richard-berg/honest-onions/issues/77), [#78](https://github.com/richard-berg/honest-onions/issues/78)).
 6. Choosing an SSR framework for the commons, later ([#113](https://github.com/richard-berg/honest-onions/issues/113)).
