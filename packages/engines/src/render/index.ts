@@ -1,3 +1,4 @@
+import { type PrintOptions, printRecipe } from "./print.ts";
 import {
   type Implementation,
   type Node,
@@ -705,4 +706,41 @@ export function renderTrim(result: TrimResult, lib: Library): string {
   return lines.length
     ? ["suggested batch sizes (nothing changes until you confirm):", ...lines, ...issues].join("\n")
     : "no sub-recipe batch to resize";
+}
+
+/**
+ * Instance-specific presentation choices for a printed recipe.
+ * @experimental
+ */
+export type { PrintOptions };
+
+/**
+ * One printable recipe with resolved ingredients and numbered instructions.
+ * @experimental
+ */
+export function renderPrint(exp: Expansion, lib: Library, options: PrintOptions = {}): string {
+  return printRecipe(exp, lib, options, {
+    ingredient: amountWithName,
+    instruction: (n) => {
+      if (n.node.kind === "discard") {
+        const sources = n.inputs.map((e) => {
+          const ref = e.from;
+          const port = ref.slice(Math.max(ref.lastIndexOf("/"), ref.lastIndexOf(".")) + 1);
+          return port.replace(/[_-]/g, " ");
+        });
+        return "Discard the unused " + sources.join(" and the unused ") + ". Keep any reserved portions.";
+      }
+      const main = stepText(n, exp, lib) + timeText(n.node, n.state);
+      const details = [...controlText(n.control), endpointText(n.node), ...endpointWarnings(n.node)].filter(
+        (line) => line !== undefined,
+      );
+
+      return [
+        main,
+        ...details.map((line) =>
+          line.replace(/\{([a-z0-9_-]+)\}/g, (whole: string, key: string) => n.state[key] ?? whole),
+        ),
+      ].join("\n   ");
+    },
+  });
 }
