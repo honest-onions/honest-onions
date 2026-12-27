@@ -443,9 +443,8 @@ function timelineOf(stored: z.infer<typeof CookTimelineSchema>): Timeline {
 }
 
 /**
- * What has happened to each of the stored timeline's tasks, read from the Cook's events: a task with a
- * `step-done` is done, from its first start or timer (else its planned length) to that time, and one with a
- * start or timer and no `step-done` is running from the first of them. Events on other nodes are ignored.
+ * A task runs from its first step or timer start until its first `step-done`. If no start occurred by
+ * then, use its planned length. Ignore events after the cutoff or outside the stored timeline.
  */
 function progressOf(
   timeline: Timeline,
@@ -455,31 +454,33 @@ function progressOf(
 ): Progress {
   const planned = new Map(timeline.tasks.map((task) => [task.node, task]));
   const secondsFrom = (when: Date) => Math.round((when.getTime() - serveBy.getTime()) / 1000);
-  const starts = new Map<string, number>();
-  const ends = new Map<string, number>();
-  const earliest = (seen: Map<string, number>, node: string, when: number) => {
+  const starts = new Map<string, Date>();
+  const ends = new Map<string, Date>();
+  const earliest = (seen: Map<string, Date>, node: string, when: Date) => {
     const first = seen.get(node);
     if (first === undefined || when < first) seen.set(node, when);
   };
   for (const event of events) {
-    // A later event can round to the same timeline second as the cutoff.
+    // Compare instants before rounding. A late event can share a timeline second with the cutoff or completion.
     if (event.at > at) continue;
     const node = event.node;
     if (node === null || !planned.has(node)) continue;
-    const when = secondsFrom(event.at);
-    if (event.type === "step-start" || event.type === "timer-start") earliest(starts, node, when);
-    if (event.type === "step-done") earliest(ends, node, when);
+    if (event.type === "step-start" || event.type === "timer-start") earliest(starts, node, event.at);
+    if (event.type === "step-done") earliest(ends, node, event.at);
   }
   const done: { node: string; start: number; end: number }[] = [];
   const running: { node: string; start: number }[] = [];
   for (const task of timeline.tasks) {
-    const end = ends.get(task.node);
-    if (end !== undefined) {
-      done.push({ node: task.node, start: starts.get(task.node) ?? end - (task.end - task.start), end });
-      continue;
+    const startedAt = starts.get(task.node);
+    const doneAt = ends.get(task.node);
+    if (doneAt !== undefined) {
+      const end = secondsFrom(doneAt);
+      const start =
+        startedAt !== undefined && startedAt <= doneAt ? secondsFrom(startedAt) : end - (task.end - task.start);
+      done.push({ node: task.node, start, end });
+    } else if (startedAt !== undefined) {
+      running.push({ node: task.node, start: secondsFrom(startedAt) });
     }
-    const start = starts.get(task.node);
-    if (start !== undefined) running.push({ node: task.node, start });
   }
   return { now: secondsFrom(at), done, running };
 }
