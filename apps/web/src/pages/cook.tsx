@@ -296,8 +296,8 @@ function Focus({ cook }: { cook: Cook }) {
             {current.recipe === null ? null : <p>{current.recipe}</p>}
             {current.ingredients.length === 0 ? null : (
               <ul>
-                {current.ingredients.map((ingredient) => (
-                  <li key={ingredient.name}>
+                {current.ingredients.map((ingredient, index) => (
+                  <li key={`${current.node}:${String(index)}`}>
                     {ingredient.amount === null ? ingredient.name : `${ingredient.name}: ${ingredient.amount}`}
                   </li>
                 ))}
