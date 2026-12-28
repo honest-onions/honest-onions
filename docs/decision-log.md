@@ -74,5 +74,5 @@ That issue also records which techniques require supervision even when the equip
 ## Product registry
 
 **Settled 2026-12-25.** The operator chose a shared registry with private household Products in [issue 60](https://github.com/richard-berg/honest-onions/issues/60).
-This lets a household use a Product before the community reviews it.
+A household can use a Product without waiting for promotion.
 [Issue 59](https://github.com/richard-berg/honest-onions/issues/59) covers stable IDs and aliases separately.
