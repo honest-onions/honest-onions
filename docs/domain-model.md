@@ -478,9 +478,8 @@ A skillet can retain both heat and fond between ops. The fond can still be used 
 A Household has members and roles. Its library is a private namespace.
 The Household records its equipment. Its preferences specify units and a default kitchen profile.
 
-The Household shares a pantry, grocery lists and a meal plan.
+The Household shares a pantry, grocery lists and a [meal plan](#cook-an-execution-instance).
 More than one person can edit these records at the same time.
-The meal plan contains planned Cooks.
 The app uses [different sync rules](technical-design.md#adr-005-two-sync-models-settled) for these shared records and for recipes.
 
 ## Cook (an execution instance)
