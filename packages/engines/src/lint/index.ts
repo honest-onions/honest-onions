@@ -519,8 +519,9 @@ export function refactorSuggestions(impl: Implementation, lib: Library, lexicon:
       result = /^(?:(?:thinly|thickly|finely|roughly|coarsely) )?([a-z-]+)(?: fine| coarse)?$/.exec(prep)?.[1];
     } else if (n.kind === "input") {
       // No ordering or preference between alternatives or multiple transformations.
+      const declared = new Map(Object.entries(product.state ?? {}));
       const matches = Object.entries(n.state ?? {}).flatMap(([key, value]) =>
-        typeof value === "string" && product.state?.[key]?.values.includes(value) && verbs.has(value) ? [value] : [],
+        typeof value === "string" && declared.get(key)?.values.includes(value) && verbs.has(value) ? [value] : [],
       );
       if (matches.length === 1) result = matches[0];
     }

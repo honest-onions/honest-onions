@@ -174,12 +174,17 @@ describe("hidden-sub-recipe suggestions", () => {
         (e) => e.rule === "hidden-sub-recipe" && e.suggest?.startsWith("use "),
       ),
     );
-    expect(expected).toHaveLength(3);
+    const evidence = new Map([
+      ["thinly sliced", { product: "onion-yellow", technique: "slice" }],
+      ["toasted", { product: "pecans", technique: "toast" }],
+      ["chopped fine", { product: "chocolate-bittersweet", technique: "chop" }],
+    ]);
+    expect(expected.map((e) => e.suggest!.split(", ")[1]).sort()).toEqual([...evidence.keys()].sort());
     const found = [...lib.implementations.values()].flatMap((i) => refactorSuggestions(i, lib, lexicon));
     for (const { rule, at, suggest } of expected) {
       const prep = suggest!.split(", ")[1]!;
       expect(found.filter((s) => s.rule === rule && s.at === at)).toMatchObject([
-        { suggest: expect.stringContaining(prep) },
+        { ...evidence.get(prep), suggest: expect.stringContaining(prep) },
       ]);
     }
   });
@@ -204,14 +209,24 @@ describe("hidden-sub-recipe suggestions", () => {
   });
 
   it("matches only a declared Product state and a unique Technique postcondition", () => {
-    const product = { id: "root", name: "root", state: { cut: { values: ["chopped", "sliced"] } } };
+    const product = {
+      id: "root",
+      name: "root",
+      state: { cut: { values: ["chopped", "sliced"] }, texture: { values: ["melted"] } },
+    };
     const library = buildLibrary([
       Bundle.parse({ format: "recipe-graph/1.0", products: [product], implementations: [] }),
     ]);
     const input = { id: "a", kind: "input", product: "root" };
     const i = impl([{ ...input, state: { cut: "chopped" } }]);
     expect(refactorSuggestions(i, library, lexicon)).toMatchObject([{ technique: "chop", postcondition: "chopped" }]);
-    for (const state of [{ cut: "diced" }, { size: "chopped" }, { cut: ["chopped", "sliced"] }])
+    for (const state of [
+      { cut: "diced" },
+      { size: "chopped" },
+      { cut: ["chopped", "sliced"] },
+      { cut: "chopped", texture: "melted" },
+      { toString: "chopped" },
+    ])
       expect(refactorSuggestions(impl([{ ...input, state }]), library, lexicon)).toEqual([]);
     const techniques = new Map([
       ["one", { postconditions: ["chopped"] }],
