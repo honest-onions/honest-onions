@@ -4,7 +4,7 @@ import { windowsOf } from "./availability.ts";
 import { additionsOf, lagOf } from "./interjections.ts";
 import { cmpStr, must, rangeOf, type ScheduleOptions } from "./model.ts";
 import { addCleanings, buildOps, freshnessMax, statefulLanes, storageFor, summaryIssues } from "./operations.ts";
-import { buildGroups } from "./placement.ts";
+import { tryBuildGroups } from "./placement.ts";
 import { moveTime, washTime } from "./stations.ts";
 import { limitOfEntry, storageStep } from "./storage.ts";
 import { allowedWait } from "./validation.ts";
@@ -42,7 +42,9 @@ export function scheduleProblem(exp: Expansion, lib: Library, opts: ScheduleOpti
   const { mode, windows, move, wash, stateful, issues, ops: raw, pools } = prepareSchedule(exp, lib, opts);
   const ops = addCleanings(raw, opts, stateful);
   const forced = new Map<string, number>();
-  buildGroups(ops, forced, pools);
+  const groups = tryBuildGroups(ops, forced, pools);
+  const forcedWaitsAvailable = !("unplaced" in groups);
+  if (!forcedWaitsAvailable) issues.push(`${groups.unplaced}: grouping found no placement, forced waits unavailable`);
   const resources = [...pools.capacity.keys()].sort(cmpStr).map((lane) => {
     const heat = stateful.get(lane);
     return {
@@ -73,7 +75,7 @@ export function scheduleProblem(exp: Expansion, lib: Library, opts: ScheduleOpti
         return {
           ...edge,
           lag: lagOf(edge, consumer, consumer.dur),
-          allowedWait: allowedWait(node, edge, forced),
+          allowedWait: forcedWaitsAvailable || edge.max === undefined ? allowedWait(node, edge, forced) : "unavailable",
           freshnessMax: freshnessMax(op, edge),
         };
       }),
@@ -90,6 +92,7 @@ export function scheduleProblem(exp: Expansion, lib: Library, opts: ScheduleOpti
   });
   return {
     root: exp.root,
+    forcedWaitsAvailable,
     mode,
     windows,
     move,

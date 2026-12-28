@@ -29,14 +29,26 @@ interface Group {
   readonly key: string;
 }
 
+/** Placement and validation require a complete set of groups. */
+export function buildGroups(ops: Map<string, Op>, forced: Map<string, number>, pools: Pools): Group[] {
+  const result = tryBuildGroups(ops, forced, pools);
+  if ("unplaced" in result) throw new Error(`schedule: no room for ${result.unplaced}`);
+  return result;
+}
+
 /**
  * Group operations linked by no-wait edges. Work back from each consumer.
  * Place each operation as late as the cook and the equipment allow.
  * Other operations in the group can cause an unavoidable wait.
  * Record the shortest such wait for each edge in `forced`.
+ * If greedy binding fails, the caller must discard the partial waits.
  * @experimental
  */
-export function buildGroups(ops: Map<string, Op>, forced: Map<string, number>, pools: Pools): Group[] {
+export function tryBuildGroups(
+  ops: Map<string, Op>,
+  forced: Map<string, number>,
+  pools: Pools,
+): Group[] | { unplaced: string } {
   const seen = new Set<string>();
   const groups: Group[] = [];
   for (const path of [...ops.keys()].sort(cmpStr)) {
@@ -83,7 +95,7 @@ export function buildGroups(ops: Map<string, Op>, forced: Map<string, number>, p
       const starts = [upper, ...placed.map((x) => x.start - op.dur)].filter((c) => c <= upper).sort((a, b) => b - a);
       let own: Placed | undefined;
       for (const c of starts) if ((own = at(c))) break;
-      if (!own) throw new Error(`schedule: no room for ${next}`);
+      if (!own) return { unplaced: next };
       local.set(next, own);
     }
     const top = Math.max(...[...local.values()].map((x) => x.end));

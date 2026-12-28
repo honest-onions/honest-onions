@@ -66,6 +66,62 @@ describe("scheduling problem export", () => {
     expect(problem.issues).toContain("canape/gel/juicer: the kitchen has no juicer");
   });
 
+  it("exports every equipment choice even when greedy grouping cannot assign them", () => {
+    const kitchen = resolveEquipment(
+      EquipmentSnapshot.parse({
+        format: "recipe-graph/1.0",
+        id: "three-pots",
+        name: "Three pots",
+        items: ["dutch-oven", "stockpot", "saucepan"].map((type) => ({ type, count: 1 })),
+      }),
+      registry,
+    );
+    const opts = { equipment: { kitchen, registry } };
+    const choice = { choice: [{ type: "dutch-oven" }, { type: "saucepan" }] };
+    const impl = Implementation.parse({
+      id: "boil-water",
+      produces: [{ port: "out", product: "water" }],
+      params: {},
+      equipment: { first: { type: "pot" }, second: choice, third: choice },
+      nodes: [
+        {
+          id: "boil",
+          kind: "op",
+          technique: "boil",
+          text: "Boil.",
+          uses: ["first", "second", "third"],
+          time: { attention: "active", duration: "10 min" },
+          storage: [{ max: "0 s" }],
+        },
+        {
+          id: "serve",
+          kind: "op",
+          technique: "plate",
+          text: "Serve.",
+          in: ["boil"],
+          time: { attention: "active", duration: "1 min" },
+        },
+      ],
+      outputs: { out: { from: "serve" } },
+    });
+    const lib = buildLibrary([{ format: "recipe-graph/1.0", implementations: [impl] }]);
+    const exp = expand(lib, impl.id);
+    // Taking the Dutch oven first blocks the third slot. Taking the stockpot first fits all three.
+    const problem = scheduleProblem(exp, lib, opts);
+    expect(problem.issues).toContain("boil: grouping found no placement, forced waits unavailable");
+    expect(problem.forcedWaitsAvailable).toBe(false);
+    expect(problem.tasks.find((t) => t.node === "boil")).toMatchObject({
+      duration: 10 * M,
+      needs: [
+        { slot: "first", lanes: ["dutch-oven", "stockpot"], units: 1 },
+        { slot: "second", lanes: ["dutch-oven", "saucepan"], units: 1 },
+        { slot: "third", lanes: ["dutch-oven", "saucepan"], units: 1 },
+      ],
+      successors: [{ op: "serve", max: 0, allowedWait: "unavailable" }],
+    });
+    expect(problem.tasks.find((t) => t.node === "serve")?.deadline?.at).toBe(0);
+  });
+
   it("preserves control edges, load and merged availability windows", () => {
     const problem = scheduleProblem(expand(lib, "jollof-chicken-thighs"), lib, {
       equipment,
