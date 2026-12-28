@@ -42,7 +42,7 @@
     }
   ],
   "products": [
-    { "id": "flank-steak", "name": "flank steak", "allergens": ["beef"] },
+    { "id": "flank-steak", "name": "flank steak", "state": { "treatment": { "values": ["marinated"] } }, "allergens": ["beef"] },
     {
       "id": "thai-steak-salad",
       "name": "Thai-style flank steak herb salad",
@@ -66,7 +66,7 @@
     { "id": "charcoal", "name": "charcoal" },
     { "id": "mint", "name": "fresh mint" },
     { "id": "cilantro", "name": "fresh cilantro" },
-    { "id": "chives", "name": "fresh chives" },
+    { "id": "chives", "name": "fresh chives", "state": { "size": { "values": ["small"] } } },
     { "id": "basil", "name": "fresh basil" },
     { "id": "bean-sprouts", "name": "mung bean sprouts" },
     {
@@ -74,16 +74,16 @@
       "name": "chili con carne",
       "conversions": [{ "qty": "6 {serving}", "equals": "1 {batch}", "provenance": { "spans": ["src-chili-con-carne yield"] } }]
     },
-    { "id": "beef-chuck-roast", "name": "beef chuck roast", "allergens": ["beef"] },
+    { "id": "beef-chuck-roast", "name": "beef chuck roast", "state": { "cut": { "values": ["diced"] } }, "allergens": ["beef"] },
     { "id": "beef-fat-trim", "name": "trimmed beef fat" },
     { "id": "chili-powder-ancho", "name": "ancho chili powder" },
     { "id": "chili-powder-new-mexico", "name": "New Mexico chili powder" },
-    { "id": "chile-ancho-dried", "name": "dried ancho chile" },
-    { "id": "chile-new-mexico-dried", "name": "dried New Mexico chile" },
+    { "id": "chile-ancho-dried", "name": "dried ancho chile", "state": { "size": { "values": ["medium"] }, "doneness": { "values": ["toasted"] }, "cut": { "values": ["ground"] } } },
+    { "id": "chile-new-mexico-dried", "name": "dried New Mexico chile", "state": { "size": { "values": ["medium"] }, "doneness": { "values": ["toasted"] }, "cut": { "values": ["ground"] } } },
     { "id": "cumin-seed", "name": "cumin seed" },
     { "id": "oregano-dried", "name": "dried oregano" },
     { "id": "chile-paste", "name": "chile and spice paste" },
-    { "id": "jalapeno", "name": "jalapeño" },
+    { "id": "jalapeno", "name": "jalapeño", "state": { "size": { "values": ["small"] } } },
     { "id": "tomatoes-crushed-canned", "name": "canned crushed tomatoes" },
     { "id": "tomato-sauce", "name": "plain tomato sauce" },
     { "id": "masa-harina", "name": "masa harina" }
@@ -221,7 +221,7 @@
           "text": "Seal {steak} in the bag with the oiled marinade, pressing out the air, and let it marinate, turning it now and then.",
           "time": { "attention": { "class": "intermittent", "polls": "1-3" }, "duration": "1-12 h" },
           "out": {
-            "steak": { "product": "flank-steak", "state": { "prep": "marinated" }, "vessel": "bag" },
+            "steak": { "product": "flank-steak", "state": { "treatment": "marinated" }, "vessel": "bag" },
             "spent": { "product": "spent-marinade", "vessel": "bag" }
           },
           "provenance": { "spans": ["src-thai-steak-salad step 1"], "authored": ["time.attention.polls"] }
@@ -376,7 +376,7 @@
           "default": "powder",
           "options": {
             "powder": { "product": "chili-powder-ancho", "qty": "3 [tbs_us]" },
-            "pods": { "product": "chile-ancho-dried", "state": { "size": "medium", "form": "toasted and ground" }, "qty": "3" }
+            "pods": { "product": "chile-ancho-dried", "state": { "size": "medium", "doneness": "toasted", "cut": "ground" }, "qty": "3" }
           },
           "note": "Pods weigh about 1/2 oz together. To toast: about 6 min in a 350 °F oven until puffed and fragrant; once cool, stem, seed, tear, and grind to a powder (30-45 s). The pods' steps are not modeled as ops (a choice between op sequences, #74).",
           "provenance": { "spans": ["src-chili-con-carne ing 1", "src-chili-con-carne chiles 1-2"] }
@@ -387,7 +387,7 @@
           "default": "powder",
           "options": {
             "powder": { "product": "chili-powder-new-mexico", "qty": "3 [tbs_us]" },
-            "pods": { "product": "chile-new-mexico-dried", "state": { "size": "medium", "form": "toasted and ground" }, "qty": "3" }
+            "pods": { "product": "chile-new-mexico-dried", "state": { "size": "medium", "doneness": "toasted", "cut": "ground" }, "qty": "3" }
           },
           "note": "Pods weigh about 3/4 oz together; toast and grind them as for the ancho.",
           "provenance": { "spans": ["src-chili-con-carne ing 2", "src-chili-con-carne chiles 1-2"] }
@@ -449,7 +449,7 @@
           },
           "provenance": { "spans": ["src-chili-con-carne ing 14", "src-chili-con-carne step 3"] }
         },
-        { "id": "pepper", "kind": "input", "product": "pepper-black", "state": { "form": "ground" }, "note": "to taste", "provenance": { "spans": ["src-chili-con-carne ing 15"] } },
+        { "id": "pepper", "kind": "input", "product": "pepper-black", "state": { "cut": "ground" }, "note": "to taste", "provenance": { "spans": ["src-chili-con-carne ing 15"] } },
         {
           "id": "toast_cumin",
           "kind": "op",
@@ -491,7 +491,7 @@
           "text": "Trim the excess fat from {beef} and cut the meat into 1-inch cubes.",
           "time": { "attention": "active" },
           "out": {
-            "cubes": { "product": "beef-chuck-roast", "state": { "cut": "1-inch cubes" }, "qty": "3-7/2 [lb_av]" },
+            "cubes": { "product": "beef-chuck-roast", "state": { "cut": "diced" }, "qty": "3-7/2 [lb_av]" },
             "trim": { "product": "beef-fat-trim", "qty": "1/2-1 [lb_av]" }
           },
           "provenance": { "spans": ["src-chili-con-carne ing 6", "src-chili-con-carne headnote"] }

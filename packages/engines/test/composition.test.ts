@@ -40,8 +40,65 @@ describe("fixtures", () => {
     for (const impl of lib.implementations.values()) expect(graphIssues(impl)).toEqual([]);
   });
 
-  it("hash identically to the independent Python canonicalizer (cross-implementation check)", () => {
-    expect(implementationId("recipe-graph/1.0", lib.implementations.get("chocolate-pots-de-creme")!)).toBe(
+  it("uses only declared Product states in the current recipes", () => {
+    // G13 is an authoring rule. Format 1.0 still reads older Versions with arbitrary keys.
+    const dimensions = ["cut", "doneness", "method", "texture", "peak", "stage", "temp", "liquid", "treatment", "size"];
+    for (const product of lib.products.values()) {
+      for (const key of Object.keys(product.state ?? {})) expect(dimensions, product.id).toContain(key);
+    }
+
+    function check(item: { product?: string | undefined; state?: Record<string, string | string[]> | undefined }) {
+      if (!item.state) return;
+      const declarations = lib.products.get(item.product!)?.state;
+      for (const [key, requirement] of Object.entries(item.state)) {
+        const name = `${item.product}.${key}`;
+        const values = declarations?.[key]?.values;
+        expect(values, name).toBeDefined();
+        for (const value of [requirement].flat()) {
+          if (!value.startsWith("$")) expect(values, name).toContain(value);
+        }
+      }
+    }
+
+    for (const impl of lib.implementations.values()) {
+      impl.produces.forEach(check);
+      for (const node of impl.nodes) {
+        if (node.kind === "input" || node.kind === "use") check(node);
+        if (node.kind === "choice") {
+          for (const option of Object.values(node.options)) {
+            check(option);
+            if ("inputs" in option) option.inputs?.forEach(check);
+          }
+        }
+        if (node.kind === "op") {
+          // Format 1.0 leaves local output ports open.
+          for (const port of Object.values(node.out ?? {})) check(port);
+        }
+      }
+    }
+  });
+
+  it("matches independent Python hashes before and after moving purchase specs out of state", () => {
+    const current = lib.implementations.get("chocolate-pots-de-creme")!;
+    expect(implementationId("recipe-graph/1.0", current)).toBe(
+      "sha-256:992e631b7250a7269b6104066f79609fd61cf42da7dc04ba09702bae70447166",
+    );
+
+    // Restore exactly the two older choices so the original cross-implementation check stays live.
+    const previous = structuredClone(current);
+    for (const node of previous.nodes) {
+      if (node.kind !== "choice") continue;
+      if (node.id === "chocolate") {
+        delete node.note;
+        node.options["bittersweet-60"]!.state = { cacao: "60 %" };
+        node.options["bittersweet-70"]!.state = { cacao: "70 %" };
+      }
+      if (node.id === "espresso") {
+        delete node.note;
+        node.options["brewed"]!.state = { strength: "strong" };
+      }
+    }
+    expect(implementationId("recipe-graph/1.0", previous)).toBe(
       "sha-256:6dbb06b7a920bf298a10ce41d88789b0099703331d608c815385223a874d640d",
     );
   });

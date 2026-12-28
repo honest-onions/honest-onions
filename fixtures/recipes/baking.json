@@ -71,13 +71,13 @@
       "nodes": [
         { "id": "butter", "kind": "input", "product": "butter-unsalted", "qty": "340 g", "provenance": { "spans": ["src-devils-food ing 1"] } },
         { "id": "coffee", "kind": "input", "product": "coffee-brewed", "qty": "340 g", "provenance": { "spans": ["src-devils-food ing 2"] } },
-        { "id": "cocoa", "kind": "input", "product": "cocoa-powder", "state": { "process": "Dutch-process" }, "qty": "85 g", "provenance": { "spans": ["src-devils-food ing 3"] } },
-        { "id": "chocolate", "kind": "input", "product": "chocolate-bittersweet", "state": { "cacao": "about 72%" }, "qty": "170 g", "provenance": { "spans": ["src-devils-food ing 4"] } },
+        { "id": "cocoa", "kind": "input", "product": "cocoa-powder", "note": "Dutch-process", "qty": "85 g", "provenance": { "spans": ["src-devils-food ing 3"] } },
+        { "id": "chocolate", "kind": "input", "product": "chocolate-bittersweet", "note": "about 72% cacao", "qty": "170 g", "provenance": { "spans": ["src-devils-food ing 4"] } },
         { "id": "brown_sugar", "kind": "input", "product": "sugar-brown-light", "qty": "455 g", "provenance": { "spans": ["src-devils-food ing 5"] } },
         { "id": "vanilla", "kind": "input", "product": "vanilla-extract", "qty": "15 g", "provenance": { "spans": ["src-devils-food ing 6"] } },
         { "id": "salt", "kind": "input", "product": "salt-kosher", "qty": "4 g", "provenance": { "spans": ["src-devils-food ing 7"] } },
-        { "id": "eggs", "kind": "input", "product": "egg", "state": { "size": "large", "temperature": "cold" }, "qty": "295 g", "provenance": { "spans": ["src-devils-food ing 8"] } },
-        { "id": "yolks", "kind": "input", "product": "egg-yolk", "state": { "size": "large", "temperature": "cold" }, "qty": "45 g", "provenance": { "spans": ["src-devils-food ing 9"] } },
+        { "id": "eggs", "kind": "input", "product": "egg", "state": { "size": "large", "temp": "cold" }, "qty": "295 g", "provenance": { "spans": ["src-devils-food ing 8"] } },
+        { "id": "yolks", "kind": "input", "product": "egg-yolk", "state": { "size": "large", "temp": "cold" }, "qty": "45 g", "provenance": { "spans": ["src-devils-food ing 9"] } },
         { "id": "flour", "kind": "input", "product": "flour-all-purpose", "qty": "255 g", "provenance": { "spans": ["src-devils-food ing 10"] } },
         { "id": "baking_soda", "kind": "input", "product": "baking-soda", "qty": "13 g", "provenance": { "spans": ["src-devils-food ing 11"] } },
         {

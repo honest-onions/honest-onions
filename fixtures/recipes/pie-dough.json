@@ -730,7 +730,7 @@
           "provenance": { "spans": ["src-pb-pie ing 1", "src-pb-pie crust step 1"] }
         },
         { "id": "sugar", "kind": "input", "product": "sugar-granulated", "qty": "3/4 [cup_us]", "note": "150 g", "provenance": { "spans": ["src-pb-pie ing 2"] } },
-        { "id": "cocoa", "kind": "input", "product": "cocoa-powder", "state": { "process": "natural" }, "qty": "3/4 [cup_us]", "note": "75 g; unsweetened, not Dutch-processed", "provenance": { "spans": ["src-pb-pie ing 3"] } },
+        { "id": "cocoa", "kind": "input", "product": "cocoa-powder", "qty": "3/4 [cup_us]", "note": "75 g, natural, unsweetened, not Dutch-processed", "provenance": { "spans": ["src-pb-pie ing 3"] } },
         {
           "id": "flour",
           "kind": "choice",
@@ -911,7 +911,7 @@
         { "id": "bourbon", "kind": "input", "product": "bourbon", "qty": "2 [tbs_us]", "provenance": { "spans": ["src-apple-pecan ing caramel 6"] } },
         { "id": "molasses", "kind": "input", "product": "molasses-blackstrap", "qty": "1 [tbs_us]", "provenance": { "spans": ["src-apple-pecan ing caramel 7"] } },
         { "id": "caramel_salt", "kind": "input", "product": "salt-kosher", "qty": "1/2 [tsp_us]", "provenance": { "spans": ["src-apple-pecan ing caramel 8"] } },
-        { "id": "pecans", "kind": "input", "product": "pecans", "state": { "form": "whole" }, "qty": "5/2 [cup_us]", "prep": "toasted", "provenance": { "spans": ["src-apple-pecan ing caramel 9"] } },
+        { "id": "pecans", "kind": "input", "product": "pecans", "state": { "cut": "whole" }, "qty": "5/2 [cup_us]", "prep": "toasted", "provenance": { "spans": ["src-apple-pecan ing caramel 9"] } },
         {
           "id": "preheat",
           "kind": "op",
