@@ -474,14 +474,14 @@ A skillet can retain both heat and fond between ops. The fond can still be used 
 | Rinse the bowl with an explicit cooling effect inside the window | The rinse invalidates the earlier warmth before it would expire. |
 
 ## Household
-- Members and roles.
-- A private namespace, which is the library.
-- Equipment.
-- Pantry.
-- Grocery list(s).
-- Meal plan, made of planned Cooks.
-- Preferences: units and default kitchen profile.
-- **Note:** the grocery list, pantry, and meal plan are **mutable shared state** with a different sync model from recipes (G4).
+
+A Household has members and roles. Its library is a private namespace.
+The Household records its equipment. Its preferences specify units and a default kitchen profile.
+
+The Household shares a pantry, grocery lists and a meal plan.
+More than one person can edit these records at the same time.
+The meal plan contains planned Cooks.
+The app uses [different sync rules](technical-design.md#adr-005-two-sync-models-settled) for these shared records and for recipes.
 
 ## Cook (an execution instance)
 - *Settled:* separate from the Recipe definition, like a workflow run vs. a workflow definition.
