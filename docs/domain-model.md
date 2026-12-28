@@ -45,7 +45,7 @@ erDiagram
   - storage per condition (shelf life in the fridge, freezer, or as made; see *Storage* below);
   - allergens;
   - a nutrition link.
-  - *Settled:* conversion facts live **on the Product**, seeded from USDA FDC portion data and editable by the community. Revised by the operator 2026-10-13: the Product holds the defaults (its bought form), and an Implementation's output may override them, since density depends on yield and evaporation.
+  - *Settled:* conversion facts live **on the Product**, seeded from USDA FDC portion data and editable by the community. Revised by the operator 2026-10-13: the Product holds the defaults for its bought form. Yield and evaporation can change density. See [State algebra](#state-algebra) for conversion precedence.
   - *Settled by use* 2026-10-31 (#7; reviewed in R4b and #4; the expander and shopping list use it): written as `conversions: [{ "qty": "1 [cup_us]", "equals": "245 g" }]`. Expansion uses them only when a parent measures the Product *after* the transform; converted amounts are marked approximate.
 - **Buying is a pin, not an Implementation** (*Settled* by the operator 2026-10-11: pins and purchases are orthogonal). A Product can be bought, made, or both; each `use` pins one of:
   - **a recipe:** `{ "implementation": "id" }`, optionally locked to a version: `"version": "sha-256:…"` (the library rejects a lock that doesn't match the recipe's content hash);
@@ -72,16 +72,17 @@ erDiagram
   - **Which intermediates become Products is the author's decision, not the engine's.** The engine and lints can suggest an extraction; they never require one or merge Products.
   - **Handling conditions that depend on composition** (*Settled* by the operator 2026-10-11): a pie dough's roll-out temperature depends on its gluten and fat. It can sit on the sub-recipe (its output condition), leaving one Product state ("ready to roll") across doughs, or on the parent's own step, since the parent chose the dough. Both are valid; the author decides.
 
-### State algebra (*Proposed*, driver 2026-12-22, [#58](https://github.com/richard-berg/honest-onions/issues/58))
-Tested on the 100 most frequent intermediate names from R3: [research/product-states](research/product-states.md).
+### State algebra
 
-- **What a parent asks for** is a Product plus a **state**: at most one value on each of a few dimensions. `onion, chopped and sweated` is `onion` with `{ "cut": "chopped", "doneness": "sweated" }`, not a Product of its own.
+*Settled* by the operator 2026-12-25 (G13, [#58](https://github.com/richard-berg/honest-onions/issues/58)). See the [evaluation of R3’s top 100 intermediate names](research/product-states.md).
+
+- **A base food** such as onion can take several forms. A parent asks for a Product and may constrain its **state**. The food made has at most one value per dimension. `onion, chopped and sweated` is `onion` with `{ "cut": "chopped", "doneness": "sweated" }`, not a Product of its own.
 - **Four things an intermediate can be,** decided by its author:
   - **a state** of the same food: one recipe or prep step can be asked to reach it (chopped, melted, soft peaks);
   - **a subtype** (`is_a`): you would buy it, or make it from different ingredients (yellow onion, brown stock);
   - **another Product:** a part of a food (zest, juice, egg white), or something with its own role and endpoint (roux, custard, bread dough);
   - **nothing named:** it stays local to its recipe (a dish, a generic mixture). Coating, seasoning, and salting add ingredients, so they are steps, not states.
-- **Dimensions** are a shared, closed list of names. Each Product declares which it supports and their values (`state` on the Product); the values below are the starting vocabulary.
+- **Dimensions** are a shared, closed list of names. Each Product declares which it supports and their values (`state` on the Product); the values below are the starting vocabulary. Extend it when a recipe conversion exposes a gap.
 
 | Dimension | Values | Ordered? |
 | --- | --- | --- |
@@ -98,12 +99,21 @@ Tested on the 100 most frequent intermediate names from R3: [research/product-st
 
   - **Purchase specs** (`process`, `cacao`, `strength`, `ripeness`) say which one to buy. No step produces them. One that changes which recipe a parent pins should become a subtype.
   - A cut's measurement ("1-inch cubes", "¼-inch dice") is prose in the input's `prep` until something needs to compare it.
-  - One name per dimension: `temp`, not `temperature`; `cut` and `doneness`, not `form`. The fixtures that predate this list are not yet renamed.
+  - **Older fixtures** use `temperature` for `temp` and `prep: marinated` for `treatment: marinated`. When authoring a new Version, express `form: grated`, `ground` or `whole` with `cut`. Split `form: toasted and ground` into `doneness: toasted` and `cut: ground`. Fresh bay leaves are a purchase specification. Renaming keys in place would change the existing Versions’ content ids.
 - **Composition:** dimensions are independent. The state has no order across them; the order of work is the recipe graph's. A dimension a parent leaves out is no requirement. Only a `progressive` dimension has an order within it, used to split batches (*Settled*, below).
-- **No implied satisfaction.** "Diced" is not treated as "chopped", and a stiffer peak does not satisfy a softer one. A parent that accepts several values lists them (`"cut": ["chopped", "diced"]`, which the format already allows). So there is no hierarchy of state values and nothing for the engine to rank; authoring tools may suggest adding a value to the list.
-- **No state substitution, and no way back.** A pinned recipe reaches a state or it doesn't. Turning one state into another is a step in a recipe.
-- **FDC mapping:** a Product's facts and FDC link describe its bought form. FDC entries that differ by state (raw and cooked rice) are left to nutrition ([#108](https://github.com/richard-berg/honest-onions/issues/108)).
-- **Known gaps:** conversion facts are not keyed by state (a cup of chopped and of minced onion weigh the same to the expander, unless a recipe's output says otherwise); the expander matches a requested state against the pinned recipe's state params only, not a fixed state on its output.
+- **Explicit matching.** A request for chopped onion accepts diced onion only if the parent lists both, as in `"cut": ["chopped", "diced"]`. A stiffer peak cannot stand in for a softer one. The engine infers no hierarchy or preference. Among explicitly accepted alternatives the existing [use rule](spec/recipe-graph-1.md#8-uses-pins-and-sub-recipes) picks the first in the Product's declared value order. While refining an L0 import, authoring tools may suggest other values from context. Only alternatives the author records in the recipe graph apply.
+- **Substitution** remains directional. Changing a state requires a step in a recipe. A pin still has to supply the requested Product or a subtype.
+- **FDC mapping.** The Product's FDC link describes its bought form. Mapping different states to nutrition entries, as for raw and cooked rice, remains with [#108](https://github.com/richard-berg/honest-onions/issues/108).
+
+#### State-specific conversions
+
+For each pair of measures, an explicit recipe output conversion wins. Otherwise use a matching state-specific fact on the Product, then its default. Repeat that lookup for inherited facts in the existing lineage order, nearest first. Only the state actually measured counts. Every dimension named on a fact must be known and equal. A missing dimension cannot satisfy a condition. A Product may supply facts for any subset of its states or none. A demand still fails as incomparable if no conversion applies. Measuring before the transform still bypasses output facts.
+
+For example, suppose a cup weighs 150 g by default, 160 g chopped and 180 g minced. A cup of diced onion uses 150 g. An output that supplies 170 g per cup overrides even the minced fact. These are [synthetic test values](../packages/engines/test/state-conversions.test.ts).
+
+**Engine support.** `buildLibrary` accepts optional reference data keyed by Product id. Each Product's ordered list of facts uses `{ state: { cut: "chopped" }, qty: "1 [cup_us]", equals: "160 g" }`. For overlapping matches the existing [conversion rule](spec/recipe-graph-1.md#5-quantities-and-units) takes the first applicable fact for the measure pair. Put a chopped-and-sweated fact ahead of a chopped fact if both should apply and the former should win. Direct facts still precede two-fact chains.
+
+**Remaining work.** Recipe-graph 1.0 has no state field on conversion facts. Persisting one requires a [minor format version](spec/recipe-graph-1.md#20-version-policy) and a way to preserve precedence for canonical sets. The expander checks requested states against state params only. Checking a fixed output as a substitute for a state param, migrating legacy fixtures as new Versions and carrying state through shopping and nutrition remain separate work.
 
 ## Implementation (a recipe)
 - **What it is:** a named, owned recipe that **produces one or more Products**: a primary output plus byproducts, e.g. stock → stock + cooked chicken.
@@ -291,7 +301,7 @@ See the [research summary](academic-prior-art.md).
 - **Measured before or after a transform** (*Settled* for v1): "1 onion, chopped" measures the whole onion; "1 cup chopped onion" measures the result. The edge records which, and conversion goes through the Product's facts and the Implementation's yield.
   - **Source equivalents** (*Settled* by the operator 2026-10-31, #4): when a source gives both ("1 medium onion, minced (about 1 cup)"), the input's `qty` is the primary measure and `equivalent` records the other: `"qty": "1 {medium-onion}", "measured": "before", "equivalent": { "qty": "~1 [cup_us]", "measured": "after" }`. The `equivalent-mismatch` lint warns when the Product's facts (USDA FDC) put the equivalent more than 25% away; the fixture records the warning in `expect.lint` if it stands.
 - **Recipes in parts** (*Settled* by the operator 2026-10-31, [#122](https://github.com/richard-berg/honest-onions/issues/122); `jollof.json`): a ratio recipe ("4 parts ginger … ½ part nutmeg; a spoon is 1 part") writes its inputs in `{part}`. To be used by another recipe, it fixes the part size (a fact on its output: `1 {part}` = `1 [tbs_us]`, marked authored if the source leaves the spoon to the cook) and links parts to the parent's unit with a fact, from the source where it gives one (the jollof's "15 g (2 heaping tbsp)" → `1 {part}` = `15/2 g`). It's made in whole batches (`step`); the parent's uses draw from the batch, and the rest is a leftover output.
-- **Stored vs computed attributes** (*Settled* by the operator 2026-10-13): everything a step outputs has attributes. Some are computed from the expansion (allergens, nutrition); others are stored because they depend on yield and evaporation (density, shelf life). An Implementation's output may carry its own `conversions`, which win over the Product's (then the Product's parents').
+- **Stored vs computed attributes** (*Settled* by the operator 2026-10-13): everything a step outputs has attributes. Some are computed from the expansion (allergens, nutrition); others are stored because they depend on yield and evaporation (density, shelf life). An Implementation's output may carry its own `conversions`, which win over the Product's [state-specific and default facts](#state-specific-conversions).
 - **Yield:**
   - Belongs to the Implementation: outputs as a function of inputs, including loss.
   - Example: a blender loses more than a bowl.
@@ -721,4 +731,3 @@ Each open question is tracked as an issue; record the outcome here (marked *Sett
   - compound quantities: ` + ` notation (see *Units › Notation*).
   - **Q11** (*Settled* 2026-12-25, [#120](https://github.com/richard-berg/honest-onions/issues/120)). Keep the full source measurement in `as_written` alongside the resolved quantity. See [Source measurements, Cook rounding and purchases](#source-measurements-cook-rounding-and-purchases).
 - **Q14, equipment state as a side effect** (*Settled* by the operator 2026-12-25, [#121](https://github.com/richard-berg/honest-onions/issues/121)). See [Operation effects and validity windows](#operation-effects-and-validity-windows).
-- **Product taxonomy and state algebra (G13).** This blocks L3. *Proposed* in *Product › State algebra*, awaiting operator review. ([#58](https://github.com/richard-berg/honest-onions/issues/58))

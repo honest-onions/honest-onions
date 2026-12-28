@@ -247,9 +247,4 @@ See the [review records](legal-posture.md#selected-records-for-richard).
   - Off-app distraction shows up as outliers, so use robust estimators.
 - **G11. Hands-free in the kitchen** ([#101](https://github.com/richard-berg/honest-onions/issues/101), [#116](https://github.com/richard-berg/honest-onions/issues/116)). Tapping to time steps conflicts with messy hands. Voice is in v1 per the interview, but see G1. The alternatives are large tap targets, a knuckle-friendly "next" area, and possibly proximity or gesture input.
 - **G12. Meal planner = planned Cooks.** *Settled* (roadmap D3): a planner entry *is* a Cook with a scheduled serve time. See [domain-model](domain-model.md).
-- **G13. Product taxonomy design** ([#58](https://github.com/richard-berg/honest-onions/issues/58)).
-  - Is "diced onion" a specialization of "chopped onion"?
-  - How are states (raw, chopped, sweated) composed?
-  - How does it map to USDA FoodData Central foods?
-  - This is the hardest data-modeling problem and the biggest risk to DRY.
-  - *Proposed* (driver 2026-12-22): independent state dimensions, and no implied satisfaction between values. See [domain model › Product › State algebra](domain-model.md#product-the-interface).
+- **G13. Product taxonomy design.** *Settled* 2026-12-25 in [State algebra](domain-model.md#state-algebra). A Product declares its supported state dimensions and values. A parent lists acceptable alternatives explicitly. Conversion facts may vary by state. See the [operator decision](https://github.com/richard-berg/honest-onions/issues/58).

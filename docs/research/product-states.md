@@ -1,6 +1,6 @@
 # Product states against R3's top 100 candidates
 
-2026-12-22, [#58](https://github.com/richard-berg/honest-onions/issues/58). A test of the state algebra in [domain model › Product](../domain-model.md#product-the-interface) (*Proposed*) on the 100 most frequent intermediate names in `research/products/candidates.csv`. The names come from a cheap model on unreviewed conversions (see [the conversion spike](conversion-spike.md)), so the verdicts are by hand.
+2026-12-22, [#58](https://github.com/richard-berg/honest-onions/issues/58). A test of the state algebra in [domain model › State algebra](../domain-model.md#state-algebra) on the 100 most frequent intermediate names in `research/products/candidates.csv`. The names come from a cheap model on unreviewed conversions (see [the conversion spike](conversion-spike.md)), so the verdicts are by hand.
 
 ## Verdicts
 

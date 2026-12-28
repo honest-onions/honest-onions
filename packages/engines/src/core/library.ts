@@ -1,5 +1,6 @@
 import {
   type Bundle,
+  type Conversion,
   FORMAT,
   type Implementation,
   type Pin,
@@ -9,6 +10,7 @@ import {
   compareQuantities,
   implementationId,
   isAllergen,
+  isCanonicalQuantity,
   parseQuantity,
   parseRate,
   quantityRatio,
@@ -40,8 +42,20 @@ export function usesIn(
   });
 }
 
+/**
+ * One ordered reference fact for a Product in a particular state.
+ * @experimental
+ */
+export interface StateConversion extends Conversion {
+  readonly state: Readonly<Record<string, string>>;
+}
+
+type StateConversions = ReadonlyMap<string, readonly StateConversion[]>;
+
 /** @experimental */
 export interface Library {
+  /** State-specific reference data by Product id, separate from recipe-graph 1.0. */
+  readonly stateConversions?: StateConversions;
   readonly products: ReadonlyMap<string, Product>;
   readonly implementations: ReadonlyMap<string, Implementation>;
   /** Implementations by produced Product, in load order. */
@@ -51,7 +65,7 @@ export interface Library {
   readonly formats: ReadonlyMap<string, string>;
 }
 
-type Products = Pick<Library, "products">;
+type Products = Pick<Library, "products" | "stateConversions">;
 
 /**
  * The Product and its `is_a` ancestors, nearest first.
@@ -73,11 +87,18 @@ export function lineage(lib: Products, id: string): string[] {
 export const isA = (lib: Products, sub: string, sup: string) => lineage(lib, sub).includes(sup);
 
 /**
- * Conversion facts for a Product: its own first, then inherited.
+ * Conversion facts nearest Product first, with matching state facts before each Product’s defaults.
  * @experimental
  */
-export const conversionsOf = (lib: Products, id: string) =>
-  lineage(lib, id).flatMap((p) => lib.products.get(p)?.conversions ?? []);
+export function conversionsOf(lib: Products, id: string, state?: Readonly<Record<string, string>>) {
+  return lineage(lib, id).flatMap((p) => {
+    const defaults = lib.products.get(p)?.conversions ?? [];
+    const facts = state && lib.stateConversions?.get(p);
+    if (!facts) return defaults;
+    const matches = facts.filter((fact) => Object.entries(fact.state).every(([key, value]) => state[key] === value));
+    return [...matches, ...defaults];
+  });
+}
 
 /**
  * Storage for a Product: its own, or the nearest ancestor's.
@@ -99,8 +120,11 @@ export function portFor(lib: Products, impl: Implementation, product: string) {
   return impl.produces.find((p) => p.product === product) ?? impl.produces.find((p) => isA(lib, p.product, product));
 }
 
-/** @experimental */
-export function buildLibrary(bundles: readonly Bundle[]): Library {
+/**
+ * Loads recipes and optional state-specific Product facts in precedence order.
+ * @experimental
+ */
+export function buildLibrary(bundles: readonly Bundle[], reference?: StateConversions): Library {
   const products = new Map<string, Product>();
   const implementations = new Map<string, Implementation>();
   const byProduct = new Map<string, Implementation[]>();
@@ -122,7 +146,36 @@ export function buildLibrary(bundles: readonly Bundle[]): Library {
       }
     }
   }
-  const lib = { products };
+  const stateConversions = new Map<string, StateConversion[]>();
+  for (const [id, facts] of reference ?? []) {
+    const product = products.get(id);
+    if (!product) {
+      issues.push(`state conversions: unknown product ${id}`);
+      continue;
+    }
+    stateConversions.set(
+      id,
+      facts.filter((fact, i) => {
+        const conditions = Object.entries(fact.state);
+        if (
+          !conditions.length ||
+          conditions.some(
+            ([key, value]) =>
+              !product.state || !Object.hasOwn(product.state, key) || !product.state[key]?.values.includes(value),
+          )
+        ) {
+          issues.push(`product ${id}: invalid state in conversion ${i + 1}`);
+          return false;
+        }
+        if (!isCanonicalQuantity(fact.qty) || !isCanonicalQuantity(fact.equals)) {
+          issues.push(`product ${id}: invalid quantity in state conversion ${i + 1}`);
+          return false;
+        }
+        return true;
+      }),
+    );
+  }
+  const lib = { products, ...(stateConversions.size ? { stateConversions } : {}) };
   for (const p of products.values()) {
     for (const sup of p.is_a ?? []) {
       if (!products.has(sup)) issues.push(`product ${p.id}: unknown is_a ${sup}`);
@@ -238,7 +291,7 @@ export function buildLibrary(bundles: readonly Bundle[]): Library {
     const facts = conversionsOf(lib, id).flatMap((c) => [c.qty, c.equals]);
     if (!facts.some(servings)) issues.push(`product ${id}: counted in {serving} but has no serving fact`);
   }
-  return { products, implementations, byProduct, issues, formats };
+  return { ...lib, implementations, byProduct, issues, formats };
 }
 
 /** @experimental */
