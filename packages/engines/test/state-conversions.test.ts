@@ -16,17 +16,21 @@ const onion = {
   conversions: [{ qty: cup, equals: "150 g" }],
 };
 
+const yellow = { id: "yellow", name: "Yellow onion", is_a: ["onion"] };
+
 function meal(
   cut?: string | string[],
-  options: { override?: boolean; noDefault?: boolean; fixed?: boolean; step?: string } = {},
+  options: { override?: boolean; noDefault?: boolean; fixed?: boolean; subtype?: boolean; step?: string } = {},
 ) {
   const bundle = Bundle.parse({
     format: FORMAT,
-    products: [{ ...onion, conversions: options.noDefault ? [] : onion.conversions }],
+    products: [{ ...onion, conversions: options.noDefault ? [] : onion.conversions }, yellow],
     implementations: [
       {
         id: "prep",
-        produces: [{ port: "out", product: "onion", state: { cut: options.fixed ? "minced" : "$finish" } }],
+        produces: options.subtype
+          ? [{ port: "out", product: "yellow" }]
+          : [{ port: "out", product: "onion", state: { cut: options.fixed ? "minced" : "$finish" } }],
         params: {
           mass: { kind: "scale", default: "100 g" },
           ...(!options.fixed && { finish: { kind: "state", of: "onion.cut", default: "chopped" } }),
@@ -76,6 +80,12 @@ describe("Product state conversions", () => {
     expect(meal(undefined, { fixed: true }).nodes[0]?.qty).toEqual(parseQuantity("~180 g"));
   });
 
+  it("uses a parent Product state param when the child makes a subtype", () => {
+    const exp = meal("minced", { subtype: true });
+    expect(exp.issues).toEqual([]);
+    expect(exp.nodes[0]?.qty).toEqual(parseQuantity("~180 g"));
+  });
+
   it("uses an explicit output conversion ahead of even a matching Product fact", () => {
     expect(meal("minced", { override: true }).nodes[0]?.qty).toEqual(parseQuantity("~170 g"));
   });
@@ -116,7 +126,7 @@ describe("Product state conversions", () => {
   it("inherits facts, requiring every dimension to match, and takes the first applicable fact", () => {
     const bundle = Bundle.parse({
       format: FORMAT,
-      products: [onion, { id: "yellow", name: "Yellow onion", is_a: ["onion"] }],
+      products: [onion, yellow],
       implementations: [],
     });
     const lib = buildLibrary([bundle], facts);

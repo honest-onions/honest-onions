@@ -24,7 +24,7 @@ import {
   sub,
 } from "@honestonions/recipe-schema";
 import { roundToCount } from "./amounts.ts";
-import { type Library, conversionsOf, pinLabel, portFor } from "./library.ts";
+import { type Library, conversionsOf, isA, pinLabel, portFor } from "./library.ts";
 import { nodeOfRef, refOf, topoOrder } from "./graph.ts";
 import { compareCodeUnits } from "./order.ts";
 import { type Scaling, scaled } from "./scaling.ts";
@@ -1053,7 +1053,8 @@ class ExpansionBuilder {
     const made = child.produces.find((p) => p.port === port)!;
     const measured: Record<string, string> = {};
     for (const [name, param] of Object.entries(child.params)) {
-      if (param.kind !== "state" || (param.of && !param.of.startsWith(made.product + "."))) continue;
+      if (param.kind !== "state") continue;
+      if (param.of && !isA(this.lib, made.product, param.of.slice(0, param.of.lastIndexOf(".")))) continue;
       const key = stateKey(name, param.of);
       measured[key] = stateValue(name, param, state);
     }
