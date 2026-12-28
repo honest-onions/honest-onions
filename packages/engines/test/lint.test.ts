@@ -2,8 +2,9 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Bundle, Implementation, parseStrictJson } from "@honestonions/recipe-schema";
+import { loadLexicon } from "@honestonions/techniques";
 import { buildLibrary } from "../src/core/index.ts";
-import { RULES, lintImplementation } from "../src/lint/index.ts";
+import { RULES, lintImplementation, refactorSuggestions } from "../src/lint/index.ts";
 
 const dir = join(import.meta.dirname, "../../../fixtures/recipes");
 const bundles = readdirSync(dir)
@@ -160,5 +161,74 @@ describe("equivalent-mismatch", () => {
   it("stays quiet within 25%, or when no fact links the units", () => {
     expect(rules(impl([onion("2 {medium-onion}", "~3/2 [cup_us]"), op("last", ["onion"])]))).toEqual([]);
     expect(rules(impl([onion("1 {medium-onion}", "~100 g"), op("last", ["onion"])]))).toEqual([]);
+  });
+});
+
+describe("hidden-sub-recipe suggestions", () => {
+  const lexicon = loadLexicon();
+  const hints = (nodes: unknown[]) => refactorSuggestions(impl(nodes), lib, lexicon);
+
+  it("matches the fixtures' requests to use a prepared Product, including a choice's shared prep", () => {
+    const expected = bundles.flatMap((b) =>
+      ((b.expect?.["lint"] ?? []) as Array<{ rule: string; at: string; suggest?: string }>).filter(
+        (e) => e.rule === "hidden-sub-recipe" && e.suggest?.startsWith("use "),
+      ),
+    );
+    expect(expected).toHaveLength(3);
+    const found = [...lib.implementations.values()].flatMap((i) => refactorSuggestions(i, lib, lexicon));
+    for (const { rule, at, suggest } of expected) {
+      const prep = suggest!.split(", ")[1]!;
+      expect(found.filter((s) => s.rule === rule && s.at === at)).toMatchObject([
+        { suggest: expect.stringContaining(prep) },
+      ]);
+    }
+  });
+
+  it("keeps the preparation and measurement note, in node order, without adding warnings", () => {
+    const i = impl([
+      { id: "z", kind: "input", product: "onion-yellow", prep: "thinly sliced (about 1 1/2 cups)" },
+      { id: "a", kind: "input", product: "pecans", prep: "toasted" },
+      op("last", ["z", "a"]),
+    ]);
+    expect(refactorSuggestions(i, lib, lexicon)).toMatchObject([
+      {
+        at: "t/z",
+        product: "onion-yellow",
+        technique: "slice",
+        postcondition: "sliced",
+        suggest: expect.stringContaining("thinly sliced (about 1 1/2 cups)"),
+      },
+      { at: "t/a", product: "pecans", technique: "toast", postcondition: "toasted" },
+    ]);
+    expect(rules(i)).toEqual([]);
+  });
+
+  it("matches only a declared Product state and a unique Technique postcondition", () => {
+    const product = { id: "root", name: "root", state: { cut: { values: ["chopped", "sliced"] } } };
+    const library = buildLibrary([
+      Bundle.parse({ format: "recipe-graph/1.0", products: [product], implementations: [] }),
+    ]);
+    const input = { id: "a", kind: "input", product: "root" };
+    const i = impl([{ ...input, state: { cut: "chopped" } }]);
+    expect(refactorSuggestions(i, library, lexicon)).toMatchObject([{ technique: "chop", postcondition: "chopped" }]);
+    for (const state of [{ cut: "diced" }, { size: "chopped" }, { cut: ["chopped", "sliced"] }])
+      expect(refactorSuggestions(impl([{ ...input, state }]), library, lexicon)).toEqual([]);
+    const techniques = new Map([
+      ["one", { postconditions: ["chopped"] }],
+      ["two", { postconditions: ["chopped"] }],
+    ]);
+    expect(refactorSuggestions(i, library, { techniques })).toEqual([]);
+    expect(refactorSuggestions(i, library, { techniques: new Map() })).toEqual([]);
+  });
+
+  it("skips negated or compound prep, utilities, unknown Products and mixed or pinned choices", () => {
+    const input = { id: "a", kind: "input", product: "pecans", prep: "chopped" };
+    for (const prep of ["not chopped", "chopped and toasted", "unchopped", "chopped or sliced"])
+      expect(hints([{ ...input, prep }])).toEqual([]);
+    expect(hints([{ ...input, utility: true }])).toEqual([]);
+    expect(hints([{ ...input, product: "missing" }])).toEqual([]);
+    const a = { product: "pecans", qty: "1 g" };
+    for (const b of [{ product: "water" }, { ...a, select: { buy: {} }, measured: "after" }, { inputs: [a] }])
+      expect(hints([{ id: "nuts", kind: "choice", default: "a", options: { a, b }, prep: "chopped" }])).toEqual([]);
   });
 });
