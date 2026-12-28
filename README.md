@@ -15,9 +15,9 @@ The goal is a "Lichess model": one free, donation-funded hosted instance, with s
 
 ## Status
 
-- **M0 is being built now** ([roadmap](docs/roadmap.md) D7, 2026-12-19), in parallel with Tactus, by an autonomous agent loop; Phase R research and engine work continue alongside. Households come first (replacing the operator's family's Paprika); a public commons grows later.
+- **M0 is being built now** ([roadmap](docs/roadmap.md) D7, 2026-12-19), in parallel with Tactus. Phase R research and engine work continue alongside. Households come first (replacing the operator's family's Paprika); a public commons grows later.
 - **Built so far:** the recipe-graph schema with content hashing (`packages/recipe-schema`), engines for expansion, scaling, shopping lists, lint, rendering, and scheduling (`packages/engines`), recipe-format converters (`packages/converters`), the Technique lexicon (`packages/techniques`), LLM conversion (`packages/conversion`), the database (`packages/db`), the API and web client (`apps/`), reference data (`packages/reference-data`), and golden fixtures (`fixtures/recipes`).
-- **Done:** the concept interview, domain model v0, technical design v0, competitor landscape, and academic prior-art review (2026-10-11); the agent harness for cheap-model builders (2026-11-27, [ADR-017](docs/technical-design.md)).
+- **Done:** the concept interview, domain model v0, technical design v0, competitor landscape, and academic prior-art review (2026-10-11).
 - **Backlog:** every task, operator action, and open decision is an issue in the [Honest Onions Project](https://github.com/users/richard-berg/projects/2).
 
 **Names:** Honest Onions is the product; honestonions.org the canonical domain; `hon` the code and CLI short form; `@honestonions/*` the npm scope. Fixtures use the vendor-neutral format id `recipe-graph/<version>`. The former codename `grapheaty` still appears in git history and older notes.
@@ -26,18 +26,15 @@ Not accepting code contributions yet. When we do, contributors will sign a CLA.
 
 ## Developing
 
-Run `pnpm --filter @honestonions/api seed` to seed the development database. See the [contributor guide](CONTRIBUTING.md) for setup and usage.
-
-For project setup and command examples, see [Contributing](CONTRIBUTING.md). The [operator guide](docs/operator-guide.md) covers automated work.
+See [Contributing](CONTRIBUTING.md) for setup and usage, [the devcontainer guide](.devcontainer/README.md) for interactive Linux development and [the operator guide](docs/operator-guide.md) for project decisions and delivery.
 
 | Command index | Scripts |
 |---|---|
 | [Checks and builds](CONTRIBUTING.md#check-and-build) | `pnpm verify`, `pnpm test`, `pnpm typecheck`, `pnpm lint`, `pnpm format`, `pnpm format:check`, `pnpm check:action-pins`, `pnpm build` |
 | [Recipes](CONTRIBUTING.md#recipes) | `pnpm hon`, `pnpm schema` |
 | [Mobile demo](apps/mobile/) | `pnpm --filter @honestonions/mobile start`, `pnpm --filter @honestonions/mobile typecheck` |
-| [Application](CONTRIBUTING.md#the-app) | `pnpm --filter @honestonions/api start`, `pnpm --filter @honestonions/web dev`, `pnpm --filter @honestonions/web build`, `pnpm --filter @honestonions/web preview`, `pnpm api:client`, `pnpm --filter @honestonions/db db:generate`, `pnpm db:seed` |
+| [Application](CONTRIBUTING.md#the-app) | `pnpm --filter @honestonions/api start`, `pnpm --filter @honestonions/web dev`, `pnpm --filter @honestonions/web build`, `pnpm --filter @honestonions/web preview`, `pnpm api:client`, `pnpm --filter @honestonions/db db:generate`, `pnpm db:seed`, `pnpm --filter @honestonions/api seed` |
 | [Research](CONTRIBUTING.md#research) | `pnpm --filter @honestonions/corpora start`, `pnpm --filter @honestonions/corpora fdc`, `pnpm --filter @honestonions/conversion start`, `pnpm --filter @honestonions/conversion eval`, `pnpm --filter @honestonions/conversion intermediates` |
-| [Automation](docs/operator-guide.md#commands) | `pnpm drive`, `pnpm bakeoff`, `pnpm pi:runs`, `pnpm agent:merge`, `pnpm pi:usage`, `pnpm claude:usage` |
 
 ## Docs
 

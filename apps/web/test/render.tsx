@@ -10,7 +10,7 @@ import { routes } from "../src/routes.tsx";
 
 afterEach(cleanup);
 
-// `findBy*` and `waitFor` wait 5 s, not 1 s: under a full parallel run (verify, or pi:runs attempts side by side) a
+// `findBy*` and `waitFor` wait 5 s, not 1 s: under a full parallel run a
 // screen can sit on "Loading…" past 1 s, and #168, #154, and #165 each saw a test time out there.
 configure({ asyncUtilTimeout: 5000 });
 

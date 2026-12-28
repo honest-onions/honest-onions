@@ -3,7 +3,7 @@
 //   - reference data (ADR-004): engines take it as arguments; only the CLI and tests read it;
 //   - purity (ADR-004): engines and the schema do no I/O and read no clock, randomness, locale, or environment;
 //   - engine folders (ADR-004): each engine imports only the folders it is allowed to.
-// If one of these fails, the code is wrong, not the rule: stop and ask the operator (AGENTS.md).
+// Preserve these boundaries when changing the implementation or the checks.
 //
 // Files are parsed with TypeScript, not scanned with regexes: a regex scan missed template-literal imports,
 // `./../` paths, and code after a string holding `/*` (tactus review, 2026-11-28). The root's TypeScript 7 has

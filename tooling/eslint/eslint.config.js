@@ -2,7 +2,7 @@
 // typescript-eslint needs TypeScript < 6.1, so this package has its own TypeScript 6 for the
 // type-aware rules; `pnpm typecheck` stays on the root's TypeScript 7.
 // Older code's non-null assertions are grandfathered in eslint-suppressions.json (at the repo root):
-// new ones fail. Never add to that file by hand or with --suppress-*; stop and ask instead.
+// new ones fail. Fix new assertions in code and prune suppressions as old violations disappear.
 import js from "@eslint/js";
 import { fileURLToPath } from "node:url";
 import tseslint from "typescript-eslint";
@@ -11,15 +11,7 @@ const root = fileURLToPath(new URL("../..", import.meta.url));
 
 export default tseslint.config(
   {
-    ignores: [
-      "**/node_modules/",
-      "**/dist/",
-      "specs/",
-      ".claude/worktrees/",
-      "fixtures/",
-      ".pi/extensions/guard/index.ts",
-      "apps/web/src/api/schema.ts",
-    ],
+    ignores: ["**/node_modules/", "**/dist/", "fixtures/", "apps/web/src/api/schema.ts"],
   },
   {
     files: ["**/*.{ts,tsx}"],

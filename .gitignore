@@ -4,9 +4,9 @@ coverage/
 *.tsbuildinfo
 .mypy_cache/
 .turbo/
-# Worktrees Claude Code makes for its subagents (pnpm drive --agent claude).
-.claude/worktrees/
-# pnpm puts its store here when it installs in one of those worktrees in the devcontainer: the clone is its own volume.
+# Keep local client state and old nested worktrees out of commits.
+.claude/
+.pi/
 .pnpm-store/
 
 # Local-only corpora and recipe text (ADR-016): never committed.

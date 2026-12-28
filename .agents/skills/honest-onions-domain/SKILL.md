@@ -7,8 +7,8 @@ description: "Honest Onions vocabulary (Product vs Implementation, recipe graph 
 
 Two rules matter more than anything else here:
 
-1. **Every rule has exactly one definition**, a function in `@honestonions/recipe-schema` or `@honestonions/engines`. Call it; never re-derive it inline, even when it looks like one line of arithmetic. If the function you need doesn't exist or doesn't fit, stop and ask: don't write a second definition.
-2. **Words mean exactly what this file says**, not their everyday or cooking meaning. When a word in a brief isn't here, grep its heading in `docs/domain-model.md` before guessing.
+1. **Every rule has one canonical definition** in `@honestonions/recipe-schema` or `@honestonions/engines`. Call it even for simple arithmetic. If the existing function does not fit, extend it or factor out a shared function and test its callers.
+2. **Use domain vocabulary.** For terms missing here, consult `docs/domain-model.md`.
 
 ## Canonical definitions: call these
 
@@ -52,7 +52,7 @@ Inside `schedule/index.ts`, imputed storage limits (`IMPUTED`, `limitOf()`, `sto
 
 ## Vocabulary
 
-- **Two graphs, never "the graph".** The **recipe graph** is the DAG of nodes inside one recipe. The **history graph** is Versions, branches, and merges (not built yet). A brief always says which.
+- **Two graphs, never "the graph".** The **recipe graph** is the DAG of nodes inside one recipe. The **history graph** is Versions, branches, and merges. Say which one you mean.
 - **Product vs Implementation.** A **Product** is a kind of food *in a state* (`whipped-cream`, soft peaks): the interface. An **Implementation** is one recipe that `produces` one or more Products: the implementation. A parent depends on a Product, never on a recipe directly. In code and fixtures, "impl" means an Implementation id.
 - **Pin.** Every `use` names exactly one way to get its Product: `{ "implementation": "<id>" }` (optionally `"version"`) or `{ "buy": {} }`. There is no "any" and no ranking. A pin may name the Product or a subtype (`is_a`), never a parent type.
 - **Buy is a pin, not an Implementation.** A bought use is a shopping-list leaf (`XNode.bought`).
@@ -78,6 +78,6 @@ Inside `schedule/index.ts`, imputed storage limits (`IMPUTED`, `limitOf()`, `sto
 ## Hard rules
 
 - Engines and the schema are pure: no I/O, clock, randomness, locale, environment, or `console` (`scripts/boundaries.test.ts`). Only `packages/engines/src/cli.ts` reads files.
-- MIT packages (`recipe-schema`, later `converters`) never import the MPL engines. Engines never import `reference-data`; they take it as an argument.
+- MIT packages (`recipe-schema`, `converters`) never import the MPL engines. Engines never import `reference-data`; they take it as an argument.
 - Deterministic output: iterate in a defined order (sorted ids, `topoOrder()`), never in hash or insertion order you didn't define. Sort strings with `compareCodeUnits()`: `localeCompare()` follows the host's locale.
 - No verbatim third-party recipe prose, ever, in code, tests, fixtures, or commits.
