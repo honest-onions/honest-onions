@@ -111,7 +111,7 @@ describe("replan with oven temperatures and racks", () => {
 
   it("shares both racks at one temperature after a single preheat", () => {
     const { tl, early, late } = lateBake("350 [degF]");
-    expect(tl.tasks.filter((t) => t.inferred)).toHaveLength(1);
+    expect(tl.tasks.filter((t) => t.kind !== "step")).toHaveLength(1);
     expect(late.start).toBe(early.start);
   });
 
@@ -146,7 +146,7 @@ describe("replan with oven temperatures and racks", () => {
     const opts = { equipment: equipment(), serveBy: { a: now, d: now } };
     const plan = schedule(exp, lib, opts);
     expect(plan.issues).toEqual([]);
-    expect(plan.tasks.some((t) => t.inferred)).toBe(false);
+    expect(plan.tasks.some((t) => t.kind !== "step")).toBe(false);
     const tl = replan(exp, lib, plan, { now, done: [], running: [] }, opts);
     const b = task(tl, "b");
     const c = task(tl, "c");

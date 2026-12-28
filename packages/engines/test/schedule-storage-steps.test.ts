@@ -48,7 +48,7 @@ describe("schedule: storage steps are placed like any other step (#383)", () => 
     const tl = schedule(exp, lib, { available });
     expect(tl.issues).toEqual([]);
     expect(by(tl, "make").stored).toBe("fridge");
-    expect(by(tl, "make:enter")).toMatchObject({ start: by(tl, "make").end, load: 0, inferred: true });
+    expect(by(tl, "make:enter")).toMatchObject({ start: by(tl, "make").end, load: 0, kind: "storage" });
     expect(by(tl, "make:enter").end).toBeLessThanOrEqual(-20 * H);
     expect(validateTimeline(exp, lib, tl, { available })).toEqual([]);
   });

@@ -178,7 +178,9 @@ export function schedule(exp: Expansion, lib: Library, opts: ScheduleOptions = {
         resources: lanes,
         range,
         ...(heat.length ? { settings: Object.fromEntries(heat) } : {}),
-        ...(!own || own.cleaning ? { inferred: true as const } : {}),
+        ...(p.inferred
+          ? { kind: p.inferred.kind, target: p.inferred.target }
+          : (must(placedOps, p.path).action ?? { kind: "step" as const })),
         ...(own?.defaulted ? { defaulted: true as const } : {}),
         ...(keep !== undefined ? { imputedKeep: keep } : {}),
         ...(stored !== undefined ? { stored } : {}),

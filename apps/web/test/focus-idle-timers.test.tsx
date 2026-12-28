@@ -20,7 +20,15 @@ afterEach(() => {
 });
 
 async function idleCook(serverNow = fiveMinutesAhead) {
-  const task = { node: "mix", start: -8, end: 0, load: 100, resources: ["cook"], range: { min: 3, max: 8 } };
+  const task = {
+    node: "mix",
+    start: -8,
+    end: 0,
+    load: 100,
+    resources: ["cook"],
+    kind: "step" as const,
+    range: { min: 3, max: 8 },
+  };
   const serveBy = "2026-12-20T18:00:00.000Z";
   const events: { id: string; type: string; node: string; text: null; at: string }[] = [];
   const start = () => {

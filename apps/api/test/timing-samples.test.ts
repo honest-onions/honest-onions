@@ -35,7 +35,11 @@ const cook = {
     { node: "preheat@oven", text: "Private equipment instruction" },
   ],
   timeline: {
-    tasks: [{ node }, { node: "finish" }, { node: "preheat@oven", inferred: true }],
+    tasks: [
+      { node, kind: "step" },
+      { node: "finish", kind: "step" },
+      { node: "preheat@oven", kind: "preheat" },
+    ],
   },
 } satisfies Omit<TimingCook, "steps"> & {
   ref: string;

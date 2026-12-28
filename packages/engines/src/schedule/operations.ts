@@ -557,6 +557,7 @@ export function addCleanings(
         succs: first.map((p) => ({ op: p, max: undefined })),
         control: [],
         cleaning: true,
+        action: { kind: "clean", target: lane },
       };
       ops.set(path, clean);
       for (const p of last) must(ops, p).succs.push({ op: path, max: undefined });

@@ -43,10 +43,11 @@ function task(
   start: number,
   end: number,
   load: number,
-  details: Pick<Task, "polls" | "additions" | "inferred" | "settings"> = {},
+  details: Pick<Task, "polls" | "additions" | "settings"> = {},
 ): Task {
   return {
     node,
+    kind: "step",
     start,
     end,
     load,
@@ -84,7 +85,7 @@ describe("focusSteps (#36)", () => {
     const nodes = new Map(exp.nodes.map((n) => [n.path, n]));
     for (const step of steps) {
       const n = nodes.get(step.node);
-      if (n?.node.kind === "op" && !step.inferred) expect(step.text).toBe(stepText(n, exp, lib));
+      if (n?.node.kind === "op" && step.kind === "step") expect(step.text).toBe(stepText(n, exp, lib));
     }
 
     expect(renderFocus(steps, format)).toMatchSnapshot();
@@ -210,15 +211,16 @@ describe("focusSteps (#36)", () => {
     const [step] = focusSteps(tl, pasta, lib);
 
     expect(step?.text).toBe(stepText(op, pasta, lib));
-    expect(step?.inferred).toBe(false);
+    expect(step?.kind).toBe("step");
   });
 
   it("keeps scheduler-added work and its equipment settings without requiring a recipe node", () => {
     const preheat: Task = {
       ...task("preheat@oven", -900, -300, 0, {
-        inferred: true,
         settings: { oven: "375 [degF]" },
       }),
+      kind: "preheat",
+      target: "oven",
       resources: ["oven"],
     };
 
@@ -227,11 +229,20 @@ describe("focusSteps (#36)", () => {
     expect(steps).toMatchObject([
       {
         node: "preheat@oven",
-        inferred: true,
+        kind: "preheat",
         resources: ["oven"],
         settings: { oven: "375 [degF]" },
         timers: [{ duration: 600 }],
       },
+    ]);
+  });
+
+  it("describes scheduled work from its action even with opaque event IDs", () => {
+    const move: Task = { ...task("walk-17", -60, -30, 100), kind: "move", target: "stove" };
+    const storage: Task = { ...task("keep-9", -30, 0, 100), kind: "storage", phase: "enter" };
+    expect(focusSteps(timeline([move, storage]), pasta, lib).map((step) => step.text)).toEqual([
+      "move stove",
+      "enter storage",
     ]);
   });
 
@@ -301,9 +312,10 @@ describe("renderFocus (#36)", () => {
   it("uses the scheduler's equipment-setting formatter", () => {
     const preheat: Task = {
       ...task("preheat@oven", -600, 0, 0, {
-        inferred: true,
         settings: { oven: "375 [degF]" },
       }),
+      kind: "preheat",
+      target: "oven",
       resources: ["oven"],
     };
 

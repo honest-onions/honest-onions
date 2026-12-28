@@ -1,25 +1,24 @@
-import type { Expansion, Library, XNode } from "../core/index.ts";
+import type { Expansion, Library, TaskAction, XNode } from "../core/index.ts";
 import { nodeOfRef, productName } from "../core/index.ts";
 
 /**
  * The scheduled task fields focus mode consumes, with times in seconds relative to serving.
  * @experimental
  */
-export interface FocusTask {
+export type FocusTask = TaskAction & {
   readonly node: string;
   readonly start: number;
   readonly end: number;
   readonly load: number;
   readonly resources: readonly string[];
   readonly settings?: Readonly<Record<string, string>>;
-  readonly inferred?: true;
   readonly polls?: readonly number[];
   readonly additions?: readonly {
     readonly from: string;
     readonly at: number;
     readonly cost: number;
   }[];
-}
+};
 
 /**
  * A timer to start now, with its duration in seconds.
@@ -69,7 +68,7 @@ export interface FocusStep {
   readonly start: number;
   readonly end: number;
   readonly text: string;
-  readonly inferred: boolean;
+  readonly kind: TaskAction["kind"];
   readonly resources: readonly string[];
   readonly settings: Readonly<Record<string, string>>;
   readonly timers: readonly FocusTimer[];
@@ -93,9 +92,19 @@ export function buildFocusSteps(
   const nodes = new Map(exp.nodes.map((n) => [n.path, n]));
 
   // schedule() already defines the order, including ties at the same start time.
+  const occurrences = new Map<string, number>();
   const entries = timeline.tasks.map((task) => {
-    const n = task.inferred ? undefined : nodes.get(task.node);
-    const action = task.node.replace(/[-_@/]+/g, " ");
+    const n = task.kind === "step" ? nodes.get(task.node) : undefined;
+    const description =
+      task.kind === "step"
+        ? task.node
+        : task.kind === "storage"
+          ? `${task.phase} storage`
+          : `${task.kind} ${task.target}`;
+    // Repeated actions are numbered in timeline order, independently of event IDs.
+    const count = task.kind === "step" || task.kind === "storage" ? 1 : (occurrences.get(description) ?? 0) + 1;
+    if (task.kind !== "step" && task.kind !== "storage") occurrences.set(description, count);
+    const action = description.replace(/[-_@/]+/g, " ") + (count === 1 ? "" : `#${count}`);
     const label = n?.node.kind === "op" ? `${n.node.technique.replaceAll("_", " ")} (${action})` : action;
     const text = n && (n.node.kind === "op" || n.node.kind === "discard") ? stepText(n, exp, lib) : action;
     return { task, label, text };
@@ -141,7 +150,7 @@ export function buildFocusSteps(
       start: task.start,
       end: task.end,
       text,
-      inferred: task.inferred === true,
+      kind: task.kind,
       resources: task.resources,
       settings: task.settings ?? {},
       timers,
@@ -174,7 +183,7 @@ export function renderFocus(
         return state === undefined ? resource : `${resource} @ ${format.setting(state)}`;
       });
 
-    const inferred = step.inferred ? " (inferred)" : "";
+    const inferred = step.kind !== "step" ? " (inferred)" : "";
     const lanes = equipment.length ? ` [${equipment.join(", ")}]` : "";
 
     lines.push("", `${i + 1}. ${format.clock(step.start)}  ${step.text}${inferred}${lanes}`);

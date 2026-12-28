@@ -640,7 +640,7 @@ export function preheats(placed: readonly Placed[], stateful: StatefulLanes): Pl
           load: 0,
           needs: [],
           heat: [{ lane, item, state: t.state, sets: true, units: holds, lead: preheat.typ }],
-          inferred: { range: rangeOf(preheat) },
+          inferred: { kind: "preheat", target: name, range: rangeOf(preheat) },
         });
       }
     });
@@ -698,7 +698,7 @@ export function movesFor(placed: readonly Placed[], move: number, windows: reado
       needs: [],
       heat: [],
       station,
-      inferred: { range: { min: move, max: move } },
+      inferred: { kind: "move", target: station, range: { min: move, max: move } },
     });
   }
   return out;
@@ -743,7 +743,7 @@ export function washesFor(placed: readonly Placed[], wash: number, move: number,
         needs: [],
         heat: [],
         station: "sink",
-        inferred: { range: { min: wash, max: wash } },
+        inferred: { kind: "wash", target: "sink", range: { min: wash, max: wash } },
       });
       break;
     }

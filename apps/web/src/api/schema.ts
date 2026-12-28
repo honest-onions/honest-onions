@@ -985,11 +985,11 @@ export interface components {
             settings?: {
                 [key: string]: string;
             };
-            /**
-             * @description A preheat, temperature change, cleaning, move, or hand-wash the scheduler added.
-             * @enum {boolean}
-             */
-            inferred?: true;
+            /** @enum {string} */
+            kind: "step" | "preheat" | "clean" | "move" | "wash" | "storage";
+            target?: string;
+            /** @enum {string} */
+            phase?: "enter" | "exit";
             /**
              * @description The step says nothing about time, and its attention is the Technique's default from the lexicon.
              * @enum {boolean}
