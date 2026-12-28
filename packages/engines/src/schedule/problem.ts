@@ -9,7 +9,9 @@ import { moveTime, washTime } from "./stations.ts";
 import { limitOfEntry, storageStep } from "./storage.ts";
 import { allowedWait } from "./validation.ts";
 
-/** Resolve the inputs shared by placement and problem export. */
+/** Resolve the inputs shared by placement and problem export.
+ * @experimental
+ */
 export function prepareSchedule(exp: Expansion, lib: Library, opts: ScheduleOptions) {
   const issues: string[] = [];
   const stateful = statefulLanes(opts);

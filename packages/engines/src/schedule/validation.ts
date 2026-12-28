@@ -58,7 +58,9 @@ export function measure(ops: Map<string, Op>, placed: readonly Placed[]): Goals 
   return { F: Math.round(F * 1000) / 1000, S, O: Math.round(O) };
 }
 
-/** A group's unavoidable wait can extend an edge's storage limit for validation. */
+/** A group's unavoidable wait can extend an edge's storage limit for validation.
+ * @experimental
+ */
 export function allowedWait(from: string, edge: Edge, forced: ReadonlyMap<string, number>) {
   return edge.max === undefined ? undefined : Math.max(edge.max, forced.get(`${from}→${edge.op}`) ?? 0);
 }
