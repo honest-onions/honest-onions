@@ -2,6 +2,7 @@ import { type Expansion, type Library } from "../core/index.ts";
 import { fmt } from "./fmt.ts";
 import { occupancyOf, type Occupancy, type People } from "./people.ts";
 import {
+  type Edge,
   type Window,
   type ScheduleOptions,
   type Goals,
@@ -57,6 +58,11 @@ export function measure(ops: Map<string, Op>, placed: readonly Placed[]): Goals 
   return { F: Math.round(F * 1000) / 1000, S, O: Math.round(O) };
 }
 
+/** A group's unavoidable wait can extend an edge's storage limit for validation. */
+export function allowedWait(from: string, edge: Edge, forced: ReadonlyMap<string, number>) {
+  return edge.max === undefined ? undefined : Math.max(edge.max, forced.get(`${from}→${edge.op}`) ?? 0);
+}
+
 const IMPUTED_NOTE = " (imputed: no storage limit is written; set one on the recipe)";
 
 /** Check order, storage, output deadlines, resource capacity, equipment states and the cook's availability.
@@ -102,7 +108,7 @@ export function validate(
       const c = must(at, s.op);
       const lag = lagOf(s, must(ops, s.op), c.end - c.start);
       const wait = c.start + lag.last - me.end;
-      const allowed = s.max === undefined ? undefined : Math.max(s.max, forced.get(`${op.x.path}→${s.op}`) ?? 0);
+      const allowed = allowedWait(op.x.path, s, forced);
       if (c.start + lag.first < me.end)
         out.push(s.enters ? `${s.op} needs ${op.x.path} before it ends` : `${s.op} starts before ${op.x.path} ends`);
       else if (allowed !== undefined && wait > allowed)

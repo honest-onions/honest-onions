@@ -33,7 +33,17 @@ import {
   storageAttentionIssues,
   techniqueIssues,
 } from "./core/index.ts";
-import { clock, criticalPath, fmt, renderTimeline, schedule, setting, stationDataOf } from "./schedule/index.ts";
+import {
+  clock,
+  criticalPath,
+  fmt,
+  renderTimeline,
+  schedule,
+  scheduleProblem,
+  type ScheduleOptions,
+  setting,
+  stationDataOf,
+} from "./schedule/index.ts";
 
 import { shoppingList, trimBatches } from "./scale/index.ts";
 import {
@@ -69,6 +79,7 @@ options:
   --reference <dir>            default: packages/reference-data
   --serve-by HH:MM             schedule: the deadline (default 18:00)
   --serve-by port=HH:MM        schedule: one output's serve-by; repeatable (latest time given is the deadline)
+  --export-problem             schedule: write the input constraints as JSON
   --start HH:MM                schedule: the cook is free from then (the day before if after --serve-by)
   --mode jit|relaxed           schedule: just in time (default) or relaxed (70% of the cook per 20 min)
   --equipment <file.json>      schedule: the kitchen (default <reference>/kitchens/typical-us-apartment.json)
@@ -108,6 +119,7 @@ function main(argv: string[]): number {
     select: {} as Record<string, string>,
     choose: {} as Record<string, string>,
     prefs: undefined as Preferences | undefined,
+    exportProblem: false,
     optional: false,
     args: [] as string[],
   };
@@ -133,10 +145,12 @@ function main(argv: string[]): number {
       const [k, v] = kv();
       opts.choose[k] = v;
     } else if (a === "--prefs") opts.prefs = parseStrictJson(readFileSync(rest[++i]!, "utf8")) as Preferences;
+    else if (a === "--export-problem") opts.exportProblem = true;
     else if (a === "--optional") opts.optional = true;
     else opts.args.push(a);
   }
   if (!cmd || cmd === "help" || cmd === "--help") return (console.log(USAGE), cmd ? 0 : 1);
+  if (opts.exportProblem && cmd !== "schedule") return (console.error("--export-problem requires schedule"), 1);
   if (cmd === "schema") {
     mkdirSync(dirname(SCHEMA_FILE), { recursive: true });
     writeFileSync(SCHEMA_FILE, JSON.stringify(bundleJsonSchema(), null, 2) + "\n");
@@ -372,14 +386,19 @@ function main(argv: string[]): number {
               const s = minutes(opts.start) - serveBy;
               return (s > 0 ? s - 1440 : s) * 60;
             })();
-      const tl = schedule(exp, lib, {
+      const options: ScheduleOptions = {
         mode,
         equipment: { kitchen, registry: ref.registry },
         lexicon: loadLexicon(),
         stations,
         serveBy: outputServeBy,
         ...(start !== undefined ? { available: [[start, 0]] } : {}),
-      });
+      };
+      if (opts.exportProblem) {
+        console.log(JSON.stringify(scheduleProblem(exp, lib, options)));
+        return 0;
+      }
+      const tl = schedule(exp, lib, options);
       const extra = [...exp.issues, ...kitchen.issues];
       const issues = [...extra, ...tl.issues];
 
