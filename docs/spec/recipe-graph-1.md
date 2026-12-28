@@ -62,6 +62,8 @@ No member this format defines takes `null`, and a Hasher MUST reject `null` anyw
 
 A node id SHOULD stay the same across edits of a recipe, so that diffs and timing data can follow it through history. Only a refactor that extracts, splits, or merges nodes SHOULD mint new ids.
 
+The [shared reference ID proposal](reference-ids-proposal.md) is non-normative and leaves 1.0 unchanged.
+
 ## 5. Quantities and units
 
 ### 5.1 Grammar
