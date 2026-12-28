@@ -4,10 +4,8 @@ pnpm-lock.yaml
 # Golden fixtures and CC0 reference data: content, hand-laid-out, and checked by `pnpm hon check`.
 fixtures/
 packages/reference-data/
-# Written by ESLint (`--suppress-rule`, `--prune-suppressions`); the operator owns it.
+# Written by ESLint.
 eslint-suppressions.json
-# Fixtures a brief carries for the builder to move into fixtures/ (hand-laid-out, like fixtures/).
-specs/**/*.json
 # Written by Drizzle Kit.
 packages/db/migrations/meta/
 # Written by `pnpm api:client`.

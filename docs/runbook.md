@@ -2,7 +2,7 @@
 
 Cloud Run (`hon-app`, `us-east1`, project `honest-onions`) serves the API and the web client; Postgres is on Neon (project `honest-onions`, `aws-us-east-1`, database `honestonions`). The infrastructure is OpenTofu in `infra/`: modules with nothing project-specific in them, and `infra/m0` with this instance's values.
 
-Everything here except a deploy from CI needs `gcloud` signed in as an owner of the project. Keep that sign-in on the operator's own machine: the devcontainer and the driver don't get it.
+Everything here except a deploy from CI needs `gcloud` signed in as an owner of the project. Keep that sign-in on the operator's own machine and out of development containers and automated jobs.
 
 ## Deploy
 

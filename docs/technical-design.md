@@ -32,7 +32,7 @@ Prices and limits are order-of-magnitude figures as of 2026-10. Verify them befo
   - Better Auth;
   - Expo for native;
   - OpenTofu.
-- **Known divergences:** listed in ADR-004, ADR-005, ADR-010, ADR-011, ADR-013 (public packages under non-AGPL licenses), and ADR-017 (the agent harness).
+- **Known divergences:** listed in ADR-004, ADR-005, ADR-010, ADR-011 and ADR-013 (public packages under non-AGPL licenses).
   - Tactus is an org-tenant SaaS (`org_id` leads every key). Honest Onions instead has **namespaces** (user, household, org, canonical) plus a **public commons**.
   - Treat a household namespace like a Tactus tenant: RLS plus app checks. Commons reads are public.
   - **The M0 scaffold** (*Proposed* by the driver, #145, #192): a trimmed copy of Tactus's, with no command layer, clock, redacting logger, or Swagger UI. Tests get Postgres from `embedded-postgres` (MIT, dev-only), not Testcontainers, so neither the devcontainer nor CI needs Docker: one server per test file, and a fresh database per test cloned from a migrated template. `namespace_id` is a `uuid`. Two database roles: `hon_app`, subject to RLS, which enqueues jobs only through `hon_enqueue_job()`, and `hon_migrator`, which owns the schema and runs the worker. Turborepo runs `build` only.
@@ -105,7 +105,7 @@ Prices and limits are order-of-magnitude figures as of 2026-10. Verify them befo
     - `lint`: maturity levels and refactor suggestions;
     - `render`: graph → flat printable recipe, focus-mode steps, mise-en-place grouping.
 - **Folder boundaries are lint-enforced** (e.g. dependency-cruiser): allowed edges are `core ← units ← scale`, and `core ← schedule|lint|render` (as built: `core ← scale ← render`, with no `units`). This keeps a later split into separate packages cheap.
-  - **Built (2026-11-27, ADR-017):** a Vitest import scan, `scripts/boundaries.test.ts`, rather than dependency-cruiser. It also checks the license tiers (no MIT package imports MPL or AGPL code), that only the CLI and tests read `reference-data`, and engine purity (no Node built-ins, `Date`, `Math.random`, `process`, `console`, `fetch`, or timers outside `cli.ts`). Since 2026-11-28 it parses each file with TypeScript instead of scanning it with regexes, which missed computed `import()` specifiers, `./../` paths, code after a string holding `/*`, and chained or aliased test modifiers. Purity also bans `Intl` and locale-dependent methods such as `localeCompare()`, so sorts use `compareCodeUnits()`. `render` may also import `scale`: `renderExpansion()` prints the shopping list (*Settled* by the operator 2026-11-27, #23). **No `units` folder for now** (#23): units, the quantity grammar, and kitchen rounding stay in `@honestonions/recipe-schema`, because anyone reading the format needs them, and conversion through Product facts is `conversionsOf()` in `core` with `convertQuantity()` in the schema. Revisit when practical rounding (#41) adds engine-side rounding rules. **Engine exports are marked `@experimental`** until v1.0 (ADR-013 #6; `packages/engines/test/experimental.test.ts`).
+  - **Built (2026-11-27):** a Vitest import scan, `scripts/boundaries.test.ts`, rather than dependency-cruiser. It also checks the license tiers (no MIT package imports MPL or AGPL code), that only the CLI and tests read `reference-data`, and engine purity (no Node built-ins, `Date`, `Math.random`, `process`, `console`, `fetch`, or timers outside `cli.ts`). Since 2026-11-28 it parses each file with TypeScript instead of scanning it with regexes, which missed computed `import()` specifiers, `./../` paths, code after a string holding `/*`, and chained or aliased test modifiers. Purity also bans `Intl` and locale-dependent methods such as `localeCompare()`, so sorts use `compareCodeUnits()`. `render` may also import `scale`: `renderExpansion()` prints the shopping list (*Settled* by the operator 2026-11-27, #23). **No `units` folder for now** (#23): units, the quantity grammar, and kitchen rounding stay in `@honestonions/recipe-schema`, because anyone reading the format needs them, and conversion through Product facts is `conversionsOf()` in `core` with `convertQuantity()` in the schema. Revisit when practical rounding (#41) adds engine-side rounding rules. **Engine exports are marked `@experimental`** until v1.0 (ADR-013 #6; `packages/engines/test/experimental.test.ts`).
 - **Why not one package per engine:** they share a license, a release cadence, and consumers. Separate packages would add config and coordinated releases with no benefit before v1.0.
 - **Rules:**
   - no I/O in engines;
@@ -373,9 +373,12 @@ Recipes were settled by use on 2026-12-20. The household decision follows the [f
 
 ---
 
-## ADR-017 Cheap-model builders and the agent harness (Settled 2026-11-27)
+## ADR-017 Repository driver (superseded 2026-12-27)
 
-See [ADR-017 in the operator guide](operator-guide.md#adr-017-cheap-model-builders-and-the-agent-harness-settled-2026-11-27).
+Conductor handles automated delivery. See the [decision log](decision-log.md) and
+[current working mode](operator-guide.md#working-mode). The repository enforces
+architecture and license boundaries, deterministic engines, test coverage rules
+and pinned workflow actions through its checks.
 
 ## Hard rules (draft)
 - Recipe content is only mutated by creating new Versions; refs move by CAS.

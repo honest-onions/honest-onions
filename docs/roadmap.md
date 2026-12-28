@@ -3,7 +3,7 @@
 For people planning releases. The [GitHub Project](https://github.com/users/richard-berg/projects/2) tracks work by phase and epic.
 
 **Constraint (Settled; revised 2026-12-19, D7):**
-- M0 runs now, in parallel with Tactus, as an autonomous agent loop limited by machines and credits, not by operator time. Tactus Phase 0 keeps its own sessions.
+- M0 runs in parallel with Tactus. Conductor handles automated work within available machine capacity and credits.
 - No crawling, and no public hosted services, until v1.x. The M0 instance serves one household.
 
 ## Phases

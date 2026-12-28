@@ -15,7 +15,7 @@ Decisions marked **Settled** stand unless the user reopens them. Items marked **
 - **Beachhead (Settled): households first.** The first goal is to get the operator's family off Paprika. A public commons grows later on top of the same data model.
   - Day one is private-first, offline-capable, and family-shared.
   - A wiki/GitHub-style commons comes after.
-- **Effort (Settled; revised 2026-12-19, roadmap D7):** a side project with heavy AI delegation, like Tactus. M0 runs now, in parallel with Tactus, as an autonomous agent loop limited by machines and credits rather than operator time.
+- **Effort (Settled; revised 2026-12-19, roadmap D7):** a side project with heavy AI delegation, like Tactus. M0 runs in parallel with Tactus. Conductor handles automated work to conserve operator time.
 - **TAM caveat:**
   - The addressable market is large, but recipe apps are crowded, free, and hard to monetize.
   - The differentiators appeal to a niche: engineers and Wikipedia-editor-level hobbyists. That niche is the contributor base.

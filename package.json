@@ -18,12 +18,6 @@
     "format:check": "prettier --check .",
     "verify": "node scripts/verify.ts",
     "check:action-pins": "node scripts/check-action-pins.ts",
-    "pi:usage": "node scripts/pi-usage.ts",
-    "claude:usage": "node scripts/claude-usage.ts",
-    "pi:runs": "node scripts/pi-runs.ts",
-    "bakeoff": "node scripts/bakeoff.ts",
-    "agent:merge": "node scripts/agent-merge.ts",
-    "drive": "bash scripts/drive.sh",
     "hon": "tsx packages/engines/src/cli.ts",
     "schema": "tsx packages/engines/src/cli.ts schema && prettier --write packages/recipe-schema/schema/recipe-graph-1.schema.json"
   },

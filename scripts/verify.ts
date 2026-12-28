@@ -1,9 +1,7 @@
-// The one validation command for agents (AGENTS.md). It formats the files you changed, then runs every CI
-// check and prints only what failed, trimmed. The repo is small, so every check always runs in full.
+// Run the workspace checks and print trimmed failures. CI also builds the Docker image.
 //   pnpm verify          formats changed files (vs origin/main, uncommitted and untracked included) first
-//   pnpm verify --all    writes nothing: exactly what CI runs. Use it before pushing.
-// Either way it lists changed golden files (fixtures, reference data, landed tests) first: the brief must name
-// each one. Run it as is, never behind a pipe or a redirect (the Pi guard refuses both).
+//   pnpm verify --all    leaves source formatting unchanged. Use it before pushing.
+// Both modes list changes to fixtures, reference data and existing tests for review.
 // The checks run at once, and print in a fixed order when all are done. When the files are exactly as they
 // were at the last run that passed (same base, commit, changes, and untracked files), it reports that pass
 // instead of running everything again: that's what makes `pnpm verify` then `pnpm verify --all` cheap.
@@ -27,7 +25,7 @@ export function trim(output: string, keep = KEEP): string {
   ].join("\n");
 }
 
-/** Golden files: the contract the engines are tested against. A change to one must be in the brief. */
+/** Highlight changes to existing evidence of the domain contract for independent review. */
 export function goldenChanges(changes: readonly { status: string; file: string }[]): string[] {
   return changes
     .filter(
@@ -158,7 +156,7 @@ if (import.meta.main) {
   if (golden.length > 0)
     console.log(
       [
-        `GOLDEN FILES CHANGED (vs ${BASE}). The brief's Files list must name each one; if it doesn't, undo the change and stop:`,
+        `GOLDEN FILES CHANGED (vs ${BASE}). Check changed expectations against the domain contract:`,
         ...golden.map((g) => `  ${g}`),
         "",
       ].join("\n"),
@@ -178,7 +176,7 @@ if (import.meta.main) {
   const previous = lastPass();
   if (previous?.fingerprint === print) {
     console.log(
-      `verify: all checks passed${all ? " (CI's set, nothing written)" : ""}. Nothing has changed since the run that passed at ${previous.at}, so nothing ran again.`,
+      `verify: all checks passed${all ? " (no source formatting)" : ""}. Nothing has changed since the run that passed at ${previous.at}, so nothing ran again.`,
     );
     process.exit(0);
   }
@@ -198,7 +196,7 @@ if (import.meta.main) {
   }
   console.log(
     failed === 0
-      ? `verify: all checks passed${all ? " (CI's set, nothing written)" : ""}.`
+      ? `verify: all checks passed${all ? " (no source formatting)" : ""}.`
       : `verify: ${failed} check(s) failed. Fix the first failure, then run pnpm verify again.`,
   );
   process.exit(failed === 0 ? 0 : 1);

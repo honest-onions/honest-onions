@@ -1,6 +1,6 @@
 # Developing Honest Onions
 
-For developers running the project locally. Public code contributions are not open yet. See the [operator guide](docs/operator-guide.md) for agent sessions.
+For developers running the project locally. Public code contributions are not open yet. See the [operator guide](docs/operator-guide.md) for project conventions.
 
 Use Node 24 and pnpm. From the repository root, run `pnpm install` before the first build and after a package rename. Run the commands below from that same directory.
 
@@ -8,7 +8,7 @@ Use Node 24 and pnpm. From the repository root, run `pnpm install` before the fi
 
 | Command | What it does |
 |---|---|
-| `pnpm verify` | Formats your changed files, then runs every check and prints only failures. `--all` runs exactly what CI does and writes nothing. `VERIFY_BASE` changes the ref it compares with (default `origin/main`). |
+| `pnpm verify` | Formats your changed files, then runs every check and prints only failures. `--all` skips source formatting and runs the workspace checks. CI also builds the Docker image. `VERIFY_BASE` changes the ref it compares with (default `origin/main`). |
 | `pnpm test` | The tests alone. Takes Vitest's arguments: `pnpm test <file> -t "<name>"`. |
 | `pnpm typecheck` | TypeScript, package by package. |
 | `pnpm lint` | ESLint; any warning fails. |
