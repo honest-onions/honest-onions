@@ -18,13 +18,13 @@ Number `23456789abcdefghjkmnpqrstuvwxyz` from 0 through 30. Start with the kind 
 
 ## How would issuance prevent reuse?
 
-An offline tool outside the schema and engines samples uniformly and retries collisions. In an append-only registry file, bind each shared ID to its first slug, e.g. `{"id":"p-7q3k5rh2nu9","slug":"stock-chicken"}`. Append another binding for each rename. Reserve all past names, legacy IDs and retired IDs. A candidate becomes issued only when its allocation lands on main. Validate against the latest main at integration, rejecting duplicate allocations, deleted or changed rows, reactivation of retired IDs and unallocated shared records. If two branches collide, regenerate the unissued candidate and its references. Deprecate separately and retain the original binding. Reject redirect cycles and cross-kind redirects.
+An offline tool outside the schema and engines samples uniformly and retries collisions. In an append-only registry file, bind each shared ID to its first slug, e.g. `{"id":"p-7q3k5rh2nu9","slug":"stock-chicken"}`. Append another binding for each rename. Record each redirectable alias in the ledger when first assigned. Keep it reserved for that ID even after the alias is removed. Reserve all past names, legacy IDs and retired IDs. A candidate becomes issued only when its allocation lands on main. Validate against the latest main at integration, rejecting duplicate allocations, deleted or changed rows, reactivation of retired IDs and unallocated shared records. If two branches collide, regenerate the unissued candidate and its references. Deprecate separately and retain the original binding. Reject redirect cycles and cross-kind redirects.
 
 Keep private Products usable locally without a public allocation. On explicit promotion, propose mapping the private ID to a shared ID inside the household. Keep private identifiers, aliases and recipe links out of the public ledger. Promotion leaves existing Versions and recipe visibility intact.
 
 ## What would a rename change?
 
-A shared record carries `id`, `slug` and optional `aliases`. Index exact slugs and ID-shaped aliases per kind and registry. Reject competing claims and reserve the shared ID syntax against new slugs and aliases. Resolve ambiguous household and shared matches only with an explicit scope. Keep free-text Product aliases and Technique synonyms searchable.
+A shared record carries `id`, `slug` and optional `aliases`. Index exact slugs and aliases that match the [identifier grammar](recipe-graph-1.md#4-identifiers) per kind and registry. Reject competing claims and reserve the shared ID syntax against new slugs and aliases. Resolve ambiguous household and shared matches only with an explicit scope. Keep free-text Product aliases and Technique synonyms searchable.
 
 For example, rename `stock-chicken` to `chicken-stock` and retain `aliases: ["chicken broth", "stock-chicken"]`. Both slugs resolve to `p-7q3k5rh2nu9` in the library and redirect to `https://honestonions.org/p/p-7q3k5rh2nu9`. A Product edit changes its content ID. Recipes already using the opaque ID stay unchanged.
 
