@@ -70,3 +70,9 @@ Seed sources include the flow-graph Ac verbs, the UQAC action vocabulary, and th
 
 **Settled 2026-11-01.** The operator specified the polling defaults for intermittent work in [issue 123](https://github.com/richard-berg/honest-onions/issues/123).
 That issue also records which techniques require supervision even when the equipment permits unattended work.
+
+## Product registry
+
+**Settled 2026-12-25.** The operator chose a shared registry with private household Products in [issue 60](https://github.com/richard-berg/honest-onions/issues/60).
+This lets a household use a Product before the community reviews it.
+[Issue 59](https://github.com/richard-berg/honest-onions/issues/59) covers stable IDs and aliases separately.
