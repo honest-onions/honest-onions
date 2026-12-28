@@ -29,7 +29,9 @@ interface Group {
   readonly key: string;
 }
 
-/** Placement and validation require a complete set of groups. */
+/** Placement and validation require a complete set of groups.
+ * @experimental
+ */
 export function buildGroups(ops: Map<string, Op>, forced: Map<string, number>, pools: Pools): Group[] {
   const result = tryBuildGroups(ops, forced, pools);
   if ("unplaced" in result) throw new Error(`schedule: no room for ${result.unplaced}`);
