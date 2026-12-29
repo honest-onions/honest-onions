@@ -109,7 +109,9 @@ export function replan(
       start: t.start,
       end: t.end,
       load: t.load,
-      station: taskStation(t.node) ?? op?.station,
+      // Only the old binding can establish a no-wait exception in the original plan.
+      station:
+        op?.x.node.kind === "op" && op.x.node.place ? t.assignment?.station : (taskStation(t.node) ?? op?.station),
       raw: op?.raw,
     };
   };

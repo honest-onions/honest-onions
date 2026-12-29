@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Bundle, Implementation, localReferenceId, parseStrictJson } from "@honestonions/recipe-schema";
 import { buildLibrary, expand } from "../src/core/index.ts";
-import { schedule, stationDataOf } from "../src/schedule/index.ts";
+import { schedule, stationDataOf, validateTimeline } from "../src/schedule/index.ts";
 import { renderExpansion, renderImplementation, stepText } from "../src/render/index.ts";
 
 const dir = join(import.meta.dirname, "../../../fixtures/recipes");
@@ -51,7 +51,11 @@ describe("service requirements", () => {
     expect(open.tasks.find((t) => t.node === "pour")?.assignment).toEqual({ station: "terrace" });
     for (const name of ["Ada", "Ben"]) {
       const people = { assigned: new Map([["pour", name]]), available: new Map([[name, [[-300, 0]]]] as const) };
-      const tl = schedule(exp, lib, { stations, service: { places, people } });
+      const opts = { stations, service: { places, people } };
+      expect(validateTimeline(exp, lib, open, opts)).toContain(
+        "pour: service assignment differs from this Cook's bindings",
+      );
+      const tl = schedule(exp, lib, opts);
       expect(tl.issues.filter((i) => i.includes("pour:"))).toEqual([]);
       expect(tl.tasks.find((t) => t.node === "pour")).toMatchObject({
         assignment: { person: name, station: "terrace" },

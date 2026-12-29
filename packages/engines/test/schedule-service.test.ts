@@ -97,6 +97,25 @@ describe("service assignments for one Cook", () => {
     expect(focusSteps(tl, exp, lib).at(-1)?.text).toContain("Assigned to Ben.");
   });
 
+  it("adds the walk when a previously adjacent grill step moves to the patio", () => {
+    const shared = schedule(exp, lib, {
+      stations,
+      service: { places: new Map([["outdoor-grill", "counter"]]), people },
+    });
+    expect(shared.issues).toEqual([]);
+    expect(shared.tasks).toMatchObject([
+      { node: "grill", end: -60, assignment: { station: "counter" } },
+      { node: "finish", start: -60 },
+    ]);
+    const moved = replan(exp, lib, shared, { now: -600, done: [], running: [] }, opts);
+    expect(moved.tasks).toMatchObject([
+      { node: "grill", end: -60, assignment: { station: "patio" } },
+      { node: "move@counter", start: -60, end: -30 },
+      { node: "finish", start: -30, end: 30 },
+    ]);
+    expect(moved.issues).toContain("finish: ends 30 s after serving");
+  });
+
   it("reports missing and unknown bindings without using another person or station", () => {
     const tl = schedule(exp, lib);
     expect(tl.issues).toEqual([
@@ -172,6 +191,57 @@ describe("service assignments for one Cook", () => {
     expect(validateTimeline(exp, lib, fresh, changed)).toEqual([]);
   });
 
+  it("checks a guest's availability for additions inside a safe passive step", () => {
+    const variant = Implementation.parse({
+      ...impl,
+      nodes: [
+        { id: "water", kind: "input", product: water, qty: "1 L" },
+        {
+          id: "finish",
+          kind: "op",
+          text: "Rest and add water halfway through.",
+          technique: techniqueId("rest"),
+          role: "guest",
+          in: [{ from: "water", interject: { at: "5 min" } }],
+          time: { attention: "passive", duration: "10 min" },
+        },
+      ],
+    });
+    const custom = { ...lib, implementations: new Map([[variant.id, variant]]) };
+    const selected = expand(custom, variant.id);
+    expect(selected.issues).toEqual([]);
+    const available = new Map([
+      [
+        "Ben",
+        [
+          [-600, -500],
+          [-100, 0],
+        ],
+      ],
+    ] as const);
+    const limited = { service: { people: { ...people, available } } };
+    const tl = schedule(selected, custom, limited);
+    expect(tl.tasks).toMatchObject([{ start: -600, end: 0, load: 0, additions: [{ at: -300 }] }]);
+    const issues = ["Ben: finish+1: needs the cook, but runs outside the availability windows"];
+    expect(tl.issues).toEqual(issues);
+    expect(validateTimeline(selected, custom, tl, limited)).toEqual(issues);
+    expect(renderTimeline(tl, selected, 1080)).toContain("Ben (unavailable) add water to finish");
+    const fresh = replan(selected, custom, tl, { now: -600, done: [], running: [] }, limited);
+    expect(fresh.issues).toEqual(issues);
+    expect(fresh.tasks[0]?.assignment).toEqual({ person: "Ben", unavailable: true });
+  });
+
+  it("rejects missing service assignments and missing stations", () => {
+    const tl = schedule(exp, lib, opts);
+    const tasks = tl.tasks.map(({ assignment: _assignment, ...t }) =>
+      t.node === "grill" ? { ...t, assignment: { person: "Ada" } } : t,
+    );
+    expect(validateTimeline(exp, lib, { ...tl, tasks }, opts)).toEqual([
+      "grill: service assignment differs from this Cook's bindings",
+      "finish: service assignment differs from this Cook's bindings",
+    ]);
+  });
+
   it("checks the chosen guest's own windows and checks them again after replanning", () => {
     const tl = schedule(exp, lib, opts);
     const changed = {
@@ -190,6 +260,9 @@ describe("service assignments for one Cook", () => {
     const issues = ["Ben: finish: needs the cook, but runs outside the availability windows"];
     const conflict = schedule(exp, lib, changed);
     expect(conflict.issues).toEqual(issues);
+    expect(validateTimeline(exp, lib, conflict, opts)).toEqual([
+      "finish: service assignment differs from this Cook's bindings",
+    ]);
     expect(renderTimeline(conflict, exp, 1080)).toContain("Ben (unavailable)");
     expect(focusSteps(conflict, exp, lib).at(-1)?.text).toContain("Ben is unavailable.");
     expect(validateTimeline(exp, lib, tl, changed)).toEqual(issues);

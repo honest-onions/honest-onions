@@ -74,7 +74,6 @@ import {
 import { pollTimes, addCleanings, storageFor } from "./operations.ts";
 import { buildGroups, place, preheats, movesFor, washesFor } from "./placement.ts";
 import { assignmentOf, occupancyOf, type People } from "./people.ts";
-import { windowsOf } from "./availability.ts";
 import { heldCleanings, storedBy, placedOf, measure, validate, vesselProblems } from "./validation.ts";
 
 export { stationOf, type StationData } from "./stations.ts";
@@ -257,12 +256,14 @@ export function validateTimeline(
   const cleaned = addCleanings(keptAhead(prepared.ops, storedBy(timeline)), opts, stateful);
   const kept = heldCleanings(cleaned, timeline);
   const issues = [...prepared.serviceIssues];
-  for (const { node, assignment } of timeline.tasks) {
-    if (!assignment) continue;
-    const expected = assignmentOf(prepared.ops.get(node)).assignment;
+  for (const task of timeline.tasks) {
+    const { node, assignment } = task;
+    const expected = assignmentOf(prepared.ops.get(node), task).assignment;
+    // A new conflict is reported by validate. A cleared conflict leaves a stale label.
     if (
-      (assignment.person !== undefined && assignment.person !== expected?.person) ||
-      (assignment.station !== undefined && assignment.station !== expected?.station)
+      assignment?.person !== expected?.person ||
+      assignment?.station !== expected?.station ||
+      (assignment?.unavailable && !expected?.unavailable)
     )
       issues.push(`${node}: service assignment differs from this Cook's bindings`);
   }

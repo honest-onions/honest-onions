@@ -21,7 +21,7 @@ import {
 import { lagOf, additionsOf } from "./interjections.ts";
 import { freshnessMax, overbooked } from "./operations.ts";
 import { stepOfTask, breaksTether, free, blockingResource, holdsOf, slicesOf, itemProblems } from "./placement.ts";
-import { loadIn, windowProblem, heldIn } from "./availability.ts";
+import { loadIn, opWindowProblems, heldIn } from "./availability.ts";
 
 /** @experimental */
 export function measure(ops: Map<string, Op>, placed: readonly Placed[]): Goals {
@@ -71,10 +71,8 @@ export function validate(
   for (const op of ops.values()) {
     const me = at.get(op.x.path)!;
     const person = occupancy?.(op.x.path) ?? op.person;
-    const subject = { node: op.x.path, load: op.load, safe: op.safe };
-    const problems = windowProblem(windows, subject, me);
-
-    if (person !== undefined && !problems.length) problems.push(...windowProblem(person.windows, subject, me));
+    const problems = opWindowProblems(windows, op, me);
+    if (person !== undefined && !problems.length) problems.push(...opWindowProblems(person.windows, op, me));
 
     out.push(...problems.map((issue) => (person === undefined ? issue : `${person.name}: ${issue}`)));
     for (const c of op.control) {

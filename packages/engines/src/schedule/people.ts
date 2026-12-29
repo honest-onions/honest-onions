@@ -1,5 +1,5 @@
 import type { OpNode } from "@honestonions/recipe-schema";
-import { windowProblem, windowsOf } from "./availability.ts";
+import { opWindowProblems, windowsOf } from "./availability.ts";
 import type { Op, Task, Timeline, Window } from "./model.ts";
 
 /** Explicit task ownership and each person's availability, in seconds relative to serving.
@@ -51,10 +51,7 @@ export function personFor(
 export function assignmentOf(op: Op | undefined, at?: Pick<Task, "start" | "end">): Pick<Task, "assignment"> {
   const station = op?.x.node.kind === "op" && op.x.node.place ? op.station : undefined;
   if (!station && !op?.person) return {};
-  const unavailable =
-    op?.person &&
-    at &&
-    windowProblem(op.person.windows, { node: op.x.path, load: op.load, safe: op.safe }, at).length > 0;
+  const unavailable = op?.person && at && opWindowProblems(op.person.windows, op, at).length > 0;
   return {
     assignment: {
       ...(station ? { station } : {}),
