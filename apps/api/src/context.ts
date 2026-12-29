@@ -1,5 +1,6 @@
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { Auth } from "./auth.ts";
+import type { ReviewedNutrition } from "./nutrition.ts";
 
 /** Where the API writes what went wrong. `main.ts` supplies the real one; tests supply a recorder. */
 export interface Logger {
@@ -25,6 +26,8 @@ export interface AppDeps {
   readonly webRoot?: string;
   /** The `provider:model` id conversions are queued on; without it, none can be queued. */
   readonly conversionModel?: string;
+  /** Reviewed FDC links and source records keyed by household id. No global or name-based fallback. */
+  readonly nutrition?: ReadonlyMap<string, ReviewedNutrition>;
 }
 
 /** The Hono environment of every route. */
