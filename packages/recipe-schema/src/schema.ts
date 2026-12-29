@@ -109,9 +109,10 @@ export const Interjection = z.union([
   z.strictObject({ every: QtyStr, cost: QtyStr.optional() }),
 ]);
 
+const PortRef = z.union([Id, z.string().regex(/^[a-z0-9][a-z0-9_-]*\.[a-z0-9_-]+$/, "port refs are node.port")]);
+
 export const InItem = z.union([
-  Id,
-  z.string().regex(/^[a-z0-9][a-z0-9_-]*\.[a-z0-9_-]+$/, "port refs are node.port"),
+  PortRef,
   z.strictObject({
     from: z.string(),
     qty: EdgeQty.optional(),
@@ -121,6 +122,21 @@ export const InItem = z.union([
     interject: Interjection.optional(),
   }),
 ]);
+
+/** One occurrence of a component on the plate. Targets are local to this op (spec §6.6). */
+export const Placement = z.strictObject({
+  id: Id,
+  subject: z.union([z.strictObject({ from: PortRef }), z.strictObject({ slot: z.string() })]),
+  at: z
+    .union([
+      z.strictObject({
+        vessel: z.string(),
+        position: z.union([z.int().min(1).max(12), z.enum(["center", "perimeter"])]),
+      }),
+      z.strictObject({ relation: z.enum(["atop", "beside", "underneath"]), target: Id }),
+    ])
+    .optional(),
+});
 
 export const ControlEdge = z.discriminatedUnion("type", [
   /** B starts when A starts, or `offset` after (operator, 2026-10-31, #119); `note` is the source's wording, for people. */
@@ -205,6 +221,7 @@ const OpNode = z.strictObject({
   in: z.array(InItem).optional(),
   after: z.array(Id).optional(),
   control: z.array(ControlEdge).optional(),
+  placements: z.array(Placement).min(1).optional(),
   uses: z.array(z.string()).optional(),
   settings: z.record(z.string(), z.string()).optional(),
   effects: z.record(z.string(), z.string()).optional(),
@@ -492,6 +509,7 @@ export const EquipmentSnapshot = z.strictObject({
 export type Node = z.infer<typeof Node>;
 export type InItem = z.infer<typeof InItem>;
 export type Interjection = z.infer<typeof Interjection>;
+export type Placement = z.infer<typeof Placement>;
 export type ControlEdge = z.infer<typeof ControlEdge>;
 export type Implementation = z.infer<typeof Implementation>;
 export type MaturityLevel = z.infer<typeof MaturityLevel>;

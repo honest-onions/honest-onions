@@ -3,10 +3,18 @@ import type { Expansion, Library } from "../core/index.ts";
 import { windowsOf } from "./availability.ts";
 import { additionsOf, lagOf } from "./interjections.ts";
 import { cmpStr, must, rangeOf, type ScheduleOptions } from "./model.ts";
-import { addCleanings, buildOps, freshnessMax, statefulLanes, storageFor, summaryIssues } from "./operations.ts";
+import {
+  addCleanings,
+  buildOps,
+  freshnessMax,
+  statefulLanes,
+  storageFor,
+  storageWork,
+  summaryIssues,
+} from "./operations.ts";
 import { tryBuildGroups } from "./placement.ts";
 import { moveTime, washTime } from "./stations.ts";
-import { limitOfEntry, storageStep } from "./storage.ts";
+import { limitOfEntry } from "./storage.ts";
 import { allowedWait } from "./validation.ts";
 
 /** Resolve the inputs shared by placement and problem export.
@@ -32,11 +40,6 @@ export function prepareSchedule(exp: Expansion, lib: Library, opts: ScheduleOpti
 // JSON would turn Infinity into null, losing the kitchen's explicit unlimited capacity.
 const capacity = (n: number) => (n === Infinity ? "unlimited" : n);
 
-function transition(node: string, entry: StorageEntry, which: "enter" | "exit") {
-  const step = storageStep(node, entry, which);
-  if (step) return { duration: step.dur, load: step.load, safe: step.safe };
-}
-
 /** Return the initial scheduling constraints as JSON-ready data, before placement or storage choices.
  * @experimental
  */
@@ -56,6 +59,10 @@ export function scheduleProblem(exp: Expansion, lib: Library, opts: ScheduleOpti
       ...(heat && { items: heat.items.map(capacity), preheat: heat.preheat }),
     };
   });
+  const transition = (node: string, entry: StorageEntry, which: "enter" | "exit") => {
+    const step = storageWork(node, entry, which, opts.lexicon, issues);
+    if (step) return { duration: step.dur, load: step.load, safe: step.safe, poll: step.poll };
+  };
   const tasks = [...ops.keys()].sort(cmpStr).map((node) => {
     const op = must(ops, node);
     return {

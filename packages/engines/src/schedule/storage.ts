@@ -73,7 +73,7 @@ export function storageStep(path: string, entry: StorageEntry, which: "enter" | 
     node: `${path}:${which}`,
     dur: d?.min ?? 0,
     range: { min: d?.min ?? 0, max: d?.max },
-    load: attention === "active" ? 100 : 0,
+    attention,
     safe: attention === "passive",
   };
 }
