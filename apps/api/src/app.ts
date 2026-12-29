@@ -8,6 +8,7 @@ import { openApiDocument } from "./openapi.ts";
 import { MAX_CAPTURE_BYTES } from "./page-import.ts";
 import { problem, ProblemSchema, toValidationErrors, type ProblemSlug } from "./problems.ts";
 import { registerConversions } from "./routes/conversions.ts";
+import { registerCookBatches } from "./routes/cook-batches.ts";
 import { registerCooks } from "./routes/cooks.ts";
 import { registerDrafts } from "./routes/drafts.ts";
 import { registerForks } from "./routes/forks.ts";
@@ -90,6 +91,7 @@ export function createApp(deps: AppDeps): OpenAPIHono<AppEnv> {
       registerLibrary(app, deps.db, deps.nutrition);
       registerForks(app, deps.db);
       registerCooks(app, deps.db);
+      registerCookBatches(app, deps.db);
       registerGrocery(app, deps.db);
       registerGrocerySync(app, deps.db);
       registerPantry(app, deps.db);
