@@ -29,7 +29,8 @@ Run `pnpm exec vitest run scripts/package-files.test.ts`. For each of the five
 reusable packages the test checks the paths, contents and manifest of the
 original pnpm archive. It verifies the explicit file list against the source
 modules, reviewed data and notices, and checks that pnpm resolves workspace
-dependencies to the matching package versions.
+dependencies to the matching package versions. Each reviewed JSON and JSON-LD
+file must resolve by package name at its path inside the archive.
 
 The test repeats those checks on a local consumer archive. It permits one
 JavaScript file and one declaration file per TypeScript module and compares
@@ -45,6 +46,12 @@ scripts disabled, then checks all code and data exports. Local overrides supply
 the unpublished recipe-schema and reference-data archives to their dependents.
 The runtime import check can read only the consumer directory.
 
+The consumer imports the generated JSON Schema from
+`@honestonions/recipe-schema/schema/recipe-graph-1.schema.json` and compares it
+with `bundleJsonSchema()`. It also validates
+`@honestonions/reference-data/storage-conditions.json` with `StorageConditions`.
+Both imports use Node's `with { type: 'json' }` attribute.
+
 The script uses the workspace TypeScript 7 compiler to check a strict NodeNext
 consumer targeting ES2024. It checks library declarations and leaves
 `allowImportingTsExtensions` disabled. The compiler's file list must include
@@ -59,6 +66,6 @@ JavaScript. It emits declarations in a separate `types/` directory so their
 relative imports resolve to other declarations. Each staged code export points
 `types` to its declaration and `default` to its JavaScript file.
 
-Workspace exports and ordinary `pnpm pack` output remain unchanged. These
-checks exercise local archives only. Issue #79 stays open pending release
-approval and evidence for the actual release archives.
+Staging leaves the workspace manifests and original `pnpm pack` archives
+intact. These checks exercise local archives only. Issue #79 stays open
+pending release approval and evidence for the actual release archives.

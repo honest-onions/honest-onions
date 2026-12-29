@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { globSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { expect, test } from "vitest";
 // Use the same TypeScript parser as boundaries.test.ts.
@@ -40,6 +41,17 @@ const versions = new Map(
     return [pkg.name, pkg.version];
   }),
 );
+
+// Checking only declared exports misses a shipped file whose export was omitted.
+const dataFiles = Object.entries(assets).flatMap(([name, files]) =>
+  files.filter((file) => /\.json(ld)?$/.test(file)).map((file) => [name, file] as const),
+);
+
+test.each(dataFiles)("%s exposes %s at its packaged path", (name, file) => {
+  const cwd = `packages/${name}`;
+  const fromPackage = createRequire(resolve(cwd, "package.json"));
+  expect(fromPackage.resolve(`${manifestOf(cwd).name}/${file}`)).toBe(resolve(cwd, file));
+});
 
 test.each(Object.entries(assets))("%s packs only its library and notices", (name, data) => {
   const cwd = `packages/${name}`;

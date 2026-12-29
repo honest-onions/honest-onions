@@ -15,6 +15,7 @@
   "exports": {
     "./equipment-types.json": "./equipment-types.json",
     "./stations.json": "./stations.json",
+    "./storage-conditions.json": "./storage-conditions.json",
     "./kitchens/*.json": "./kitchens/*.json"
   }
 }
