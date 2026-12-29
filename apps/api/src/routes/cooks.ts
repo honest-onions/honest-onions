@@ -27,8 +27,6 @@ import {
 } from "@honestonions/engines/render";
 import { type Timeline, progressOf, replan, schedule, setting } from "@honestonions/engines/schedule";
 import {
-  EquipmentItem,
-  EquipmentSnapshot,
   EquipmentTypeId,
   type Implementation,
   Ref,
@@ -41,7 +39,7 @@ import { and, eq, gte, lt } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { AppEnv } from "../context.ts";
 import { invalidRecipeMap } from "../jsonb.ts";
-import { loadKitchenProfile, withinKitchenLimit } from "../kitchen.ts";
+import { loadKitchenProfile, storedCookKitchen } from "../kitchen.ts";
 import { getRef, getVersion } from "../objects.ts";
 import { problem, problemResponses, toValidationErrors } from "../problems.ts";
 import { type LoadedRecipe, loadRecipe } from "../recipes.ts";
@@ -566,17 +564,7 @@ export function cookSteps(
 /** A stored timeline as the engines read it: a task's `range.max` and other optional fields are absent, not undefined. */
 // Every stored Cook uses both resources. They remain optional in public responses.
 const StoredTimeline = CookTimelineSchema.required({ lexicon: true, stations: true });
-// Only replay reads the private snapshot. Cooks created before snapshots use the original template.
-const ReplanTimeline = StoredTimeline.extend({
-  appendedStorage: z.literal(true).optional(),
-  equipment: EquipmentSnapshot.pick({ id: true, name: true })
-    .extend({
-      items: z.array(EquipmentItem.required({ count: true, holds: true, unattended: true, attributes: true })),
-      issues: z.array(z.string()),
-    })
-    .refine(withinKitchenLimit)
-    .optional(),
-});
+const ReplanTimeline = StoredTimeline.extend({ appendedStorage: z.literal(true).optional() });
 
 function timelineOf(stored: z.infer<typeof ReplanTimeline>): Timeline {
   return {
@@ -671,10 +659,12 @@ export function registerCooks(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): voi
       if (!paramFits(impl, name, value)) return invalidField(c, "params");
 
     const expansion = expand(loaded.library, loaded.root, { params, choose });
-    const kitchen = (await loadKitchenProfile(db, householdId))?.kitchen ?? templateKitchen;
+    const profile = await loadKitchenProfile(db, householdId);
+    const kitchen = profile?.kitchen ?? templateKitchen;
     const timeline = schedule(expansion, loaded.library, { mode, equipment: { kitchen, registry }, lexicon, stations });
     const stored = {
       equipment: kitchen,
+      kitchenRevision: profile?.revision ?? null,
       mode: timeline.mode,
       ...(timeline.appendedStorage ? { appendedStorage: true } : {}),
       tasks: timeline.tasks,
@@ -797,8 +787,8 @@ export function registerCooks(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): voi
 
     const loaded = await loadRecipe(db, householdId, cook.version);
     if (loaded === undefined) return problem(c, "not-found");
-    const stored = ReplanTimeline.parse(cook.timeline);
-    const timeline = timelineOf(stored);
+    const timeline = timelineOf(ReplanTimeline.parse(cook.timeline));
+    const { equipment } = storedCookKitchen(cook.timeline);
     const events = await withNamespace(db, householdId, (tx) =>
       tx
         .select({ type: schema.cookEvents.type, node: schema.cookEvents.node, at: schema.cookEvents.at })
@@ -815,7 +805,8 @@ export function registerCooks(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): voi
     );
     const next = replan(expansion, loaded.library, timeline, progress, {
       mode: cook.mode,
-      equipment: { kitchen: stored.equipment ?? templateKitchen, registry },
+      // Only Cooks predating equipment snapshots need the original template.
+      equipment: { kitchen: equipment ?? templateKitchen, registry },
       lexicon,
       stations,
     });

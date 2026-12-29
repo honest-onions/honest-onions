@@ -1,6 +1,6 @@
 import { schema, withNamespace } from "@honestonions/db";
 import { resolveEquipment, type ResolvedEquipment } from "@honestonions/engines/core";
-import { EquipmentSnapshot } from "@honestonions/recipe-schema";
+import { EquipmentItem, EquipmentSnapshot } from "@honestonions/recipe-schema";
 import { and, eq, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
@@ -11,8 +11,36 @@ import { registry } from "./references.ts";
 const MAX_ITEMS = 1024;
 
 /** Apply the same server resource limit to a confirmed inventory and a stored Cook's equipment. */
-export function withinKitchenLimit(kitchen: ResolvedEquipment): boolean {
+function withinKitchenLimit(kitchen: ResolvedEquipment): boolean {
   return kitchen.items.reduce((total, item) => total + item.count, 0) <= MAX_ITEMS;
+}
+
+const privateKitchen = z.object({
+  equipment: EquipmentSnapshot.pick({ id: true, name: true })
+    .extend({
+      items: z.array(EquipmentItem.required({ count: true, holds: true, unattended: true, attributes: true })),
+      issues: z.array(z.string()),
+    })
+    .refine(withinKitchenLimit)
+    .optional(),
+  // As in the household editor, null records the template. An absent or invalid revision proves nothing.
+  kitchenRevision: z.uuid().nullable().optional().catch(undefined),
+});
+
+type CookKitchen =
+  | { source: "confirmed"; revision: string; equipment: ResolvedEquipment }
+  | { source: "template"; equipment: ResolvedEquipment }
+  | { source: "unknown"; equipment: ResolvedEquipment | undefined };
+
+/**
+ * A revision confirms the household inventory only. Individual assignments and usable limits need their own evidence.
+ * An older snapshot can still be replayed without knowing its source.
+ */
+export function storedCookKitchen(timeline: unknown): CookKitchen {
+  const { equipment, kitchenRevision } = privateKitchen.parse(timeline);
+  if (equipment === undefined || kitchenRevision === undefined) return { source: "unknown", equipment };
+  if (kitchenRevision === null) return { source: "template", equipment };
+  return { source: "confirmed", revision: kitchenRevision, equipment };
 }
 
 function validatedProfile(input: unknown) {
