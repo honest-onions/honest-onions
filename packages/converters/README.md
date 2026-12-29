@@ -2,6 +2,21 @@
 
 Converters between other recipe formats and the recipe graph format (MIT).
 
+## URL import
+
+`pageRecipe(html)` selects the first schema.org Recipe in JSON-LD. When there is none, it reads the first
+inline microdata Recipe. Pass the returned recipe and source details to `fromSchemaOrg` for the same private
+L0 conversion. An incomplete Recipe keeps its conversion error. Fields from different recipes never merge.
+
+The microdata reader recognizes `itemscope` with an HTTP or HTTPS schema.org Recipe `itemtype`. It reads
+`itemprop` text, `meta` content, `time` datetime and `data` or `meter` value. It keeps name, author and publisher
+(including Person and Organization names), yield, durations, ingredient lines and instructions in document
+order. HowToStep and HowToSection use the same fields as JSON-LD. Mark each ingredient separately.
+
+This is a bounded inline reader. Use explicit closing tags for non-void elements inside the Recipe, with
+at most 128 open elements including the Recipe. It skips scripts, styles, templates and unrelated scopes.
+It does not resolve `itemref`, repair malformed HTML, run scripts or follow links.
+
 ## Cooklang
 
 `toCooklang(implementation, { products, equipmentTypes })` writes [Cooklang](https://cooklang.org/docs/spec/) with the
