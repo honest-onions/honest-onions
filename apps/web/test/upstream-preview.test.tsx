@@ -149,6 +149,146 @@ function setup(local: Version, upstreams: readonly FollowedUpstream[], parents: 
 const source = (name: string) => within(screen.getByRole("article", { name }));
 const dismiss = () => screen.getByRole("button", { name: "Dismiss preview" });
 
+function forkPreview(base: Version, local: Version, upstream: Version) {
+  return (
+    <UpstreamPreview
+      name="Alice"
+      fork={{
+        base,
+        local,
+        upstream,
+        options: undefined,
+        uses: [],
+        compatibility: { compatibility: "compatible", reasons: [] },
+      }}
+    />
+  );
+}
+
+const proposed = () => screen.queryByRole("region", { name: "Proposed edits to this fork" });
+
+describe("trying resolutions in a household fork", () => {
+  function withInputs(inputs: string[], { optional = false, ...options }: RecipeOptions & { optional?: boolean } = {}) {
+    const version = recipe(options);
+    const salt = { id: "salt", kind: "input", product: localReferenceId("p", "salt"), qty: "1 g" };
+    version.implementation = Implementation.parse({
+      ...version.implementation,
+      nodes: [
+        ...(inputs.includes("salt") ? [salt] : []),
+        ...version.implementation.nodes.map((node) => (node.id === "stir" ? { ...node, in: inputs, optional } : node)),
+      ],
+    });
+    return version;
+  }
+
+  test("shows the proposed input order by source when the upstream reorders a step", () => {
+    const local = withInputs(["milk", "salt"]);
+    render(forkPreview(local, local, withInputs(["salt", "milk"])));
+    const trial = within(screen.getByRole("region", { name: "Proposed edits to this fork" }));
+    expect(trial.getByText("milk, salt → salt, milk")).toBeTruthy();
+  });
+
+  test.each([
+    { from: ["milk"], to: ["salt", "milk"], order: "milk → salt, milk" },
+    { from: ["milk"], to: ["milk", "salt"], order: "milk → milk, salt" },
+    { from: ["salt", "milk"], to: ["milk"], order: "salt, milk → milk" },
+  ])("shows the input order of an optional step after a trial choice ($order)", async ({ from, to, order }) => {
+    const base = withInputs(from, { optional: true });
+    const local = withInputs(from, { optional: true, stir: "Stir slowly." });
+    const upstream = withInputs(to, { optional: true, stir: "Stir briskly." });
+    const saved = canonicalJson([base, local, upstream]);
+    const user = userEvent.setup();
+    render(forkPreview(base, local, upstream));
+    expect(proposed()).toBeNull();
+    await user.selectOptions(screen.getByRole("combobox", { name: /stir.*text/ }), "Keep local");
+    const trial = within(screen.getByRole("region", { name: "Proposed edits to this fork" }));
+    expect(trial.getByText("Order of inputs")).toBeTruthy();
+    expect(trial.getByText(order)).toBeTruthy();
+    expect(canonicalJson([base, local, upstream])).toBe(saved);
+  });
+
+  test("keeps choices independent, shows the combined edits against the fork and resets when a head moves", async () => {
+    const base = recipe();
+    const local = recipe({ stir: "Stir slowly.", finish: "Whisk." });
+    const upstream = recipe({ stir: "Stir briskly.", finish: "Fold." });
+    upstream.implementation.name = "A simple sauce";
+    const saved = canonicalJson([base, local, upstream]);
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    const user = userEvent.setup();
+    const { rerender } = render(forkPreview(base, local, upstream));
+
+    expect(screen.getByRole("status").textContent).toContain("Merge conflicts (2)");
+    await user.selectOptions(screen.getByRole("combobox", { name: /stir.*text/ }), "Keep local");
+    expect(screen.getByRole("status").textContent).toContain("Merge conflicts (1)");
+    expect(proposed()).toBeNull();
+    await user.selectOptions(screen.getByRole("combobox", { name: /finish.*text/ }), "Try upstream");
+    expect(screen.getByRole("status").textContent).toContain("still need validation");
+    const trial = within(screen.getByRole("region", { name: "Proposed edits to this fork" }));
+    expect(trial.getByText('"Whisk." → "Fold."')).toBeTruthy();
+    expect(trial.getByText('(absent) → "A simple sauce"')).toBeTruthy();
+    expect(trial.queryByText(/Stir/)).toBeNull();
+
+    rerender(forkPreview(base, local, { ...upstream, meta: { message: "Revised" } }));
+    expect(screen.getByRole("status").textContent).toContain("Merge conflicts (2)");
+    expect(proposed()).toBeNull();
+    expect(canonicalJson([base, local, upstream])).toBe(saved);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  test("a new graph issue blocks the proposal and disappears when the choice changes", async () => {
+    const measured = (qty: string, keepParam: boolean) => {
+      const version = recipe();
+      version.implementation = Implementation.parse({
+        ...version.implementation,
+        params: keepParam ? { amount: { kind: "quantity", default: "100 g" } } : {},
+        nodes: version.implementation.nodes.map((node) => (node.kind === "use" ? { ...node, qty } : node)),
+      });
+      return version;
+    };
+    const user = userEvent.setup();
+    render(forkPreview(measured("100 g", true), measured("110 g", false), measured("$amount", true)));
+    const choice = screen.getByRole("combobox", { name: /milk.*qty/ });
+    await user.selectOptions(choice, "Try upstream");
+    expect(screen.getByText("invalid")).toBeTruthy();
+    expect(screen.getByText(/unknown param \$amount/)).toBeTruthy();
+    expect(proposed()).toBeNull();
+    await user.selectOptions(choice, "Keep local");
+    expect(screen.queryByText("invalid")).toBeNull();
+    expect(screen.getByText("No recipe or Lock changes.")).toBeTruthy();
+  });
+
+  test("chooses the proposed pin together with its exact Lock and leaves both saved Locks alone", async () => {
+    const base = parent(recipe());
+    const ours = recipe({ id: "local-sauce" });
+    const theirs = recipe({ id: "other-sauce" });
+    const local = parent(ours);
+    const upstream = parent(theirs);
+    const user = userEvent.setup();
+    render(forkPreview(base, local, upstream));
+    await user.selectOptions(screen.getByRole("combobox", { name: /sauce-layer.*select/ }), "Try upstream");
+    const trial = within(screen.getByRole("region", { name: "Proposed edits to this fork" }));
+    const pin = (child: Version) =>
+      canonicalJson({ pin: { implementation: child.implementation.id }, lock: versionId(child) });
+    expect(trial.getByText(`${pin(ours)} → ${pin(theirs)}`)).toBeTruthy();
+    expect(local.lock["sauce-layer"]).toBe(versionId(ours));
+    expect(upstream.lock["sauce-layer"]).toBe(versionId(theirs));
+  });
+
+  test("choosing a text field cannot resolve a separate step deletion or provenance conflict", async () => {
+    const local = recipe({ stir: "Stir slowly.", finish: "Whisk." });
+    const upstream = recipe({ removeStir: true, finish: "Fold." });
+    local.implementation.provenance = { note: "Local" };
+    upstream.implementation.provenance = { note: "Upstream" };
+    const user = userEvent.setup();
+    render(forkPreview(recipe(), local, upstream));
+    await user.selectOptions(screen.getByRole("combobox"), "Try upstream");
+    expect(screen.getByText("edit-delete")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toContain("Merge conflicts (2)");
+    expect(proposed()).toBeNull();
+  });
+});
+
 describe("read-only upstream preview", () => {
   test("unchanged Versions have a clean merge and no semantic changes", () => {
     const base = recipe();
@@ -203,6 +343,7 @@ describe("read-only upstream preview", () => {
     const conflicts = within(step.getByRole("list", { name: "Unresolved conflicts" }));
 
     expect(step.getAllByText("Removed")).toHaveLength(2);
+    expect(step.getByText("milk → (no inputs)")).toBeTruthy();
     expect(conflicts.getByText("edit-delete")).toBeTruthy();
     expect(conflicts.getByText(/Stir more slowly/)).toBeTruthy();
     expect(conflicts.getByText("(absent)")).toBeTruthy();
@@ -223,6 +364,8 @@ describe("read-only upstream preview", () => {
     expect(conflicts.getByText(/Stir gently/)).toBeTruthy();
     expect(conflicts.getByText(/Stir slowly/)).toBeTruthy();
     expect(conflicts.getByText(/Stir vigorously/)).toBeTruthy();
+    expect(alice.queryByRole("combobox")).toBeNull();
+    expect(proposed()).toBeNull();
     expectUntouched();
   });
 
