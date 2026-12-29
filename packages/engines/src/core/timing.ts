@@ -1,14 +1,8 @@
-import {
-  type Interjection,
-  type Quantity,
-  isCanonicalQuantity,
-  parseQuantity,
-  termToBase,
-  toNumber,
-} from "@honestonions/recipe-schema";
+import { type Interjection, type Quantity, parseQuantity, termToBase, toNumber } from "@honestonions/recipe-schema";
 import type { XNode } from "./expand.ts";
 import { nodeOfRef } from "./graph.ts";
 import { additionalDuration, durationSpan } from "./amounts.ts";
+import { declaredPortQuantity } from "./scaling.ts";
 
 /**
  * Typical duration in seconds, or zero for a non-time quantity.
@@ -97,8 +91,7 @@ function yieldOf(ref: string, key: string, byPath: ReadonlyMap<string, XNode>): 
   if (step?.node.kind !== "op") return undefined;
   const port = ref.slice(step.path.length + 1);
   if (port) {
-    const declared = step.node.out?.[port]?.["qty"];
-    const m = typeof declared === "string" && isCanonicalQuantity(declared) ? mid(parseQuantity(declared)) : undefined;
+    const m = mid(declaredPortQuantity(step.node, port));
     return m?.key === key ? m.v * toNumber(step.factor) : undefined;
   }
   const [main] = step.inputs;

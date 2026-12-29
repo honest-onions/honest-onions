@@ -1,4 +1,5 @@
 import {
+  type Conversion,
   type Implementation,
   type InItem,
   type Node,
@@ -24,13 +25,13 @@ import {
   scaleQuantity,
   sub,
 } from "@honestonions/recipe-schema";
-import { roundToCount } from "./amounts.ts";
+import { countRounding, isPointQuantity } from "./amounts.ts";
 import { BranchPicks, decisionPaths } from "./choice-branches.ts";
 import { type Library, conversionsOf, isA, pinLabel, portFor } from "./library.ts";
 import { nodeOfRef, rateTerm, refOf, topoOrder } from "./graph.ts";
 import { compareCodeUnits } from "./order.ts";
 import { type VesselRounds, declaredRounds } from "./rounds.ts";
-import { type Scaling, scaled } from "./scaling.ts";
+import { type Scaling, convertBatchQuantity, scaled } from "./scaling.ts";
 
 /**
  * A user's saved preferences. They only pick among options a recipe offers.
@@ -103,6 +104,8 @@ export function choicePrompts(lib: Library, decisions: readonly Decision[]): Dec
 export interface XEdge {
   readonly from: string;
   readonly qty?: Quantity | "remainder";
+  /** The draw depends on a scale or rate that cannot establish a single amount. */
+  readonly uncertainQty?: true;
   readonly asNeeded?: boolean;
   /** The state the food must be in when the consuming step starts; never scaled. */
   readonly requires?: Extract<InItem, { from: string }>["requires"];
@@ -118,6 +121,18 @@ export type XControlEdge =
       readonly note?: string | undefined;
     }
   | { readonly type: "finish-together"; readonly with: string };
+
+/** What an op draws through a made use, before rounding or sharing the child's batch. */
+interface Portion {
+  readonly demand: Quantity;
+  readonly product: string;
+  readonly measured: "before" | "after";
+  readonly state?: Readonly<Record<string, string>>;
+  readonly outputConversions?: readonly Conversion[];
+}
+
+/** Several consumers may reach the same allocation through a skipped step or use. */
+type InputDraw = { readonly at: string; readonly amount: Quantity | Portion } | "unknown" | "byproduct";
 
 /** @experimental */
 export interface XNode {
@@ -135,8 +150,10 @@ export interface XNode {
   /** On a split batch's continuing step: the lower state the food has already reached. */
   reached?: Readonly<Record<string, string>>;
   qty?: Quantity;
+  /** The amount or declared operation yield depends on an uncertain scale, rate or rounding increment. */
+  readonly uncertainQty?: true;
   /** A fixed requirement per equipment batch, kept separate from the unknown total. */
-  perBatch?: { slot: string; qty: Quantity; exact?: Quantity };
+  perBatch?: { slot: string; qty: Quantity; exact?: Quantity; uncertainQty?: true };
   /** The source's second measure at this recipe's scale, independent of purchase rounding. */
   equivalent?: Quantity;
   /** Multiple resolved draws share this input's equivalent. */
@@ -153,6 +170,8 @@ export interface XNode {
   }[];
   /** Open input fed by an edge from the parent, so it is not bought separately. */
   boundFrom?: string;
+  /** A purchase bound as a remainder has no source from which to determine its amount. */
+  boundRemainder?: true;
   /** A `use` pinned to a purchase: a shopping-list leaf. */
   bought?: boolean;
   /** A `use` whose pinned Implementation can't serve it; bought instead, with an issue. */
@@ -161,6 +180,8 @@ export interface XNode {
   batch?: string;
   /** For plating ops, authored input ref → surviving local ref after skipped steps pass food through. */
   placementSources?: ReadonlyMap<string, string>;
+  /** Resolved input index → the amounts supplied from source to consumer through skipped ops and uses. */
+  inputDraws?: ReadonlyMap<number, readonly InputDraw[]>;
   inputs: XEdge[];
   after: string[];
   control?: XControlEdge[];
@@ -243,6 +264,7 @@ interface Sub {
   readonly demand: Quantity;
   /** The demand in the child's param units, before rounding. */
   readonly measure: Quantity;
+  readonly uncertainScale: boolean;
   /** The use's `step` in the child's param units. */
   readonly step?: Quantity;
   readonly state: Readonly<Record<string, string>>;
@@ -252,12 +274,15 @@ interface Sub {
   inner?: Decision[];
 }
 
-type Binding = { from?: string; product?: string; qty?: Quantity | "remainder" };
+type Amount = { qty: Quantity; uncertainQty?: true };
+type Binding = { product?: string; feed?: XEdge; purchase?: Amount | "remainder" };
 
 interface Frame {
   readonly impl: Implementation;
   readonly prefix: string;
   readonly factor: Rational;
+  /** Ordinary expansion can use a lower endpoint. It cannot prove a batch count. */
+  readonly uncertainScale: boolean;
   readonly quantities: ReadonlyMap<string, Quantity>;
   /** Direct $param references keep the use's units until the child rounds up. Rates use the param's own unit. */
   readonly shownDemand?: { readonly name: string; readonly qty: Quantity };
@@ -319,11 +344,9 @@ class ExpansionBuilder {
   private readonly dropped: Dropped[] = [];
   private readonly selections: Selection[] = [];
   private readonly decisions: Decision[] = [];
-  private readonly aliases = new Map<string, string>();
+  private readonly aliases = new Map<string, XEdge>();
   /** A lower state can still need a consumable when the final state skips its op. */
   private readonly skippedBatchSteps = new Map<string, XNode>();
-  /** Each expanded use's child outputs, so a parent can draw a byproduct port as "use.port". */
-  private readonly usePorts = new Map<string, { prefix: string; outputs: Implementation["outputs"] }>();
   private subs: Sub[] = [];
   private readonly batches = new Map<string, Batch>();
 
@@ -339,6 +362,7 @@ class ExpansionBuilder {
       impl: root,
       prefix: "",
       factor: rootParams.factor,
+      uncertainScale: rootParams.uncertainScale,
       quantities: rootParams.quantities,
       state: rootParams.state,
       bindings: {},
@@ -352,29 +376,52 @@ class ExpansionBuilder {
 
   /** Resolve references after batching, then order each output's dependencies. */
   private finish(root: Implementation, rootParams: ReturnType<typeof initParams>): Expansion {
-    const { rootId, nodes, issues, selections, decisions, dropped, batches, aliases, usePorts } = this;
+    const { rootId, nodes, issues, selections, decisions, dropped, batches, aliases } = this;
+    const uses = new Map(this.subs.map((sub) => [sub.path, sub]));
+    const portion = (s: Sub): InputDraw =>
+      s.base.uncertainQty
+        ? "unknown"
+        : {
+            at: s.path,
+            amount: { demand: s.demand, ...this.outputMeasure(s.use, s.child, s.port, s.state) },
+          };
     const byPath = new Map(nodes.map((n) => [n.path, n]));
+    const skipped = new Map(dropped.map((d) => [d.path, d.node]));
     const nodeOf = (ref: string) => (byPath.has(ref) ? ref : ref.slice(0, ref.lastIndexOf(".")));
-    const resolveDraw = (ref: string): { from: string; subject: string } | undefined => {
+    const resolveDraw = (ref: string, passed?: InputDraw[]) => {
       let cur = ref;
       let subject: string | undefined;
       for (let hops = 0; hops < 64; hops++) {
         const node = cur.includes(".") ? cur.slice(0, cur.lastIndexOf(".")) : cur;
         // Keep the parent's component name, even when the draw resolves inside a sub-recipe.
-        const use = usePorts.get(node);
-        if (use) subject ??= cur;
-        if (use && node !== cur) {
-          const out = use.outputs[cur.slice(node.length + 1)];
-          if (!out) {
-            issues.push(`${ref}: the sub-recipe has no output ${cur.slice(node.length + 1)}`);
-            return undefined;
+        const use = uses.get(node);
+        if (use) {
+          subject ??= cur;
+          // An unqualified shared use already has its own portion node.
+          const primary = cur === node || cur === `${node}.${use.port}`;
+          if (!use.batch || cur !== node) passed?.push(primary ? portion(use) : "byproduct");
+        }
+        if (node !== cur) {
+          const port = cur.slice(node.length + 1);
+          if (use) {
+            const out = use.child.outputs[port];
+            if (!out || !Object.hasOwn(use.child.outputs, port)) {
+              issues.push(`${ref}: the sub-recipe has no output ${port}`);
+              return undefined;
+            }
+            cur = `${use.batch ?? use.path}/${out.from}`;
+            continue;
           }
-          cur = `${use.prefix}/${out.from}`;
-          continue;
+          // Keep the graph edge, but don't let a purchase supply a made byproduct or
+          // let a skipped step erase a reference to a port it never declared.
+          const step = byPath.get(node)?.node ?? skipped.get(node);
+          if (step?.kind !== "op" || !step.out || !Object.hasOwn(step.out, port)) passed?.push("unknown");
         }
         const next = aliases.get(node);
-        if (next === undefined) return byPath.has(node) ? { from: cur, subject: subject ?? cur } : undefined;
-        cur = next;
+        if (!next) return byPath.has(node) ? { from: cur, subject: subject ?? cur } : undefined;
+        if (next.uncertainQty || next.asNeeded || next.qty === "remainder") passed?.push("unknown");
+        else if (next.qty) passed?.push({ at: node, amount: next.qty });
+        cur = next.from;
       }
       issues.push(`alias loop at ${ref}`);
       return undefined;
@@ -386,11 +433,16 @@ class ExpansionBuilder {
     for (const n of nodes) {
       const sources = n.node.kind === "op" && n.node.placements ? new Map<string, string>() : undefined;
       if (sources) n.placementSources = sources;
-      n.inputs = n.inputs.flatMap((e) => {
+      const inputs: XEdge[] = [];
+      const draws = new Map<number, InputDraw[]>();
+      for (const e of n.inputs) {
         // Remember omitted optional inputs before resolution removes their edges.
         if (n.node.kind === "op") activeDraws.add(e.from);
-        const draw = resolveDraw(e.from);
-        if (!draw) return [];
+        const passed: InputDraw[] = [];
+        const member = n.batch && uses.get(n.path);
+        if (member) passed.push(portion(member));
+        const draw = resolveDraw(e.from, passed);
+        if (!draw) continue;
         const { from, subject } = draw;
         sources?.set(local(e.from), local(subject));
         // Count resolved draws, so skipped steps don't turn a single use into a shared pool.
@@ -399,8 +451,11 @@ class ExpansionBuilder {
           if (drawnPools.has(src.path)) src.sharedPool = true;
           drawnPools.add(src.path);
         }
-        return [{ ...e, from }];
-      });
+        if (passed.length) draws.set(inputs.length, passed.reverse());
+        inputs.push({ ...e, from });
+      }
+      n.inputs = inputs;
+      if (draws.size) n.inputDraws = draws;
       n.after = n.after.flatMap((a) => {
         const path = resolve(a);
         return path === undefined ? [] : [nodeOf(path)];
@@ -619,7 +674,7 @@ class ExpansionBuilder {
     }
     if (skipped) {
       // Pass the remainder of the last active step through the skipped final step.
-      if (cur[0]) this.aliases.set(path, cur[0].from);
+      if (cur[0]) this.aliases.set(path, cur[0]);
       return;
     }
     d.inputs = cur;
@@ -641,7 +696,6 @@ class ExpansionBuilder {
     this.subs = this.subs.filter((s) => !under(s.path));
     for (const k of [...this.aliases.keys()]) if (under(k)) this.aliases.delete(k);
     for (const k of this.skippedBatchSteps.keys()) if (under(k)) this.skippedBatchSteps.delete(k);
-    for (const k of [...this.usePorts.keys()]) if (under(k)) this.usePorts.delete(k);
   }
 
   /**
@@ -742,7 +796,6 @@ class ExpansionBuilder {
       const { made: _made, surplus: _surplus, ...own } = this.selections[at]!;
       this.selections[at] = { ...own, problems: [], batch: name };
       this.aliases.delete(s.path);
-      this.usePorts.set(s.path, { prefix: name, outputs: s.child.outputs });
       this.nodes.push({
         ...s.base,
         product: s.use.product,
@@ -806,6 +859,7 @@ class ExpansionBuilder {
         fixed,
         [...first.parent.stack, child.id],
         first.parent.approx,
+        group.some((s) => s.uncertainScale),
       ) ?? (make !== measure ? make : undefined);
     if (made) {
       const surplus = minus(made, measure);
@@ -937,12 +991,13 @@ class ExpansionBuilder {
             product,
             ...(node.measured !== "before" && this.ingredientState(product, node.state)),
           };
-          if (node.equivalent) xn.equivalent = this.qty(node.equivalent.qty, f, node.scaling);
-          if (binding?.from) {
-            xn.boundFrom = binding.from;
-            xn.inputs = [{ from: binding.from, ...(binding.qty ? { qty: binding.qty } : {}) }];
+          if (node.equivalent) xn.equivalent = this.qty(node.equivalent.qty, f, node.scaling).qty;
+          if (binding?.feed) {
+            xn.boundFrom = binding.feed.from;
+            xn.inputs = [binding.feed];
           } else if (binding) {
-            if (binding.qty && binding.qty !== "remainder") Object.assign(xn, this.inputAmount(product, binding.qty));
+            if (binding.purchase === "remainder") xn.boundRemainder = true;
+            else if (binding.purchase) Object.assign(xn, this.inputAmount(product, binding.purchase));
           } else if (node.qty) {
             const amount = this.inputAmount(product, this.qty(node.qty, f, node.scaling));
             if (node.per_batch) xn.perBatch = { slot: node.per_batch, ...amount };
@@ -989,20 +1044,22 @@ class ExpansionBuilder {
         }
         case "op": {
           const rounds = declaredRounds(impl, node);
-          const step = rounds ? { ...base, rounds } : base;
+          const step: XNode = {
+            ...base,
+            ...(rounds ? { rounds } : {}),
+            ...(f.uncertainScale && node.out ? { uncertainQty: true } : {}),
+          };
           if (!activeAt(node, f.state)) {
             // Preserve the scaled inputs, even if the liner itself was optional and omitted.
             const draws = node.in?.map(refOf);
             if (impl.nodes.some((n) => n.kind === "input" && n.per_batch && draws?.includes(n.id)))
               this.skippedBatchSteps.set(path, step);
             this.dropped.push({ path, impl: impl.id, node, reason: "state-guard" });
-            const first = node.in?.[0];
-            if (first !== undefined) this.aliases.set(path, prefix + refOf(first));
+            if (step.inputs[0]) this.aliases.set(path, step.inputs[0]);
             continue;
           }
           if (this.omitted(f, node, path)) {
-            const first = node.in?.[0];
-            if (first !== undefined) this.aliases.set(path, prefix + refOf(first));
+            if (step.inputs[0]) this.aliases.set(path, step.inputs[0]);
             continue;
           }
           this.nodes.push(step);
@@ -1021,9 +1078,16 @@ class ExpansionBuilder {
   }
 
   /** Keep the exact scaled amount alongside the count whenever a Product requires rounding. */
-  private inputAmount(product: string | undefined, exact: Quantity) {
-    const qty = product === undefined ? exact : roundToCount(this.lib, product, exact);
-    return qty === exact ? { qty } : { qty, exact };
+  private inputAmount(product: string | undefined, amount: Amount) {
+    if (product === undefined) return amount;
+    const exact = amount.qty;
+    const { qty, increment } = countRounding(this.lib, product, exact);
+    const uncertain = increment && (!isPointQuantity(increment) || cmp(increment.terms[0].lo, ZERO) <= 0);
+    return {
+      ...amount,
+      ...(qty === exact ? {} : { qty, exact }),
+      ...(uncertain ? { uncertainQty: true as const } : {}),
+    };
   }
 
   /** Of several accepted values, the one made: first in the Product's order (the list is a set, so its own order can't say). */
@@ -1043,7 +1107,8 @@ class ExpansionBuilder {
   }
 
   private expandUse(use: UseNode, path: string, f: Frame, base: XNode): void {
-    const demand = this.qty(use.qty, f);
+    const { qty: demand, uncertainQty } = this.qty(use.qty, f);
+    if (uncertainQty) base = { ...base, uncertainQty };
     const resolved = this.ingredientState(use.product, use.state);
     const state = resolved.measuredState ?? {};
     const measured = use.measured === "after" ? resolved : {};
@@ -1084,16 +1149,28 @@ class ExpansionBuilder {
       return;
     }
     const port = portFor(this.lib, child, use.product)!.port;
-    const pdefault = demandParam(child, use.measured)![1].default;
-    const measure = this.inParamUnits(demand, pdefault, use, child, port, state)!;
-    const stepMeasure = step && this.inParamUnits(step, pdefault, use, child, port, state);
-    const makeMeasure = make === demand ? measure : this.inParamUnits(make, pdefault, use, child, port, state)!;
+    const like = parseQuantity(demandParam(child, use.measured)![1].default);
+    const facts = this.outputFacts(use, child, port, state);
+    const measure = convertQuantity(demand, like, facts)!;
+    const stepMeasure = step && convertQuantity(step, like, facts);
+    const makeMeasure = make === demand ? measure : convertQuantity(make, like, facts)!;
+    // Preserve the ordinary numeric expansion, but retain the evidence before
+    // rounding and shared makes can turn an uncertain amount into a point.
+    const uncertainScale =
+      !!uncertainQty ||
+      !convertBatchQuantity(demand, like, facts) ||
+      (!!use.step &&
+        !this.opts.trim &&
+        (!step ||
+          !quantityRatio(demand, step) ||
+          !convertBatchQuantity(parseQuantity(use.step), demand, facts) ||
+          !convertBatchQuantity(step, like, facts)));
     const bindings: Record<string, Binding> = {};
     for (const [k, b] of Object.entries(use.bind ?? {})) {
       bindings[k] = {
-        ...(b.from ? this.edge({ from: b.from, qty: b.qty }, f) : {}),
+        ...(b.from ? { feed: this.edge({ from: b.from, qty: b.qty }, f) } : {}),
         ...(b.product ? { product: b.product } : {}),
-        ...(!b.from && b.qty ? { qty: b.qty === "remainder" ? "remainder" : this.qty(b.qty, f) } : {}),
+        ...(!b.from && b.qty ? { purchase: b.qty === "remainder" ? "remainder" : this.qty(b.qty, f) } : {}),
       };
     }
     // The outermost recipe's fix wins; keys under this use's id address the child.
@@ -1112,9 +1189,10 @@ class ExpansionBuilder {
       fixed,
       [...f.stack, child.id],
       f.approx,
+      uncertainScale,
     );
     if (made || make !== demand) {
-      const back = made ? convertQuantity(made, demand, this.outputFacts(use, child, port, state)) : make;
+      const back = made ? convertQuantity(made, demand, facts) : make;
       const surplus = back && minus(back, demand);
       this.selections[at] = { ...sel, made: made ?? makeMeasure, ...(surplus ? { surplus } : {}) };
     }
@@ -1127,11 +1205,11 @@ class ExpansionBuilder {
       port,
       demand,
       measure,
+      uncertainScale,
       ...(stepMeasure ? { step: stepMeasure } : {}),
       state,
     });
-    this.aliases.set(path, `${path}/${child.outputs[port]!.from}`);
-    this.usePorts.set(path, { prefix: path, outputs: child.outputs });
+    this.aliases.set(path, { from: `${path}/${child.outputs[port]!.from}` });
   }
 
   /** A use's `step` in its demand's units; undefined (with an issue) when the two don't compare. */
@@ -1163,10 +1241,15 @@ class ExpansionBuilder {
     fixed: Frame["fixed"],
     stack: readonly string[],
     approxIn: boolean,
+    uncertainIn: boolean,
   ): Quantity | undefined {
     const [pname, param] = demandParam(child, measured)!;
     const made = this.batchMade(child, pname, param, measure);
-    const factor = quantityRatio(made, parseQuantity(param.default))!;
+    const paramDefault = parseQuantity(param.default);
+    const factor = quantityRatio(made, paramDefault)!;
+    const min = this.opts.trim && child.applies?.[pname]?.min;
+    const uncertainScale =
+      uncertainIn || !knownScale(measure, paramDefault, param.step) || (!!min && !isPointQuantity(parseQuantity(min)));
     const approx = approxIn || made.terms[0]!.approx;
     const quantities = new Map<string, Quantity>([[pname, made]]);
     // Guards and instructions use the same output state that determined the measured amount.
@@ -1182,6 +1265,7 @@ class ExpansionBuilder {
       impl: child,
       prefix: `${path}/`,
       factor,
+      uncertainScale,
       quantities,
       ...(made === measure ? { shownDemand: { name: pname, qty: shown } } : {}),
       state: childState,
@@ -1193,18 +1277,6 @@ class ExpansionBuilder {
     return made === measure ? undefined : made;
   }
 
-  /** The parent's demand in the child's param units; only output measures convert, through the child's output facts, then the Product's. */
-  private inParamUnits(
-    demand: Quantity,
-    paramDefault: string,
-    use: UseNode,
-    child: Implementation,
-    port: string,
-    state: Readonly<Record<string, string>>,
-  ): Quantity | undefined {
-    return convertQuantity(demand, parseQuantity(paramDefault), this.outputFacts(use, child, port, state));
-  }
-
   /** What a child makes for a demand in its param units: whole steps, and under `trim` at least its `applies.min`. */
   private batchMade(impl: Implementation, pname: string, param: { step?: string | undefined }, measure: Quantity) {
     const min = this.opts.trim ? impl.applies?.[pname]?.min : undefined;
@@ -1213,15 +1285,24 @@ class ExpansionBuilder {
     return param.step ? roundUp(least, parseQuantity(param.step)) : least;
   }
 
-  private outputFacts(use: UseNode, child: Implementation, port: string, state: Readonly<Record<string, string>>) {
-    if (use.measured !== "after") return [];
+  /** The Product and conversion basis both expansion and downstream consumers use for this portion. */
+  private outputMeasure(use: UseNode, child: Implementation, port: string, state: Readonly<Record<string, string>>) {
+    const measured = use.measured;
+    if (measured === "before") return { product: use.product, measured };
     const made = producedAt(child, port);
-    return conversionsOf(
-      this.lib,
-      made.product,
-      this.outputState(child, made, state),
-      child.outputs[port]?.conversions,
-    );
+    const outputConversions = child.outputs[port]?.conversions;
+    return {
+      product: made.product,
+      measured,
+      state: this.outputState(child, made, state),
+      ...(outputConversions ? { outputConversions } : {}),
+    };
+  }
+
+  private outputFacts(use: UseNode, child: Implementation, port: string, state: Readonly<Record<string, string>>) {
+    const output = this.outputMeasure(use, child, port, state);
+    if (output.measured !== "after") return [];
+    return conversionsOf(this.lib, output.product, output.state, output.outputConversions);
   }
 
   /** A declared output state takes precedence over the state params for that Product. */
@@ -1272,8 +1353,10 @@ class ExpansionBuilder {
     const dp = demandParam(impl, use.measured);
     if (!dp) return fatal(`no param measuring the ${use.measured === "before" ? "input" : "output"}`);
     const [pname, param] = dp;
-    const measure = this.inParamUnits(demand, param.default, use, impl, port.port, state);
+    const base = parseQuantity(param.default);
+    const measure = convertQuantity(demand, base, this.outputFacts(use, impl, port.port, state));
     if (!measure) return fatal(`demand ${formatQuantity(demand)} not comparable with ${pname} ${param.default}`);
+    if (!quantityRatio(measure, base)) return fatal(`${pname} ${param.default} cannot establish a scale factor`);
     const output = this.outputState(impl, port, state);
     for (const [k, v] of Object.entries(state)) {
       const params = Object.entries(impl.params).filter(
@@ -1295,28 +1378,33 @@ class ExpansionBuilder {
     if (typeof item === "string") return { from: f.prefix + item };
     return {
       from: f.prefix + item.from,
-      ...(item.qty ? { qty: item.qty === "remainder" ? "remainder" : this.qty(item.qty, f, "edge") } : {}),
+      ...(item.qty ? (item.qty === "remainder" ? { qty: "remainder" } : this.qty(item.qty, f, "edge")) : {}),
       ...(item.as_needed ? { asNeeded: true } : {}),
       ...(item.requires ? { requires: item.requires } : {}),
       ...(item.interject ? { interject: item.interject } : {}),
     };
   }
 
-  private qty(q: string, f: Frame, scaling: Scaling = "linear"): Quantity {
+  private qty(q: string, f: Frame, scaling: Scaling = "linear"): Amount {
+    const amount = (qty: Quantity, uncertain: boolean): Amount => (uncertain ? { qty, uncertainQty: true } : { qty });
+    const uncertainParam = (name: string, value: Quantity) => {
+      const param = f.impl.params[name];
+      return f.uncertainScale || !param || !knownScale(value, parseQuantity(param.default), param.step);
+    };
     if (q.startsWith("$")) {
       const name = q.slice(1);
-      if (f.shownDemand?.name === name) return f.shownDemand.qty;
       const v = f.quantities.get(name);
       if (!v) throw new Error(`${f.impl.id}: unknown param ${q}`);
-      return v;
+      return amount(f.shownDemand?.name === name ? f.shownDemand.qty : v, uncertainParam(name, v));
     }
     const rate = parseRate(q);
     if (rate) {
-      const per = [...f.quantities.values()].map(rateTerm).find((term) => term?.unit === rate.per);
-      if (!per) throw new Error(`${f.impl.id}: no param counted in ${rate.per} for ${q}`);
-      return scaled(rate.qty, per.lo, f.approx || per.approx);
+      const match = [...f.quantities].find(([, qty]) => rateTerm(qty)?.unit === rate.per);
+      const per = match && rateTerm(match[1]);
+      if (!match || !per) throw new Error(`${f.impl.id}: no param counted in ${rate.per} for ${q}`);
+      return amount(scaled(rate.qty, per.lo, f.approx || per.approx), uncertainParam(...match));
     }
-    return scaled(parseQuantity(q), f.factor, f.approx, scaling);
+    return amount(scaled(parseQuantity(q), f.factor, f.approx, scaling), scaling !== "fixed" && f.uncertainScale);
   }
 }
 
@@ -1487,8 +1575,17 @@ function stateIssue(lib: Library, product: string, key: string, value: string) {
   return values && !values.includes(value) ? `unknown state ${key}=${value}` : undefined;
 }
 
+/** Check the operands before taking a ratio or rounding a demand to a whole step. */
+function knownScale(asked: Quantity, base: Quantity, step?: string) {
+  if (!isPointQuantity(asked) || !isPointQuantity(base) || !quantityRatio(asked, base)) return false;
+  if (!step) return true;
+  const increment = parseQuantity(step);
+  return isPointQuantity(increment) && !!quantityRatio(asked, increment);
+}
+
 function initParams(lib: Library, impl: Implementation, overrides: Readonly<Record<string, string>>, issues: string[]) {
   let factor: Rational = ONE;
+  let uncertainScale = false;
   let rounded: { param: string; asked: Quantity; made: Quantity } | undefined;
   const quantities = new Map<string, Quantity>();
   const state: Record<string, string> = {};
@@ -1510,12 +1607,14 @@ function initParams(lib: Library, impl: Implementation, overrides: Readonly<Reco
     if (override === undefined) continue;
     const asked = parseQuantity(override);
     const paramDefault = parseQuantity(p.default);
+    if (!knownScale(asked, paramDefault, p.step)) uncertainScale = true;
     const askedRatio = quantityRatio(asked, paramDefault);
     if (askedRatio === undefined) {
       issues.push(`param ${k}=${override} not comparable with default ${p.default}`);
       continue;
     }
     if (cmp(askedRatio, ZERO) === 0) {
+      uncertainScale = true;
       issues.push(`param ${k}=${override} is not above zero`);
       continue;
     }
@@ -1524,12 +1623,16 @@ function initParams(lib: Library, impl: Implementation, overrides: Readonly<Reco
     factor = quantityRatio(made, paramDefault) ?? askedRatio;
     setQuantity(k, asked, made);
   }
+  // Without an override, use the same output or input measure as a parent recipe.
+  const demand = quantities.size ? undefined : (demandParam(impl, "after") ?? demandParam(impl, "before"));
   for (const [k, p] of Object.entries(impl.params)) {
     if (p.kind === "state" || quantities.has(k)) continue;
-    setQuantity(k, scaled(parseQuantity(p.default), factor, false));
+    const base = parseQuantity(p.default);
+    if (k === demand?.[0] && !knownScale(base, base, p.step)) uncertainScale = true;
+    setQuantity(k, scaled(base, factor, false));
   }
   for (const name of Object.keys(overrides)) {
     if (!Object.hasOwn(impl.params, name)) issues.push(`unknown param ${name}`);
   }
-  return { factor, quantities, state, rounded };
+  return { factor, quantities, state, rounded, uncertainScale };
 }

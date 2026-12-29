@@ -31,7 +31,12 @@ import {
 import { type ExpandOptions, type Expansion, type XNode, demandParam, expand } from "../core/expand.ts";
 import { refOf } from "../core/graph.ts";
 import { shownQuantity } from "../core/amounts.ts";
-import { type CapacityRequirement, planCapacityBatches } from "../core/capacity.ts";
+import {
+  type CapacityRequirement,
+  type CookBatchBindings,
+  planCapacityBatches,
+  planCookBatches,
+} from "../core/capacity.ts";
 import { type Library, buildLibrary, conversionsOf } from "../core/library.ts";
 import { compareCodeUnits } from "../core/order.ts";
 
@@ -238,6 +243,8 @@ interface Acc {
 export interface ShoppingCook {
   readonly cook: string;
   readonly exp: Expansion;
+  /** Explicit bindings to this Cook's inventory. When supplied these replace capacity, even on gaps. */
+  readonly batchBindings?: CookBatchBindings;
   /** Additional consumables per batch, keyed by expanded operation path. Exclude needs already in recipe inputs. */
   readonly capacity?: ReadonlyMap<string, CapacityRequirement>;
 }
@@ -334,9 +341,9 @@ interface StockEntry {
 
 /**
  * Combines Cooks' demand, spends supplied pantry balances once and rounds the remaining purchases.
- * For each Cook, supply `capacity` keyed by expanded operation path with the already scaled demand,
- * assigned items, usable fill and extra per-batch requirements. The caller supplies these bindings
- * separately from the recipe. Shopping neither assigns equipment nor reserves it in the schedule.
+ * Supply `batchBindings` to check explicit assignments against each Cook's confirmed inventory.
+ * The lower-level `capacity` option accepts precomputed demand, item ids and a common usable fill.
+ * Shopping neither assigns equipment nor reserves it in the schedule.
  * Per-batch inputs with unknown totals stay unquantified. Check `issues` for missing data.
  * @experimental
  */
@@ -362,19 +369,22 @@ export function shoppingListForCooks(
   const addBatchNote = (product: string, path: string, text: string) => {
     groupFor(product).unquantified.push({ path, text, batchRequirement: true });
   };
-  for (const { cook, exp, capacity } of cooks) {
+  for (const { cook, exp, capacity, batchBindings } of cooks) {
     const add1 = (product: string, path: string, q: Quantity | undefined, text?: string) => {
       const group = groupFor(product);
       if (q) group.contributions.push({ cook, path, qty: q });
       else group.unquantified.push({ path, text: text ?? "to taste" });
     };
-    let needsBatches = !!capacity?.size;
+    let needsBatches = !!(batchBindings?.operations.size ?? capacity?.size);
     for (const n of exp.nodes) {
       if (n.perBatch) needsBatches = true;
       else visitNode(n, add1);
     }
     if (needsBatches) {
-      const result = planCapacityBatches(exp, lib ?? buildLibrary([]), capacity ?? new Map());
+      const library = lib ?? buildLibrary([]);
+      const result = batchBindings
+        ? planCookBatches(exp, library, batchBindings)
+        : planCapacityBatches(exp, library, capacity ?? new Map());
       for (const issue of result.issues) issues.push(cook ? `${cook}: ${issue}` : issue);
       for (const { path, consumables } of result.plans) {
         for (const { product, input, qty } of consumables) {
