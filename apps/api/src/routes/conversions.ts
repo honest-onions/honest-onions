@@ -9,7 +9,7 @@ import type { AppEnv } from "../context.ts";
 import { queueConversion } from "../conversion.ts";
 import { getRef, getVersion } from "../objects.ts";
 import { problem, problemResponses } from "../problems.ts";
-import { householdOf, jsonOf, requireHousehold } from "../request.ts";
+import { householdOf, jsonOf, requireHousehold, type RouteResult } from "../request.ts";
 
 /** One reply that failed the pipeline's checks: the stage it answered, and what was wrong with it. */
 const ConversionFailureSchema = z.object({
@@ -78,8 +78,7 @@ export const getConversion = createRoute({
 /** Register conversion routes. Without a configured model, queue requests return a conflict. */
 export function registerConversions(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, model: string | undefined): void {
   app.openAPIRegistry.registerPath(createConversion);
-
-  app.post("/api/v1/conversions", async (c) => {
+  app.post(createConversion.getRoutingPath(), async (c): RouteResult<typeof createConversion> => {
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
 

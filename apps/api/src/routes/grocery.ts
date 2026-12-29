@@ -17,7 +17,7 @@ import { containsInvalidJsonbText, invalidRecipeMap } from "../jsonb.ts";
 import { getRef } from "../objects.ts";
 import { problem, problemResponses, toValidationErrors } from "../problems.ts";
 import { loadRecipe } from "../recipes.ts";
-import { householdOf, invalidField, jsonOf } from "../request.ts";
+import { householdOf, invalidField, jsonOf, type RouteResult } from "../request.ts";
 import { paramFits, unusableRecipeIssues } from "./library.ts";
 import { StockQuantity } from "./pantry.ts";
 
@@ -290,16 +290,7 @@ async function amountsOf(
 
 /** Register the grocery routes. */
 export function registerGrocery(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): void {
-  app.openAPIRegistry.registerPath(getGroceryList);
-  app.openAPIRegistry.registerPath(previewGrocery);
-  app.openAPIRegistry.registerPath(addGroceryItem);
-  app.openAPIRegistry.registerPath(addRecipeToGroceryList);
-  app.openAPIRegistry.registerPath(addCookToGroceryList);
-  app.openAPIRegistry.registerPath(checkGroceryItem);
-  app.openAPIRegistry.registerPath(deleteGroceryItem);
-  app.openAPIRegistry.registerPath(clearCheckedGroceryItems);
-
-  app.get("/api/v1/grocery", async (c) => {
+  app.openapi(getGroceryList, async (c) => {
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
 
@@ -320,10 +311,11 @@ export function registerGrocery(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
         recipes: [...new Set(row.source.map((source) => source.ref))],
       });
     }
-    return c.json({ household: householdId, items });
+    return c.json({ household: householdId, items }, 200);
   });
 
-  app.post("/api/v1/grocery/preview", async (c) => {
+  app.openAPIRegistry.registerPath(previewGrocery);
+  app.post(previewGrocery.getRoutingPath(), async (c): RouteResult<typeof previewGrocery> => {
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
     const json = await jsonOf(c);
@@ -351,10 +343,11 @@ export function registerGrocery(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
       if (!amounts) return problem(c, "not-found");
       items.push({ id, ...amounts });
     }
-    return c.json({ items });
+    return c.json({ items }, 200);
   });
 
-  app.post("/api/v1/grocery", async (c) => {
+  app.openAPIRegistry.registerPath(addGroceryItem);
+  app.post(addGroceryItem.getRoutingPath(), async (c): RouteResult<typeof addGroceryItem> => {
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
 
@@ -373,7 +366,8 @@ export function registerGrocery(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
     return c.json({ id }, 201);
   });
 
-  app.post("/api/v1/grocery/from-recipe", async (c) => {
+  app.openAPIRegistry.registerPath(addRecipeToGroceryList);
+  app.post(addRecipeToGroceryList.getRoutingPath(), async (c): RouteResult<typeof addRecipeToGroceryList> => {
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
 
@@ -400,7 +394,8 @@ export function registerGrocery(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
     );
   });
 
-  app.post("/api/v1/grocery/from-cook", async (c) => {
+  app.openAPIRegistry.registerPath(addCookToGroceryList);
+  app.post(addCookToGroceryList.getRoutingPath(), async (c): RouteResult<typeof addCookToGroceryList> => {
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
     const json = await jsonOf(c);
@@ -453,7 +448,8 @@ export function registerGrocery(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
     return c.json({ ids }, 201);
   }
 
-  app.patch("/api/v1/grocery/:id", async (c) => {
+  app.openAPIRegistry.registerPath(checkGroceryItem);
+  app.patch(checkGroceryItem.getRoutingPath(), async (c): RouteResult<typeof checkGroceryItem> => {
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
     const itemId = c.req.param("id").toLowerCase();
@@ -473,7 +469,8 @@ export function registerGrocery(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
     return c.body(null, 204);
   });
 
-  app.delete("/api/v1/grocery/:id", async (c) => {
+  app.openAPIRegistry.registerPath(deleteGroceryItem);
+  app.delete(deleteGroceryItem.getRoutingPath(), async (c): RouteResult<typeof deleteGroceryItem> => {
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
     const itemId = c.req.param("id").toLowerCase();
@@ -489,7 +486,8 @@ export function registerGrocery(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
     return c.body(null, 204);
   });
 
-  app.post("/api/v1/grocery/clear-checked", async (c) => {
+  app.openAPIRegistry.registerPath(clearCheckedGroceryItems);
+  app.post(clearCheckedGroceryItems.getRoutingPath(), async (c): RouteResult<typeof clearCheckedGroceryItems> => {
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
     await withHouseholdSync(db, householdId, async (tx, locked) => {
