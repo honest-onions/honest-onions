@@ -47,9 +47,22 @@ export function roundToOf(lib: Library, id: string): Quantity | undefined {
  * @experimental
  */
 export function roundToCount(lib: Library, product: string, q: Quantity): Quantity {
-  const step = roundToOf(lib, product)?.terms[0];
+  return countRounding(lib, product, q).qty;
+}
+
+/**
+ * The input count and its applicable Product increment, even if rounding left the count unchanged.
+ * @experimental
+ */
+export function countRounding(lib: Library, product: string, q: Quantity): { qty: Quantity; increment?: Quantity } {
+  const increment = roundToOf(lib, product);
+  const step = increment?.terms[0];
   const [t] = q.terms;
-  if (!step || step.lo.n === 0n || !t || q.terms.length !== 1 || t.unit !== step.unit) return q;
+  if (!increment || !t || q.terms.length !== 1 || !increment.terms.some((term) => term.unit === t.unit))
+    return { qty: q };
+  // Preserve the normal count calculation while keeping the whole increment
+  // visible when a compound declaration mentions this unit in a later term.
+  if (!step || t.unit !== step.unit || step.lo.n === 0n) return { qty: q, increment };
   const nearest = (r: Rational): Rational => {
     // floor(r / step + ½)
     const x = add(div(r, step.lo), rat(1, 2));
@@ -60,7 +73,8 @@ export function roundToCount(lib: Library, product: string, q: Quantity): Quanti
   const lo = nearest(t.lo);
   const hi = t.hi && nearest(t.hi);
   const range = hi && cmp(hi, lo) !== 0 ? hi : undefined;
-  if (cmp(lo, t.lo) === 0 && (t.hi === undefined || (range !== undefined && cmp(range, t.hi) === 0))) return q;
+  if (cmp(lo, t.lo) === 0 && (t.hi === undefined || (range !== undefined && cmp(range, t.hi) === 0)))
+    return { qty: q, increment };
   const rounded: Term = {
     approx: false,
     lo,
@@ -68,7 +82,7 @@ export function roundToCount(lib: Library, product: string, q: Quantity): Quanti
     ...(t.unit ? { unit: t.unit } : {}),
     ...(t.bound ? { bound: t.bound } : {}),
   };
-  return { terms: [rounded] };
+  return { qty: { terms: [rounded] }, increment };
 }
 
 /** Pinches from this much up read as a measure (domain model › Quantities, units, and scaling). */

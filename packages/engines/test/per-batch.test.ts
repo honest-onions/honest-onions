@@ -12,12 +12,17 @@ import {
   rat,
 } from "@honestonions/recipe-schema";
 import {
+  type CookBatchBinding,
+  type CookBatchBindings,
   allergens,
+  buildEquipmentRegistry,
   buildLibrary,
   expand,
   graphIssues,
   inlineSubRecipe,
   planCapacityBatches,
+  planCookBatches,
+  resolveEquipment,
 } from "../src/core/index.ts";
 import {
   type FocusTask,
@@ -139,6 +144,371 @@ function packing(volume: string, includeOptional = true, extra = {}, linerProduc
   };
   return { lib, exp, req, capacity: new Map([["pack", req]]) };
 }
+
+describe("explicit batch assignments for a Cook (#132)", () => {
+  const box = equipmentId("container");
+  const tub = equipmentId("tub");
+  const knife = equipmentId("knife");
+  const registry = buildEquipmentRegistry([
+    { id: box, slug: "container", name: "Container", unattended: true },
+    { id: tub, slug: "tub", name: "Tub", unattended: true, satisfies: [box] },
+    { id: knife, slug: "knife", name: "Knife", unattended: false },
+  ]);
+  const kitchen = resolveEquipment(
+    {
+      format: FORMAT,
+      id: "home",
+      name: "Home",
+      items: [{ type: tub, count: 2, holds: 4, attributes: { volume: "1 L" } }, { type: knife }, { type: tub }],
+    },
+    registry,
+  );
+  const assignment = (batch: number, unit = 0, row = 0, fill = "1 L") => ({
+    batch,
+    row,
+    unit,
+    usableCapacity: parseQuantity(fill),
+  });
+  function bind(
+    assignments: NonNullable<CookBatchBinding["assignments"]>,
+    extra: Partial<CookBatchBinding> = {},
+  ): CookBatchBindings {
+    return {
+      registry,
+      kitchen,
+      confirmed: true,
+      operations: new Map([["pack", { slot: "box", from: "stock", assignments, ...extra }]]),
+    };
+  }
+
+  it.each([
+    ["2 L", [assignment(1), assignment(2)], 2, 2],
+    ["21/10 L", [assignment(1), assignment(2), assignment(3)], 3, 3],
+    ["2001 mL", [assignment(1), assignment(2, 1), assignment(3, 0, 0, "1000 mL")], 3, 2],
+    ["20000000000000001/10000000000000000 L", [assignment(1), assignment(2), assignment(3)], 3, 3],
+    ["21/10 L", [assignment(1), assignment(2, 1), assignment(3, 0, 2)], 3, 1],
+    ["4 L", [assignment(1), assignment(2), assignment(3), assignment(4, 1)], 4, 3],
+  ] as const)(
+    "counts liners for %s and keeps repeated uses of an item separate",
+    (volume, assignments, count, rounds) => {
+      const { exp, lib } = packing(volume);
+      const batchBindings = bind(assignments);
+      const plan = planCookBatches(exp, lib, batchBindings);
+      expect(plan.issues).toEqual([]);
+      expect(plan.plans).toMatchObject([{ path: "pack", batches: rat(count), rounds: rat(rounds) }]);
+      expect(planCookBatches(exp, lib, bind(assignments.toReversed()))).toEqual(plan);
+      const result = shoppingListForCooks([{ cook: "lunch", exp, batchBindings }], lib);
+      expect(result.issues).toBeUndefined();
+      expect(result.balances.find((line) => line.product === liner)?.contributions).toEqual([
+        { cook: "lunch", path: "liner", qty: parseQuantity(String(count) + " {liner}") },
+      ]);
+    },
+  );
+
+  it("never picks even the sole available container or fills a missing assignment", () => {
+    const { exp, lib } = packing("2 L");
+    const single = { ...kitchen, items: kitchen.items.slice(2) };
+    const pantry = [{ product: liner, qty: parseQuantity("1 {liner}") }];
+    for (const bindings of [
+      { ...bind([]), operations: new Map() },
+      { ...bind([]), operations: new Map([["pack", { slot: "box", from: "stock" }]]) },
+      bind([]),
+      bind([assignment(1)]),
+      bind([assignment(1), assignment(2, 1)]),
+    ]) {
+      const batchBindings = { ...bindings, kitchen: single };
+      const plan = planCookBatches(exp, lib, batchBindings);
+      expect(plan.plans).toEqual([]);
+      expect(plan.unresolved).toMatchObject([{ input: "liner", qty: parseQuantity("1 {liner}") }]);
+      expect(shoppingListForCooks([{ cook: "lunch", exp, batchBindings }], lib, pantry).remaining).toEqual(pantry);
+    }
+  });
+
+  it("does not fall back to a list of unchecked item ids when the snapshot is missing", () => {
+    const { exp, lib, capacity } = packing("2 L");
+    const { kitchen: _missing, ...batchBindings } = bind([assignment(1), assignment(2)]);
+    const result = shoppingListForCooks([{ cook: "lunch", exp, capacity, batchBindings }], lib);
+    expect(result.issues).toEqual([expect.stringMatching(/lunch: pack: .*confirmed equipment snapshot/)]);
+    expect(result.list.lines.find((l) => l.product === liner)).toMatchObject({
+      totals: [],
+      unquantified: [{ path: "liner" }],
+    });
+  });
+
+  it("takes the scaled draw from the declared slot, even when another slot takes the same equipment", () => {
+    const recipe = portion({}, { uses: ["box", "tray"], in: [{ from: "stock", qty: "1/2 L" }, "liner"] });
+    recipe.equipment!.tray = { type: box };
+    const lib = buildLibrary([{ format: FORMAT, implementations: [recipe] }]);
+    const exp = expand(lib, recipe.id, { includeOptional: true, params: { volume: "4 L" } });
+    expect(exp.issues).toEqual([]);
+    const assignments = [assignment(1), assignment(2)];
+    expect(planCookBatches(exp, lib, bind(assignments)).plans).toMatchObject([
+      { demand: parseQuantity("2 L"), batches: rat(2) },
+    ]);
+    expect(planCookBatches(exp, lib, bind(assignments, { slot: "tray" }))).toMatchObject({
+      plans: [],
+      unresolved: [{ input: "liner", slot: "box" }],
+    });
+  });
+
+  it("uses a conversion for the measured input state only after the transform", () => {
+    const recipe = portion();
+    const stock = recipe.nodes.find((node) => node.kind === "input" && node.id === "stock");
+    if (stock?.kind !== "input") throw new Error("missing test input");
+    stock.state = { texture: "thick" };
+    const facts = new Map([[liquid, [{ state: { texture: "thick" }, qty: "1 L", equals: "1200 g" }]]]);
+    const products = [
+      { id: liquid, name: "Stock", slug: "stock", state: { texture: { values: ["thin", "thick"] } } },
+      { id: liner, name: "Liner", slug: "liner" },
+    ];
+    const assignments = [assignment(1, 0, 0, "1 kg"), assignment(2, 0, 0, "1 kg")];
+    for (const measured of ["before", "after"] as const) {
+      stock.measured = measured;
+      const lib = buildLibrary([Bundle.parse({ format: FORMAT, products, implementations: [recipe] })], facts);
+      const exp = expand(lib, recipe.id, { includeOptional: true });
+      expect(exp.issues).toEqual([]);
+      const result = planCookBatches(exp, lib, bind(assignments));
+      if (measured === "before") expect(result.issues).toEqual([expect.stringMatching(/not comparable/)]);
+      else expect(result.plans).toMatchObject([{ demand: parseQuantity("~6/5 kg"), batches: rat(2) }]);
+    }
+  });
+
+  function packPortion(options: {
+    shared?: boolean;
+    before?: boolean;
+    step?: string;
+    override?: string;
+    byproduct?: boolean;
+  }) {
+    const stock = {
+      id: "stock",
+      kind: "use",
+      product: liquid,
+      qty: "1 L",
+      measured: options.before ? "before" : "after",
+      state: { texture: "thick" },
+      select: { implementation: "prep" },
+      ...(options.step ? { step: options.step } : {}),
+    };
+    const prep = {
+      id: "prep",
+      produces: [{ port: "out", product: liquid, state: { texture: "$texture" } }],
+      params: {
+        volume: { kind: options.before ? "quantity" : "scale", default: "1 L" },
+        texture: { kind: "state", of: liquid + ".texture", default: "thin" },
+      },
+      nodes: [
+        { id: "raw", kind: "input", product: liquid, qty: "1 L", measured: "after" },
+        ...(options.byproduct ? [{ id: "extra", kind: "input", product: liquid, qty: "1 L" }] : []),
+      ],
+      outputs: {
+        out: { from: "raw", conversions: options.override ? [{ qty: "1 L", equals: options.override }] : [] },
+        ...(options.byproduct ? { extra: { from: "extra" } } : {}),
+      },
+    };
+    const recipe = {
+      ...portion(),
+      nodes: [
+        stock,
+        input,
+        { ...pack, in: [options.byproduct ? "stock.extra" : "stock", "liner"] },
+        ...(options.shared
+          ? [
+              { ...stock, id: "more" },
+              { id: "finish", kind: "op", technique: techniqueId("combine"), in: ["pack", "more"], text: "Combine." },
+            ]
+          : []),
+      ],
+      outputs: { out: { from: options.shared ? "finish" : "pack" } },
+    };
+    const products = [
+      {
+        id: liquid,
+        name: "Stock",
+        slug: "stock",
+        state: { texture: { values: ["thin", "thick"] } },
+        conversions: [{ qty: "1 L", equals: "800 g" }],
+      },
+      { id: liner, name: "Liner", slug: "liner" },
+    ];
+    const facts = new Map([[liquid, [{ state: { texture: "thick" }, qty: "1 L", equals: "1200 g" }]]]);
+    const lib = buildLibrary([Bundle.parse({ format: FORMAT, products, implementations: [prep, recipe] })], facts);
+    const exp = expand(lib, recipe.id, { includeOptional: true });
+    expect(lib.issues).toEqual([]);
+    expect(exp.issues).toEqual([]);
+    expect(exp.batches).toHaveLength(options.shared ? 1 : 0);
+    const from = exp.nodes.find((n) => n.path === "pack")!.inputs[0]!.from;
+    const pantry = [{ product: liner, qty: parseQuantity("1 {liner}") }];
+    return (count: number, fill: string) => {
+      const assignments = Array.from({ length: count }, (_, i) => assignment(i + 1, 0, 0, fill));
+      const batchBindings = bind(assignments, { from });
+      const plan = planCookBatches(exp, lib, batchBindings);
+      const shopping = shoppingListForCooks([{ cook: "lunch", exp, batchBindings }], lib, pantry);
+      if (!plan.plans.length) {
+        expect(shopping.remaining).toEqual(pantry);
+        expect(shopping.list.lines.find((line) => line.product === liner)).toMatchObject({
+          totals: [],
+          unquantified: [{ path: "liner" }],
+        });
+      } else {
+        expect(shopping.issues).toBeUndefined();
+        expect(shopping.remaining).toEqual([]);
+      }
+      return plan;
+    };
+  }
+
+  it.each([
+    [{ shared: true }, "~6/5 kg", 2],
+    [{ shared: true, override: "2200 g" }, "~11/5 kg", 3],
+    [{ override: "2200 g" }, "~11/5 kg", 3],
+  ] as const)("converts the selected portion with its output facts and state (%j)", (options, demand, count) => {
+    const check = packPortion(options);
+    expect(check(1, "1 kg").plans).toEqual([]);
+    expect(check(count, "1 kg").plans).toMatchObject([{ demand: parseQuantity(demand), batches: rat(count) }]);
+  });
+
+  it("takes only the parent's requested portion when the child rounds up to a whole batch", () => {
+    const check = packPortion({ step: "2 L" });
+    expect(check(2, "1 L").plans).toEqual([]);
+    expect(check(1, "1 L").plans).toMatchObject([{ demand: parseQuantity("1 L"), batches: rat(1) }]);
+  });
+
+  it("keeps a before-measure through an alias to a child input measured after preparation", () => {
+    const check = packPortion({ before: true });
+    expect(check(1, "1 kg").issues).toEqual([expect.stringMatching(/not comparable/)]);
+    expect(check(1, "1 L").plans).toMatchObject([{ demand: parseQuantity("1 L") }]);
+  });
+
+  it("never borrows the primary demand or a child ingredient quantity for a byproduct", () => {
+    const check = packPortion({ byproduct: true });
+    expect(check(1, "1 L").plans).toEqual([]);
+  });
+
+  it.each(["chill", "chill.out"])("accepts an explicit draw from %s in comparable units only", (from) => {
+    const recipe = portion({}, { in: [{ from, qty: "3/4 L" }, "liner"], text: "Pack." }, [
+      { id: "chill", kind: "op", technique: techniqueId("chill"), in: ["stock"], text: "Chill.", out: { out: {} } },
+    ]);
+    const lib = buildLibrary([{ format: FORMAT, implementations: [recipe] }]);
+    const exp = expand(lib, recipe.id, { includeOptional: true });
+    expect(exp.issues).toEqual([]);
+    expect(planCookBatches(exp, lib, bind([assignment(1)], { from })).plans).toMatchObject([
+      { demand: parseQuantity("3/4 L"), batches: rat(1) },
+    ]);
+    const other = bind([assignment(1, 0, 0, "1 kg")], { from });
+    expect(planCookBatches(exp, lib, other).issues).toEqual([expect.stringMatching(/not comparable/)]);
+  });
+
+  it("does not substitute the guava output yield for an unmeasured input to the charging operation", () => {
+    const exp = expand(fixtures, "guava-alinea");
+    const bindings = {
+      registry,
+      kitchen,
+      confirmed: true,
+      operations: new Map([["soda/charge", { slot: "siphon", from: "soda/chill", assignments: [] }]]),
+    };
+    const result = planCookBatches(exp, fixtures, bindings);
+    expect(result.issues).toEqual([expect.stringMatching(/^soda\/charge: .*scaled input/)]);
+    expect(result.plans).toEqual([]);
+    expect(result.unresolved).toMatchObject([{ input: "soda/co2", qty: parseQuantity("1"), slot: "siphon" }]);
+  });
+
+  it.each([
+    ["an unconfirmed template", { ...bind([assignment(1), assignment(2)]), confirmed: false }, /confirmed/],
+    [
+      "an invalid snapshot",
+      { ...bind([assignment(1), assignment(2)]), kitchen: { ...kitchen, issues: ["invalid"] } },
+      /confirmed/,
+    ],
+    ["an incompatible item", bind([assignment(1), assignment(2, 0, 1)]), /cannot serve/],
+    ["a missing row", bind([assignment(1), assignment(2, 0, 4)]), /item/],
+    ["a place counted by holds", bind([assignment(1), assignment(2, 2)]), /item/],
+    ["a negative unit", bind([assignment(1), assignment(2, -1)]), /item/],
+    ["a fractional unit", bind([assignment(1), assignment(2, 0.5)]), /item/],
+    ["a different slot", bind([assignment(1), assignment(2)], { slot: "tray" }), /slot/],
+    ["a consumable as demand", bind([assignment(1), assignment(2)], { from: "liner" }), /demand/],
+    ["an unknown draw", bind([assignment(1), assignment(2)], { from: "missing" }), /demand/],
+    ["a duplicate batch", bind([assignment(1), assignment(1, 1)]), /batch/],
+    ["a noninteger batch", bind([assignment(1), assignment(1.5, 1)]), /batch/],
+    ["a skipped number", bind([assignment(1), assignment(3)]), /batch/],
+    ["an extra batch", bind([assignment(1), assignment(2), assignment(3)]), /batch/],
+    ["only nominal volume", bind([assignment(1), { batch: 2, row: 0, unit: 1 }]), /usable fill/],
+    ["an approximate fill", bind([assignment(1), assignment(2, 1, 0, "~1 L")]), /usable fill/],
+    ["unequal usable limits", bind([assignment(1), assignment(2, 1, 0, "2 L")]), /usable fill/],
+    ["incomparable demand", bind([assignment(1, 0, 0, "1 kg"), assignment(2, 1, 0, "1 kg")]), /not comparable/],
+  ] as const)("keeps the written rate and pantry stock for %s", (_, batchBindings, issue) => {
+    const { exp, lib } = packing("2 L");
+    const stock = [{ product: liner, qty: parseQuantity("1 {liner}") }];
+    const result = shoppingListForCooks([{ cook: "lunch", exp, batchBindings }], lib, stock);
+    expect(result.issues?.[0]).toMatch(/^lunch: pack: /);
+    expect(result.issues?.[0]).toMatch(issue);
+    expect(result.list.lines.find((line) => line.product === liner)).toMatchObject({
+      totals: [],
+      parts: [],
+      unquantified: [{ path: "liner", text: expect.stringMatching(/1 liner per box batch.*total unknown/) }],
+    });
+    expect(result.remaining).toEqual(stock);
+  });
+
+  it("checks each Cook before deducting pantry stock and keeps additional requirements per batch", () => {
+    const { exp, lib, req } = packing("2 L");
+    const known = bind([assignment(1), assignment(2)], { perBatch: req.perBatch });
+    const missing = bind([assignment(1)], { perBatch: req.perBatch });
+    const result = shoppingListForCooks(
+      [
+        { cook: "lunch", exp, batchBindings: known },
+        { cook: "dinner", exp, batchBindings: missing },
+      ],
+      lib,
+      [{ product: liner, qty: parseQuantity("1 {liner}") }],
+    );
+    expect(result.issues).toEqual([expect.stringMatching(/^dinner: pack:/)]);
+    expect(result.list.lines.find((l) => l.product === liner)).toMatchObject({
+      totals: ["1 liner"],
+      unquantified: [{ path: "liner" }],
+    });
+    expect(result.list.lines.find((l) => l.product === tape)).toMatchObject({
+      parts: [{ path: "pack", qty: "½ cm" }],
+      unquantified: [{ path: "pack" }],
+    });
+    expect(result.remaining).toEqual([]);
+  });
+
+  it("does not need equipment or consumables for a zero draw", () => {
+    const recipe = portion({}, { in: [{ from: "stock", qty: "0 L" }, "liner"] });
+    const lib = buildLibrary([{ format: FORMAT, implementations: [recipe] }]);
+    const exp = expand(lib, recipe.id, { includeOptional: true });
+    expect(exp.issues).toEqual([]);
+    expect(planCookBatches(exp, lib, bind([]))).toEqual({ plans: [], issues: [] });
+  });
+
+  it("keeps an uncertain rounding increment on the liner separate from a known batch count", () => {
+    const { exp, lib, req } = packing("1 L", true, { qty: "1/2 {liner}" }, { round_to: "1-2 {liner}" });
+    const batchBindings = bind([assignment(1)], { perBatch: req.perBatch });
+    const plan = planCookBatches(exp, lib, batchBindings);
+    expect(plan.issues).toEqual([expect.stringMatching(/liner.*round/)]);
+    expect(plan.plans).toMatchObject([
+      { batches: rat(1), consumables: [{ product: tape, qty: parseQuantity("1/4 cm") }] },
+    ]);
+    expect(plan.unresolved).toMatchObject([{ input: "liner", qty: parseQuantity("1/2 {liner}") }]);
+    const pantry = [{ product: liner, qty: parseQuantity("3 {liner}") }];
+    const result = shoppingListForCooks([{ cook: "lunch", exp, batchBindings }], lib, pantry);
+    expect(result.remaining).toEqual(pantry);
+    expect(result.list.lines.find((l) => l.product === liner)).toMatchObject({
+      totals: [],
+      unquantified: [{ text: expect.stringContaining("½ liner per box batch") }],
+    });
+  });
+
+  it("ignores bindings for an omitted operation", () => {
+    const { exp, lib } = packing("21/10 L", false);
+    const batchBindings = bind([assignment(1, 8)]);
+    expect(planCookBatches(exp, lib, batchBindings)).toEqual({ plans: [], issues: [] });
+    const shopping = shoppingListForCooks([{ cook: "lunch", exp, batchBindings }], lib);
+    expect(shopping.issues).toBeUndefined();
+    expect(shopping.list.lines.map((l) => l.product)).toEqual([liquid]);
+  });
+});
 
 describe("recipe consumables per batch", () => {
   it.each([
