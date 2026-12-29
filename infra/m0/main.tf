@@ -84,7 +84,7 @@ module "web_app" {
   env = merge(
     { BASE_URL = var.base_url },
     local.conversion ? {
-      LLM_CONVERSION_MODEL = var.llm_conversion_model
+      LLM_CONVERSION_MODEL = trimspace(var.llm_conversion_model)
       LLM_MONTHLY_CAP_USD  = tostring(var.llm_monthly_cap_usd)
     } : {},
   )
