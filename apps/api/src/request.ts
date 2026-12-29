@@ -29,7 +29,7 @@ export async function jsonOf(c: Context<AppEnv>) {
 }
 
 /** A 422 naming one body field, in the shape a Zod failure would have. */
-export function invalidField(c: Context<AppEnv>, field: string) {
+export function invalidField(c: ProblemContext, field: string) {
   return problem(c, "validation-failed", { errors: [{ pointer: `/body/${field}`, code: "custom" }] });
 }
 

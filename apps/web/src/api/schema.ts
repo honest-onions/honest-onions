@@ -445,6 +445,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cooks/{id}/batches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Check the Cook's assigned items and usable fill limits */
+        get: operations["getCookBatches"];
+        /**
+         * Replace a Cook's batch assignments
+         * @description Use the current revision or null for the first save. Omitted selections are cleared. Stale edits return 409. These choices do not reserve equipment on the timeline.
+         */
+        put: operations["saveCookBatches"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/grocery": {
         parameters: {
             query?: never;
@@ -1535,6 +1556,61 @@ export interface components {
              * @description When it happened; now when absent.
              */
             at?: string;
+        };
+        CookBatches: {
+            /** Format: uuid */
+            revision: string | null;
+            /** @description Whether this Cook started with a confirmed kitchen. */
+            confirmed: boolean;
+            operations: {
+                path: string;
+                text: string;
+                slot: string;
+                sources: {
+                    from: string;
+                    name: string;
+                    amount: string | null;
+                }[];
+                items: {
+                    row: number;
+                    unit: number;
+                    name: string;
+                }[];
+                from?: string;
+                assignments: components["schemas"]["CookBatchAssignment"][];
+                plan?: {
+                    demand: string;
+                    batches: string;
+                    /** @description Minimum rounds given repeated use of the assigned items. */
+                    rounds: string;
+                    consumables: {
+                        product: string;
+                        name: string;
+                        qty: string;
+                    }[];
+                };
+                issues: string[];
+            }[];
+        };
+        CookBatchAssignment: {
+            /** @description One-based batch number, including any partial last batch. */
+            batch: number;
+            /** @description Zero-based row in this Cook's confirmed inventory. */
+            row: number;
+            /** @description Zero-based physical item within the row. */
+            unit: number;
+            /** @description The known usable fill limit as a canonical quantity. Omit when unknown. */
+            usableCapacity?: string;
+        };
+        SaveCookBatches: {
+            /** Format: uuid */
+            expected: string | null;
+            operations: {
+                path: string;
+                slot: string;
+                from: string;
+                assignments: components["schemas"]["CookBatchAssignment"][];
+            }[];
         };
         /** @description A household's grocery list, in the order items were added. */
         GroceryList: {
@@ -2850,6 +2926,90 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CreatedCookEvent"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getCookBatches: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The current selections and any unresolved batch requirements. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CookBatches"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    saveCookBatches: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveCookBatches"];
+            };
+        };
+        responses: {
+            /** @description The current selections and any unresolved batch requirements. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CookBatches"];
                 };
             };
             /** @description Client error */
