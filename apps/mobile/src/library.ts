@@ -19,6 +19,8 @@ export interface Device {
   readonly cache: SnapshotCache;
   readonly capacity?: number;
   active?: symbol;
+  /** Invalidate any restart permission before erasing snapshots or checking for queued edits. */
+  revokeOfflineAccess?(): void;
 }
 
 interface Snapshot {
@@ -282,6 +284,7 @@ export class Library {
     this.#status = "signed-out";
     this.#attempt++;
     this.#snapshot = undefined;
+    this.#device.revokeOfflineAccess?.();
     this.#device.cache.delete(this.#key);
     eraseGroceries(this.#device.cache, this.#key);
     delete this.#device.active;
