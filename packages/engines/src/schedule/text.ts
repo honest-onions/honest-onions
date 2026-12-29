@@ -1,4 +1,4 @@
-import { equipmentLabel, type Expansion } from "../core/index.ts";
+import { equipmentLabel, type Expansion, roundInstructions } from "../core/index.ts";
 import { fmt, setting } from "./fmt.ts";
 import type { Task, Timeline } from "./index.ts";
 
@@ -36,10 +36,13 @@ export function renderTimeline(
 ): string {
   const show = (name: string) => equipmentLabel(name, labels);
   const nodes = new Map(exp.nodes.map((n) => [n.path, n]));
+  const rounds = roundInstructions(exp, tl.tasks);
   const label = (t: Task) => {
     if (t.inferred) return `${show(t.node)} (${inferredAction(t.node)}; inferred)`;
-    const n = nodes.get(t.node)?.node;
-    return n?.kind === "op" ? `${t.node} (${labels?.get(n.technique) ?? n.text})` : t.node;
+    const round = rounds.get(t.node);
+    const n = (round?.source ?? nodes.get(t.node))?.node;
+    const step = n?.kind === "op" ? `${t.node} (${labels?.get(n.technique) ?? n.text})` : t.node;
+    return round ? `${step}  ${round.label}` : step;
   };
   const lanesOf = (t: Task) =>
     t.resources

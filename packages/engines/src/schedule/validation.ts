@@ -70,7 +70,9 @@ export function measure(ops: Map<string, Op>, placed: readonly Placed[]): Goals 
  * @experimental
  */
 export function allowedWait(from: string, edge: Edge, forced: ReadonlyMap<string, number>) {
-  return edge.max === undefined ? undefined : Math.max(edge.max, forced.get(`${from}→${edge.op}`) ?? 0);
+  if (edge.max === undefined) return undefined;
+  const wait = Math.max(edge.max, forced.get(`${from}→${edge.op}`) ?? 0);
+  return Math.min(wait, edge.groupedMax ?? wait);
 }
 
 const IMPUTED_NOTE = " (imputed: no storage limit is written; set one on the recipe)";
@@ -121,7 +123,7 @@ export function validate(
         out.push(s.enters ? `${s.op} needs ${op.x.path} before it ends` : `${s.op} starts before ${op.x.path} ends`);
       else if (allowed !== undefined && wait > allowed)
         out.push(
-          `${op.x.path}: waits ${fmt(wait)} for ${s.op}, but keeps ${fmt(s.max!)}${s.imputed ? IMPUTED_NOTE : ""}`,
+          `${op.x.path}: waits ${fmt(wait)} for ${s.op}, but keeps ${fmt(s.groupedMax ?? s.max!)}${s.imputed ? IMPUTED_NOTE : ""}`,
         );
     }
     if (op.deadline) {
