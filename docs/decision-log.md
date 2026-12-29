@@ -163,7 +163,10 @@ Expansion and shopping use the [conversion facts](domain-model.md#product-regist
 **Settled.** The [pantry work](https://github.com/honest-onions/honest-onions/issues/106) left SKU identity open until the [barcode comparison](https://github.com/honest-onions/honest-onions/issues/647).
 The operator chose a shared SKU registry with private household overrides and explicit shopper confirmation on every scan.
 [Pull request 913](https://github.com/honest-onions/honest-onions/pull/913) implements [package lookup](domain-model.md#package-scans-and-pantry-balances) in memory.
+[Pull request 919](https://github.com/honest-onions/honest-onions/pull/919) adds private storage for household overrides and reviewed Product links.
 The [food data decision](technical-design.md#adr-011-nutrition-and-food-data-settled-2026-10-11) keeps external catalogs separate.
+
+**Settled 2026-12-29.** The operator chose reviewed repository changes for the shared SKU registry.
 
 ## Nutrition and allergens
 
