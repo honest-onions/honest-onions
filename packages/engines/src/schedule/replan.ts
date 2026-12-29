@@ -128,17 +128,18 @@ export function replan(
     );
     // Steps the plan already leaves closer than the gap they need (a no-wait group, a control edge) stay that close.
     const close = new Set(timeline.tasks.filter((x) => tight(x, t)).map((x) => x.node));
-    return firstFree(
-      [...placed.values(), ...reservations],
-      after,
-      dur,
-      must(shapes, t.node),
-      op,
-      stateful,
-      move,
-      wash,
-      close,
-    );
+    // A running fallback step can overlap work in the original plan. Preserve that
+    // overlap only at the planned times. A late start or overrun still occupies the cook.
+    const taken = [...placed.values(), ...reservations];
+    const busy =
+      timeline.appendedStorage && after === t.start
+        ? taken.filter((p) => {
+            if (ops.get(p.path)?.appendedTo === undefined || p.end <= t.start || t.end <= p.start) return true;
+            const original = must(planned, p.path);
+            return p.start !== original.start || p.end !== original.end;
+          })
+        : taken;
+    return firstFree(busy, after, dur, must(shapes, t.node), op, stateful, move, wash, close);
   };
   // A shared-rack bake may need an ingredient that depends on a step inside
   // that same bake. Replay the pending work when a delayed ingredient moves

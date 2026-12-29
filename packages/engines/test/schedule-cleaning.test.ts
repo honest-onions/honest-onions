@@ -1,10 +1,16 @@
-import { equipmentId } from "./references.ts";
+import { equipmentId, productId, techniqueId } from "./references.ts";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { Bundle, EquipmentSnapshot, EquipmentTypes, parseStrictJson } from "@honestonions/recipe-schema";
+import {
+  Bundle,
+  Implementation,
+  EquipmentSnapshot,
+  EquipmentTypes,
+  parseStrictJson,
+} from "@honestonions/recipe-schema";
 import { buildEquipmentRegistry, buildLibrary, expand, resolveEquipment } from "../src/core/index.ts";
-import { schedule, validateTimeline } from "../src/schedule/index.ts";
+import { schedule, validateTimeline, replan } from "../src/schedule/index.ts";
 
 const read = (path: string) => parseStrictJson(readFileSync(path, "utf8"));
 const fixtures = join(import.meta.dirname, "../../../fixtures/recipes");
@@ -40,6 +46,57 @@ describe("inferred cleaning steps (#348)", () => {
     expect(validateTimeline(exp, lib, tl, { equipment })).toEqual(
       tl.issues.filter((i) => !i.startsWith("doesn't fit")),
     );
+  });
+
+  it("does not store an output that only the whisk cleaning waits for (#141)", () => {
+    const step = (text: string, attention: string, duration: string) => ({
+      technique: techniqueId("mix"),
+      text,
+      time: { attention, duration },
+    });
+    const op = (id: string, attention: string, duration: string, extra: object = {}) => ({
+      id,
+      kind: "op",
+      ...step(id, attention, duration),
+      ...extra,
+    });
+    const impl = Implementation.parse({
+      id: "whisking",
+      params: {},
+      produces: [{ port: "out", product: productId("water") }],
+      equipment: { before: { type: equipmentId("whisk") }, after: { type: equipmentId("whisk") } },
+      nodes: [
+        op("make", "active", "10 min", {
+          uses: ["before"],
+          storage: [
+            {
+              condition: "fridge",
+              max: "3 d",
+              enter: step("chill", "active", "1 h"),
+              exit: step("warm", "active", "30 min"),
+            },
+          ],
+        }),
+        op("rest", "passive", "3 h", { in: ["make"] }),
+        op("finish", "active", "10 min", { uses: ["after"], in: ["rest"] }),
+      ],
+      outputs: { out: { from: "finish" } },
+    });
+    const lib = buildLibrary([{ format: "recipe-graph/1.0", implementations: [impl] }]);
+    const exp = expand(lib, impl.id);
+    const opts = {
+      equipment,
+      available: [
+        [-12000, -11400],
+        [-630, 0],
+      ] as const,
+    };
+    const tl = schedule(exp, lib, opts);
+    expect(cleans(tl)[0]?.start).toBe(-630);
+    expect(tl.tasks.find((t) => t.node === "make")?.stored).toBeUndefined();
+    expect(tl.issues).toEqual([]);
+    expect(validateTimeline(exp, lib, tl, opts)).toEqual([]);
+    expect(replan(exp, lib, tl, { now: -13000, done: [], running: [] }, opts).tasks).toEqual(tl.tasks);
   });
 
   it("adds none without a kitchen: nothing says how many items there are", () => {

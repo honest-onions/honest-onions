@@ -125,7 +125,9 @@ export function schedule(exp: Expansion, lib: Library, opts: ScheduleOptions = {
   const plan = planFor(placed);
   const fallback = storageSteps(plan, ops, placed, lib, windows, opts.lexicon);
   const withFallback = [...placed, ...fallback.steps];
-  if (plan.size) {
+  // One edge cannot route its early additions through the producer and its later ones
+  // through the exit. Keep the first placement and append the exit at the stored draw.
+  if (plan.size && ![...plan.values()].some((p) => p.before !== undefined && p.direct.has(p.before))) {
     const chosen = new Map([...plan].map(([path, p]) => [path, p.condition]));
     const stepIssues: string[] = [];
     const stepped = withStorageSteps(limitedBy(ops, chosen, lib), plan, lib, opts.lexicon, stepIssues);

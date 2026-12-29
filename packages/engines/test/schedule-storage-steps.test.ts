@@ -156,6 +156,70 @@ describe("storage for only the portion that waits (#141)", () => {
   });
 });
 
+describe("the first draw that needs storage (#141)", () => {
+  const fridge = {
+    condition: "fridge",
+    max: "3 d",
+    enter: step("chill", "passive", "1 h"),
+    exit: step("warm", "passive", "30 min"),
+  };
+  it("warms the portion for the third hourly addition when the first two keep as made", () => {
+    const impl = Implementation.parse({
+      id: "additions",
+      params: {},
+      equipment: {},
+      produces: [
+        { port: "out", product: productId("water") },
+        { port: "early", product: productId("water") },
+      ],
+      nodes: [
+        active("make", { storage: [fridge] }),
+        active("finish", {
+          in: [{ from: "make", interject: { every: "1 h" } }],
+          time: { attention: "passive", duration: "3 h" },
+        }),
+      ],
+      outputs: { out: { from: "finish" }, early: { from: "make" } },
+    });
+    const lib = buildLibrary([{ format: "recipe-graph/1.0", implementations: [impl] }]);
+    const exp = expand(lib, "additions");
+    const opts = { serveBy: { early: -3 * H } };
+    const tl = schedule(exp, lib, opts);
+    expect(by(tl, "make").end).toBe(-3 * H);
+    expect(by(tl, "make:exit").end).toBe(0);
+    expect(tl.issues).toEqual([]);
+    expect(validateTimeline(exp, lib, tl, opts)).toEqual([]);
+    expect(replan(exp, lib, tl, { now: -6 * H, done: [], running: [] }, opts).tasks).toEqual(tl.tasks);
+  });
+
+  it("selects a condition whose steps fit before the first stored draw, even when the last draw is later", () => {
+    const impl = Implementation.parse({
+      id: "several",
+      params: {},
+      equipment: {},
+      produces: ["out", "early", "middle"].map((port) => ({ port, product: productId("water") })),
+      nodes: [
+        active("make", {
+          storage: [
+            { ...fridge, enter: step("chill", "passive", "3 h") },
+            { condition: "freezer", max: "5 d" },
+          ],
+        }),
+        active("take", { in: ["make"] }),
+        active("finish", { in: ["make"] }),
+      ],
+      outputs: { out: { from: "finish" }, early: { from: "make" }, middle: { from: "take" } },
+    });
+    const lib = buildLibrary([{ format: "recipe-graph/1.0", implementations: [impl] }]);
+    const exp = expand(lib, "several");
+    const opts = { serveBy: { early: -4 * H, middle: -50 * 60 } };
+    const tl = schedule(exp, lib, opts);
+    expect(by(tl, "make").stored).toBe("freezer");
+    expect(tl.issues).toEqual([]);
+    expect(validateTimeline(exp, lib, tl, opts)).toEqual([]);
+  });
+});
+
 describe("intermittent storage steps (#141)", () => {
   const lexicon = loadLexicon();
   const enter = step("sear", "intermittent", "10 min");
@@ -219,6 +283,28 @@ describe("intermittent storage steps (#141)", () => {
     expect(next.goals).toEqual(tl.goals);
     expect(new Set(next.issues)).toEqual(new Set(tl.issues));
     expect(validateTimeline(exp, lib, next, opts)).toEqual(next.issues);
+  });
+
+  it("keeps an on-time running fallback exit from moving prep", () => {
+    const { exp, lib } = build({ exit }, true);
+    const opts = { available: windows(H, 12 * 60), lexicon };
+    const tl = schedule(exp, lib, opts);
+    const progress = { now: -720, done: [by(tl, "make")], running: [by(tl, "make:exit")] };
+    const next = replan(exp, lib, tl, progress, opts);
+    expect(next.tasks).toEqual(tl.tasks);
+    expect(new Set(next.issues)).toEqual(new Set(tl.issues));
+    expect(validateTimeline(exp, lib, next, opts)).toEqual(next.issues);
+  });
+
+  it("keeps the actual times and cook load of a late running fallback exit", () => {
+    const { exp, lib } = build({ exit }, true);
+    const opts = { available: windows(H, 12 * 60), lexicon };
+    const tl = schedule(exp, lib, opts);
+    const running = [{ node: "make:exit", start: -840 }];
+    const next = replan(exp, lib, tl, { now: -720, done: [by(tl, "make")], running }, opts);
+    expect(by(next, "make:exit")).toMatchObject({ start: -840, end: -540, polls: [-740, -640] });
+    expect(by(next, "prep").start).toBe(-540);
+    expect(by(next, "finish").start).toBe(-420);
   });
 
   it("reports an unattended fallback exit consistently without a lexicon", () => {

@@ -14,7 +14,7 @@ import {
   must,
   cmpStr,
 } from "./model.ts";
-import { lagOf } from "./interjections.ts";
+import { drawOffsets, lagOf } from "./interjections.ts";
 import { storageFor, storageWork } from "./operations.ts";
 import { windowProblem } from "./availability.ts";
 
@@ -28,6 +28,46 @@ interface Storing {
   readonly serveDirect: boolean;
   /** Time of the first stored draw, including an addition during a running step. */
   readonly exitAt: number;
+}
+
+/** Cleaning waits for equipment. Only food draws and serving can require storage.
+ * Steps must fit before the first stored draw and the limit must cover the last.
+ */
+function storageDraws(
+  op: Op,
+  ops: Map<string, Op>,
+  at: ReadonlyMap<string, Pick<Task, "start" | "end">>,
+  asMade: number,
+) {
+  const end = must(at, op.x.path).end;
+  const until = end + asMade;
+  const direct = new Set<string>();
+  const serveDirect = op.deadline !== undefined && op.deadline.at <= until;
+  let exitAt = serveDirect ? Infinity : (op.deadline?.at ?? Infinity);
+  let last = op.deadline?.at ?? end;
+  let before: string | undefined;
+  for (const edge of op.succs) {
+    const consumer = must(ops, edge.op);
+    if (consumer.cleaning) continue;
+    const c = must(at, edge.op);
+    for (const offset of drawOffsets(edge, consumer, c.end - c.start)) {
+      const draw = c.start + offset;
+      last = Math.max(last, draw);
+      if (draw <= until) direct.add(edge.op);
+      else if (draw < exitAt || (draw === exitAt && (before === undefined || cmpStr(edge.op, before) < 0))) {
+        exitAt = draw;
+        before = edge.op;
+      }
+    }
+  }
+  return {
+    direct,
+    serveDirect,
+    exitAt,
+    ...(before === undefined ? {} : { before }),
+    firstWait: exitAt - end,
+    lastWait: last - end,
+  };
 }
 
 /** Each stored output's condition in a timeline, as far as its placement says.
@@ -59,30 +99,8 @@ export function storagePlan(
     const storage = storageFor(op.x, lib);
     const entry = storage?.find((e) => e.condition === t.stored);
     if (!(entry?.enter || entry?.exit)) continue;
-    const until = t.end + limitOfEntry(storage?.find((s) => !s.condition)).max;
-    const direct = new Set<string>();
-    const serveDirect = op.deadline !== undefined && op.deadline.at <= until;
-    let first = serveDirect ? Infinity : (op.deadline?.at ?? Infinity);
-    let before: string | undefined;
-    for (const e of op.succs) {
-      const consumer = must(ops, e.op);
-      if (consumer.cleaning) continue;
-      const { start, end } = must(at, e.op);
-      const lag = lagOf(e, consumer, end - start);
-      const draw = start + lag.first;
-      if (start + lag.last <= until) direct.add(e.op);
-      else if (draw < first || (draw === first && (before === undefined || cmpStr(e.op, before) < 0))) {
-        first = draw;
-        before = e.op;
-      }
-    }
-    plan.set(t.node, {
-      condition: t.stored,
-      direct,
-      serveDirect,
-      exitAt: first,
-      ...(before === undefined ? {} : { before }),
-    });
+    const draws = storageDraws(op, ops, at, limitOfEntry(storage?.find((s) => !s.condition)).max);
+    plan.set(t.node, { condition: t.stored, ...draws });
   }
   return plan;
 }
@@ -286,7 +304,7 @@ function waitsOf(op: Op, ops: Map<string, Op>, placed: readonly Placed[]) {
 
 /**
  * The listed condition the op's output waits in: the one with the shortest limit that covers its longest wait,
- * and whose written `enter` and `exit` steps fit inside it (`withStorageSteps` places them).
+ * and whose written `enter` and `exit` steps fit before the first stored draw (`withStorageSteps` places them).
  * Unset while it still keeps as made, and for storage with an as-made entry that no timeline had to pass.
 
  * @experimental
@@ -301,14 +319,14 @@ export function storedIn(
   const storage = storageFor(op.x, lib);
   const asMade = storage?.find((s) => !s.condition);
   if (!storage || (asMade && !op.stored)) return undefined;
-  const { end, waitFor } = waitsOf(op, ops, placed);
-  const wait = Math.max(0, ...op.succs.map(waitFor), ...(op.deadline ? [op.deadline.at - end] : []));
-  if (wait <= limitOfEntry(asMade).max) return undefined;
+  const at = new Map(placed.map((p) => [p.path, p]));
+  const { firstWait, lastWait } = storageDraws(op, ops, at, limitOfEntry(asMade).max);
+  if (!Number.isFinite(firstWait)) return undefined;
   const fits = storage
     .flatMap((s) =>
       s.condition ? [{ condition: s.condition, max: limitOfEntry(s).max, steps: stepsTime(s), exit: !!s.exit }] : [],
     )
-    .filter((s) => s.max >= wait && s.steps <= wait)
+    .filter((s) => s.max >= lastWait && s.steps <= firstWait)
     .sort((a, b) => a.max - b.max || cmpStr(a.condition, b.condition));
   // A consumer that needs a state is reached by a condition's `exit` step: waiting past as made, only those bridge it.
   const needs = op.succs.filter((s) => s.requires);
