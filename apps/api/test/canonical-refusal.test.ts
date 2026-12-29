@@ -1,5 +1,5 @@
 // Target: apps/api/test/canonical-refusal.test.ts
-// A body with no canonical form is a 422 that stores nothing, never a 500 (#445).
+// An unstorable body is a 422 that stores nothing, never a 500 (#445).
 import { schema, withNamespace } from "@honestonions/db";
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
 import { localReferenceId, FORMAT, Version, versionId } from "@honestonions/recipe-schema";
@@ -122,10 +122,12 @@ const edited = (over: Record<string, unknown>) => ({
   implementation: { ...bread.implementation, ...over },
 });
 
-/** A decomposed accent (not NFC), and a repeated element of a set. */
+/** The first two lack canonical form. The others have one, but cannot go in jsonb. */
 const refused = [
   ["a string that isn't NFC", { name: "Cre\u0300me" }],
   ["a repeated set element", { tags: ["a", "a"] }],
+  ["a NUL in a string", { name: "Loaf\u0000bread" }],
+  ["a NUL in a key", { params: { ["pots\u0000"]: { kind: "scale", default: "1 {pot}" } } }],
 ] as const;
 
 async function invalid(res: Response, pointer: string) {
@@ -136,7 +138,7 @@ async function invalid(res: Response, pointer: string) {
   });
 }
 
-describe("a body with no canonical form", () => {
+describe("an unstorable body", () => {
   test.each(refused)("can't be saved as a Version: %s", async (_, over) => {
     const { post, refs } = await setup();
     const before = await refs();
@@ -149,15 +151,15 @@ describe("a body with no canonical form", () => {
     await invalid(await post("check", edited(over)), "/body");
   });
 
-  test("can't name an extracted recipe", async () => {
+  test.each(["Cre\u0300me Loaf", "Loaf\u0000bread"])("can't name an extracted recipe %j", async (product) => {
     const { post, refs, productIds } = await setup();
     const before = { refs: await refs(), products: await productIds() };
-    const body = { expected: breadId, nodes: ["shape"], product: "Cre\u0300me Loaf" };
+    const body = { expected: breadId, nodes: ["shape"], product };
     await invalid(await post("extract", body), "/body/product");
     expect({ refs: await refs(), products: await productIds() }).toEqual(before);
   });
 
-  test("a body that has one saves under the same content id as before", async () => {
+  test("a storable body saves under the same content id as before", async () => {
     const { post } = await setup();
     const next = Version.parse(edited({ name: "Cr\u00e8me", tags: ["b", "a"] }));
     const res = await post("versions", next);
