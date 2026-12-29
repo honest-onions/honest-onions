@@ -1,6 +1,6 @@
 # Scheduling oracle · feasibility and objectives
 
-The [#33](https://github.com/richard-berg/honest-onions/issues/33) research script checks [exported scheduling problems](../../CONTRIBUTING.md#export-a-scheduling-problem) against the engine's [scheduling objective](../domain-model.md#cook-an-execution-instance). All samples below use public development fixtures. The optimizer covers a fixed-duration subset. The single-circulator menu has a separate infeasibility proof.
+The [#33](https://github.com/richard-berg/honest-onions/issues/33) research script checks [exported scheduling problems](../../CONTRIBUTING.md#export-a-scheduling-problem) against the engine's [scheduling objective](../domain-model.md#cook-an-execution-instance). The comparisons use public development fixtures and a synthetic hot-pan case. The optimizer covers a fixed-duration subset. The single-circulator menu has a separate infeasibility proof.
 
 ## Comparison using engine and fixtures from `0a16e85`
 
@@ -55,6 +55,22 @@ The default export has 89 tasks and one circulator with four places. The ten mis
 | `poutine/plate_up` | 60 s | 18:00 | 0 s | 17:59–18:00 at 100% |
 
 Neither has a longer storage option or an enter or exit step. The deadline and zero wait force both ends to coincide. Every schedule would need both intervals, yet the cook has capacity 100. This proof leaves open whether the heuristic's four-hour beef wait could be reduced. It gives no reason to blame the circulator or the placement heuristic for the menu's infeasibility.
+
+## Hot-pan freshness and storage
+
+The [hot-pan regression](../../research/scheduler-oracle/test_hot_pan.py)
+uses the engine export and two availability windows to force a 12-minute wait
+after sautéing. It checks the [#569 decision](https://github.com/honest-onions/honest-onions/issues/569)
+in the scheduler and the oracle. This synthetic case omits kitchen equipment and station constraints.
+
+| Recipe limit | Time allowed for freshness | Hard limit | Result |
+|---|---|---|---|
+| Omitted | 10 min | 2 h | Optimal, F = 1.2 |
+| Written as 2 h | 2 h | 2 h | Optimal, F = 0.1 |
+| Written as 10 min | 10 min | 10 min | Infeasible |
+
+The solver uses `freshnessMax` for the score and `allowedWait` for feasibility.
+Both feasible results match the engine on all three goals.
 
 ## Reproduce
 
