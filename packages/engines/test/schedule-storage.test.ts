@@ -65,6 +65,66 @@ describe("schedule: the condition a waiting step's output is stored in (#317)", 
     expect(make(plan(storage, 2 * H + 1)).stored).toBe("freezer");
   });
 
+  it("keeps the chosen condition's freshness on an on-time replan", () => {
+    const { exp, lib, available } = build([{ condition: "fridge", max: "2 h" }, { condition: "freezer" }], H);
+    const tl = schedule(exp, lib, { available });
+    expect(make(tl).stored).toBe("fridge");
+    expect(tl.goals.F).toBe(0.5);
+    const onTime = replan(exp, lib, tl, { now: -4 * H, done: [], running: [] }, { available });
+    expect(onTime.tasks).toEqual(tl.tasks);
+    expect(onTime.issues).toEqual([]);
+    expect(onTime.goals).toEqual(tl.goals);
+  });
+
+  it("reports a longer wait that only another condition covers", () => {
+    const { exp, lib, available } = build([{ condition: "fridge", max: "2 h" }, { condition: "freezer" }], H);
+    const tl = schedule(exp, lib, { available });
+    const { start, end } = make(tl);
+    const done = [{ node: "make", start: start - 2 * H, end: end - 2 * H }];
+    const next = replan(exp, lib, tl, { now: end - 2 * H, done, running: [] });
+    expect(make(next).stored).toBe("fridge");
+    expect(next.issues).toEqual(["make: fridge cannot cover this wait"]);
+    expect(validateTimeline(exp, lib, next)).toEqual(next.issues);
+    expect(next.goals.F).toBe(1.5);
+  });
+
+  it("rejects an unlisted storage condition on an edited timeline", () => {
+    const { exp, lib, available } = build([{ condition: "fridge", max: "2 h" }], H);
+    const tl = schedule(exp, lib, { available });
+    const tasks = tl.tasks.map((t) => (t.node === "make" ? { ...t, stored: "counter" } : t));
+    const edited = { ...tl, tasks };
+    const issue = "make: counter is not a listed storage condition";
+    expect(validateTimeline(exp, lib, edited)).toEqual([issue]);
+    expect(replan(exp, lib, edited, { now: -4 * H, done: [], running: [] }).issues).toEqual([issue]);
+  });
+
+  it("keeps an after dependency without storing food already drawn by another step", () => {
+    const exit = { technique: techniqueId("warm"), text: "warm", time: { attention: "active", duration: "1 min" } };
+    const impl = Implementation.parse({
+      id: "order",
+      produces: [{ port: "out", product: productId("water") }],
+      params: {},
+      equipment: {},
+      nodes: [
+        active("make", { storage: [{ condition: "fridge", max: "2 h", exit }] }),
+        active("mix", { in: ["make"] }),
+        active("finish", { in: ["mix"], after: ["make"] }),
+      ],
+      outputs: { out: { from: "finish" } },
+    });
+    const lib = buildLibrary([{ format: "recipe-graph/1.0", implementations: [impl] }]);
+    const exp = expand(lib, "order");
+    const tl = schedule(exp, lib);
+    expect(make(tl)).not.toHaveProperty("stored");
+    expect(tl.tasks.map((t) => t.node)).toEqual(["make", "mix", "finish"]);
+    expect(tl.issues).toEqual([]);
+    // The ordering edge still has its ordinary freshness allowance of two hours.
+    expect(tl.goals.F).toBe(0.083);
+    expect(validateTimeline(exp, lib, tl)).toEqual([]);
+    const tasks = tl.tasks.map((t) => (t.node === "finish" ? { ...t, start: -2400, end: -1800 } : t));
+    expect(validateTimeline(exp, lib, { ...tl, tasks })).toContain("finish starts before make ends");
+  });
+
   it("imputes a limit for the listed condition even for a short wait", () => {
     expect(make(plan([{ condition: "fridge" }], H)).stored).toBe("fridge");
   });

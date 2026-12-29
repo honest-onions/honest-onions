@@ -172,6 +172,8 @@ export interface Edge {
   readonly max: number | undefined;
   /** The limit is imputed: no storage max was written for it. */
   readonly imputed?: boolean;
+  /** An after-only dependency keeps the ordinary freshness allowance but draws no food for storage. */
+  readonly orderOnly?: true;
   /** A food draw in the same cooking vessel. */
   readonly hotPan?: boolean;
   /** The food enters the consumer only while it runs, at these points; undefined when it is needed at the start. */

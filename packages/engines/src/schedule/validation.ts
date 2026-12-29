@@ -5,6 +5,7 @@ import {
   type Window,
   type Goals,
   type Timeline,
+  type Task,
   GRID,
   WINDOW,
   CEILING,
@@ -178,8 +179,8 @@ export function heldCleanings(ops: Map<string, Op>, timeline: Timeline): Map<str
 /** The steps whose output the timeline stores.
  * @experimental
  */
-export const storedBy = (timeline: Timeline): Set<string> =>
-  new Set(timeline.tasks.flatMap((t) => (t.stored === undefined ? [] : [t.node])));
+export const storedBy = (tasks: readonly Task[]): Map<string, string> =>
+  new Map(tasks.flatMap((t) => (t.stored === undefined ? [] : [[t.node, t.stored] as const])));
 
 /** Each output that waits in a vessel while the steps and the other waits need every item of its type.
  * @experimental

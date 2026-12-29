@@ -358,9 +358,11 @@ export function buildOps(
     issues.push(...additionIssues(op.x.path, op.dur, op.enters));
     for (const p of new Set(sourcesOf(op.x).flatMap((f) => opPreds(f)))) {
       if (p === op.x.path) continue;
+      // An after-only edge keeps the ordinary freshness allowance but draws no food from storage.
+      const drawn = op.x.inputs.filter((e) => opPreds(nodeOfRef(e.from)).includes(p));
+      const orderOnly = drawn.length === 0;
       const l = limit(p);
       // The food is needed only when it enters if every way the step draws on this producer interjects.
-      const drawn = op.x.inputs.filter((e) => opPreds(nodeOfRef(e.from)).includes(p));
       const enters =
         drawn.length && drawn.every(interjects) && !op.x.after.some((a) => opPreds(a).includes(p))
           ? drawn.filter(interjects).map((e) => ({ from: nodeOfRef(e.from), interject: e.interject }))
@@ -371,6 +373,7 @@ export function buildOps(
         op: to,
         max: l.max,
         ...(l.imputed ? { imputed: true } : {}),
+        ...(orderOnly ? { orderOnly: true } : {}),
         ...(hotPan ? { hotPan: true } : {}),
         ...(enters ? { enters } : {}),
         ...(requires.length ? { requires } : {}),
