@@ -456,32 +456,83 @@ Pan substitutions stay advisory. For two 9-inch round pans in place of three 8-i
   - this is not a fit/capacity guarantee or bake-time formula. It never swaps pans or changes a requested scale on its own.
 
 ## Equipment
-- **EquipmentType:** an oven, a burner, a stand mixer, a 12" skillet, a 3 qt bowl, a spatula, and so on. Each type has capacity attributes (volume, burner count, rack count), substitution rules (a 5 qt bowl satisfies a 3 qt requirement), and whether it is safe to leave running unattended (*Time model › Equipment state › Unattended*).
-- **EquipmentItem:** a household's inventory (count, attributes, and an `unattended` override). It is seeded from kitchen-profile templates (G9).
-- **Registry v0** (#63; CC0 reference data in `packages/reference-data/equipment-types.json`, schemas in `recipe-schema`):
-  - a type has a [checked `id`](spec/reference-ids.md), a `slug`, a `name`, `aliases` (alternate lookup names: `mixing-bowl` for `bowl`), `satisfies` (types it can stand in for: a Dutch oven for a pot; transitive, never the reverse), `unattended` (required), `holds` (how many ops one item serves at once: 1 by default, 2 racks for an oven, `"unlimited"` for the fridge), `preheat`, `vessel` (it holds food between steps: a bowl, a pan), and `clean` (time to wash it between uses). `consumable` types (foil, twine, plastic wrap) are never scheduling resources;
-  - a recipe's equipment slot names a type by checked ID after resolving any alias, or a `choice` of them; `pnpm hon check` fails on an unknown type;
-  - an **equipment snapshot** (a kitchen profile or a household's inventory; sample: `kitchens/typical-us-apartment.json`) lists items with a `count`, free-form `attributes`, and optional `holds` and `unattended` overrides. A Cook binds it **resolved**: canonical type ids, with count, holds, and `unattended` filled from the type unless the household overrides them;
-  - *Settled by use* (the library check, snapshot resolution, and the scheduler implement them): ids, aliases, `consumable`, `unattended`, `holds` (#25), and `preheat` ([#26](https://github.com/richard-berg/honest-onions/issues/26)). The scheduler also uses `satisfies` to find substitutes ([#27](https://github.com/richard-berg/honest-onions/issues/27)) and `clean` to time inferred cleanings ([#348](https://github.com/richard-berg/honest-onions/issues/348)). These rules remain *Proposed*. Matching sizes (a 5 qt bowl for a 3 qt slot) is #27's.
+
+### Types and recipe slots
+
+An **EquipmentType** describes a kind of equipment, such as an oven, a burner, a stand mixer or a skillet.
+Capacity can refer to volume, burner count or rack count.
+The [equipment registry](../packages/reference-data/equipment-types.json) contains CC0 reference data.
+The `recipe-schema` package defines the schemas.
+
+Each type has a [checked `id`](spec/reference-ids.md), a `slug`, a `name` and optional `aliases`.
+When a cook looks up a slug or alias, the registry resolves it to the type ID.
+For example, the slug `bowl` and the alias `mixing-bowl` identify the same type.
+Only checked IDs can identify types in recipe slots, `choice` options, `satisfies` lists and snapshot items.
+
+A recipe slot specifies one `type` or a `choice` of types.
+The command `pnpm hon check` fails if a slot names an unknown type.
+
+| Field | Meaning |
+| --- | --- |
+| `unattended` | Each type must say whether the cook can safely leave the item running unattended. |
+| `holds` | The maximum number of operations one item can serve at once. The default is 1. An oven with two racks has `holds` of 2. A fridge uses `"unlimited"`. |
+| `preheat` | The time the item takes to heat up. |
+| `vessel` | The item holds food between steps. Examples include bowls and pans. |
+| `consumable` | The cook uses up supplies such as foil, twine and plastic wrap. The scheduler never reserves them. |
+| `satisfies` | The types this type can replace. A Dutch oven can replace a pot. Substitution applies transitively and never implies the reverse. |
+| `clean` | The time the cook needs to wash the item between uses. |
+
+**Open** — The scheduler uses `satisfies` to find substitutes and `clean` to time the cleaning steps it adds.
+Both rules still need approval.
+The [decision log](decision-log.md#equipment) also tracks the proposal to match sizes.
+For example, a 5 qt bowl could fill a slot that requires a 3 qt bowl.
+
+### Kitchen profiles and household inventory
+
+An **equipment snapshot** lists the items in a kitchen profile or a household inventory.
+A household starts its inventory from a template such as the [typical US apartment kitchen](../packages/reference-data/kitchens/typical-us-apartment.json).
+
+Each **EquipmentItem** records the type and can include a `count` and free-form `attributes`.
+The count defaults to 1.
+The household can override the type's `holds` and `unattended` values.
+A Cook binds the resolved snapshot with each item's type ID, count, capacity and unattended setting.
 
 ### Operation effects and validity windows
 
-**Q14** (*Settled* by the operator 2026-12-25, [#121](https://github.com/richard-berg/honest-onions/issues/121), option A). An op can declare `effects` on any equipment slot it uses. A **requirement** says what must already be true of the physical item assigned to the slot. An **effect** declares how the op changes that item. A later op can depend on the resulting state even when it was a side effect of the earlier op. Releasing the item frees its capacity without erasing its state.
+An operation can declare `effects` on any equipment slot it uses.
+A **requirement** specifies the state the physical item in that slot must already have.
+An **effect** specifies how the operation changes that item.
+A later operation can require a state that an earlier operation creates as a [side effect](decision-log.md#equipment).
+Releasing an item frees its capacity and preserves its state.
 
-Each fact has its own lifetime. A transient fact holds only within its declared **validity window**. An explicit transition can invalidate it sooner. If the required state is missing, expired or invalidated, report the unmet requirement or use a declared way to restore the state. Never guess a cooling duration. No thermodynamic simulation is needed.
+Each fact about the item has its own lifetime.
+A transient fact holds only within its declared **validity window**.
+An explicit transition can invalidate the fact sooner.
+If the state is missing, expired or invalid, report the unmet requirement or use a declared way to restore the state.
+Never guess how long cooling takes. The model requires no thermodynamic simulation.
 
-A skillet can retain both heat and fond between ops. The fond can still be used for a sauce after the heat window expires, unless a step has removed it. A step that needs a clean cutting board or a grease-free mixing bowl can rely on a cleaning or degreasing effect. Neither waiting nor emptying the vessel establishes cleanliness.
+For example, a skillet can retain both heat and fond.
+After the heat window ends, the cook can still use the fond for a sauce unless a step removes it.
+A step that requires a clean cutting board can rely on a cleaning effect.
+A step that requires a grease-free mixing bowl can rely on a degreasing effect.
+Neither waiting nor emptying the vessel establishes cleanliness.
 
-**Carbonara.** In the [probe](../fixtures/probes-yaml/carbonara.yaml), `drain` leaves the pasta in the `colander`. Hot water runs through into `big_bowl`, warming the bowl as a side effect. The cook saves some water in `reserve` and discards the rest in `discard_water`. The bowl is now empty and available. When `return_pasta` needs a warm bowl, the cook can reuse that bowl while the warmth window holds.
+In the [carbonara example](../fixtures/probes-yaml/carbonara.yaml), `drain` leaves the pasta in the `colander`.
+Hot water flows into `big_bowl` and warms it.
+The cook saves some water in `reserve` and discards the rest in `discard_water`.
+The bowl is now empty and available. The step `return_pasta` requires a warm bowl.
 
-**Scheduler today.** For types with a `preheat` time, the scheduler tracks heat per item, uses `effects` or falls back to `settings`, and infers missing preheats (#26). Steps at the same temperature can share an oven within its `holds` capacity. The scheduler separately accounts for vessels holding food between steps (#27) and can insert a cleaning between ordered slots when an item must be reused, preserving residue a step draws on (#348). See *Time model › Equipment state* for limits. It does not yet track general effects or their validity windows.
+The scheduler tracks heat per item, accounts for occupied vessels and can insert cleaning steps.
+See *Vessel occupancy* and *Equipment state* in the time model for the rules and limits.
+The scheduler does not yet track general effects or their validity windows.
 
-**Follow-up.** The exact schema, window definitions and durations, and scheduler implementation remain open. Carry these cases into the scheduler tests.
+**Open** — The schema, window definitions, durations and scheduler implementation for general effects still need work.
+Include these cases in the scheduler tests.
 
 | Case | Expected result |
 | --- | --- |
 | Release the bowl while warm | The same empty bowl satisfies `return_pasta` within the window. |
-| Assign an identical second bowl | The second bowl inherits no warmth from the first and cannot satisfy the requirement on that basis. |
+| Assign an identical second bowl | The second bowl inherits no warmth from the first. It cannot meet the requirement on that basis. |
 | Delay `return_pasta` past the window | The original warming no longer satisfies the requirement, even on the same bowl. |
 | Rinse the bowl with an explicit cooling effect inside the window | The rinse invalidates the earlier warmth before it would expire. |
 
