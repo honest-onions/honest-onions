@@ -23,6 +23,19 @@ The default configuration uses the typical US apartment kitchen, stations and po
 
 **Tolerance assessment.** Keep the defaults pending more kitchen-constrained evidence. The 600 s allowance materially changes the relaxed result. Gazpacho can reach zero overload, but allowing 600 s recovers 542 s of span and .086 of freshness cost over the heuristic. Cucumber's first pass proved 60 s of overload, allowing 660 s. Its next pass proved F = .042, allowing .044 in the span pass. The final schedule uses both allowances. These comparisons show a cost to insisting on very low overload. They give little evidence about the relative 5% time threshold or which trade a cook prefers.
 
+## Vessel comparisons using engine and fixtures from `7c6f9ff`
+
+All four default-kitchen exports previously returned `inconclusive` because multiple steps used the same vessel slot. Both sauces also have a passive step at the counter while the loaded steps with a named station use the stove. Each row below covers both modes. CP-SAT proved all passes and the engine validated and rescored every witness.
+
+| Fixture | Heuristic F, S, O | Oracle F, S, O | Gap F, S, O |
+|---|---|---|---|
+| `mayonnaise-red-wine-fat-duck` | 0, 420, 0 | 0, 420, 0 | 0, 0, 0 |
+| `butter-clarified-mcah` | 0, 1200, 0 | 0, 1200, 0 | 0, 0, 0 |
+| `chocolate-sauce-bitter-wd50` | 0, 1800, 0 | 0, 1800, 0 | 0, 0, 0 |
+| `black-currant-mezcal-sauce-wd50` | 0, 2820, 0 | 0, 2820, 0 | 0, 0, 0 |
+
+These schedules tie without spending any tolerance. The steps sharing a vessel run back to back in the returned schedules. A synthetic regression forces a wait with competing demand and checks that the held pans still count against capacity.
+
 ## Feasibility with the default kitchen
 
 | Export | Mode | Result | Evidence |
@@ -60,6 +73,8 @@ uv pip check --python "$py"
 pnpm --silent hon schedule simple-syrup-1-1 --mode relaxed --export-problem |
   "$py" -B "$dir/oracle.py" --optimize
 node "$dir/compare.mjs" --python "$py" simple-syrup-1-1 menu-chefsteps-tasting
+node "$dir/compare.mjs" --python "$py" mayonnaise-red-wine-fat-duck butter-clarified-mcah \
+  chocolate-sauce-bitter-wd50 black-currant-mezcal-sauce-wd50
 node "$dir/compare.mjs" --python "$py" --cook-only cheese-sauce-cheddar-sous-vide \
   chicken-bouillon-fat-duck red-cabbage-gazpacho-fat-duck \
   cucumber-brunoise-compressed-fat-duck guava-sponge-alinea ganache-squares-wd50
@@ -107,4 +122,6 @@ The optimizer models the [engine's scores](../../packages/engines/src/schedule/v
 
 The full check supports fixed durations, cumulative cook and fixed-lane equipment capacity, first and last use lags, exported `allowedWait` including forced waits, start and finish controls, output deadlines, and merged availability windows. A terminal task with no output deadline must finish by zero, following the engine's placement rule. The cook consumes the exported integer percentage for the entire half-open task interval. That load already accounts for intermittent polling. Individual poll prompts do not reserve extra time. Additions must fit inside the task and have no availability restrictions. Outside the span of window and deadline anchors, idle gaps can be closed unless crossed by a control offset. For feasibility the sum of durations and absolute offsets bounds the extra time needed on either side. For optimization a gap can be shortened in multiples of 300 s until it is under 1,500 s, leaving at least a full window between previously isolated blocks. This preserves their grid phase and overload while only reducing waits and span. The horizon adds that allowance for each task, including the gap to the earliest anchor.
 
-The `unsupported` list identifies cases requiring more work, including variable durations, equipment alternatives, heat states and preheats, vessel holds, station transitions, storage transitions, pipelines and unresolved export issues. The comparison script checks witnesses against the engine before reporting results. The standalone solver takes the exported constraints as given.
+For fixed equipment lanes the oracle also models [vessel holds](../../packages/engines/src/schedule/availability.ts) when a slot has a consistent lane and unit count. A consumer with exactly one predecessor using that slot keeps the predecessor's vessels occupied from the predecessor's end until the consumer starts. Multiple consumers share one hold until the last starts. A nonpositive wait consumes no extra capacity. When two predecessors use that slot, the engine infers no hold for that consumer. The oracle checks for possible station moves among positive-duration tasks and additions that need the cook. Passive work alone at another station requires no move.
+
+The `unsupported` list identifies cases requiring more work, including variable durations, equipment alternatives, heat states and preheats, changing vessel bindings, station transitions, storage transitions, pipelines and unresolved export issues. The comparison script checks witnesses against the engine before reporting results. The standalone solver takes the exported constraints as given.

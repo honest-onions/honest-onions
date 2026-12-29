@@ -107,13 +107,15 @@ class Objectives(unittest.TestCase):
         script = Path(__file__).with_name("compare.mjs")
         rows = subprocess.check_output([
             "node", script, "--python", sys.executable,
-            "simple-syrup-1-1", "irish-coffee",
+            "simple-syrup-1-1", "chocolate-sauce-bitter-wd50", "irish-coffee",
         ], text=True).splitlines()
-        self.assertEqual(len(rows), 4)
+        self.assertEqual(len(rows), 6)
         for index, line in enumerate(rows):
             row = json.loads(line)
             self.assertEqual(row["mode"], ("jit", "relaxed")[index % 2])
-            if index < 2:
+            if index < 4:
+                self.assertEqual(row["oracle"]["status"], "optimal")
+                self.assertEqual(row["engineGoals"]["S"], 2100 if index < 2 else 1800)
                 self.assertEqual(row["gap"], {"F": 0, "S": 0, "O": 0})
                 self.assertEqual(row["comparison"], 0)
             else:

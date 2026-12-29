@@ -22,9 +22,17 @@ def unsupported(problem, lanes):
         reasons.add("empty or flagged export")
     if not problem["forcedWaitsAvailable"]:
         reasons.add("unavailable forced waits")
-    if problem["move"] and len({t["station"] for t in tasks if "station" in t}) > 1:
+    # closeAtStations only considers positive-duration cook work. An
+    # addition can require the cook even when its parent is passive.
+    stations = {
+        t["station"] for t in tasks if "station" in t and (
+            (t["load"] and t["duration"])
+            or any(a["load"] and a["cost"] for a in t["additions"])
+        )
+    }
+    if problem["move"] and len(stations) > 1:
         reasons.add("station moves")
-    vessel_slots = set()
+    bindings = {}
     for task in tasks:
         if not fixed(task):
             reasons.add("variable duration")
@@ -50,11 +58,11 @@ def unsupported(problem, lanes):
             if len(need["lanes"]) != 1:
                 reasons.add("equipment choices")
                 continue
-            lane = lanes[need["lanes"][0]]
-            if lane["vessel"]:
-                if need["slot"] in vessel_slots:
-                    reasons.add("vessels held between steps")
-                vessel_slots.add(need["slot"])
+            lane = need["lanes"][0]
+            binding = (lane, need["units"])
+            first = bindings.setdefault(need["slot"], binding)
+            if first != binding and (lanes[lane]["vessel"] or lanes[first[0]]["vessel"]):
+                reasons.add("changing vessel bindings")
     return sorted(reasons)
 
 
@@ -91,6 +99,38 @@ def available(model, task, start, end, windows):
         model.add_linear_expression_in_domain(start, cp_model.Domain.from_intervals(fits))
 
 
+def reserve_vessels(model, tasks, lanes, equipment, starts, ends, earliest, latest):
+    """Match availability.ts heldIn for slots with fixed lane and unit count."""
+    predecessors = defaultdict(set)
+    vessels = {}
+    for task in tasks:
+        node = task["node"]
+        vessels[node] = {
+            n["slot"]: n for n in task["needs"] if lanes[n["lanes"][0]]["vessel"]
+        }
+        for edge in task["successors"]:
+            predecessors[edge["op"]].add(node)
+
+    # Two sources in the same slot leave the holder unspecified. Conversely,
+    # multiple takers of one source share one hold until the last taker starts.
+    takers = defaultdict(list)
+    for node, slots in vessels.items():
+        for slot in slots:
+            sources = [p for p in predecessors[node] if slot in vessels[p]]
+            if len(sources) == 1:
+                takers[sources[0], slot].append(starts[node])
+
+    for (source, slot), times in takers.items():
+        need = vessels[source][slot]
+        lane = need["lanes"][0]
+        # A later addition can let a taker start before the source finishes.
+        release = model.new_int_var(earliest, latest, "")
+        model.add_max_equality(release, [ends[source], *times])
+        wait = model.new_int_var(0, latest - earliest, "")
+        hold = model.new_interval_var(ends[source], wait, release, f"hold@{source} {slot}")
+        equipment[lane].append((hold, need["units"]))
+
+
 def full_model(model, problem, lanes, optimize):
     tasks = problem["tasks"]
     # Outside the fixed anchors, close any idle gap not crossed by a control
@@ -104,8 +144,9 @@ def full_model(model, problem, lanes, optimize):
         # overload window apart. At most one such gap per task, including
         # the gap to the earliest anchor.
         span += len(tasks) * (WINDOW + GRID)
+    earliest, latest = min(anchors) - span, max(anchors) + span
     starts = {
-        t["node"]: model.new_int_var(min(anchors) - span, max(anchors) + span, t["node"])
+        t["node"]: model.new_int_var(earliest, latest, t["node"])
         for t in tasks
     }
     ends = {t["node"]: starts[t["node"]] + t["duration"] for t in tasks}
@@ -146,12 +187,13 @@ def full_model(model, problem, lanes, optimize):
                 raise ValueError(f"unknown control on {node}")
     intervals, loads = zip(*cook)
     model.add_cumulative(intervals, loads, problem["cook"])
+    reserve_vessels(model, tasks, lanes, equipment, starts, ends, earliest, latest)
     for lane, needs in equipment.items():
         capacity = lanes[lane]["capacity"]
         if capacity != "unlimited":
             intervals, units = zip(*needs)
             model.add_cumulative(intervals, units, capacity)
-    return starts, ends, min(anchors) - span
+    return starts, ends, earliest
 
 
 def solve(problem, seconds=10, *, optimize=False):
