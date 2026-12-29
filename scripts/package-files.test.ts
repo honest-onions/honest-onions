@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { expect, test } from "vitest";
 // Use the same TypeScript parser as boundaries.test.ts.
 import ts from "../tooling/eslint/node_modules/typescript/lib/typescript.js";
-import { emitJavaScript, pack, packConsumer } from "./pack-consumer.ts";
+import { emitModules, pack, packConsumer } from "./pack-consumer.ts";
 
 // Each manifest names individual files. Independently check that the list includes
 // all library modules, the reviewed data files and the notices. The CLI works with
@@ -68,12 +68,14 @@ test.each(Object.entries(assets))("%s packs only its library and notices", (name
     const paths = new Map(["LICENSE", ...expected].map((file) => [file, `${cwd}/${file}`]));
     checkArchive(archive, paths, manifest);
 
-    // A consumer archive keeps the reviewed source and adds one JS file per
-    // module. Compare against a fresh compile directly from the workspace.
+    // Compare both emitted files per module against a fresh workspace compile.
     const consumer = resolve(scratch, "consumer.tgz");
-    packConsumer(archive, consumer);
-    emitJavaScript(cwd, sources, scratch);
-    const js = manifest.files.filter((source) => source.endsWith(".ts")).map((source) => source.slice(0, -3) + ".js");
+    packConsumer(cwd, archive, consumer);
+    emitModules(cwd, sources, scratch);
+    const modules = manifest.files.filter((source) => source.endsWith(".ts")).map((source) => source.slice(0, -3));
+    const js = modules.map((name) => name + ".js");
+    const declarations = modules.map((name) => "types/" + name + ".d.ts");
+    for (const file of declarations) paths.set(file, resolve(scratch, file));
     for (const file of js) {
       const path = resolve(scratch, file);
       paths.set(file, path);
@@ -87,12 +89,12 @@ test.each(Object.entries(assets))("%s packs only its library and notices", (name
       Object.entries(manifest.exports).map(([key, target]) => {
         if (!target.endsWith(".ts")) return [key, target];
         expect(sources).toContain(target.slice(2));
-        return [key, { types: target, default: target.slice(0, -3) + ".js" }];
+        return [key, { types: "./types/" + target.slice(2, -3) + ".d.ts", default: target.slice(0, -3) + ".js" }];
       }),
     );
     checkArchive(consumer, paths, {
       ...manifest,
-      files: [...manifest.files, ...js],
+      files: [...manifest.files, ...js, ...declarations],
       exports,
     });
   } finally {
