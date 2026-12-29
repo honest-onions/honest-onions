@@ -2,6 +2,8 @@ import { Children, isValidElement, type ReactNode } from "react";
 import { expect, it, vi } from "vitest";
 import { createDemo, renderDemo } from "../App.tsx";
 import { FakeServer, fixture } from "../src/fakes.ts";
+import { Library } from "../src/library.ts";
+import { refusePut } from "./grocery-refusal.ts";
 
 // Inspect the props sent to native controls. No native renderer or network runs in Vitest.
 vi.mock("react-native", () => ({
@@ -24,8 +26,7 @@ interface Props {
   disabled?: boolean;
 }
 
-function screen() {
-  let demo = createDemo();
+function screen(demo = createDemo()) {
   const controls = new Map<string, Props>();
   const text: string[] = [];
   const announcements: string[] = [];
@@ -207,6 +208,41 @@ it("keeps the same queue for retry when the demo server is unavailable", async (
   await expect.poll(() => text).toContain("0 pending edits");
   expect(controls.has("1. Rice")).toBe(true);
   expect(controls.has("2. Rice")).toBe(true);
+});
+
+it("offers a private, explicit discard and keeps the remaining edits local until the next sync", async () => {
+  const demo = createDemo();
+  const scope = { account: "Alex", household: demo.nextId() };
+  const rowId = "00000000-0000-4000-8000-000000000100";
+  demo.library = new Library(demo.device, scope, demo.server.fetch);
+  const list = demo.library.groceries;
+  const row = { kind: "grocery", rowId, fields: { text: "Milk" }, deleted: false };
+  expect(await list.sync(() => Promise.resolve({ cursor: 1, rows: [row] }))).toBe(true);
+  list.edit({ type: "put", kind: "grocery", rowId, opId: demo.nextId(), fields: { text: "Cream" } });
+  const exchange = vi.spyOn(demo.server, "exchange").mockImplementationOnce(refusePut(0));
+  const { press, controls, announcements, text } = screen(demo);
+  press("Sync groceries");
+  const discard = "Discard refused rename";
+  await expect.poll(() => controls.has(discard)).toBe(true);
+  expect(announcements).toContain("You can’t rename recipe item 1. Discarding pending edit 1 keeps all other edits.");
+  expect(announcements.join(" ")).not.toMatch(/Private|00000000-|Milk|Cream|\/body/);
+  press("Add Rice");
+  expect(announcements).toContain("You can’t rename recipe item 2. Discarding pending edit 1 keeps all other edits.");
+  press("Go offline");
+  vi.spyOn(demo.device.cache, "set").mockImplementationOnce(() => {
+    throw new Error("Private storage error");
+  });
+  press(discard);
+  expect(announcements).toContain("Could not save the change. Your edits are still queued. Try again.");
+  expect(controls.has("2. Cream")).toBe(true);
+  expect(text).toContain("2 pending edits");
+  expect(text.join(" ")).not.toContain("Private");
+  press(discard);
+  expect(controls.has(discard)).toBe(false);
+  expect(controls.has("2. Milk")).toBe(true);
+  expect(controls.has("1. Rice")).toBe(true);
+  expect(announcements).toContain("Rename discarded. Tap Sync groceries to send the remaining edits.");
+  expect(exchange).toHaveBeenCalledTimes(1);
 });
 
 it("points out possible duplicates by visible number while keeping unchecked items independent", () => {

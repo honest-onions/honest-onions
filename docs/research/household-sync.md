@@ -128,6 +128,8 @@ The cursor advances to the last returned sequence. Other kinds can leave gaps. A
 
 The [mobile adapter](../../apps/mobile/README.md#opting-into-the-grocery-api) accepts an authorized transport. It sends the largest ordered batch that fits both limits. Each verified reply commits its rows, cursor and remaining queue together before the next request. A lost reply leaves the unacknowledged batch at the front of the queue for retry with its original IDs. New edits wait for the next sync. A refused batch stops the exchange and stays on the device.
 
+The [rename review](../../apps/mobile/README.md#review-a-refused-rename) uses a 422 validation problem with a single `custom` issue at `/body/ops/{index}/fields`. The route stops at the first refused operation. For a validated text-only change to a confirmed live item this means the server refused a recipe rename. The cook may discard that one edit locally and sync again. A checkmark sent in a separate operation keeps its original ID. A combined rename and checkmark stays queued.
+
 ## Online household pantry (#106)
 
 On the grocery page, **Check pantry** still starts with empty fields. **Load household pantry** replaces the entries with the last saved usable amounts for the current unchecked Products. Review the amounts before using **Preview purchases**. A preview, a purchase and a new grocery item all leave stored balances unchanged. A replacement item starts blank until someone explicitly loads the pantry again.

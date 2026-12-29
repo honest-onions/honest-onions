@@ -121,13 +121,16 @@ export function renderDemo(demo: Demo, redraw: (changes?: Partial<Demo>) => void
     redraw({ syncing: true, notice: "" });
     void reader.groceries.sync(server.exchange).then((synced) => {
       if (!reader.active) return;
-      redraw({ syncing: false, notice: synced ? "" : "Could not sync groceries. Try again." });
+      const notice = synced || reader.groceries.rejectedRename ? "" : "Could not sync groceries. Try again.";
+      redraw({ syncing: false, notice });
     });
   }
 
   const id = path.at(-1);
   const recipe = id === undefined ? undefined : library?.open(id);
   const items = library?.groceries.items ?? [];
+  const refused = library?.groceries.rejectedRename;
+  const itemNumber = refused?.itemNumber;
 
   return (
     <ScrollView contentContainerStyle={styles.page}>
@@ -198,6 +201,29 @@ export function renderDemo(demo: Demo, redraw: (changes?: Partial<Demo>) => void
               <Text accessibilityLiveRegion="polite" style={styles.message}>
                 {notice}
               </Text>
+            )}
+            {refused && !syncing && (
+              <>
+                <Text accessibilityLiveRegion="polite" style={styles.message}>
+                  {`You can’t rename ${itemNumber ? `recipe item ${itemNumber}` : "a recipe item"}. Discarding pending edit ${refused.editNumber} keeps all other edits.`}
+                </Text>
+                <Button
+                  title="Discard refused rename"
+                  onPress={() => {
+                    try {
+                      if (!refused.discard()) return;
+                    } catch {
+                      redraw({ notice: "Could not save the change. Your edits are still queued. Try again." });
+                      return;
+                    }
+                    redraw({
+                      notice: library.groceries.queued
+                        ? "Rename discarded. Tap Sync groceries to send the remaining edits."
+                        : "Rename discarded.",
+                    });
+                  }}
+                />
+              </>
             )}
             {groceryNotices(items, library.groceries.conflicts).map((message) => (
               <Text key={message} accessibilityLiveRegion="polite" style={styles.message}>

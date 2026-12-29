@@ -6,6 +6,7 @@ import { sync, type Fields, type Op } from "@honestonions/household-sync";
 import { beforeAll, expect, it, onTestFinished } from "vitest";
 import { disposableDevice, FakeServer, fixture } from "../src/fakes.ts";
 import { Library, scopeKey, type Scope } from "../src/library.ts";
+import { refusePut } from "./grocery-refusal.ts";
 import { openDevice } from "./sqlite-driver.ts";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -156,6 +157,71 @@ it("keeps the original operation IDs and cursor when SQLite cannot record a succ
   expect(retried).toEqual({ cursor: 0, ops: [add] });
   expect(restarted.items).toEqual(tablet.items);
   expect(restarted.queued).toBe(0);
+});
+
+it("saves a discarded rename atomically and requires a fresh refusal after restart", async () => {
+  const phone = handset();
+  const list = phone.open().groceries;
+  const pull = () => Promise.resolve({ cursor: 1, rows: [item({ text: "milk" })] });
+  expect(await list.sync(pull)).toBe(true);
+  const add = put(20, { text: "rice" }, rice);
+  list.edit(put(21, { text: "cream" }));
+  list.edit(add);
+  expect(await list.sync(refusePut(0))).toBe(false);
+  const review = list.rejectedRename;
+  phone.db.exec("PRAGMA query_only = ON");
+  expect(() => review?.discard()).toThrow();
+  expect(list.rejectedRename).toBe(review);
+  expect(list.queued).toBe(2);
+  expect(list.items).toEqual([item({ text: "cream" }), item({ text: "rice" }, rice)]);
+
+  const reopened = phone.restart();
+  expect(reopened.queued).toBe(2);
+  expect(reopened.rejectedRename).toBeUndefined();
+  expect(await reopened.sync(refusePut(0))).toBe(false);
+  expect(reopened.rejectedRename?.discard()).toBe(true);
+  const saved = phone.restart();
+  expect(saved.items).toEqual([item({ text: "milk" }), item({ text: "rice" }, rice)]);
+  expect(saved.queued).toBe(1);
+  let sent;
+  expect(
+    await saved.sync((_, request) => {
+      sent = request;
+      return Promise.resolve({ cursor: 2, rows: [item({ text: "rice" }, rice)] });
+    }),
+  ).toBe(true);
+  expect(sent).toEqual({ cursor: 1, ops: [add] });
+});
+
+it("revokes review actions and ignores late refusals on an account change, household switch or sign-out", async () => {
+  const phone = handset();
+  const reader = phone.open();
+  const list = reader.groceries;
+  expect(await list.sync(() => Promise.resolve({ cursor: 1, rows: [item({ text: "milk" })] }))).toBe(true);
+  list.edit(put(21, { text: "cream" }));
+  expect(await list.sync(refusePut(0))).toBe(false);
+  const review = list.rejectedRename;
+  const other = phone.open({ ...home, account: "Sam" });
+  expect(review?.discard()).toBe(false);
+  expect(review?.itemNumber).toBeUndefined();
+  expect(list.rejectedRename).toBeUndefined();
+  expect(other.groceries.rejectedRename).toBeUndefined();
+
+  const resumed = phone.open().groceries;
+  const late = resumed.sync(refusePut(0));
+  const garden = phone.open({ ...home, household: id(2) });
+  expect(await late).toBe(false);
+  expect(resumed.rejectedRename).toBeUndefined();
+  expect(garden.groceries.rejectedRename).toBeUndefined();
+  const final = phone.open();
+  expect(await final.groceries.sync(refusePut(0))).toBe(false);
+  const action = final.groceries.rejectedRename;
+  expect(() => {
+    final.logout();
+  }).toThrow("Unsent grocery edits");
+  expect(action?.discard()).toBe(false);
+  expect(final.groceries.rejectedRename).toBeUndefined();
+  expect(phone.restart().queued).toBe(1);
 });
 
 it("keeps edits made in flight queued on top of the reply across a restart", async () => {
