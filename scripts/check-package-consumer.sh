@@ -5,14 +5,15 @@ export COREPACK_ENABLE_NETWORK=0 PNPM_CONFIG_IGNORE_SCRIPTS=true PNPM_CONFIG_OFF
 unset NODE_OPTIONS NODE_PATH
 consumer=$(mktemp -d)
 trap 'rm -rf "$consumer"' EXIT
-for name in converters engines recipe-schema reference-data techniques; do
-  pnpm -C "packages/$name" pack --silent --out "$consumer/$name.tgz"
-done
+node scripts/pack-consumer.ts "$consumer"
 node --input-type=module - "$consumer" <<'JS'
+import { deepStrictEqual } from 'node:assert'
 import { readdirSync, writeFileSync } from 'node:fs'
 import root from './package.json' with { type: 'json' }
 const dir = process.argv[2]
-const dependencies = Object.fromEntries(readdirSync(dir).map(file =>
+const files = readdirSync(dir).sort()
+deepStrictEqual(files, ['converters.tgz', 'engines.tgz', 'recipe-schema.tgz', 'reference-data.tgz', 'techniques.tgz'])
+const dependencies = Object.fromEntries(files.map(file =>
   ['@honestonions/' + file.slice(0, -4), 'file:' + file]))
 writeFileSync(dir + '/package.json', JSON.stringify({ private: true, packageManager: root.packageManager, dependencies }))
 JS

@@ -610,7 +610,7 @@ function remainingDuration(x: XNode, d: string | Record<string, string>, byPath:
 function durationOf(x: XNode, d: string | Record<string, string>, byPath: Map<string, XNode>, issues: string[]) {
   if (typeof d === "string") return span(d);
   const by = d["by"];
-  let text = d["batch"];
+  let text: string | undefined = d["batch"];
   if (by !== undefined) {
     const keys = Object.keys(d).filter((k) => k !== "by" && k !== "per" && k !== "batch" && k !== "overhead");
     const pick = x.state[by];

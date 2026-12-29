@@ -2,6 +2,9 @@ import { execFileSync } from "node:child_process";
 import { globSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, test } from "vitest";
+// Use the same TypeScript parser as boundaries.test.ts.
+import ts from "../tooling/eslint/node_modules/typescript/lib/typescript.js";
+import { emitJavaScript, pack, packConsumer } from "./pack-consumer.ts";
 
 // Each manifest names individual files. Independently check that the list includes
 // all library modules, the reviewed data files and the notices. The CLI works with
@@ -23,7 +26,8 @@ function manifestOf(dir: string) {
   return JSON.parse(readFileSync(`${dir}/package.json`, "utf8")) as {
     name: string;
     version: string;
-    files?: string[];
+    files: string[];
+    exports: Record<string, string>;
     scripts?: Record<string, string>;
     dependencies?: Record<string, string>;
     devDependencies?: Record<string, string>;
@@ -44,43 +48,65 @@ test.each(Object.entries(assets))("%s packs only its library and notices", (name
   for (const hook of ["prepack", "prepare", "postpack"]) expect(manifest.scripts?.[hook]).toBeUndefined();
   const sources = globSync("src/**/*.ts", { cwd, exclude: ["src/cli.ts"] }).map((file) => file.replaceAll("\\", "/"));
   const expected = ["THIRD_PARTY.md", ...sources, ...data].sort();
-  expect(manifest.files?.toSorted()).toEqual(expected);
+  expect(manifest.files.toSorted()).toEqual(expected);
+
+  // pnpm replaces workspace:* with the dependency's own version when packing.
+  for (const deps of [manifest.dependencies, manifest.devDependencies]) {
+    if (!deps) continue;
+    for (const [dep, range] of Object.entries(deps)) {
+      if (range === "workspace:*") {
+        expect(versions.has(dep), dep).toBe(true);
+        deps[dep] = versions.get(dep)!;
+      }
+    }
+  }
 
   const scratch = mkdtempSync("node_modules/.pack-");
   try {
     const archive = resolve(scratch, `${name}.tgz`);
-    execFileSync("pnpm", ["pack", "--out", archive, "--silent"], {
-      cwd,
-      env: {
-        ...process.env,
-        COREPACK_ENABLE_NETWORK: "0",
-        PNPM_CONFIG_IGNORE_SCRIPTS: "true",
-        PNPM_CONFIG_OFFLINE: "true",
-      },
-      timeout: 15_000,
-    });
-    // Read the archive itself. Stream each file to stdout without extracting paths to disk.
-    const files = execFileSync("tar", ["-tzf", archive], { encoding: "utf8", timeout: 5000 });
-    expect(files.trimEnd().split(/\r?\n/).sort()).toEqual(
-      ["LICENSE", "package.json", ...expected].map((file) => `package/${file}`).sort(),
-    );
-    const contents = (file: string) => execFileSync("tar", ["-xOzf", archive, `package/${file}`], { timeout: 5000 });
-    for (const file of ["LICENSE", ...expected]) {
-      expect(contents(file).equals(readFileSync(`${cwd}/${file}`)), file).toBe(true);
-    }
+    pack(cwd, archive);
+    const paths = new Map(["LICENSE", ...expected].map((file) => [file, `${cwd}/${file}`]));
+    checkArchive(archive, paths, manifest);
 
-    // pnpm replaces workspace:* with the dependency's own version when packing.
-    for (const deps of [manifest.dependencies, manifest.devDependencies]) {
-      if (!deps) continue;
-      for (const [dep, range] of Object.entries(deps)) {
-        if (range === "workspace:*") {
-          expect(versions.has(dep), dep).toBe(true);
-          deps[dep] = versions.get(dep)!;
-        }
+    // A consumer archive keeps the reviewed source and adds one JS file per
+    // module. Compare against a fresh compile directly from the workspace.
+    const consumer = resolve(scratch, "consumer.tgz");
+    packConsumer(archive, consumer);
+    emitJavaScript(cwd, sources, scratch);
+    const js = manifest.files.filter((source) => source.endsWith(".ts")).map((source) => source.slice(0, -3) + ".js");
+    for (const file of js) {
+      const path = resolve(scratch, file);
+      paths.set(file, path);
+      // The compiler must rewrite relative imports and re-exports for Node.
+      const { importedFiles } = ts.preProcessFile(readFileSync(path, "utf8"));
+      for (const { fileName } of importedFiles) {
+        if (fileName.startsWith(".")) expect(fileName, file).toMatch(/\.(js|json)$/);
       }
     }
-    expect(JSON.parse(contents("package.json").toString("utf8"))).toStrictEqual(manifest);
+    const exports = Object.fromEntries(
+      Object.entries(manifest.exports).map(([key, target]) => {
+        if (!target.endsWith(".ts")) return [key, target];
+        expect(sources).toContain(target.slice(2));
+        return [key, { types: target, default: target.slice(0, -3) + ".js" }];
+      }),
+    );
+    checkArchive(consumer, paths, {
+      ...manifest,
+      files: [...manifest.files, ...js],
+      exports,
+    });
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
 });
+
+// Read each archive itself. Stream files to stdout without extracting paths to disk.
+function checkArchive(archive: string, paths: Map<string, string>, manifest: unknown) {
+  const files = execFileSync("tar", ["-tzf", archive], { encoding: "utf8", timeout: 5000 });
+  expect(files.trimEnd().split(/\r?\n/).sort()).toEqual(
+    ["package.json", ...paths.keys()].map((file) => `package/${file}`).sort(),
+  );
+  const contents = (file: string) => execFileSync("tar", ["-xOzf", archive, `package/${file}`], { timeout: 5000 });
+  for (const [file, path] of paths) expect(contents(file).equals(readFileSync(path)), file).toBe(true);
+  expect(JSON.parse(contents("package.json").toString("utf8"))).toStrictEqual(manifest);
+}
