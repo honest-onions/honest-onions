@@ -30,9 +30,16 @@ variable "domain" {
   default = ""
 }
 variable "llm_conversion_model" {
-  description = "provider:model for recipe conversion; empty until the eval picks one (issue 162)."
+  description = "Leave empty to disable conversion or select an OpenRouter model."
   type        = string
   default     = ""
+  nullable    = false
+
+  # This instance supplies only OPENROUTER_API_KEY. A direct Anthropic model also needs its own key and prices.
+  validation {
+    condition     = var.llm_conversion_model == "" || can(regex("^openrouter:[^[:space:]]+$", trimspace(var.llm_conversion_model)))
+    error_message = "Leave llm_conversion_model empty or use openrouter:<model>."
+  }
 }
 variable "llm_monthly_cap_usd" {
   type    = number
