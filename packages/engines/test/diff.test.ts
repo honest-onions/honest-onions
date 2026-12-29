@@ -10,6 +10,7 @@ const dir = join(import.meta.dirname, "../../../fixtures/recipes");
 const lib = buildLibrary(
   readdirSync(dir)
     .filter((f) => f.endsWith(".json"))
+    .sort()
     .map((f) => Bundle.parse(parseStrictJson(readFileSync(join(dir, f), "utf8")))),
 );
 const locks = wrapLibrary(lib).versions;
@@ -25,6 +26,8 @@ const expected = (a: Recipe, b: Recipe) =>
     lock: b.lock,
   });
 const applied = (a: Recipe, b: Recipe) => canonicalJson(applyDiff(a, diff(a, b)));
+
+const RUNS = { seed: 43, numRuns: 100 } as const;
 
 const anyRecipe = fc.constantFrom(...recipes);
 /**
@@ -76,6 +79,7 @@ describe("diff", () => {
       fc.property(anyRecipe, anyRecipe, (a, b) => {
         expect(applied(a, b)).toBe(expected(a, b));
       }),
+      RUNS,
     );
   });
 
@@ -85,16 +89,21 @@ describe("diff", () => {
         expect(applied(a, b)).toBe(expected(a, b));
         expect(applied(b, a)).toBe(expected(b, a));
       }),
+      RUNS,
     );
   });
 
-  it("leaves its inputs unchanged", () => {
-    const before = canonicalJson(recipes[0]?.implementation);
+  it("is deterministic and leaves both recipes and their Locks unchanged", () => {
     fc.assert(
       fc.property(anyRecipe, anyRecipe, (a, b) => {
-        applied(a, b);
-        expect(canonicalJson(recipes[0]?.implementation)).toBe(before);
+        const before = canonicalJson([a, b]);
+        const first = canonicalJson(diff(a, b));
+        const again = diff(a, b);
+        expect(canonicalJson(again)).toBe(first);
+        applyDiff(a, again);
+        expect(canonicalJson([a, b])).toBe(before);
       }),
+      RUNS,
     );
   });
 

@@ -234,6 +234,8 @@ describe("merge: the Lock", () => {
   });
 });
 
+const RUNS = { seed: 43, numRuns: 100 } as const;
+
 /** Edits that each change a different field, none removing anything. */
 const DIFFERENT_FIELDS: Edit[] = [
   set({ flour: "550 g" }),
@@ -274,14 +276,22 @@ describe("merge: properties", () => {
           expect(content(merged.draft)).toBe(content(a));
         }
       }),
+      RUNS,
     );
   });
 
-  it("swaps only the conflicts' sides when ours and theirs swap", () => {
+  it.each([
+    ["bread", "bread"],
+    ["alpha", "beta"],
+  ] as const)("keeps our id and swaps the conflicts' sides when swapping %s and %s", (ours, theirs) => {
+    const named = (id: string) =>
+      side.map(({ implementation, lock }) => ({ implementation: { ...implementation, id }, lock }));
     fc.assert(
-      fc.property(side, side, (x, y) => {
+      fc.property(named(ours), named(theirs), (x, y) => {
         const one = merge(base, x, y);
         const two = merge(base, y, x);
+        expect(one.draft.implementation.id).toBe(ours);
+        expect(two.draft.implementation.id).toBe(theirs);
         expect(content(two.draft)).toBe(content(one.draft));
         expect(canonicalJson(two.conflicts)).toBe(
           canonicalJson(
@@ -293,6 +303,7 @@ describe("merge: properties", () => {
           ),
         );
       }),
+      RUNS,
     );
   });
 
@@ -304,6 +315,7 @@ describe("merge: properties", () => {
         expect(r.conflicts).toEqual([]);
         expect(content(r.draft)).toBe(content(make(...a, ...theirs)));
       }),
+      RUNS,
     );
   });
 
@@ -318,6 +330,7 @@ describe("merge: properties", () => {
         const known = new Set([...x.implementation.nodes, ...y.implementation.nodes].map((n) => n.id));
         expect(r.draft.implementation.nodes.filter((n) => !known.has(n.id))).toEqual([]);
       }),
+      RUNS,
     );
     expect(checked).toBeGreaterThan(0);
   });
@@ -325,11 +338,12 @@ describe("merge: properties", () => {
   it("is deterministic and leaves its inputs unchanged", () => {
     fc.assert(
       fc.property(side, side, (x, y) => {
-        const before = [content(base), content(x), content(y)];
+        const before = canonicalJson([base, x, y]);
         const first = canonicalJson(merge(base, x, y));
         expect(canonicalJson(merge(base, x, y))).toBe(first);
-        expect([content(base), content(x), content(y)]).toEqual(before);
+        expect(canonicalJson([base, x, y])).toBe(before);
       }),
+      RUNS,
     );
   });
 });

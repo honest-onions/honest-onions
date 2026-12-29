@@ -152,7 +152,7 @@ describe("scheduling interjections", () => {
     const exp = expand(lib, "spaghetti-carbonara-bacon");
     const tl = schedule(exp, lib);
     const bacon = task(tl, "brown_bacon");
-    expect(bacon.additions).toEqual([{ from: "garlic", at: bacon.end - 30, cost: 15 }]);
-    expect(renderTimeline(tl, exp, 18 * 60)).toContain("add garlic");
+    expect(bacon.additions).toEqual([{ from: "mince_garlic", at: bacon.end - 30, cost: 15 }]);
+    expect(renderTimeline(tl, exp, 18 * 60)).toContain("add mince_garlic");
   });
 });
