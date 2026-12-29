@@ -1,4 +1,5 @@
 import { productId, techniqueId } from "./references.ts";
+import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -26,13 +27,15 @@ const op = (id: string, inputs: unknown[], extra: object = {}) => ({
   ...extra,
 });
 
-describe("lint rules on the fixtures", () => {
-  const ids = new Set(RULES.map((r) => r.id));
-  const expected = bundles.flatMap((b) =>
+const recorded = (ids: ReadonlySet<string>) =>
+  bundles.flatMap((b) =>
     ((b.expect?.["lint"] ?? []) as Array<{ rule: string; at: string }>)
       .filter((e) => ids.has(e.rule))
       .map((e) => `${e.rule} ${e.at}`),
   );
+
+describe("lint rules on the fixtures", () => {
+  const expected = recorded(new Set(RULES.map((r) => r.id)));
   const found = bundles.flatMap((b) => b.implementations.flatMap((i) => rules(i)));
 
   it("find nothing a fixture doesn't expect", () => {
@@ -41,6 +44,28 @@ describe("lint rules on the fixtures", () => {
 
   it("find everything a fixture expects", () => {
     expect(expected.filter((e) => !found.includes(e))).toEqual([]);
+  });
+});
+
+describe("hon lint", () => {
+  const root = join(import.meta.dirname, "../../..");
+  const lint = (...ids: string[]) =>
+    execFileSync(process.execPath, ["packages/engines/src/cli.ts", "lint", ...ids], { cwd: root, encoding: "utf8" });
+  const raw = "biscuits-flaky-buttermilk-l0";
+
+  it("shows both maturity suggestions for an L0 import as recorded warnings", () => {
+    const marked = "(expected: recorded in expect.lint)";
+    expect(lint(raw).trimEnd().split("\n")).toEqual([
+      raw,
+      `  warning maturity-l1 ${raw}: Parse the 8 raw ingredient lines into quantities, units, and resolved Products. ${marked}`,
+      `  warning maturity-l2 ${raw}: Add ingredient-to-operation edges, time models, and equipment. ${marked}`,
+    ]);
+  });
+
+  it("reports the recorded rules and maturity suggestions across the library, leaving author hints opt-in", () => {
+    const ids = new Set([...RULES.map((r) => r.id), "maturity-l1", "maturity-l2"]);
+    const found = [...lint().matchAll(/^ {2}(?:warning|error) (\S+ \S+): /gm)].map((m) => m[1]);
+    expect(found.sort()).toEqual(recorded(ids).sort());
   });
 });
 
