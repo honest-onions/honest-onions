@@ -6,6 +6,7 @@ import type { Load } from "../api/useLoad.ts";
 import { recipePath } from "../recipe-path.ts";
 import { Page } from "../ui/page.tsx";
 import { useWrite } from "../ui/useWrite.ts";
+import { PendingPageReviews } from "./import-review.tsx";
 
 /** The words for an import the API refused to start, by the status it answered. */
 const REFUSALS: Readonly<Record<number, string>> = {
@@ -164,6 +165,7 @@ export function ImportPage() {
       </button>
       {message === undefined ? null : <p role="alert">{message}</p>}
       {importId === undefined ? null : <Progress key={importId} id={importId} />}
+      <PendingPageReviews />
     </Page>
   );
 }
