@@ -2,9 +2,9 @@
 // compare-and-swap (ADR-003). `objects` is append-only: the migration revokes UPDATE and DELETE from the app
 // role, so an object's body and id can never disagree.
 import { sql } from "drizzle-orm";
-import { check, foreignKey, integer, jsonb, pgTable, primaryKey, text, timestamp } from "drizzle-orm/pg-core";
+import { check, foreignKey, integer, jsonb, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { namespaceId, tenantPolicy } from "../tenancy.ts";
-import { namespace } from "./household.ts";
+import { household, namespace } from "./household.ts";
 
 const at = (name: string) => timestamp(name, { withTimezone: true });
 
@@ -69,6 +69,21 @@ export const forkBases = pgTable(
       foreignColumns: [objects.namespaceId, objects.id],
     }),
     check("fork_bases_distinct_refs", sql`${table.fork} <> ${table.upstream}`),
+    tenantPolicy(),
+  ],
+);
+
+/** One immutable set of exported ref names, targets and counters. Recipe bodies stay in objects. */
+export const mirrorExports = pgTable(
+  "mirror_exports",
+  {
+    namespaceId: namespaceId().references(() => household.namespaceId, { onDelete: "cascade" }),
+    id: uuid("id").notNull().defaultRandom(),
+    refs: jsonb("refs").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.namespaceId, table.id] }),
+    check("mirror_exports_nonempty", sql`jsonb_array_length(${table.refs}) > 0`),
     tenantPolicy(),
   ],
 );
