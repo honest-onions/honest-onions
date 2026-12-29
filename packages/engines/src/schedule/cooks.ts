@@ -1,4 +1,4 @@
-import type { Expansion, XControlEdge, XNode } from "../core/index.ts";
+import type { Decision, Expansion, XControlEdge, XNode } from "../core/index.ts";
 
 /**
  * One Cook of a plan (meal prep, #413): what it makes, and when each output is served.
@@ -65,6 +65,11 @@ function prefixed(exp: Expansion, name: string): Expansion {
   const at = (path: string) => `${name}/${path}`;
   const control = (edge: XControlEdge): XControlEdge =>
     edge.type === "start-when" ? { ...edge, from: at(edge.from) } : { ...edge, with: at(edge.with) };
+  const decision = (d: Decision): Decision => ({
+    ...d,
+    path: at(d.path),
+    ...(d.members ? { members: d.members.map(decision) } : {}),
+  });
   const node = (x: XNode): XNode => ({
     ...x,
     path: at(x.path),
@@ -82,7 +87,7 @@ function prefixed(exp: Expansion, name: string): Expansion {
       at: at(s.at),
       ...(s.batch === undefined ? {} : { batch: at(s.batch) }),
     })),
-    decisions: exp.decisions.map((d) => ({ ...d, path: at(d.path) })),
+    decisions: exp.decisions.map(decision),
     batches: exp.batches.map((b) => ({
       ...b,
       path: at(b.path),

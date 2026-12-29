@@ -126,7 +126,7 @@ async function setup() {
     expect(res.status).toBe(201);
     return ((await res.json()) as { id: string }).id;
   };
-  return { app, mine, theirs, send, items, addRecipe, addText, db: database.db };
+  return { app, mine, theirs, send, items, addRecipe, addText, store, db: database.db };
 }
 
 async function problemOf(res: Response, status: number, slug: string) {
@@ -265,6 +265,101 @@ describe("grocery list API", () => {
     const scaled = shoppingList(expand(library, PIE, { params: { [name]: value } }), library).lines;
     expect(byProduct(await items())).toEqual(expected(scaled));
     expect(expected(scaled)).not.toEqual(expected(together(PIE)));
+  });
+
+  test("the recipe view offers each use's own choices even when the two crusts share a batch", async () => {
+    const { send, store, items, addRecipe } = await setup();
+    const dough = localReferenceId("p", "pie-dough");
+    const sugar = localReferenceId("p", "sugar-toasted");
+    const mix = localReferenceId("t", "mix");
+    const crust = Version.parse({
+      format: pies.format,
+      parents: [],
+      lock: {},
+      implementation: {
+        id: "crust",
+        params: { count: { kind: "scale", default: "1 {crust}" } },
+        produces: [{ port: "out", product: dough }],
+        nodes: [
+          {
+            id: "base",
+            kind: "choice",
+            options: { thick: { product: dough, qty: "200 g" }, thin: { product: dough, qty: "100 g" } },
+            default: "thick",
+          },
+          { id: "sugar", kind: "input", product: sugar, qty: "5 g", optional: true },
+          { id: "mix", kind: "op", in: ["base", "sugar"], technique: mix, text: "Mix in sugar.", optional: true },
+        ],
+        outputs: { out: { from: "mix" } },
+      },
+    });
+    await store("crust", crust);
+    const use = {
+      kind: "use",
+      product: dough,
+      qty: "1 {crust}",
+      measured: "after",
+      select: { implementation: "crust" },
+    };
+    const ref = "two-crusts";
+    await store(
+      ref,
+      Version.parse({
+        format: pies.format,
+        parents: [],
+        lock: { bottom: versionId(crust), top: versionId(crust) },
+        implementation: {
+          id: ref,
+          params: { pies: { kind: "scale", default: "1 {pie}" } },
+          produces: [{ port: "out", product: localReferenceId("p", "apple-pie") }],
+          nodes: [
+            { ...use, id: "bottom", choose: { base: "thick" } },
+            { ...use, id: "top" },
+            { id: "assemble", kind: "op", technique: mix, in: ["bottom", "top"], text: "Assemble." },
+          ],
+          outputs: { out: { from: "assemble" } },
+        },
+      }),
+    );
+    const params = { pies: "2 {pie}" };
+    const view = async (choose: Record<string, string>) => {
+      const query = new URLSearchParams({ param: "pies=2 {pie}" });
+      for (const [path, option] of Object.entries(choose)) query.append("choose", path + "=" + option);
+      const response = await send("GET", "/recipes/" + ref + "/view?" + query.toString());
+      expect(response.status).toBe(200);
+      return (await response.json()) as { choices: { path: string; optional?: { group: string } }[] };
+    };
+    const plain = await view({});
+    expect(plain).toMatchObject({
+      issues: [],
+      choices: expect.arrayContaining([
+        expect.objectContaining({ path: "batch:crust", option: "together" }),
+        expect.objectContaining({ path: "bottom/base", by: "parent" }),
+        expect.objectContaining({ path: "top/base", by: "default" }),
+      ]),
+      optionalShopping: [
+        { path: "bottom/sugar", name: "toasted sugar (bottom)" },
+        { path: "top/sugar", name: "toasted sugar (top)" },
+      ],
+    });
+    const picks = (group: string) =>
+      Object.fromEntries(plain.choices.filter((c) => c.optional?.group === group).map((c) => [c.path, "include"]));
+    const choose = picks("top/sugar");
+    expect(choose).toEqual({ "top/sugar": "include", "top/mix": "include" });
+    const sweetTop = await view(choose);
+    expect(sweetTop.choices.map((c) => c.path)).not.toContain("batch:crust");
+    expect(sweetTop).toMatchObject({
+      issues: [],
+      optionalShopping: [{ path: "bottom/sugar", name: "toasted sugar (bottom)" }],
+    });
+    await addRecipe(ref, { params, choose });
+    expect((await items()).find((item) => item.product === sugar)?.totals).toEqual(["10 g"]);
+    const both = await view({ ...choose, ...picks("bottom/sugar") });
+    expect(both.choices.map((c) => c.path)).toContain("batch:crust");
+    expect(both).toMatchObject({
+      issues: [],
+      shopping: expect.arrayContaining([expect.objectContaining({ product: sugar, totals: ["20 g"] })]),
+    });
   });
 
   test("a checked item stays as it is, and a later add starts a new one", async () => {

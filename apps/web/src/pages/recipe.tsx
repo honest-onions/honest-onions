@@ -15,6 +15,13 @@ import { useWrite } from "../ui/useWrite.ts";
 type View = Schemas["RecipeView"];
 type Param = View["params"][number];
 
+/** Named alternatives use a selector even when the recipe allows omission. */
+function isSwitch(choice: View["choices"][number]): boolean {
+  return (
+    !!choice.optional && choice.options.length === 2 && choice.options[0] === "omit" && choice.options[1] === "include"
+  );
+}
+
 /** The words for a recipe that can't be shown; anything else keeps `Loaded`'s default. */
 function failureOf(status: number): string | undefined {
   if (status === 404) return "We couldn't find that recipe.";
@@ -127,7 +134,10 @@ export function RecipePage() {
   /** Update a whole optional group in one navigation, keeping unrelated picks and scale. */
   const pick = (paths: string[], option: string) => {
     const next = new URLSearchParams(searchParams);
-    const kept = searchParams.getAll("choose").filter((entry) => !paths.some((path) => entry.startsWith(`${path}=`)));
+    // A new branch can reuse a child path with a different set of options.
+    const kept = searchParams
+      .getAll("choose")
+      .filter((entry) => !paths.some((path) => entry.startsWith(`${path}=`) || entry.startsWith(`${path}/`)));
     next.delete("choose");
     for (const entry of kept) next.append("choose", entry);
     for (const path of paths) next.append("choose", `${path}=${option}`);
@@ -212,7 +222,7 @@ export function RecipePage() {
                   </form>
                 )}
                 {data.choices.map((choice) => {
-                  if (!choice.optional || choice.optional.group !== choice.path) return null;
+                  if (!isSwitch(choice) || choice.optional?.group !== choice.path) return null;
                   const group = data.choices.filter((c) => c.optional?.group === choice.path);
                   const included = group.filter((c) => c.option === "include").length;
                   return (
@@ -236,11 +246,12 @@ export function RecipePage() {
                   );
                 })}
                 {data.choices
-                  .filter((c) => !c.optional)
+                  .filter((c) => !isSwitch(c))
                   .map((choice) => (
                     <label key={choice.path}>
-                      {choice.path}
+                      {choice.optional?.label ?? choice.path}
                       <select
+                        disabled={choice.by === "parent"}
                         value={choice.option}
                         onChange={(event) => {
                           pick([choice.path], event.target.value);

@@ -5,6 +5,7 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import { schema, withNamespace } from "@honestonions/db";
 import {
+  choicePrompts,
   compareCodeUnits,
   expand,
   extractSubRecipe,
@@ -722,8 +723,18 @@ export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, nu
       });
 
     const expansion = expand(loaded.library, loaded.root, { params, choose });
-    const optional = optionalChoices(expansion.decisions, loaded.library);
+    const decisions = choicePrompts(loaded.library, expansion.decisions);
+    const members = new Map(expansion.decisions.map((d) => [d.path, d.members]));
+    const optional = optionalChoices(decisions, loaded.library);
     const list = shoppingList(expansion, loaded.library);
+    const optionalShopping = list.optional.flatMap((o) =>
+      (members.get(o.path) ?? [o]).map(({ path }) => ({
+        path,
+        name:
+          (optional.get(path)?.label ?? (o.product ? productName(loaded.library, o.product) : path)) +
+          (o.text ? " (" + o.text + ")" : ""),
+      })),
+    );
     const shopping = list.lines.map((line) => ({
       product: line.product,
       name: productName(loaded.library, line.product),
@@ -733,23 +744,14 @@ export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, nu
     return c.json({
       ...head,
       card,
-      choices: expansion.decisions.map((d) => ({
+      choices: decisions.map((d) => ({
         path: d.path,
         options: [...d.options],
         option: d.option,
         by: d.by,
         ...(optional.has(d.path) ? { optional: optional.get(d.path) } : {}),
       })),
-      ...(list.optional.length
-        ? {
-            optionalShopping: list.optional.map((o) => ({
-              path: o.path,
-              name:
-                (optional.get(o.path)?.label ?? (o.product ? productName(loaded.library, o.product) : o.path)) +
-                (o.text ? " (" + o.text + ")" : ""),
-            })),
-          }
-        : {}),
+      ...(optionalShopping.length ? { optionalShopping } : {}),
       expanded: renderExpansion(expansion, loaded.library),
       nutrition: estimates.get(householdId)?.(expansion, loaded.library, loaded.issues),
       shopping,
