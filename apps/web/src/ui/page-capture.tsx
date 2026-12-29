@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
-import { useBlocker, useNavigate } from "react-router";
+import { useNavigate } from "react-router";
 import { useApi } from "../api/context.ts";
 
 export const CAPTURE_HEADER = "X-Local-Page-Capture";
@@ -52,27 +52,18 @@ export function PageCapture({ scope, onUnavailable }: { scope: string; onUnavail
   }
 
   useLayoutEffect(() => {
-    function hide() {
-      discard("idle");
-    }
-    function show(event: PageTransitionEvent) {
+    function show() {
       // Clear restored form values. An initial pageshow can follow a fresh selection.
-      if (event.persisted || !chosen.current) discard("idle");
+      if (!chosen.current) discard("idle");
     }
-    window.addEventListener("pagehide", hide);
     window.addEventListener("pageshow", show);
     return () => {
-      window.removeEventListener("pagehide", hide);
       window.removeEventListener("pageshow", show);
+      // Import also unmounts this form on pagehide, before a cached document can freeze.
       pending.current?.abort();
+      clear();
     };
   }, []);
-
-  // The router can leave and return before React unmounts this form. Never block navigation.
-  useBlocker(({ currentLocation, nextLocation }) => {
-    if (currentLocation.pathname !== nextLocation.pathname) discard("idle");
-    return false;
-  });
 
   function choose(file: File | undefined) {
     if (pending.current) return;
