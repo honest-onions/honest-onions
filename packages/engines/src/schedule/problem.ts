@@ -47,6 +47,7 @@ const capacity = (n: number) => (n === Infinity ? "unlimited" : n);
  */
 export function scheduleProblem(exp: Expansion, lib: Library, opts: ScheduleOptions = {}) {
   const { mode, windows, move, wash, stateful, issues, ops: raw, pools } = prepareSchedule(exp, lib, opts);
+  if (opts.items?.size) issues.push("explicit item bindings require validation after placement");
   const ops = addCleanings(raw, opts, stateful);
   const forced = new Map<string, number>();
   const groups = tryBuildGroups(ops, forced, pools);

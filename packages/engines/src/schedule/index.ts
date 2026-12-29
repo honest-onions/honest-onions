@@ -71,6 +71,7 @@ import {
   storedIn,
   storageSteps,
 } from "./storage-plan.ts";
+import { itemStateIssues } from "./item-states.ts";
 import { pollTimes, addCleanings, storageFor } from "./operations.ts";
 import { buildGroups, place, preheats, movesFor, washesFor } from "./placement.ts";
 import { assignmentOf, occupancyOf, type People } from "./people.ts";
@@ -78,6 +79,7 @@ import { heldCleanings, storedBy, placedOf, measure, validate, vesselProblems } 
 
 export { stationOf, type StationData } from "./stations.ts";
 export type { People } from "./people.ts";
+export { itemStateIssues, type ItemBindings, type ItemFact, type ItemUse } from "./item-states.ts";
 
 export { fmt, setting } from "./fmt.ts";
 export { clock, renderTimeline } from "./text.ts";
@@ -230,7 +232,7 @@ export function schedule(exp: Expansion, lib: Library, opts: ScheduleOptions = {
     mode,
     tasks,
     goals: { ...goals, F: fresh.F },
-    issues: [...new Set(issues)],
+    issues: [...new Set([...issues, ...itemStateIssues(tasks, opts.items, opts.equipment)])],
     ...(placedOps === ops && fallback.steps.length ? { appendedStorage: true as const } : {}),
     ...(opts.lexicon !== undefined ? { lexicon: opts.lexicon.contentId } : {}),
   };
@@ -283,10 +285,15 @@ export function validateTimeline(
   }
   const ops = heldStorageSteps(kept, timeline, lib, opts.lexicon);
   const forced = new Map<string, number>();
+  const present = new Set(timeline.tasks.map((t) => t.node));
+  const placed = placedOf(ops, timeline, stateful, pools);
+  issues.push(...itemStateIssues(timeline.tasks, opts.items, opts.equipment, placed));
+  const missing = [...ops.keys()].filter((path) => !present.has(path)).sort();
+  if (missing.length) return [...issues, ...missing.map((path) => path + ": missing task")];
   buildGroups(ops, forced, pools);
   return [
     ...issues,
-    ...validate(ops, placedOf(ops, timeline, stateful, pools), forced, stateful, windows, occupancy),
+    ...validate(ops, placed, forced, stateful, windows, occupancy),
     ...storageTimingIssues(kept, ops, timeline.tasks, lib),
   ];
 }

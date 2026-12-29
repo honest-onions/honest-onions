@@ -201,6 +201,9 @@ export function heldStorageSteps(
   lexicon: PollingLexicon | undefined,
 ): Map<string, Op> {
   const at = new Map(timeline.tasks.map((t) => [t.node, t]));
+  // A partial timeline may omit a consumer of a stored output. The validator
+  // must report the missing operation before we can reconstruct those draws.
+  if ([...ops.keys()].some((path) => !at.has(path))) return ops;
   const held = timeline.tasks.filter(
     (t) => t.stored !== undefined && (at.has(`${t.node}:enter`) || at.has(`${t.node}:exit`)),
   );

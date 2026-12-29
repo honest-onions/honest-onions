@@ -38,6 +38,7 @@
     "src/schedule/fmt.ts",
     "src/schedule/index.ts",
     "src/schedule/interjections.ts",
+    "src/schedule/item-states.ts",
     "src/schedule/model.ts",
     "src/schedule/operations.ts",
     "src/schedule/people.ts",

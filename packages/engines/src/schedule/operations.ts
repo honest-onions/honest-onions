@@ -465,7 +465,7 @@ function bridgeHeat(
  * The inferred cleaning steps (#348, Proposed in domain-model "Equipment state > Cleaning"): ops the scheduler adds
  * before placement, so the cook's load and the equipment account for them. When a recipe slot of a type with a `clean`
  * time needs an item that an earlier slot used (every never-used item is taken), a `clean@<type>` op sits between
- * the two slots, unless the later one draws residue from the earlier. Off without a kitchen.
+ * the two slots, unless the later one draws residue or continues an explicit hold on the only item. Off without a kitchen.
 
  * @experimental
  */
@@ -565,9 +565,26 @@ export function addCleanings(
         const drawsResidue = [...s.paths].some((p) =>
           must(ops, p).x.inputs.some((e) => residueOf(ops, e.from) && u.paths.has(nodeOfRef(e.from))),
         );
+        const held =
+          total === 1 &&
+          s.units === 1 &&
+          [...(opts.items?.values() ?? [])].some(
+            ({ type, uses }) =>
+              type === lane &&
+              [...u.paths].some((path) => {
+                const next = uses.get(path)?.holdUntil;
+                return next !== undefined && uses.has(next) && s.paths.has(next);
+              }),
+          );
         // Only where the recipe already puts the earlier slot first: choosing an order for two independent slots would
         // fix one the placer should find (the oven's states, the fixtures' windows).
-        if (!drawsResidue && !joined(s.paths, u.paths) && reaches(u.paths, s.paths) && !reaches(s.paths, u.paths))
+        if (
+          !held &&
+          !drawsResidue &&
+          !joined(s.paths, u.paths) &&
+          reaches(u.paths, s.paths) &&
+          !reaches(s.paths, u.paths)
+        )
           dirty.push(u.paths);
       }
       used.push({ paths: s.paths, units: s.units });

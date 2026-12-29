@@ -263,6 +263,13 @@ describe("schedule: a stored output's enter and exit steps are tasks (#372)", ()
     return { exp, lib, available, tl: schedule(exp, lib, { available }) };
   };
 
+  it.each(["finish", "make:exit"])("reports a missing bound task before replaying storage (%s)", (node) => {
+    const { exp, lib, tl } = shortWait();
+    const items = new Map([["tray", { type: "tray", uses: new Map([[node, {}]]) }]]);
+    const edited = { ...tl, tasks: tl.tasks.filter((t) => t.node !== node) };
+    expect(validateTimeline(exp, lib, edited, { items })).toContain(node + ": missing task for tray");
+  });
+
   it("places both steps inside a short wait and preserves them on replan (#141)", () => {
     const { exp, lib, available, tl } = shortWait();
     expect(tl.issues).toEqual([]);
