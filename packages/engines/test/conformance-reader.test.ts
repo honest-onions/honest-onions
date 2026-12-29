@@ -23,6 +23,7 @@ const REASONS: Readonly<Record<string, RegExp>> = {
   "bind-without-source": /needs 'from' or 'product'/,
   cycle: /cycle among/,
   "open-input-qty": /open inputs take their quantity/,
+  "nonhuman-role": /only human operations can require a performer role/,
   "placement-id": /duplicate placement/,
   "placement-vessel": /does not use vessel/,
   "placement-target": /is not an earlier placement/,

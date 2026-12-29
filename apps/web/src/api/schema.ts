@@ -1284,7 +1284,7 @@ export interface components {
                     [key: string]: unknown;
                 };
             }[];
-            /** @description Fetch again, adding these ids to `have`. */
+            /** @description Store the batch and fetch again with the tips of stored history in `have`. Omit parents and locked ids reachable from those tips. */
             more: boolean;
         };
         /** @description A ref, its target, and its display counter. */

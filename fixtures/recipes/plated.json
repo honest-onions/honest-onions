@@ -4723,6 +4723,7 @@
           "id": "pour",
           "kind": "op",
           "technique": "t-df3xcywgn67",
+          "place": "table",
           "in": ["spoon_on", { "from": "soda", "qty": "5 [tbs_us] per {serving}" }],
           "uses": ["siphon", "bowls"],
           "text": "At the table, dispense about 5 tablespoons of {soda} into each bowl.",
@@ -7879,7 +7880,7 @@
     "resolved": [
       {
         "q": "How should the guava bowl record placement, tableside service and carbonation?",
-        "a": "operator 2026-12-25 (#132): keep the prose and name each powder portion for placement. Service requirements and carbonation remain follow-ups. Bind places and roles per Cook, distinguish liquid and equipment state, and count cartridges per charge. The 2,855 g yield needs a conversion and usable fill limit before checking capacity (#27)."
+        "a": "operator 2026-12-25 (#132): keep the prose and name each powder portion for placement. The pour requires the table and leaves the performer open. Binding places and roles per Cook and modeling carbonation remain follow-ups. Distinguish liquid and equipment state and count cartridges per charge. The 2,855 g yield needs a conversion and usable fill limit before checking capacity (#27)."
       },
       {
         "q": "The [?] flags on Fat Duck p. 160 and MCaH p. 336",

@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { Bundle, FORMAT, Implementation, implementationId, parseStrictJson } from "@honestonions/recipe-schema";
 import { describe, expect, it } from "vitest";
-import { buildLibrary, lockFor, lockIssues, usesIn, wrapLibrary } from "../src/core/index.ts";
+import { buildLibrary, lockFor, lockIssues, lockProblems, usesIn, wrapLibrary } from "../src/core/index.ts";
 
 const dir = join(import.meta.dirname, "../../../fixtures/recipes");
 const lib = buildLibrary(
@@ -108,6 +108,13 @@ describe("lockIssues", () => {
     ],
   ])("reports %s", (_name, lock, issues) => {
     expect(lockIssues({ ...parent, lock }, versions)).toEqual(issues);
+  });
+
+  it("keeps the exact keys for missing and extra entries separate from issue text", () => {
+    expect(lockProblems({ ...parent, lock: { "x: y/z": other } }, versions)).toEqual([
+      { at: "u", message: "not in the Lock" },
+      { at: "x: y/z", message: "in the Lock, but no use pins a recipe there" },
+    ]);
   });
 
   it("holds the Lock to a pinned content id", () => {
