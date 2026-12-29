@@ -1,3 +1,4 @@
+import type { ItemBindings } from "./item-states.ts";
 import { type Interjection } from "@honestonions/recipe-schema";
 import { type EquipmentRegistry, type ResolvedEquipment, type XNode } from "../core/index.ts";
 import type { People, Person } from "./people.ts";
@@ -33,6 +34,8 @@ export interface PollingLexicon {
 
 /** @experimental */
 export interface ScheduleOptions {
+  /** Explicit exclusive items to check after placement. Does not search for alternate assignments. */
+  readonly items?: ItemBindings;
   readonly mode?: Mode;
   /**
    * The resolved kitchen lists available equipment. The registry determines which types can fill each slot.

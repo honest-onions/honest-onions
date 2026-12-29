@@ -13,6 +13,7 @@ import {
   must,
   cmpStr,
 } from "./model.ts";
+import { itemStateIssues } from "./item-states.ts";
 import { lagOf, additionsOf } from "./interjections.ts";
 import { heldStorageSteps, keptAhead, limitedBy, additionsByTask, storageTimingIssues } from "./storage-plan.ts";
 import { occupancyOf, sharedAssignment, serviceBindings, type People } from "./people.ts";
@@ -475,7 +476,9 @@ export function replan(
     })),
     // As in schedule(), measure freshness on the original food draws including time in storage steps.
     goals: measure(limitedBy(kept, chosen, lib), [...recipe, ...transitions]),
-    issues: [...new Set([...built.serviceIssues, ...issues])],
+    issues: [
+      ...new Set([...built.serviceIssues, ...issues, ...itemStateIssues(tasks, opts.items, opts.equipment, all)]),
+    ],
     ...(timeline.lexicon !== undefined ? { lexicon: timeline.lexicon } : {}),
   };
 }
