@@ -1,4 +1,5 @@
 import { localReferenceId } from "@honestonions/recipe-schema";
+import { schema } from "@honestonions/db";
 import { startTestServer, type TestDatabase, type TestServer } from "@honestonions/db/testing";
 import { beforeAll, describe, expect, test } from "vitest";
 import {
@@ -6,7 +7,6 @@ import {
   emptyReplica,
   receive,
   rowKey,
-  SCHEMA_SQL,
   sync,
   view,
   type Changes,
@@ -34,7 +34,7 @@ type Database = TestDatabase["db"];
 
 async function freshDatabase() {
   const database = await server.freshDatabase();
-  await database.migrator.query(SCHEMA_SQL);
+  await database.db.insert(schema.namespace).values([HOME, NEIGHBOR].map((id) => ({ id, kind: "household" })));
   return database.db;
 }
 

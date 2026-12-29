@@ -36,7 +36,7 @@ const row = z
   .strictObject({ kind: text, rowId: uuid, fields, deleted: z.boolean() })
   .refine((r) => !r.deleted || Object.keys(r.fields).length === 0)
   .readonly();
-// The prototype stores both the clock and row sequence in Postgres integer columns.
+// The clock and row sequences are Postgres integers.
 const changes = z.strictObject({ cursor: z.int32().nonnegative(), rows: z.array(row) });
 const snapshot = changes.extend({ key: z.string(), pending: z.array(operation) });
 

@@ -1,2 +1,2 @@
 export * from "./client.ts";
-export { SCHEMA_SQL, sync } from "./server.ts";
+export { sync, withHouseholdSync } from "./server.ts";

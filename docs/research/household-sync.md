@@ -88,7 +88,7 @@ The original comparison asked four questions about a shared grocery list. The ho
 - "Last" means last to arrive. A device that comes back after a day overwrites a newer edit to the same field.
 - A delete wins over a concurrent edit.
 - Two devices that add the same Product offline make two items. The list would have to merge them when it shows them, or derive an item's id from its Product.
-- One generic table is not the current `grocery_items` table. Adopting this means either moving household state into it, losing typed columns, or giving each real table a sequence number and delete markers, which makes item 3 no longer free.
+- Sharing one sync table gives up the grocery-specific columns in `grocery_items`. The application has to validate the fields for each kind of state.
 
 ## Two-device replay ([#644](https://github.com/richard-berg/honest-onions/issues/644))
 
@@ -102,8 +102,18 @@ The [mobile tests](../../apps/mobile/test/groceries.test.ts) reopen four separat
 
 The [mobile adapter](../../apps/mobile/README.md#offline-grocery-tests) saves pending operations with confirmed rows and the cursor in one write. Tests cover failed writes, edits during sync, account and household changes, sign-out with pending edits and damaged local data.
 
+## Grocery storage ([#104](https://github.com/richard-berg/honest-onions/issues/104))
+
+**Decision.** Move grocery state to the generic sync table. The web client stays online-only.
+
+[Migration 0019](../../packages/db/migrations/0019_household_sync.sql) creates the household clock, the latest rows and the operation IDs. Each table references a namespace. [Migration 0020](../../packages/db/migrations/0020_protect_household_sync.sql) forces row-level security on all three. The app role retains operation IDs and records deletions as empty markers.
+
+The [server](../../packages/household-sync/src/server.ts) locks the clock before reading state for a write. All kinds in a household share one integer cursor. An edit preserves the row’s original creation time. A retry or a change to a deleted row consumes no sequence number. A failed batch rolls back its operation IDs, rows and cursor together.
+
+**Still pending.** The grocery routes still read and write `grocery_items`. The switch needs to preserve existing IDs, creation order, checked state and recipe sources, including repeated additions of the same recipe. Coordinate the backfill and the switch of all readers and writers so a concurrent edit cannot be lost. No authenticated route accepts device operations yet.
+
 ## Before shipping offline support
 
-Revisit how to present stale overwrites, deletions and duplicate adds. Decide how long to retain operation IDs and delete markers, how to handle older clients and whether to keep typed tables. Add an authenticated route, field validation and a way to notify devices of changes.
+Revisit how to present stale overwrites, deletions and duplicate adds. Decide how long to retain operation IDs and delete markers and how to handle older clients. Restrict the authenticated route to permitted grocery fields and operations. Add a way to notify devices of changes.
 
 The SQLite tests run under Node. Check storage, restart recovery, account isolation and sign-out on native Expo devices. Decide how to handle unsent edits and storage errors in the app. The web client has no offline store. Test browser persistence separately if offline web support is adopted.

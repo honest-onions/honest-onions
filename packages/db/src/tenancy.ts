@@ -7,7 +7,7 @@ import { pgPolicy, uuid, type PgDatabase } from "drizzle-orm/pg-core";
 /** A Drizzle database or transaction. */
 export type Database = PgDatabase<NodePgQueryResultHKT>;
 
-type Transaction = Parameters<Parameters<NodePgDatabase["transaction"]>[0]>[0];
+export type Transaction = Parameters<Parameters<NodePgDatabase["transaction"]>[0]>[0];
 
 /** The column every namespaced table has: `namespace_id uuid not null`. */
 export const namespaceId = () => uuid("namespace_id").notNull();
