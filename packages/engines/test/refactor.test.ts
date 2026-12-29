@@ -89,6 +89,11 @@ describe("extracting a sub-recipe", () => {
     expect(ids(whole.child)).toEqual(ids(original));
   });
 
+  it("refuses to replace a step of an L0 import with a use", () => {
+    const raw = get("biscuits-flaky-buttermilk-l0");
+    expect(() => extractSubRecipe(raw, ["dry"], productId("dry-mix"), "dry-mix")).toThrow(/L0/);
+  });
+
   it.each([
     ["an unknown node", "beets-pickled-quick", ["nope"]],
     ["no nodes", "beets-pickled-quick", []],

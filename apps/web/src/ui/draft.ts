@@ -84,8 +84,9 @@ export function withNode(version: Version, node: Node): Version {
   };
 }
 
-/** Whether `to` can take `from` as an input: a step or a discard, not itself, and not a dependency already. */
+/** Whether `to` can take `from` as a new input. L0 steps have only their fixed ordering. */
 export function canConnect(version: Version, from: string, to: string): boolean {
+  if (version.implementation.maturity === "L0") return false;
   const nodes = version.implementation.nodes;
   const target = nodes.find((node) => node.id === to);
   if (from === to || target === undefined || !nodes.some((node) => node.id === from)) return false;
