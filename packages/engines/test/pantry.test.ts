@@ -109,6 +109,27 @@ describe("shopping with an explicitly supplied pantry (#646)", () => {
     expect(result.remaining).toEqual([]);
   });
 
+  it("adds batch requirements to an explicit input for the same Product before rounding purchases", () => {
+    const { lib, exp } = setup({ purchaseUnits: ["{carton}"], conversions: [carton] });
+    const requirement = {
+      product: productId("egg"),
+      measured: "after" as const,
+      demand: parseQuantity("2 {egg}"),
+      items: ["mortar"],
+      usableCapacity: parseQuantity("1 {egg}"),
+      perBatch: [stock("1 {egg}")],
+    };
+    const capacity = new Map([["crush", requirement]]);
+    const result = shoppingListForCooks([{ cook: "first", exp, capacity }], lib, [stock("1 {egg}")]);
+    expect(result.balances[0]?.contributions).toEqual([
+      { cook: "first", path: "part0", qty: parseQuantity("2 {egg}") },
+      { cook: "first", path: "crush", qty: parseQuantity("2 {egg}") },
+    ]);
+    expect(result.balances[0]?.purchases).toMatchObject([
+      { need: term("~1/2 {carton}"), buy: term("1 {carton}"), surplus: term("~1/2 {carton}") },
+    ]);
+  });
+
   it("preserves the existing shopping list when the pantry is omitted or empty", () => {
     const { lib, exp, one } = setup({
       amounts: ["1/2 kg", "250 g"],

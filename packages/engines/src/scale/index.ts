@@ -31,7 +31,8 @@ import {
 import { type ExpandOptions, type Expansion, type XNode, demandParam, expand } from "../core/expand.ts";
 import { refOf } from "../core/graph.ts";
 import { shownQuantity } from "../core/amounts.ts";
-import { type Library, conversionsOf } from "../core/library.ts";
+import { type CapacityRequirement, planCapacityBatches } from "../core/capacity.ts";
+import { type Library, buildLibrary, conversionsOf } from "../core/library.ts";
 import { compareCodeUnits } from "../core/order.ts";
 
 import { estimateNutrition, type NutritionEstimate, type NutritionFacts } from "./nutrition.ts";
@@ -229,6 +230,8 @@ interface Acc {
 export interface ShoppingCook {
   readonly cook: string;
   readonly exp: Expansion;
+  /** Additional consumables per batch, keyed by expanded operation path. Exclude needs already in recipe inputs. */
+  readonly capacity?: ReadonlyMap<string, CapacityRequirement>;
 }
 
 /**
@@ -292,6 +295,8 @@ export interface PantryShoppingList {
   readonly list: ShoppingList;
   readonly balances: readonly ShoppingBalance[];
   readonly remaining: readonly PantryEntry[];
+  /** Unresolved capacity requirements, prefixed with the Cook id. Omitted when all are resolved. */
+  readonly issues?: readonly string[];
 }
 
 /**
@@ -321,6 +326,10 @@ interface StockEntry {
 
 /**
  * Combines Cooks' demand, spends supplied pantry balances once and rounds the remaining purchases.
+ * For each Cook, supply `capacity` keyed by expanded operation path with the already scaled demand,
+ * assigned items, usable fill and extra per-batch requirements. The caller supplies these bindings
+ * separately from the recipe. Shopping neither assigns equipment nor reserves it in the schedule.
+ * Check `issues` for unresolved operations. Their ordinary recipe inputs still count.
  * @experimental
  */
 export function shoppingListForCooks(
@@ -328,6 +337,7 @@ export function shoppingListForCooks(
   lib?: Library,
   pantry: readonly PantryEntry[] = [],
 ): PantryShoppingList {
+  const issues: string[] = [];
   const groups = new Map<string, ShoppingGroup>();
   const optional: ShoppingList["optional"][number][] = [];
   const stock: StockEntry[] = pantry.map(({ product, qty }) => ({
@@ -336,7 +346,7 @@ export function shoppingListForCooks(
     terms: qty.terms.map((original) => ({ original, left: original.lo })),
   }));
 
-  for (const { cook, exp } of cooks) {
+  for (const { cook, exp, capacity } of cooks) {
     const add1 = (product: string, path: string, q: Quantity | undefined, text?: string) => {
       const group: ShoppingGroup = groups.get(product) ?? { contributions: [], unquantified: [] };
       groups.set(product, group);
@@ -344,6 +354,13 @@ export function shoppingListForCooks(
       else group.unquantified.push({ path, text: text ?? "to taste" });
     };
     for (const n of exp.nodes) visitNode(n, add1);
+    if (capacity?.size) {
+      const result = planCapacityBatches(exp, lib ?? buildLibrary([]), capacity);
+      for (const issue of result.issues) issues.push(`${cook}: ${issue}`);
+      for (const { path, consumables } of result.plans) {
+        for (const { product, qty } of consumables) add1(product, path, qty);
+      }
+    }
     optional.push(...optionalInputs(exp));
   }
 
@@ -382,7 +399,7 @@ export function shoppingListForCooks(
     if (terms.length > 0) remaining.push({ product: entry.product, qty: { terms } });
   }
 
-  return { list: { lines, optional }, balances, remaining };
+  return { list: { lines, optional }, balances, remaining, ...(issues.length ? { issues } : {}) };
 }
 
 /** Optional inputs retain their expansion order and never consume stock. */
