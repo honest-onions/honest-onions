@@ -28,7 +28,22 @@ gcloud auth configure-docker us-east1-docker.pkg.dev
 docker build -t "$image" . && docker push "$image" && bash infra/deploy.sh "$image"
 ```
 
+## Cook maintenance for #834
+
+The first deploy with `0018` is a one-time pre-Beta exception to the rollback rule. Merge only after independent review and passing checks on the current revision. Scheduled Deploy can pick it up once CI passes on `main`.
+
+Cook requests may wait or time out. In one transaction, `0018` takes an `ACCESS EXCLUSIVE` lock on `cooks` before scanning, renames `timeline` to `typed_timeline` and converts all timelines, including writes committed before the lock. After commit, requests for the old column fail until traffic switches. This prevents old revisions from saving legacy tasks or serving blank instructions.
+
+Confirm the new revision serves all traffic. The smoke test skips Cooks. In a private test household, open a pre-upgrade baking Cook and schedule another. On both, check the preheat instruction in focus mode, replan, record a step and reload to verify progress. Clients now read task `kind` in place of `inferred`. Refresh open pages and check what saved before retrying writes.
+
+If deployment fails, pause Deploy and check the column after the migration job stops.
+
+- `cooks.timeline` means the conversion didn't commit. Keep the old revision serving, fix the cause and resume Deploy to retry.
+- `cooks.typed_timeline` means it committed. **Roll forward** to a compatible revision and repeat the checks. As a last resort, [restore](#restore) a pre-migration database and deploy the matching old image against it. Keep Deploy paused and skip the forced deploy from `main` below to avoid reapplying `0018`. Restoring risks losing all writes since the restore point.
+
 ## Roll back
+
+**Do not switch traffic back across [migration 0018](#cook-maintenance-for-834).**
 
 ```bash
 gcloud run revisions list --service hon-app --region us-east1 --project honest-onions

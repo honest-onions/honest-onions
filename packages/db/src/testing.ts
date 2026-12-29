@@ -26,8 +26,8 @@ export interface TestDatabase {
 }
 
 export interface TestServer {
-  /** A new, migrated, empty database. `stop()` closes its pools. */
-  freshDatabase(): Promise<TestDatabase>;
+  /** A new, empty database. Migration tests can start from a blank schema. `stop()` closes its pools. */
+  freshDatabase(options?: { migrated?: boolean }): Promise<TestDatabase>;
   stop(): Promise<void>;
 }
 
@@ -103,9 +103,10 @@ export async function startTestServer(): Promise<TestServer> {
   }
 
   return {
-    async freshDatabase() {
+    async freshDatabase({ migrated = true } = {}) {
+      const template = migrated ? TEMPLATE : "template0";
       const name = `test_${randomBytes(8).toString("hex")}`;
-      await asAdmin((admin) => admin.query(`create database ${name} template ${TEMPLATE} owner ${ROLES.migrator}`));
+      await asAdmin((admin) => admin.query(`create database ${name} template ${template} owner ${ROLES.migrator}`));
       const app = new Pool({ connectionString: url(ROLES.app, name) });
       const migrator = new Pool({ connectionString: url(ROLES.migrator, name) });
       // end() resolves before idle clients disconnect, so stopping the server can terminate one mid-goodbye,

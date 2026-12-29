@@ -30,7 +30,7 @@ export const cooks = pgTable(
     serveBy: at("serve_by").notNull(),
     mode: text("mode", { enum: COOK_MODES }).notNull(),
     kitchen: text("kitchen").notNull(),
-    timeline: jsonb("timeline").notNull(),
+    timeline: jsonb("typed_timeline").notNull(),
     createdAt: at("created_at").notNull().defaultNow(),
   },
   (table) => [

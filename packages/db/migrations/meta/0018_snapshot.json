@@ -710,8 +710,8 @@
           "primaryKey": false,
           "notNull": true
         },
-        "timeline": {
-          "name": "timeline",
+        "typed_timeline": {
+          "name": "typed_timeline",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true

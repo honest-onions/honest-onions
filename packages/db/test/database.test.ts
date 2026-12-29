@@ -1,7 +1,8 @@
-import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { sql } from "drizzle-orm";
+import { readMigrationFiles } from "drizzle-orm/migrator";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { checkConventions, enqueueJob, runDueJobs, tasks, withNamespace } from "../src/index.ts";
+import { checkConventions, enqueueJob, runDueJobs, schema, tasks, withNamespace } from "../src/index.ts";
 import { startTestServer, type TestDatabase, type TestServer } from "../src/testing.ts";
 
 const ONE = "00000000-0000-4000-8000-000000000001";
@@ -80,36 +81,52 @@ describe("withNamespace", () => {
 });
 
 describe("0018 upgrades saved Cook timelines", () => {
-  const upgrade = readFileSync(new URL("../migrations/0018_task_kinds.sql", import.meta.url), "utf8");
+  const migrations = readMigrationFiles({ migrationsFolder: fileURLToPath(new URL("../migrations", import.meta.url)) });
+  const through0017 = migrations
+    .slice(0, 18)
+    .flatMap((m) => m.sql)
+    .join("\n");
+  const upgrade = migrations[18]!.sql.join("\n");
+
+  async function legacyDatabase() {
+    const database = await server.freshDatabase({ migrated: false });
+    await database.migrator.query(through0017);
+    return database;
+  }
+
+  function legacyInsert(namespace: string, tasks: unknown[], cookId = ONE) {
+    const timeline = { tasks, appendedStorage: true, equipment: { id: "saved" } };
+    return sql`insert into cooks (namespace_id, id, ref, version, params, choose, serve_by, mode, kitchen, timeline)
+      values (${namespace}, ${cookId}, 'recipe', 'v1', '{}', '{}', now(), 'jit', 'k', ${JSON.stringify(timeline)})`;
+  }
 
   async function save(database: TestDatabase, namespace: string, tasks: unknown[], cookId = ONE) {
     await database.migrator.query("insert into namespace (id, kind) values ($1, 'household') on conflict do nothing", [
       namespace,
     ]);
     await withNamespace(database.db, namespace, async (tx) => {
-      const timeline = { tasks, appendedStorage: true, equipment: { id: "saved" } };
-      await tx.execute(sql`insert into cooks (namespace_id, id, ref, version, params, choose, serve_by, mode, kitchen, timeline)
-        values (${namespace}, ${cookId}, 'recipe', 'v1', '{}', '{}', now(), 'jit', 'k', ${JSON.stringify(timeline)})`);
+      await tx.execute(legacyInsert(namespace, tasks, cookId));
       await tx.execute(sql`insert into cook_events (namespace_id, cook_id, type, node, at)
         values (${namespace}, ${cookId}, 'step-done', 'move@stove#2', now())`);
     });
   }
 
-  async function read(database: TestDatabase, namespace: string, cookId = ONE) {
+  async function read(database: TestDatabase, namespace: string, column: "timeline" | "typed_timeline", cookId = ONE) {
     return withNamespace(
       database.db,
       namespace,
       async (tx) =>
         (
           await tx.execute(
-            sql`select timeline, node from cooks join cook_events on cook_id = cooks.id where cooks.id = ${cookId}`,
+            sql`select ${sql.identifier(column)} as timeline, node from cooks
+              join cook_events on cook_id = cooks.id where cooks.id = ${cookId}`,
           )
         ).rows,
     );
   }
 
   test("keeps each namespace's order, event IDs and private metadata across repeated upgrades", async () => {
-    const database = await server.freshDatabase();
+    const database = await legacyDatabase();
     const typed = { node: "walk-17", kind: "move", target: "counter" };
     await save(database, ONE, [
       { node: "batch/mix@soft", polls: [30] },
@@ -125,7 +142,7 @@ describe("0018 upgrades saved Cook timelines", () => {
     ]);
     await save(database, TWO, [{ node: "mix" }]);
     await save(database, TWO, [], TWO);
-    const empty = await read(database, TWO, TWO);
+    const empty = await read(database, TWO, "timeline", TWO);
     const client = await database.migrator.connect();
     try {
       await client.query("begin");
@@ -137,9 +154,11 @@ describe("0018 upgrades saved Cook timelines", () => {
     } finally {
       client.release();
     }
-    expect(await read(database, TWO, TWO)).toEqual(empty);
-    expect(await read(database, TWO)).toMatchObject([{ timeline: { tasks: [{ node: "mix", kind: "step" }] } }]);
-    expect(await read(database, ONE)).toEqual([
+    expect(await read(database, TWO, "typed_timeline", TWO)).toEqual(empty);
+    expect(await read(database, TWO, "typed_timeline")).toMatchObject([
+      { timeline: { tasks: [{ node: "mix", kind: "step" }] } },
+    ]);
+    expect(await read(database, ONE, "typed_timeline")).toEqual([
       {
         node: "move@stove#2",
         timeline: {
@@ -167,20 +186,103 @@ describe("0018 upgrades saved Cook timelines", () => {
     ]);
   });
 
+  test("rejects old timeline reads and inserts after cutover and accepts new Cooks through Drizzle", async () => {
+    const database = await legacyDatabase();
+    await save(database, ONE, [{ node: "mix" }]);
+    await database.migrator.query(upgrade);
+
+    const missingColumn = { cause: { code: "42703" } };
+    await expect(read(database, ONE, "timeline")).rejects.toMatchObject(missingColumn);
+    await expect(save(database, ONE, [{ node: "late" }], TWO)).rejects.toMatchObject(missingColumn);
+
+    const timeline = { tasks: [{ node: "mix", kind: "step" }] };
+    await withNamespace(database.db, ONE, async (tx) => {
+      await tx.insert(schema.cooks).values({
+        namespaceId: ONE,
+        id: TWO,
+        ref: "recipe",
+        version: "v1",
+        params: {},
+        choose: {},
+        serveBy: new Date(),
+        mode: "jit",
+        kitchen: "k",
+        timeline,
+      });
+      const rows = await tx
+        .select({ id: schema.cooks.id, timeline: schema.cooks.timeline })
+        .from(schema.cooks)
+        .orderBy(schema.cooks.id);
+      expect(rows).toMatchObject([
+        { id: ONE, timeline },
+        { id: TWO, timeline },
+      ]);
+    });
+  });
+
+  test("waits for an old writer before scanning namespaces and converts its committed Cook", async () => {
+    const database = await legacyDatabase();
+    const { migrating } = await withNamespace(database.db, ONE, async (tx) => {
+      // Neither the namespace nor the Cook is visible to the migrator yet.
+      await tx.insert(schema.namespace).values({ id: ONE, kind: "household" });
+      await tx.execute(legacyInsert(ONE, [{ node: "move@stove#2", inferred: true }]));
+      const migrating = database.migrator.query(upgrade);
+      const waiting = sql`select 1 from pg_locks where not granted and relation = 'cooks'::regclass
+        and mode = 'AccessExclusiveLock' and pg_backend_pid() = any(pg_blocking_pids(pid))`;
+      await expect.poll(async () => (await tx.execute(waiting)).rowCount, { timeout: 5_000 }).toBe(1);
+      return { migrating };
+    });
+    await migrating;
+    const rows = await withNamespace(database.db, ONE, (tx) => tx.select().from(schema.cooks));
+    expect(rows).toMatchObject([
+      { id: ONE, timeline: { tasks: [{ node: "move@stove#2", kind: "move", target: "stove" }] } },
+    ]);
+  });
+
+  test("can retry after the lock times out behind a legacy reader", async () => {
+    const database = await legacyDatabase();
+    await save(database, ONE, [{ node: "mix" }]);
+    await withNamespace(database.db, ONE, async (tx) => {
+      await tx.execute(sql`select timeline from cooks`);
+      await expect(database.migrator.query(`set local lock_timeout = '100ms'; ${upgrade}`)).rejects.toMatchObject({
+        code: "55P03",
+      });
+    });
+    expect(await read(database, ONE, "timeline")).toMatchObject([{ timeline: { tasks: [{ node: "mix" }] } }]);
+    await database.migrator.query(upgrade);
+    expect(await read(database, ONE, "typed_timeline")).toMatchObject([
+      { timeline: { tasks: [{ node: "mix", kind: "step" }] } },
+    ]);
+  });
+
+  test("refuses a transaction snapshot that can hide a newly committed Cook", async () => {
+    const database = await legacyDatabase();
+    const client = await database.migrator.connect();
+    try {
+      await client.query("begin isolation level repeatable read");
+      await client.query("select id from namespace");
+      await save(database, ONE, [{ node: "mix" }]);
+      await expect(client.query(upgrade)).rejects.toThrow("READ COMMITTED");
+    } finally {
+      await client.query("rollback");
+      client.release();
+    }
+  });
+
   test.each([
     { node: "unknown@sink", inferred: true },
     { node: "move@#2", inferred: true },
     { node: "opaque", kind: "unknown" },
     { node: "unknown-source", kind: "storage", phase: "exit" },
   ])("rolls back the upgrade on an unrecognized action at $node", async (invalid) => {
-    const database = await server.freshDatabase();
+    const database = await legacyDatabase();
     await save(database, ONE, [{ node: "mix" }]);
     await save(database, TWO, [invalid]);
-    const one = await read(database, ONE);
-    const two = await read(database, TWO);
+    const one = await read(database, ONE, "timeline");
+    const two = await read(database, TWO, "timeline");
     await expect(database.migrator.query(upgrade)).rejects.toThrow("Unrecognized Cook task");
-    expect(await read(database, ONE)).toEqual(one);
-    expect(await read(database, TWO)).toEqual(two);
+    expect(await read(database, ONE, "timeline")).toEqual(one);
+    expect(await read(database, TWO, "timeline")).toEqual(two);
   });
 });
 
