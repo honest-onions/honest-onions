@@ -3,7 +3,7 @@
 import { EXAMPLE_BUNDLE, EXAMPLE_SOURCE } from "./example.ts";
 import { renderSource, type ConversionSource } from "./source.ts";
 
-export const PROMPT_VERSION = "6";
+export const PROMPT_VERSION = "7";
 
 export interface Message {
   readonly role: "system" | "user" | "assistant";
@@ -76,7 +76,8 @@ Nodes. Node ids are unique within the recipe.
   amount in "equivalent": {"product": "lemon", "qty": "~1 {lemon}", "measured": "before",
   "equivalent": {"qty": "2 [tsp_us]", "measured": "after"}}.
 - op (a step): {"id", "kind": "op", "technique": "<one verb>", "in": [...], "after"?: [node ids], "uses"?: [slot ids],
-  "settings"?: {"<slot>": "..."}, "text", "time": {"attention": "active" | "passive" | "intermittent",
+  "settings"?: {"<slot>": "..."}, "effects"?: {"<slot>": "..."}, "text",
+  "time": {"attention": "active" | "passive" | "intermittent",
   "duration": "<quantity>", "endpoint"?: {"sensory": "..."}}, "out"?: {"<port>": {"product", "vessel"?}},
   "storage"?: [{"condition"?: "fridge" | "freezer" | "counter", "max": "<quantity>"}], "optional"?: true, "provenance"}
 - discard (food thrown away): {"id", "kind": "discard", "in": [...], "provenance"}
@@ -88,6 +89,9 @@ Nodes. Node ids are unique within the recipe.
   (add, stir, place) and preheats.
 - Every op that applies heat has "settings": the slot's temperature or level, such as {"oven": "400 [degF]"}
   or {"burner": "medium"}, and names that slot in "uses".
+- For a preheat (including an inferred one) or a change of oven temperature, copy the new setting into
+  "effects": {"oven": "400 [degF]"}. A bake that keeps that temperature repeats the same slot and value
+  in "settings" only.
 - A wait step (chill, rest, proof, marinate) has "storage" with "max", the longest its result may wait, but
   only when the source states that limit. Never estimate one. Give "condition" where the source names the
   place; without one it means where the food already is. A range for the step itself stays in "duration".
