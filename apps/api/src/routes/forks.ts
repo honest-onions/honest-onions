@@ -5,7 +5,7 @@ import type { AppEnv } from "../context.ts";
 import { previewFork } from "../fork-preview.ts";
 import { createFork, getForkLineage } from "../forks.ts";
 import { problem, problemResponses, toValidationErrors } from "../problems.ts";
-import { householdOf, jsonOf, requireHousehold } from "../request.ts";
+import { householdOf, jsonOf, requireHousehold, type RouteResult } from "../request.ts";
 import { RecipeVersionSchema } from "./library.ts";
 
 // Pending conversions are temporary refs. Recording either end of a fork would prevent draft deletion.
@@ -124,8 +124,7 @@ const getForkPreviewRoute = createRoute({
 /** Registers the household's fork creation and lineage operations. */
 export function registerForks(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): void {
   app.openAPIRegistry.registerPath(createForkRoute);
-
-  app.post("/api/v1/forks", async (c) => {
+  app.post(createForkRoute.getRoutingPath(), async (c): RouteResult<typeof createForkRoute> => {
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
 

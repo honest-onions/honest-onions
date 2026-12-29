@@ -2,7 +2,7 @@
 // that head by compare-and-swap, a recipe's history along its first parents, a recipe's view at chosen
 // params and choices, checking a draft Version without saving it, and searching its Products. Every read runs
 // inside `withNamespace`, so a household sees only its own refs and objects.
-import { createRoute, z, type OpenAPIHono, type RouteConfigToTypedResponse } from "@hono/zod-openapi";
+import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import { schema, withNamespace } from "@honestonions/db";
 import {
   choicePrompts,
@@ -51,7 +51,7 @@ import { problem, problemResponses, toValidationErrors } from "../problems.ts";
 import { type LoadedRecipe, loadDraft, loadRecipe } from "../recipes.ts";
 import { labels } from "../references.ts";
 import { optionalChoices } from "../optional-choices.ts";
-import { firstQueryValue, householdOf, jsonOf, requireHousehold } from "../request.ts";
+import { firstQueryValue, householdOf, jsonOf, requireHousehold, type RouteResult } from "../request.ts";
 
 /**
  * A Version as the document shows it: an opaque object, because a client only stores one and passes it back.
@@ -430,12 +430,19 @@ const unstorable = (c: Context<AppEnv>, pointer = "/body") =>
  * The problem response for a refused commit: a lost race is a conflict, and a refused Version is `invalid`,
  * pointing into the request's body when the client sent the Version.
  */
-function refusedCommit(c: Context<AppEnv>, result: Exclude<CommitResult, { ok: true }>, sent: boolean): Response {
+function refusedCommit(c: Context<AppEnv>, result: Exclude<CommitResult, { ok: true }>, sent: boolean) {
   if (result.reason === "conflict") return problem(c, "conflict");
   if (result.reason === "missing-object") return problem(c, "internal-error");
   if (!sent) return unstorable(c);
   const errors = result.refusals.map(({ path, code }) => ({ pointer: `/${path.join("/")}`, code }));
   return problem(c, "validation-failed", { errors });
+}
+
+/** Each successful recipe write moves its own ref first, even when it also creates a child ref. */
+function firstSeq(saved: Extract<CommitResult, { ok: true }>): number {
+  const [seq] = saved.seqs;
+  if (seq === undefined) throw new Error("recipe commit returned no sequence for the first ref move");
+  return seq;
 }
 
 /** The node a Lock key names: the part before a `:option` suffix. */
@@ -606,7 +613,7 @@ export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, nu
   // Recipe reads look up the raw ref before interpreting the view query. Keep missing refs a 404
   // and check each response against its route without installing automatic input validators.
   app.openAPIRegistry.registerPath(getRecipe);
-  app.get(getRecipe.getRoutingPath(), async (c): Promise<RouteConfigToTypedResponse<typeof getRecipe>> => {
+  app.get(getRecipe.getRoutingPath(), async (c): RouteResult<typeof getRecipe> => {
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
     const ref = await getRef(db, householdId, c.req.param("ref"));
@@ -633,7 +640,7 @@ export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, nu
   });
 
   app.openAPIRegistry.registerPath(saveRecipeVersion);
-  app.post("/api/v1/recipes/:ref/versions", async (c) => {
+  app.post(saveRecipeVersion.getRoutingPath(), async (c): RouteResult<typeof saveRecipeVersion> => {
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
     const json = await jsonOf(c);
@@ -667,11 +674,11 @@ export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, nu
     });
     // `path` starts with `body`, so the pointers are the request's.
     if (!saved.ok) return refusedCommit(c, saved, true);
-    return c.json({ id, seq: saved.seqs[0] }, 201);
+    return c.json({ id, seq: firstSeq(saved) }, 201);
   });
 
   app.openAPIRegistry.registerPath(viewRecipe);
-  app.get(viewRecipe.getRoutingPath(), async (c): Promise<RouteConfigToTypedResponse<typeof viewRecipe>> => {
+  app.get(viewRecipe.getRoutingPath(), async (c): RouteResult<typeof viewRecipe> => {
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
     const ref = await getRef(db, householdId, c.req.param("ref"));
@@ -792,27 +799,24 @@ export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, nu
   });
 
   app.openAPIRegistry.registerPath(getRecipeHistory);
-  app.get(
-    getRecipeHistory.getRoutingPath(),
-    async (c): Promise<RouteConfigToTypedResponse<typeof getRecipeHistory>> => {
-      const householdId = await householdOf(c, db);
-      if (typeof householdId !== "string") return householdId;
-      const ref = await getRef(db, householdId, c.req.param("ref"));
-      if (ref === undefined) return problem(c, "not-found");
-      const versions: { id: string; version: Version }[] = [];
-      let id: string | undefined = ref.target;
-      while (id !== undefined) {
-        const version = await getVersion(db, householdId, id);
-        if (version === undefined) break;
-        versions.push({ id, version });
-        id = version.parents[0];
-      }
-      return c.json({ versions }, 200);
-    },
-  );
+  app.get(getRecipeHistory.getRoutingPath(), async (c): RouteResult<typeof getRecipeHistory> => {
+    const householdId = await householdOf(c, db);
+    if (typeof householdId !== "string") return householdId;
+    const ref = await getRef(db, householdId, c.req.param("ref"));
+    if (ref === undefined) return problem(c, "not-found");
+    const versions: { id: string; version: Version }[] = [];
+    let id: string | undefined = ref.target;
+    while (id !== undefined) {
+      const version = await getVersion(db, householdId, id);
+      if (version === undefined) break;
+      versions.push({ id, version });
+      id = version.parents[0];
+    }
+    return c.json({ versions }, 200);
+  });
 
   app.openAPIRegistry.registerPath(checkRecipeDraft);
-  app.post("/api/v1/recipes/:ref/check", async (c) => {
+  app.post(checkRecipeDraft.getRoutingPath(), async (c): RouteResult<typeof checkRecipeDraft> => {
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
     const json = await jsonOf(c);
@@ -847,7 +851,7 @@ export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, nu
     const issues = [...loaded.issues, ...graphIssues(impl), ...lockedRecipeIssues(loaded)];
     // An L0 draft has no graph to expand: its card's raw lines are all there is to check.
     if (issues.length === 0 && impl.maturity !== "L0") issues.push(...expand(loaded.library, loaded.root).issues);
-    return c.json({
+    const checked = {
       issues,
       productNames: Object.fromEntries(
         impl.nodes.flatMap((node) => {
@@ -865,11 +869,12 @@ export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, nu
         at,
         message,
       })),
-    });
+    };
+    return c.json(checked, 200);
   });
 
   app.openAPIRegistry.registerPath(extractSubRecipeRoute);
-  app.post("/api/v1/recipes/:ref/extract", async (c) => {
+  app.post(extractSubRecipeRoute.getRoutingPath(), async (c): RouteResult<typeof extractSubRecipeRoute> => {
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
     const json = await jsonOf(c);
@@ -949,11 +954,11 @@ export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, nu
       products: match.create ? [match.product] : [],
     });
     if (!saved.ok) return refusedCommit(c, saved, false);
-    return c.json({ ref: childId, id: parentId, seq: saved.seqs[0] }, 201);
+    return c.json({ ref: childId, id: parentId, seq: firstSeq(saved) }, 201);
   });
 
   app.openAPIRegistry.registerPath(inlineSubRecipeRoute);
-  app.post("/api/v1/recipes/:ref/inline", async (c) => {
+  app.post(inlineSubRecipeRoute.getRoutingPath(), async (c): RouteResult<typeof inlineSubRecipeRoute> => {
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
     const json = await jsonOf(c);
@@ -1019,7 +1024,7 @@ export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, nu
       moves: [{ name: ref.name, expected, target: id }],
     });
     if (!saved.ok) return refusedCommit(c, saved, false);
-    return c.json({ id, seq: saved.seqs[0] }, 201);
+    return c.json({ id, seq: firstSeq(saved) }, 201);
   });
 
   app.openapi({ ...searchProducts, middleware }, async (c) => {

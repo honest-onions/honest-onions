@@ -11,7 +11,7 @@ import type { AppEnv } from "../context.ts";
 import { SourceBody } from "../conversion.ts";
 import { getRef, getVersion } from "../objects.ts";
 import { problem, problemResponses } from "../problems.ts";
-import { householdOf, requireHousehold } from "../request.ts";
+import { householdOf, requireHousehold, type RouteResult } from "../request.ts";
 import { RecipeVersionSchema } from "./library.ts";
 
 export const RecipeDraftSchema = z
@@ -132,7 +132,7 @@ export function registerDrafts(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): vo
     );
   });
 
-  app.openapi(rejectRecipeDraft, async (c) => {
+  app.openapi(rejectRecipeDraft, async (c): RouteResult<typeof rejectRecipeDraft> => {
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
     const { expected } = c.req.valid("query");

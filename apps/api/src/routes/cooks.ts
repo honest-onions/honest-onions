@@ -45,7 +45,7 @@ import { loadKitchenProfile, withinKitchenLimit } from "../kitchen.ts";
 import { getRef, getVersion } from "../objects.ts";
 import { problem, problemResponses, toValidationErrors } from "../problems.ts";
 import { type LoadedRecipe, loadRecipe } from "../recipes.ts";
-import { firstQueryValue, householdOf, invalidField, jsonOf, requireHousehold } from "../request.ts";
+import { firstQueryValue, householdOf, invalidField, jsonOf, requireHousehold, type RouteResult } from "../request.ts";
 import { paramFits, unusableRecipeIssues } from "./library.ts";
 import { registry, kitchen as templateKitchen, lexicon, stations, labels } from "../references.ts";
 
@@ -645,7 +645,7 @@ export function registerCooks(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): voi
   });
 
   app.openAPIRegistry.registerPath(createCook);
-  app.post("/api/v1/cooks", async (c) => {
+  app.post(createCook.getRoutingPath(), async (c): RouteResult<typeof createCook> => {
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
 
@@ -839,7 +839,7 @@ export function registerCooks(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): voi
   });
 
   app.openAPIRegistry.registerPath(rescheduleCook);
-  app.put("/api/v1/cooks/:id/serve-time", async (c) => {
+  app.put(rescheduleCook.getRoutingPath(), async (c): RouteResult<typeof rescheduleCook> => {
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
     const id = c.req.param("id");
@@ -872,7 +872,7 @@ export function registerCooks(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): voi
   });
 
   app.openAPIRegistry.registerPath(addCookEvent);
-  app.post("/api/v1/cooks/:id/events", async (c) => {
+  app.post(addCookEvent.getRoutingPath(), async (c): RouteResult<typeof addCookEvent> => {
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
 

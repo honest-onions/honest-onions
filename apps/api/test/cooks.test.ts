@@ -144,6 +144,7 @@ const toast = Version.parse({
 
 async function problemOf(res: Response, status: number, slug: string) {
   expect(res.status).toBe(status);
+  expect(res.headers.get("content-type")).toBe("application/problem+json");
   const body: unknown = await res.json();
   expect(body).toMatchObject({ type: `${PROBLEMS}${slug}` });
   return body;
@@ -308,6 +309,19 @@ describe("cooks are private to the household", () => {
     await problemOf(await call("/api/v1/cooks", { ref: "nope", serveBy: SERVE_BY }), 404, "not-found");
     await problemOf(await call("/api/v1/cooks/not-a-uuid"), 404, "not-found");
     await problemOf(await call("/api/v1/cooks/00000000-0000-4000-8000-000000000000/events", note), 404, "not-found");
+  });
+
+  test("events parse the body before checking the Cook id, while rescheduling checks the id first", async () => {
+    const { app, mine } = await setup();
+    const malformed = (method: string, operation: string, session = mine.session) =>
+      app.request(`/api/v1/cooks/not-a-uuid/${operation}`, {
+        method,
+        headers: { Cookie: session, Origin: ORIGIN, "Content-Type": "application/json" },
+        body: "{",
+      });
+    await problemOf(await malformed("POST", "events", ""), 401, "unauthorized");
+    await problemOf(await malformed("POST", "events"), 400, "malformed-request");
+    await problemOf(await malformed("PUT", "serve-time"), 404, "not-found");
   });
 
   test("needs a session", async () => {

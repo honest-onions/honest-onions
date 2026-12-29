@@ -1,9 +1,23 @@
 // Target: apps/api/test/request.test.ts
 import { OpenAPIHono } from "@hono/zod-openapi";
-import { describe, expect, test } from "vitest";
+import type { TypedResponse } from "hono";
+import { describe, expect, expectTypeOf, test } from "vitest";
 import type { AppEnv } from "../src/context.ts";
 import { SourceBody } from "../src/conversion.ts";
-import { invalidField, jsonOf } from "../src/request.ts";
+import { invalidField, jsonOf, type RouteResult } from "../src/request.ts";
+import type { addGroceryItem, deleteGroceryItem } from "../src/routes/grocery.ts";
+
+test("a route result checks the documented body and status, including an empty 204", () => {
+  type Added = Awaited<RouteResult<typeof addGroceryItem>>;
+  type Deleted = Awaited<RouteResult<typeof deleteGroceryItem>>;
+  expectTypeOf<Response & TypedResponse<{ id: string }, 201>>().toExtend<Added>();
+  expectTypeOf<Response & TypedResponse<{ id: number }, 201>>().not.toExtend<Added>();
+  expectTypeOf<Response & TypedResponse<{ id: string }, 200>>().not.toExtend<Added>();
+  expectTypeOf<Response & TypedResponse<null, 204, "body">>().toExtend<Deleted>();
+  expectTypeOf<Response & TypedResponse<string, 204, "body">>().not.toExtend<Deleted>();
+  expectTypeOf<Response & TypedResponse<null, 200, "body">>().not.toExtend<Deleted>();
+  expectTypeOf<Response>().not.toExtend<Deleted>();
+});
 
 const app = new OpenAPIHono<AppEnv>();
 app.use(async (c, next) => {
