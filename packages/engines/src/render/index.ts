@@ -2,6 +2,7 @@ import { type PrintOptions, printRecipe } from "./print.ts";
 import {
   type Implementation,
   type Node,
+  type OpNode,
   type Quantity,
   type Rational,
   type StorageCondition,
@@ -142,6 +143,35 @@ export function fillText(
     }
     return amount ? `${amount} ${id.replace(/_/g, " ")}` : `the ${id.replace(/_/g, " ")}`;
   });
+}
+
+/** Show one line of plating guidance. Omitted components also remove placements relative to them. */
+function placementText(op: OpNode, sources?: ReadonlyMap<string, string>): string {
+  if (!op.placements) return "";
+  const labels = new Map<string, string>();
+  const lines = new Map<string, string>();
+  for (const { id, subject, at } of op.placements) {
+    const source = "slot" in subject ? subject.slot : sources ? sources.get(subject.from) : subject.from;
+    if (source === undefined) continue;
+    const name = source.replaceAll("_", " ");
+    if (!at) {
+      labels.set(id, name);
+    } else if ("vessel" in at) {
+      const position = typeof at.position === "number" ? `${at.position} o'clock` : `the ${at.position}`;
+      const label = `${name} at ${position} in ${at.vessel.replaceAll("_", " ")}`;
+      labels.set(id, label);
+      lines.set(id, label);
+    } else {
+      const target = labels.get(at.target);
+      if (!target) continue;
+      // "Plaque atop powder at 10 o'clock" already describes the powder's position.
+      lines.delete(at.target);
+      const label = `${name} ${at.relation} ${target}`;
+      labels.set(id, label);
+      lines.set(id, label);
+    }
+  }
+  return lines.size ? `Plating — ${[...lines.values()].join(", ")}.` : "";
 }
 
 /** "intermittent: check every 2 min, 15 sec each". It names no verb ("stir"). */
@@ -307,6 +337,7 @@ export function renderImplementation(
             .join(", ")}`
         : "",
       ...controlText(n.control),
+      placementText(n),
       endpointText(n),
       ...endpointWarnings(n),
       storageText(n.storage, conditions, labels),
@@ -623,7 +654,9 @@ export function stepText(n: XNode, exp: Expansion, lib: Library): string {
   };
   const optionOf = (id: string) => exp.decisions.find((d) => d.path === prefix + id)?.option;
   const boundProductOf = (id: string) => exp.nodes.find((x) => x.path === prefix + id)?.product;
-  return fillText(n.node.text, impl, lib, n.state, amountOf, optionOf, boundProductOf);
+  const text = fillText(n.node.text, impl, lib, n.state, amountOf, optionOf, boundProductOf);
+  const plating = placementText(n.node, n.placementSources);
+  return plating ? `${text} ${plating}` : text;
 }
 
 /** A use's share taken out of a split batch before the rest goes on to a later state: a step for the cook. */

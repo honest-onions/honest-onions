@@ -148,7 +148,7 @@
             "$ref": "#/$defs/__schema31"
           },
           "outputs": {
-            "$ref": "#/$defs/__schema41"
+            "$ref": "#/$defs/__schema43"
           }
         },
         "required": ["id", "produces", "params", "nodes", "outputs"],
@@ -850,6 +850,13 @@
                   ]
                 }
               },
+              "placements": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/__schema42"
+                }
+              },
               "uses": {
                 "type": "array",
                 "items": {
@@ -1030,11 +1037,7 @@
     "__schema40": {
       "anyOf": [
         {
-          "$ref": "#/$defs/__schema6"
-        },
-        {
-          "type": "string",
-          "pattern": "^[a-z0-9][a-z0-9_-]*\\.[a-z0-9_-]+$"
+          "$ref": "#/$defs/__schema41"
         },
         {
           "type": "object",
@@ -1105,6 +1108,92 @@
       ]
     },
     "__schema41": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/__schema6"
+        },
+        {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]*\\.[a-z0-9_-]+$"
+        }
+      ]
+    },
+    "__schema42": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/__schema6"
+        },
+        "subject": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "$ref": "#/$defs/__schema41"
+                }
+              },
+              "required": ["from"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "slot": {
+                  "type": "string"
+                }
+              },
+              "required": ["slot"],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "at": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "vessel": {
+                  "type": "string"
+                },
+                "position": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 12
+                    },
+                    {
+                      "type": "string",
+                      "enum": ["center", "perimeter"]
+                    }
+                  ]
+                }
+              },
+              "required": ["vessel", "position"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "relation": {
+                  "type": "string",
+                  "enum": ["atop", "beside", "underneath"]
+                },
+                "target": {
+                  "$ref": "#/$defs/__schema6"
+                }
+              },
+              "required": ["relation", "target"],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": ["id", "subject"],
+      "additionalProperties": false
+    },
+    "__schema43": {
       "type": "object",
       "propertyNames": {
         "type": "string"
