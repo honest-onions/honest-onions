@@ -47,10 +47,15 @@ export function EditorAmount(props: {
   const [advanced, setAdvanced] = useState(term === undefined);
   const simple = advanced ? undefined : term;
   const unit = simple?.unit;
-  // Keep the ingredient's own named unit available if the author switches away and back.
-  const current = unit && isNamedUnit(unit) ? unit : undefined;
-  const [initial] = useState({ product, named: current });
-  const named = current ?? (product === initial.product ? initial.named : undefined);
+  // Leaving a named unit via either control keeps it available on this ingredient for this Product.
+  const [remembered, setRemembered] = useState<ReadonlyMap<string, ReadonlySet<string>>>(new Map());
+  const named = new Set(remembered.get(product));
+  if (unit && isNamedUnit(unit)) named.add(unit);
+  const rememberUnit = () => {
+    if (named.size > (remembered.get(product)?.size ?? 0)) {
+      setRemembered(new Map(remembered).set(product, named));
+    }
+  };
   return (
     <>
       <div className="editor-amount">
@@ -79,13 +84,18 @@ export function EditorAmount(props: {
               value={unit ?? ""}
               onChange={(event) => {
                 const next = event.currentTarget.value;
+                rememberUnit();
                 onCommit(
                   formatQuantity({ terms: [{ approx: false, lo: simple.lo, ...(next ? { unit: next } : {}) }] }),
                 );
               }}
             >
               <option value="">Count</option>
-              {named ? <option value={named}>{named.slice(1, -1)} (count)</option> : null}
+              {[...named].map((code) => (
+                <option key={code} value={code}>
+                  {code.slice(1, -1)} (count)
+                </option>
+              ))}
               {measures.map(({ code, singular }) => (
                 <option key={code} value={code}>
                   {code.endsWith("_us]") ? `US ${singular}` : code === "[oz_av]" ? "oz (weight)" : singular}
@@ -99,6 +109,7 @@ export function EditorAmount(props: {
           aria-label={`${simple ? "Advanced" : "Simple"} amount for ${id}`}
           disabled={bad || !term}
           onClick={() => {
+            rememberUnit();
             setAdvanced(!advanced);
           }}
         >

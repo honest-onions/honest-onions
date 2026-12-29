@@ -150,6 +150,23 @@ describe("the editor", () => {
     expect(nodeOf(saved[0], "butter")).toMatchObject({ qty: "33/100 [cup_m]" });
   });
 
+  test("a named unit entered in Advanced can be selected again after editing in grams", async () => {
+    const { advanced, edit, user, checked } = await open();
+    await advanced("butter");
+    await edit("Amount of butter", "2 {stick}");
+    await user.click(await button("Simple amount for butter"));
+    const unit = screen.getByRole("combobox", { name: "Unit for butter" });
+    await user.selectOptions(unit, within(unit).getByRole("option", { name: "g" }));
+    await waitFor(() => {
+      expect(nodeOf(checked.at(-1), "butter")).toMatchObject({ qty: "2 g" });
+    });
+    await user.selectOptions(unit, within(unit).getByRole("option", { name: "stick (count)" }));
+    await waitFor(() => {
+      expect(nodeOf(checked.at(-1), "butter")).toMatchObject({ qty: "2 {stick}" });
+    });
+    expect(within(await part("bread")).queryByRole("option", { name: "stick (count)" })).toBeNull();
+  });
+
   test("a named unit stays available only for its own Product after switching to count", async () => {
     const { edit, user, checked } = await open();
     const unit = screen.getByRole("combobox", { name: "Unit for bread" });
