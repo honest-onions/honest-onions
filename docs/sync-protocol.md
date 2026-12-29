@@ -12,7 +12,7 @@ How a client (a CLI, the later offline apps, another app, or a self-hosted insta
 ```json
 { "want": ["sha-256:…"], "have": ["sha-256:…"] }
 ```
-- `have` lists objects the client holds **along with everything they need**. The server ignores ids it doesn't know, so a client with unpushed commits also lists older ones.
+- `have` lists objects the client holds **along with everything they need**. The server walks their parents and Lock entries. It ignores unknown ids. For an unpushed change, list its latest server-known ancestors instead.
 - `want` is optional; without it the server takes every ref's target.
 
 ```json
@@ -20,8 +20,9 @@ How a client (a CLI, the later offline apps, another app, or a self-hosted insta
 ```
 - `refs` is every ref the household has.
 - `objects` is what `want` reaches and `have` doesn't, **dependencies first**, at most 100 a response. So after storing a batch, the client holds everything each object in it needs.
-- While `more` is true, add the received ids to `have` and fetch again.
-- A client should check each `body` against its `id`.
+- Check each `body` against its `id` and store the batch before updating `have`.
+- While `more` is true, fetch again with the same `want`. Keep only the tips of the stored history in `have`. For each received object in order, add its id and remove its parents and locked ids. Keep the tips of unrelated branches. A linear history needs just the last id, even after 10,000 saves.
+- If the library has many independent histories, split the ref targets into smaller `want` lists. Send just the tips relevant to the current list. Keep both lists within the [request limits](#limits).
 
 ## `POST /api/v1/sync/push`
 ```json

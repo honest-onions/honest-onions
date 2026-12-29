@@ -5,6 +5,7 @@ import { z } from "zod";
 import { createApp } from "../src/app.ts";
 import { createAuth, createInvite } from "../src/auth.ts";
 import { createHousehold } from "../src/household.ts";
+import { SyncFetchBodySchema } from "../src/routes/sync.ts";
 import { closureOf, SYNC_BATCH } from "../src/sync.ts";
 
 const ORIGIN = "http://localhost";
@@ -94,6 +95,16 @@ test("closureOf lists dependencies first, once each, and stops at what's skipped
   expect(closureOf(graph, ["d", "d"])).toEqual(["a", "b", "c", "d"]);
   expect(closureOf(graph, ["d"], new Set(["b"]))).toEqual(["a", "c", "d"]);
   expect(closureOf(graph, ["gone"])).toEqual([]);
+});
+
+test("a client can fetch past 10,000 saves by listing only the tip of a stored chain", () => {
+  const ids = Array.from({ length: 10_000 + SYNC_BATCH + 1 }, (_, i) => "sha-256:" + i.toString(16).padStart(64, "0"));
+  const graph = new Map(ids.map((id, i) => [id, ids.slice(Math.max(i - 1, 0), i)]));
+  // After 101 full batches, sending every received id fails before the last save arrives.
+  const stored = ids.slice(0, -1);
+  expect(SyncFetchBodySchema.safeParse({ have: stored }).success).toBe(false);
+  const { have } = SyncFetchBodySchema.parse({ have: stored.slice(-1) });
+  expect(closureOf(graph, ids.slice(-1), new Set(closureOf(graph, have)))).toEqual(ids.slice(-1));
 });
 
 describe("sync push", () => {
@@ -192,7 +203,7 @@ describe("sync fetch", () => {
     const first = await fetched({ have: [] });
     expect(first.more).toBe(true);
     expect(ids(first)).toEqual(chain.slice(0, SYNC_BATCH).map((object) => object.id));
-    const second = await fetched({ have: ids(first) });
+    const second = await fetched({ have: ids(first).slice(-1) });
     expect(second).toMatchObject({ more: false });
     expect(ids(second)).toEqual([chain.at(-1)?.id]);
   });

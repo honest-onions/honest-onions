@@ -36,7 +36,12 @@ export const SyncFetchedSchema = z
   .object({
     refs: z.array(SyncRefSchema),
     objects: z.array(z.object({ id: z.string(), body: z.record(z.string(), z.unknown()) })),
-    more: z.boolean().openapi({ description: "Fetch again, adding these ids to `have`." }),
+    more: z
+      .boolean()
+      .openapi({
+        description:
+          "Store the batch and fetch again with the tips of stored history in `have`. Omit parents and locked ids reachable from those tips.",
+      }),
   })
   .openapi("SyncFetched", { description: "Every ref, and a batch of objects the client lacks." });
 
