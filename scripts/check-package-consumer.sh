@@ -7,10 +7,13 @@ consumer=$(mktemp -d)
 trap 'rm -rf "$consumer"' EXIT
 node scripts/pack-consumer.ts "$consumer"
 node --input-type=module - "$consumer" <<'JS'
+import { deepStrictEqual } from 'node:assert'
 import { readdirSync, writeFileSync } from 'node:fs'
 import root from './package.json' with { type: 'json' }
 const dir = process.argv[2]
-const dependencies = Object.fromEntries(readdirSync(dir).map(file =>
+const files = readdirSync(dir).sort()
+deepStrictEqual(files, ['converters.tgz', 'engines.tgz', 'recipe-schema.tgz', 'reference-data.tgz', 'techniques.tgz'])
+const dependencies = Object.fromEntries(files.map(file =>
   ['@honestonions/' + file.slice(0, -4), 'file:' + file]))
 writeFileSync(dir + '/package.json', JSON.stringify({ private: true, packageManager: root.packageManager, dependencies }))
 JS
