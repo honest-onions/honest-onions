@@ -24,6 +24,7 @@
     "src/core/storage.ts",
     "src/core/version.ts",
     "src/lint/index.ts",
+    "src/lint/refactor.ts",
     "src/render/focus.ts",
     "src/render/index.ts",
     "src/render/mise.ts",

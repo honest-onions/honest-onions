@@ -5,6 +5,7 @@ import {
   type LineageRecord,
   type Node,
   type OpNode,
+  type Placement,
   type Rational,
   type UseNode,
   canonicalJson,
@@ -62,6 +63,16 @@ function renameControl(edge: ControlEdge, id: (s: string) => string): ControlEdg
   return edge.type === "start-when" ? { ...edge, from: id(edge.from) } : { ...edge, with: id(edge.with) };
 }
 
+/** Rename the same inputs and equipment as the op, keeping local placement ids intact. */
+function renamePlacement(p: Placement, id: (s: string) => string, slot: (s: string) => string): Placement {
+  const { subject, at } = p;
+  return {
+    ...p,
+    subject: "from" in subject ? { from: renameText(subject.from, id) } : { slot: slot(subject.slot) },
+    ...(at && "vessel" in at ? { at: { ...at, vessel: slot(at.vessel) } } : {}),
+  };
+}
+
 /** A node's binds with each `from` renamed, keeping its port and everything else. */
 function renameBind(bind: NonNullable<UseNode["bind"]>, id: (s: string) => string): NonNullable<UseNode["bind"]> {
   return Object.fromEntries(
@@ -79,6 +90,7 @@ function renameNode(node: Node, id: (s: string) => string, slot: (s: string) => 
         ...(node.in ? { in: node.in.map((item) => renameRef(item, id)) } : {}),
         ...(node.after ? { after: node.after.map(id) } : {}),
         ...(node.control ? { control: node.control.map((edge) => renameControl(edge, id)) } : {}),
+        ...(node.placements ? { placements: node.placements.map((p) => renamePlacement(p, id, slot)) } : {}),
         ...(node.uses ? { uses: node.uses.map(slot) } : {}),
       };
     case "discard":

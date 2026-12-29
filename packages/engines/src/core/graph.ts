@@ -143,6 +143,28 @@ export function dependencies(node: Node): string[] {
   return deps;
 }
 
+/** Presentation references stay inside an op, so none can introduce a dependency. */
+function placementIssues(op: OpNode): string[] {
+  if (!op.placements) return [];
+  const issues: string[] = [];
+  const inputs = new Set(op.in?.map(refOf));
+  const slots = new Set(op.uses);
+  const seen = new Set<string>();
+  for (const { id, subject, at } of op.placements) {
+    const label = `placement ${id}`;
+    if (seen.has(id)) issues.push(`duplicate ${label}`);
+    if ("from" in subject) {
+      if (!inputs.has(subject.from)) issues.push(`${label}: ${subject.from} is not an input of this op`);
+    } else if (!slots.has(subject.slot)) issues.push(`${label}: this op does not use slot ${subject.slot}`);
+    if (at && "vessel" in at && !slots.has(at.vessel))
+      issues.push(`${label}: this op does not use vessel ${at.vessel}`);
+    if (at && "target" in at && !seen.has(at.target))
+      issues.push(`${label}: ${at.target} is not an earlier placement in this op`);
+    seen.add(id);
+  }
+  return issues;
+}
+
 /** A choice must have its default option. An amount can only reference a declared scale or quantity param. */
 function nodeParamIssue(impl: Implementation, node: Node): string | undefined {
   if (node.kind === "choice" && !Object.hasOwn(node.options, node.default))
@@ -281,6 +303,7 @@ function nodeChecks(impl: Implementation, paramUnits: ReadonlySet<string>, mode:
       if (!ids.has(d) && !bindSources.has(d)) at(n, `unknown dependency ${JSON.stringify(d)}`);
     if (n.kind === "choice" && issue !== undefined) at(n, issue);
     if (n.kind === "op") {
+      for (const issue of placementIssues(n)) at(n, issue);
       const duration = n.time?.duration;
       for (const m of [...attentionIssues(n.time), ...durationIssues(duration), ...storageAttentionIssues(n.storage)])
         at(n, m);

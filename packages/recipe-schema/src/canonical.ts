@@ -1,7 +1,7 @@
 import canonicalize from "canonicalize";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
-import { Implementation, InItem, Product, Version } from "./schema.ts";
+import { type Bundle, Implementation, InItem, Product, Version } from "./schema.ts";
 
 export class CanonicalError extends Error {}
 
@@ -175,6 +175,22 @@ const product = tidy({
   provenance,
   state: unlessEmpty(record(tidy({ progressive: flag }))),
 });
+
+/** Set errors in a parsed bundle, before a pin or Version needs the canonical form. */
+export function canonicalSetProblems(bundle: Bundle): string[] {
+  const problems: string[] = [];
+  const check = (label: string, rule: Rule, value: unknown) => {
+    try {
+      rule(value);
+    } catch (error) {
+      if (!(error instanceof CanonicalError)) throw error;
+      problems.push(`${label}: ${error.message}`);
+    }
+  };
+  for (const p of bundle.products ?? []) check(p.slug, product, p);
+  for (const impl of bundle.implementations) check(impl.id, implementation, impl);
+  return problems;
+}
 
 /** The one canonical form of a recipe: sets sorted, defaults omitted. Throws CanonicalError on a duplicate set element. */
 export function canonicalForm(impl: Implementation): Implementation {

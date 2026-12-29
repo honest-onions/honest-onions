@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Bundle, Implementation, parseStrictJson } from "@honestonions/recipe-schema";
 import { loadLexicon } from "@honestonions/techniques";
-import { buildLibrary } from "../src/core/index.ts";
+import { buildLibrary, inlineWithLineage } from "../src/core/index.ts";
 import { RULES, lintImplementation, refactorSuggestions } from "../src/lint/index.ts";
 
 const dir = join(import.meta.dirname, "../../../fixtures/recipes");
@@ -253,5 +253,245 @@ describe("hidden-sub-recipe suggestions", () => {
       { inputs: [a] },
     ])
       expect(hints([{ id: "nuts", kind: "choice", default: "a", options: { a, b }, prep: "chopped" }])).toEqual([]);
+  });
+});
+
+describe("opt-in refactor suggestions", () => {
+  const lexicon = loadLexicon();
+  const hints = (i: Implementation) => refactorSuggestions(i, lib, lexicon);
+  const recipe = (id: string) => lib.implementations.get(id)!;
+
+  it("explains every extraction, byproduct, narrowing and inline split requested in expect.lint", () => {
+    const rules = new Set(["hidden-sub-recipe", "hidden-byproduct", "child-input-narrowing", "refactor-inline-split"]);
+    const expected = bundles.flatMap((b) =>
+      ((b.expect?.["lint"] ?? []) as Array<{ rule: string; at: string }>).filter((e) => rules.has(e.rule)),
+    );
+    const evidence = new Map([
+      ["cornbread-brown-butter/buttermilk", /powder.*dry.*water.*wet/i],
+      ["tortillas-buttermilk-bacon-fat/grease", /render.*bacon/i],
+      ["soup-roasted-broccoli-buttermilk/onion", /thinly sliced/],
+      ["soup-roasted-broccoli-buttermilk/lemon", /zest.*zested lemon/i],
+      ["pancakes-dairy-free/buttermilk", /almond milk.*sweetened.*nut milk/i],
+      ["apple-pie-pecan-bourbon-caramel/fit", /blind.bak.*shell/i],
+      ["apple-pie-pecan-bourbon-caramel/pecans", /toasted/],
+      ["lemon-chiffon-pie/lemons", /zest.*juice/i],
+      ["stock-chicken-brown-pressure-cooked/strain.stock", /skim.*fat.*byproduct/i],
+      ["stock-vegetable-hearty/leeks", /whites.*byproduct/i],
+      ["chicken-breasts-bourbon-mustard/gelatin", /bloom.*gelatin.*stock.*homemade/i],
+      ["irish-coffee/syrup", /demerara syrup.*2:1/],
+      ["chocolate-pots-de-creme/yolks", /separate.*egg.*egg white/i],
+      ["chocolate-pots-de-creme/chocolate", /chopped fine/],
+    ]);
+    expect(expected.map((e) => e.at).sort()).toEqual([...evidence.keys()].sort());
+    const found = [...lib.implementations.values()].flatMap(hints);
+    for (const { rule, at } of expected) {
+      expect(
+        found.filter((s) => s.rule === rule && s.at === at),
+        at,
+      ).toMatchObject([{ suggest: expect.stringMatching(evidence.get(at)!) }]);
+    }
+  });
+
+  it("keeps a named part for another use only when it is not already split off", () => {
+    const input = {
+      id: "roots",
+      kind: "input",
+      product: productId("onion-yellow"),
+      prep: "greens only; save the bulbs for another use",
+    };
+    const i = impl([input, op("last", ["roots"])]);
+    expect(hints(i)).toMatchObject([
+      { rule: "hidden-byproduct", at: "t/roots", suggest: expect.stringContaining("bulbs") },
+    ]);
+    expect(rules(i)).toEqual([]);
+    for (const prep of [
+      "greens only; do not save the bulbs for another use",
+      "greens only; discard the bulbs",
+      "save the bulbs until later",
+    ])
+      expect(hints(impl([{ ...input, prep }]))).toEqual([]);
+    expect(hints(impl([input, op("last", ["roots"], { out: { greens: {}, bulbs: {} } })]))).toEqual([]);
+    expect(refactorSuggestions(i, lib, { techniques: new Map() })).toEqual([]);
+  });
+
+  it("preserves an overnight preparation without guessing a duration or pin", () => {
+    const i = impl([
+      { id: "meat", kind: "input", product: productId("chicken-breast-skin-on"), prep: "dry-brined overnight" },
+    ]);
+    expect(hints(i)).toMatchObject([
+      {
+        rule: "hidden-sub-recipe",
+        technique: techniqueId("brine"),
+        suggest: expect.stringMatching(/dry-brined overnight.*make-ahead/),
+      },
+    ]);
+    expect(hints(i)[0]).not.toHaveProperty("patch");
+  });
+
+  it("requires the fitted shell to bake before filling, and gelatin to have a choice of stocks", () => {
+    const pie = recipe("apple-pie-pecan-bourbon-caramel");
+    const filled = {
+      ...pie,
+      nodes: pie.nodes.map((n) => (n.id === "bake_edge" ? { ...n, in: ["weigh_down", "cook_apples"] } : n)),
+    };
+    expect(hints(filled).some((s) => s.at.endsWith("/fit"))).toBe(false);
+    const chicken = recipe("chicken-breasts-bourbon-mustard");
+    const bought = {
+      ...chicken,
+      nodes: chicken.nodes.map((n) =>
+        n.kind === "choice"
+          ? {
+              ...n,
+              options: Object.fromEntries(
+                Object.entries(n.options).filter(([, o]) => "select" in o && "buy" in o.select),
+              ),
+            }
+          : n,
+      ),
+    };
+    expect(hints(bought).some((s) => s.at.endsWith("/gelatin"))).toBe(false);
+  });
+
+  it("recognizes whole stock and gelatin draws in either spelling, excluding partial or conditional draws", () => {
+    const chicken = recipe("chicken-breasts-bourbon-mustard");
+    const bloom = (stock: unknown, gelatin: unknown, overrides: object = {}) =>
+      hints(
+        Implementation.parse({
+          ...chicken,
+          nodes: chicken.nodes.map((n) => (n.id === "bloom" ? { ...n, in: [stock, gelatin], ...overrides } : n)),
+        }),
+      ).filter((s) => s.at.endsWith("/gelatin"));
+    expect(bloom({ from: "stock" }, { from: "gelatin" })).toEqual(bloom("stock", "gelatin"));
+    expect(bloom("stock", { from: "gelatin", qty: "1 g" })).toEqual([]);
+    expect(bloom({ from: "stock", as_needed: true }, "gelatin")).toEqual([]);
+    expect(bloom("stock", "gelatin", { optional: true })).toEqual([]);
+  });
+
+  it("needs a chilled, strained output with a source of fat and no existing skim", () => {
+    const stock = recipe("stock-chicken-brown-pressure-cooked");
+    const byproducts = (i: Implementation) => hints(i).filter((s) => s.rule === "hidden-byproduct");
+    expect(byproducts(stock)).toMatchObject([{ technique: techniqueId("skim"), postcondition: "skimmed" }]);
+    expect(byproducts({ ...stock, outputs: { out: { from: "strain.stock" } } })).toEqual([]);
+    const skim = op("skim", ["strain.stock"], { technique: techniqueId("skim") });
+    expect(byproducts(Implementation.parse({ ...stock, nodes: [...stock.nodes, skim] }))).toEqual([]);
+    const other = Implementation.parse({
+      ...stock,
+      nodes: [...stock.nodes, { ...water, id: "broth" }, { ...skim, in: ["broth"] }],
+    });
+    expect(byproducts(other)).toEqual(byproducts(stock));
+    const upstream = Implementation.parse({
+      ...stock,
+      nodes: [...stock.nodes.map((n) => (n.id === "strain" ? { ...n, in: ["skim"] } : n)), { ...skim, in: ["vent"] }],
+    });
+    expect(byproducts(upstream)).toEqual([]);
+    const separated = stock.nodes.map((n) =>
+      n.id === "strain" && n.kind === "op" ? { ...n, out: { ...n.out, fat: {} } } : n,
+    );
+    expect(byproducts({ ...stock, nodes: separated })).toEqual([]);
+    const unrelated = stock.nodes.map((n) => (n.id === "strain" ? { ...n, in: ["water"] } : n));
+    expect(byproducts({ ...stock, nodes: unrelated })).toEqual([]);
+    expect(byproducts(recipe("stock-vegetable-hearty")).map((s) => s.at)).toEqual(["stock-vegetable-hearty/leeks"]);
+  });
+
+  it("suggests the forward split only for a pinned mixture and previews canonical inlining when possible", () => {
+    const source = recipe("buttermilk-from-powder");
+    const child = Implementation.parse({ ...source, params: { amount: { kind: "scale", default: "1 [cup_us]" } } });
+    const library = buildLibrary([
+      Bundle.parse({ format: "recipe-graph/1.0", products: [...lib.products.values()], implementations: [child] }),
+    ]);
+    const use = {
+      id: "mix",
+      kind: "use",
+      product: productId("buttermilk"),
+      measured: "after",
+      qty: "2 [cup_us]",
+      select: { implementation: child.id },
+    };
+    const i = impl([use, op("last", ["mix"])]);
+    const original = structuredClone(i);
+    const [hint] = refactorSuggestions(i, library, lexicon);
+    expect(hint).toMatchObject({ rule: "refactor-inline-split", patch: inlineWithLineage(i, "mix", library) });
+    expect(i).toEqual(original);
+    for (const unsafe of [
+      impl([use, op("last", ["mix"], { text: "Add {mix}." })]),
+      impl([{ ...water, id: "powder" }, use, op("last", ["mix", "powder"])]),
+      Implementation.parse({ ...i, params: { powder: { kind: "state", default: "fine" } } }),
+    ]) {
+      const [written] = refactorSuggestions(unsafe, library, lexicon);
+      expect(written).toMatchObject({ rule: "refactor-inline-split" });
+      expect(written).not.toHaveProperty("patch");
+    }
+    expect(hints(recipe("cornbread-brown-butter")).find((s) => s.rule === "refactor-inline-split")).not.toHaveProperty(
+      "patch",
+    );
+    for (const item of [
+      { ...use, select: { buy: {} } },
+      { ...use, product: productId("buttermilk-powder") },
+      { ...use, select: { ...use.select, version: "sha-256:" + "0".repeat(64) } },
+    ])
+      expect(refactorSuggestions(impl([item]), library, lexicon)).toEqual([]);
+    expect(hints(recipe("pancake-mix-basic")).some((s) => s.rule === "refactor-inline-split")).toBe(false);
+  });
+
+  it("accepts only whole unconditional powder and water draws in both edge spellings", () => {
+    const parent = recipe("cornbread-brown-butter");
+    const child = recipe("buttermilk-from-powder");
+    const inline = (edges: unknown[]) => {
+      const mixture = Implementation.parse({
+        ...child,
+        nodes: child.nodes.map((n) => (n.kind === "op" ? { ...n, in: edges } : n)),
+      });
+      const library = buildLibrary([
+        Bundle.parse({ format: "recipe-graph/1.0", products: [...lib.products.values()], implementations: [mixture] }),
+      ]);
+      return refactorSuggestions(parent, library, lexicon).filter((s) => s.rule === "refactor-inline-split");
+    };
+    expect(inline([{ from: "powder" }, { from: "water" }])).toEqual(inline(["powder", "water"]));
+    for (const details of [
+      { qty: "1 g" },
+      { as_needed: true },
+      { requires: { temp: "cold" } },
+      { interject: { at: "1 s" } },
+    ])
+      expect(inline(["powder", { from: "water", ...details }])).toEqual([]);
+  });
+
+  it("uses the declared subtype direction when the note names a Product", () => {
+    const child = impl([{ id: "stock", kind: "input", product: productId("stock-chicken") }, op("last", ["stock"])]);
+    const library = buildLibrary([
+      Bundle.parse({
+        format: "recipe-graph/1.0",
+        products: [...lib.products.values(), { id: productId("p"), name: "meal", slug: "meal" }],
+        implementations: [child],
+      }),
+    ]);
+    const use = {
+      id: "soup",
+      kind: "use",
+      qty: "1 g",
+      measured: "after",
+      product: productId("p"),
+      select: { implementation: child.id },
+    };
+    const suggestions = (note: string) =>
+      refactorSuggestions(Implementation.parse({ ...impl([{ ...use, note }]), id: "parent" }), library, lexicon);
+    expect(suggestions("stock-chicken-brown")).toMatchObject([
+      { rule: "child-input-narrowing", at: "parent/soup", suggest: expect.stringContaining("brown chicken stock") },
+    ]);
+    expect(suggestions("stock-chicken")).toEqual([]);
+    expect(suggestions("stock-beef")).toEqual([]);
+  });
+
+  it("requires positive evidence of a narrower child input, never a mere mention of milk", () => {
+    const parent = recipe("pancakes-dairy-free");
+    for (const note of [
+      "use milk",
+      "source: 1 cup nut milk",
+      "source: no almond milk (sweetened)",
+      "source: 1 cup almond milk or oat milk",
+    ]) {
+      const i = { ...parent, nodes: parent.nodes.map((n) => (n.kind === "use" ? { ...n, note } : n)) };
+      expect(hints(i).filter((s) => s.rule === "child-input-narrowing")).toEqual([]);
+    }
   });
 });

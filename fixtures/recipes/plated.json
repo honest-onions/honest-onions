@@ -4668,6 +4668,10 @@
             { "from": "flowers", "as_needed": true }
           ],
           "uses": ["bowls", "brush"],
+          "placements": [
+            { "id": "powder_10", "subject": { "from": "powder" }, "at": { "vessel": "bowls", "position": 10 } },
+            { "id": "plaque", "subject": { "from": "plaque" }, "at": { "relation": "atop", "target": "powder_10" } }
+          ],
           "text": "Put a little pine nut powder in the base of the bowl at 10 o'clock and set a plaque on it. Brush the plaque with a little ginger juice, and put a green basil leaf and a basil flower on its upper corner.",
           "time": { "attention": "active", "duration": "~10 min" },
           "provenance": { "spans": ["src-alinea-guava § to assemble and serve"], "authored": ["time.duration"] }
@@ -4687,6 +4691,9 @@
             "lime_juice"
           ],
           "uses": ["bowls"],
+          "placements": [
+            { "id": "sponge", "subject": { "from": "sponge" }, "at": { "vessel": "bowls", "position": 7 } }
+          ],
           "text": "Set a guava sponge at 7 o'clock, dust it with lime zest, and put a basil flower in the zest. Fill the sponge's hollow with {ice}, add green and opal basil, and spoon {lime_juice} over the top.",
           "time": { "attention": "active", "duration": "~10 min" },
           "provenance": { "spans": ["src-alinea-guava § to assemble and serve"], "authored": ["time.duration"] }
@@ -4704,6 +4711,10 @@
             { "from": "flowers", "as_needed": true }
           ],
           "uses": ["bowls", "spoons"],
+          "placements": [
+            { "id": "powder_4", "subject": { "from": "powder" }, "at": { "vessel": "bowls", "position": 4 } },
+            { "id": "spoon", "subject": { "slot": "spoons" }, "at": { "relation": "atop", "target": "powder_4" } }
+          ],
           "text": "Put some pine nut powder at 4 o'clock and rest a spoon on it. Fill the spoon with {cereal} and top with a piece of {brie}, some opal basil, and basil flowers.",
           "time": { "attention": "active", "duration": "~10 min" },
           "provenance": { "spans": ["src-alinea-guava § to assemble and serve"], "authored": ["time.duration"] }
@@ -7863,10 +7874,13 @@
       }
     ],
     "open": [
-      "Jelly of quail: serving order (the oak film first, then the cup with the toast) is prose in one 'serve' op; per-output serve times belong to the Cook (#32). The 'Scented Moss' presentation (moss, dry-ice mist) has no text and is dropped",
-      "Not expressible in the model, kept as prose: clock-position placement in the guava bowl (10, 7, and 4 o'clock), the tableside pour from a siphon (no 'at the table' marker on an op), and carbonation (the CO2 cartridge is an input and the siphon a slot, but there's no carbonated state). One siphon holds a liter or so, not the 2.9 kg batch (#132)"
+      "Jelly of quail: serving order (the oak film first, then the cup with the toast) is prose in one 'serve' op; per-output serve times belong to the Cook (#32). The 'Scented Moss' presentation (moss, dry-ice mist) has no text and is dropped"
     ],
     "resolved": [
+      {
+        "q": "How should the guava bowl record placement, tableside service and carbonation?",
+        "a": "operator 2026-12-25 (#132): keep the prose and name each powder portion for placement. Service requirements and carbonation remain follow-ups. Bind places and roles per Cook, distinguish liquid and equipment state, and count cartridges per charge. The 2,855 g yield needs a conversion and usable fill limit before checking capacity (#27)."
+      },
       {
         "q": "The [?] flags on Fat Duck p. 160 and MCaH p. 336",
         "a": "operator 2026-11-01 (#127): all 16 confirmed the transcriber's reading; used as printed"

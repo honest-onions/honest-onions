@@ -14,7 +14,16 @@ import {
   parseQuantity,
   rat,
 } from "@honestonions/recipe-schema";
-import { type Expansion, type Library, conversionsOf, nearestOps, nodeOfRef, refOf, sourcesOf } from "../core/index.ts";
+import {
+  type Expansion,
+  type Library,
+  conversionsOf,
+  nearestOps,
+  nodeOfRef,
+  refOf,
+  slotTypes,
+  sourcesOf,
+} from "../core/index.ts";
 
 /**
  * A rule's finding. Errors make a recipe wrong; warnings ask the author to decide (fix, or record it in `expect.lint`).
@@ -409,15 +418,33 @@ const partlyConsumed: Rule = {
   },
 };
 
-/** A recipe that uses the oven must say how hot: some step sets `settings.oven`, or a preheat's `effects.oven`. */
+// Equipment types have stable identities even when a recipe names the slot differently.
+const OVEN = "e-jpjd4fvmnj6";
+
+/** Each oven slot in use needs a setting or a preheat effect on that slot. */
 const ovenTemperatureMissing: Rule = {
   id: "oven-temperature-missing",
   severity: "warning",
   check(impl) {
     const ops = impl.nodes.filter((n) => n.kind === "op");
-    if (ops.some((n) => n.settings?.["oven"] !== undefined || n.effects?.["oven"] !== undefined)) return [];
-    const first = ops.find((n) => n.uses?.includes("oven"));
-    return first ? [{ at: `${impl.id}/${first.id}`, message: "uses the oven, but no step sets its temperature" }] : [];
+    const unset = new Set(
+      Object.entries(impl.equipment ?? {}).flatMap(([slot, spec]) => (slotTypes(spec).includes(OVEN) ? [slot] : [])),
+    );
+    for (const op of ops) {
+      for (const slot of Object.keys(op.settings ?? {})) unset.delete(slot);
+      for (const slot of Object.keys(op.effects ?? {})) unset.delete(slot);
+    }
+    const findings: Finding[] = [];
+    for (const op of ops) {
+      for (const slot of op.uses ?? []) {
+        if (unset.delete(slot))
+          findings.push({
+            at: `${impl.id}/${op.id}`,
+            message: `uses the oven "${slot}", but no step sets its temperature`,
+          });
+      }
+    }
+    return findings;
   },
 };
 
@@ -465,83 +492,7 @@ export function renderLint(
     .join("\n\n");
 }
 
-/**
- * An author's option to extract a preparation. The Technique explains the match without choosing a pin.
- * @experimental
- */
-export interface RefactorSuggestion {
-  readonly rule: "hidden-sub-recipe";
-  readonly at: string;
-  readonly product: string;
-  readonly technique: string;
-  readonly postcondition: string;
-  readonly suggest: string;
-}
-
-type PrepLexicon = {
-  readonly techniques: ReadonlyMap<
-    string,
-    { readonly slug?: string; readonly postconditions?: readonly string[] | undefined }
-  >;
-};
-
-/** A choice's shared prep applies only when every option is a plain input of the same Product. */
-function prepProduct(node: Extract<Node, { kind: "input" | "choice" }>): string | undefined {
-  if (node.kind === "input") return node.utility ? undefined : node.product;
-  const options = Object.values(node.options);
-  const product = options[0]?.product;
-  return options.every((o) => !("select" in o) && !o.inputs && o.product === product) ? product : undefined;
-}
-
-/**
- * Suggest hidden preparations in node order using a supplied Technique lexicon. These are opt-in
- * authoring hints like maturitySuggestions, separate from the checks that can fail a fixture.
- * @experimental
- */
-export function refactorSuggestions(impl: Implementation, lib: Library, lexicon: PrepLexicon): RefactorSuggestion[] {
-  // A shared postcondition cannot identify a Technique. Never break ties by lexicon order.
-  const verbs = new Map<string, string | undefined>();
-  for (const [id, technique] of lexicon.techniques) {
-    for (const result of technique.postconditions ?? []) verbs.set(result, verbs.has(result) ? undefined : id);
-  }
-
-  const found: RefactorSuggestion[] = [];
-  for (const n of impl.nodes) {
-    if (n.kind !== "input" && n.kind !== "choice") continue;
-    const id = prepProduct(n);
-    const product = id && lib.products.get(id);
-    if (!product) continue;
-
-    let result: string | undefined;
-    if (n.prep) {
-      // Match one preparation with an optional cut qualifier and amount note. Keep the full wording.
-      const prep = n.prep
-        .trim()
-        .toLowerCase()
-        .replace(/ \((?:about )?\d[^()]*\)$/, "");
-      result = /^(?:(?:thinly|thickly|finely|roughly|coarsely) )?([a-z-]+)(?: fine| coarse)?$/.exec(prep)?.[1];
-    } else if (n.kind === "input") {
-      // No ordering or preference between alternatives or multiple transformations.
-      const declared = new Map(Object.entries(product.state ?? {}));
-      const matches = Object.entries(n.state ?? {}).flatMap(([key, value]) =>
-        typeof value === "string" && declared.get(key)?.values.includes(value) && verbs.has(value) ? [value] : [],
-      );
-      if (matches.length === 1) result = matches[0];
-    }
-    if (!result) continue;
-    const technique = verbs.get(result);
-    if (!technique) continue;
-    found.push({
-      rule: "hidden-sub-recipe",
-      at: `${impl.id}/${n.id}`,
-      product: product.id,
-      technique,
-      postcondition: result,
-      suggest: `Consider a use of ${product.name}, ${n.prep || result} (Technique ${lexicon.techniques.get(technique)?.slug ?? technique}).`,
-    });
-  }
-  return found;
-}
+export { type RefactorSuggestion, refactorSuggestions } from "./refactor.ts";
 
 /** @experimental */
 export interface MaturitySuggestion {

@@ -1,8 +1,29 @@
-# Scheduling oracle · feasibility
+# Scheduling oracle · feasibility and objectives
 
-The [#33](https://github.com/richard-berg/honest-onions/issues/33) research script checks hard constraints on [exported scheduling problems](../../CONTRIBUTING.md#export-a-scheduling-problem). The [objective](../domain-model.md#cook-an-execution-instance) is a separate step. This experiment uses public development fixtures and the default kitchen.
+The [#33](https://github.com/richard-berg/honest-onions/issues/33) research script checks [exported scheduling problems](../../CONTRIBUTING.md#export-a-scheduling-problem) against the engine's [scheduling objective](../domain-model.md#cook-an-execution-instance). All samples below use public development fixtures. The optimizer covers a fixed-duration subset. The single-circulator menu has a separate infeasibility proof.
 
-## Results
+## Comparison using engine and fixtures from `0a16e85`
+
+Times are in seconds relative to serving. Each triple is **F, S, O**. The gap subtracts the final oracle schedule's scores from the heuristic's. A negative O gap means the heuristic used less overload. Both schedules must pass `validateTimeline`, every pass needs an optimality proof for the integer model, and the engine must reproduce the oracle schedule’s scores to report a gap. The last column uses the engine's `compareGoals`.
+
+| Fixture | Configuration | Mode | Heuristic | Oracle | Gap | Comparison |
+|---|---|---|---|---|---|---|
+| `simple-syrup-1-1` | default | both | 0, 2100, 0 | 0, 2100, 0 | 0, 0, 0 | tie |
+| `cheese-sauce-cheddar-sous-vide` | cook only | both | 0, 1380, 0 | 0, 1380, 0 | 0, 0, 0 | tie |
+| `chicken-bouillon-fat-duck` | cook only | both | 0, 13200, 0 | 0, 13200, 0 | 0, 0, 0 | tie |
+| `red-cabbage-gazpacho-fat-duck` | cook only | jit | .006, 9060, 720 | .006, 9060, 720 | 0, 0, 0 | tie |
+| same gazpacho | cook only | relaxed | .092, 9660, 0 | .006, 9118, 600 | +.086, +542, −600 | oracle wins |
+| `cucumber-brunoise-compressed-fat-duck` | cook only | jit | 0, 2100, 1560 | 0, 2100, 1560 | 0, 0, 0 | tie |
+| same cucumber | cook only | relaxed | .100, 2820, 120 | .044, 2420, 660 | +.056, +400, −540 | oracle wins |
+| `guava-sponge-alinea` | cook only | jit | 0, 19920, 840 | 0, 19920, 840 | 0, 0, 0 | tie |
+| same sponge | cook only | relaxed | .050, 20280, 120 | feasible only | — | O optimum 60 proved, F unfinished |
+| `ganache-squares-wd50` | cook only | both | storage violation | infeasible | — | no valid pair |
+
+The default configuration uses the typical US apartment kitchen, stations and polling lexicon. The cook-only runs omit equipment and stations from **both** engine calls, retaining the lexicon. They isolate the objective on more small recipes. Their results do not establish feasibility in a particular kitchen. Proof completion can vary with machine speed.
+
+**Tolerance assessment.** Keep the defaults pending more kitchen-constrained evidence. The 600 s allowance materially changes the relaxed result. Gazpacho can reach zero overload, but allowing 600 s recovers 542 s of span and .086 of freshness cost over the heuristic. Cucumber's first pass proved 60 s of overload, allowing 660 s. Its next pass proved F = .042, allowing .044 in the span pass. The final schedule uses both allowances. These comparisons show a cost to insisting on very low overload. They give little evidence about the relative 5% time threshold or which trade a cook prefers.
+
+## Feasibility with the default kitchen
 
 | Export | Mode | Result | Evidence |
 |---|---|---|---|
@@ -35,6 +56,15 @@ uv pip install --python "$py" --only-binary :all: -r "$dir/requirements.txt"
 uv pip check --python "$py"
 "$py" -B -m unittest discover -s "$dir" -v
 
+# Optimize one export, or compare both modes as JSON Lines.
+pnpm --silent hon schedule simple-syrup-1-1 --mode relaxed --export-problem |
+  "$py" -B "$dir/oracle.py" --optimize
+node "$dir/compare.mjs" --python "$py" simple-syrup-1-1 menu-chefsteps-tasting
+node "$dir/compare.mjs" --python "$py" --cook-only cheese-sauce-cheddar-sous-vide \
+  chicken-bouillon-fat-duck red-cabbage-gazpacho-fat-duck \
+  cucumber-brunoise-compressed-fat-duck guava-sponge-alinea ganache-squares-wd50
+
+# Without --optimize the script checks feasibility alone.
 for mode in jit relaxed; do
   pnpm --silent hon schedule menu-chefsteps-tasting --mode "$mode" --export-problem |
     "$py" -B "$dir/oracle.py"
@@ -49,10 +79,32 @@ done
 
 ## Interpreting JSON
 
-- `feasible` includes one schedule in integer seconds relative to serving. It certifies the supported hard constraints only.
+- `optimal` requires CP-SAT to prove every pass of the integer model in the selected order. Each entry of `passes` records a proved optimum and, where applicable, the upper limit imposed on later passes. `goals` describes the returned schedule, which can spend the earlier tolerances. The adapter's `comparison` is positive if the oracle wins, zero for a tie and negative if the heuristic wins.
+- `feasible` includes a witness in integer seconds relative to serving. This covers satisfaction alone, an unproved incumbent and a previous witness if a later pass times out. A satisfaction solver's `OPTIMAL` means only feasible.
 - `infeasible` requires a CP-SAT proof. For an unsupported export the script checks only `mandatoryOutputLoads` against cook capacity. These are fixed-duration outputs with zero wait and no storage alternative or transition. Dropping all other work can only free capacity.
-- `inconclusive` covers an unsupported export without that contradiction, an unknown solver result (including timeouts), or an invalid model. The script uses one worker and a ten-second solve limit. No schedule is returned in these cases.
+- `inconclusive` covers an unsupported export without that contradiction, an unknown solver result (including timeouts), or an invalid model. The script uses one worker and a ten-second limit per solve. No schedule is returned in these cases.
 
-The full check supports fixed durations, cumulative cook and fixed-lane equipment capacity, first and last use lags, exported `allowedWait` including forced waits, start and finish controls, output deadlines, and merged availability windows. A terminal task with no output deadline must finish by zero, following the engine's placement rule. The cook consumes the exported integer percentage for the entire half-open task interval. That load already accounts for intermittent polling. Individual poll prompts do not reserve extra time. Additions must fit inside the task and have no availability restrictions. Outside the span of window and deadline anchors, idle gaps can be closed unless crossed by a control offset. The total durations plus absolute offsets therefore bound the extra time needed on either side.
+The comparison adapter checks each witness twice. `validateTimeline` checks the hard constraints. The engine’s `measure` then scores that same schedule, including additions. `engineGoals` gives this second result alongside the integer model’s `oracle.goals`. A disagreement lists the affected goals in `scoreMismatch` and suppresses both `gap` and `comparison`. If grouping cannot determine forced waits, the adapter keeps the oracle result and marks `heuristic.status` as `unavailable` without attempting placement or validation.
 
-The `unsupported` list identifies cases requiring more work, including variable durations, equipment alternatives, heat states and preheats, vessel holds, station transitions, storage transitions, pipelines and unresolved export issues. A full comparison still needs these constraints and a cross-check of witnesses with the engine validator. Neither mode optimizes F, S or O here. CP-SAT can report `OPTIMAL` for a satisfaction problem, which the script maps to feasibility only. No gap or tolerance adjustment follows from these runs.
+### Rounding boundaries
+
+The engine adds binary floating-point values. CP-SAT uses scaled integers and rounds half units up. The following synthetic cases give different scores even for identical schedules.
+
+| Case | Goal | Integer model | Engine |
+|---|---|---|---|
+| Output waits 3,618 s of its 7,200 s limit | F | .503 | .502 |
+| 1,275 s at 86% load ending 6 s before zero | O | 191 | 190 |
+
+The check detects disagreement on the returned witness. It cannot establish that the two scoring methods agree for every alternative placement.
+
+## Objective and limits
+
+The optimizer models the [engine's scores](../../packages/engines/src/schedule/validation.ts) on the supported exports. Just in time minimizes F then S. Relaxed minimizes O then F then S. O is still measured for just in time. For a proved optimum `x`, [compareGoals](../../packages/engines/src/schedule/model.ts) tolerates 5% of the larger score, giving an integer ceiling of `floor(20x/19)`, raised to at least `x + 600` for seconds. For F the script checks the last thousandth against the engine's floating-point subtraction. For example, .200 − .190 lands just above 5% of .200.
+
+- F sums last-use waits divided by `freshnessMax` and waits until serving divided by the output's positive deadline maximum. A common denominator preserves the ratios until rounding the sum to thousandths. The hard limit remains `allowedWait`. Exact half-thousandth sums may differ from a floating-point accumulation by one unit in the last place.
+- S starts at the first positive-duration cook load, including an addition, or is zero with no load.
+- O sums the positive excess over 84,000 percent-seconds in every 1,200 s window starting at a negative multiple of 300 s, then rounds to whole seconds. Each task contributes its exact overlap times its load. An excessive integer scale or a grid above 100,000 window and load pairs can leave optimization inconclusive.
+
+The full check supports fixed durations, cumulative cook and fixed-lane equipment capacity, first and last use lags, exported `allowedWait` including forced waits, start and finish controls, output deadlines, and merged availability windows. A terminal task with no output deadline must finish by zero, following the engine's placement rule. The cook consumes the exported integer percentage for the entire half-open task interval. That load already accounts for intermittent polling. Individual poll prompts do not reserve extra time. Additions must fit inside the task and have no availability restrictions. Outside the span of window and deadline anchors, idle gaps can be closed unless crossed by a control offset. For feasibility the sum of durations and absolute offsets bounds the extra time needed on either side. For optimization a gap can be shortened in multiples of 300 s until it is under 1,500 s, leaving at least a full window between previously isolated blocks. This preserves their grid phase and overload while only reducing waits and span. The horizon adds that allowance for each task, including the gap to the earliest anchor.
+
+The `unsupported` list identifies cases requiring more work, including variable durations, equipment alternatives, heat states and preheats, vessel holds, station transitions, storage transitions, pipelines and unresolved export issues. The comparison script checks witnesses against the engine before reporting results. The standalone solver takes the exported constraints as given.

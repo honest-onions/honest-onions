@@ -13,6 +13,8 @@ import {
   parseQuantity,
   rat,
   sub,
+  termToBase,
+  toNumber,
 } from "@honestonions/recipe-schema";
 import { type Library, conversionsOf, lineage } from "./library.ts";
 
@@ -84,4 +86,33 @@ export function shownQuantity(lib: Library, product: string, q: Quantity): Quant
  */
 export function displayAmount(lib: Library, product: string | undefined, q: Quantity): string {
   return displayQuantity(product === undefined ? q : shownQuantity(lib, product, q));
+}
+
+/**
+ * Read the minimum, typical and maximum durations in whole seconds.
+ * @experimental
+ */
+export function durationSpan(text: string): { min: number; typ: number; max: number | undefined } | undefined {
+  let min = 0;
+  let typ = 0;
+  let max: number | undefined = 0;
+  for (const t of parseQuantity(text).terms) {
+    const b = termToBase(t);
+    if (!b || b.key !== "time") return undefined;
+    const lo = toNumber(b.lo);
+    const hi = b.hi ? toNumber(b.hi) : lo;
+    if (t.bound === ">=") {
+      min += lo;
+      typ += lo;
+      max = undefined;
+    } else if (t.bound === "<=") {
+      typ += lo;
+      if (max !== undefined) max += lo;
+    } else {
+      min += lo;
+      typ += (lo + hi) / 2;
+      if (max !== undefined) max += hi;
+    }
+  }
+  return { min: Math.round(min), typ: Math.round(typ), max: max === undefined ? undefined : Math.round(max) };
 }
