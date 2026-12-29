@@ -167,6 +167,28 @@ describe("consumables for capacity-limited operations (#132)", () => {
     });
   });
 
+  it("keeps a ranged fact ahead of a lower priority point fact, even along a two-fact conversion", () => {
+    const req = { ...requirement, demand: parseQuantity("2400 g") };
+    const direct = { qty: "1 L", equals: "700-900 g" };
+    const indirect = { qty: "1 {portion}", equals: "700-900 g" };
+    for (const input of [
+      { ...req, state: { texture: "thick" }, outputConversions: [direct] },
+      {
+        ...req,
+        outputConversions: [indirect, { qty: "1 {portion}", equals: "1200 g" }, { qty: "1 {portion}", equals: "1 L" }],
+      },
+    ]) {
+      expect(plan(input)).toEqual({
+        plans: [],
+        issues: [`pack: demand 2400 g not comparable with 1 L for ${stock} in the measured state`],
+      });
+    }
+    // An unrelated range does not affect a suitable direct conversion.
+    expect(plan({ ...req, state: { texture: "thick" }, outputConversions: [indirect] }).plans[0]?.batches).toEqual(
+      rat(2),
+    );
+  });
+
   it.each(["0 L", "~1 L", "1-2 L", ">=1 L", "1 L + 1 mL", "1 min"])(
     "does not use %s as a known usable fill",
     (fill) => {

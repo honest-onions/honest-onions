@@ -60,7 +60,7 @@ function point(q?: Quantity): q is { readonly terms: readonly [Term] } {
 
 // The general converter reads the first term's lower value. A range cannot establish a fill ratio.
 function factSide(text: string): boolean {
-  return isCanonicalQuantity(text) && point(parseQuantity(text));
+  return point(parseQuantity(text));
 }
 
 /**
@@ -95,10 +95,11 @@ export function planCapacityBatches(
     const facts =
       req.measured === "after"
         ? conversionsOf(lib, req.product, req.state, req.outputConversions).filter(
-            (f) => factSide(f.qty) && factSide(f.equals),
+            (f) => isCanonicalQuantity(f.qty) && isCanonicalQuantity(f.equals),
           )
         : [];
-    const converted = convertQuantity(demand, like, facts);
+    // Resolve precedence before checking precision. A ranged output can override a point density.
+    const converted = convertQuantity(demand, like, facts, (f) => factSide(f.qty) && factSide(f.equals));
     if (!converted) {
       issues.push(
         `${path}: demand ${formatQuantity(demand)} not comparable with ${formatQuantity(like)} for ${req.product} in the measured state`,
