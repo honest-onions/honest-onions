@@ -56,6 +56,36 @@ function screen() {
   };
 }
 
+it("distinguishes an offline restart without saved recipes from a saved empty library", async () => {
+  const { press, controls, text, server } = screen();
+  const hint = "No saved library. Connect and refresh recipes to get started.";
+  const empty = "This household has no recipes yet.";
+  press("Go offline");
+  press("Alex · Home");
+  await expect.poll(() => text).toContain(hint);
+  press("Restart offline");
+  expect(text).toContain(hint);
+  expect(text).not.toContain(empty);
+  press("Add Milk");
+
+  server.publish({ account: "Sam", household: "Garden" }, { refs: [], objects: [] });
+  press("Go online");
+  press("Sam · Garden");
+  await expect.poll(() => text).toContain(empty);
+  press("Restart offline");
+  expect(text).toContain(empty);
+  expect(text).not.toContain(hint);
+
+  press("Alex · Home");
+  await expect.poll(() => text).toContain(hint);
+  expect(controls.has("1. Milk")).toBe(true);
+  press("Go online");
+  press("Refresh recipes");
+  await expect.poll(() => text).toContain("Home · Soup");
+  expect(text).not.toContain(hint);
+  expect(text).toContain("1 pending edit");
+});
+
 it("adds, checks and deletes groceries offline, then explicitly syncs after a restart", async () => {
   const { press, controls, text, server } = screen();
   const exchange = vi.spyOn(server, "exchange");
