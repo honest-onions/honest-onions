@@ -45,6 +45,13 @@ function add(item: Item, field: string, value: Item | string) {
   }
 }
 
+function flushText(element: Element) {
+  if (!element.item || !element.text || !element.text.length) return;
+  const value = element.text.join("");
+  element.text.length = 0;
+  for (const field of element.fields) add(element.item, field, value);
+}
+
 function openElement(name: string, attributes: Map<string, string>, parent: Element | undefined): Element {
   const fields = tokens(attributes.get("itemprop")).filter((field) => FIELDS.has(field));
   if (attributes.has("itemscope")) {
@@ -65,6 +72,8 @@ function openElement(name: string, attributes: Map<string, string>, parent: Elem
           ((field === "recipeInstructions" || field === "itemListElement") &&
             (types.includes("HowToStep") || types.includes("HowToSection")))
         ) {
+          // Emit preceding directions before the nested step or section. Later text starts a new run.
+          if (REPEATED.has(field) && parent.fields.includes(field)) flushText(parent);
           add(parent.item, field, item);
         }
       }
@@ -74,7 +83,8 @@ function openElement(name: string, attributes: Map<string, string>, parent: Elem
 
   const item = parent?.item;
   // Within a text property, inline markup contributes to that same line.
-  if (parent?.text || fields.length === 0) return { name, item, fields: [], text: parent?.text };
+  if (parent?.text) return { ...parent, name };
+  if (fields.length === 0) return { name, item, fields, text: undefined };
   const attribute = VALUE_ATTRIBUTES.get(name);
   const value = attribute && attributes.get(attribute);
   if (value !== undefined && item) {
@@ -105,10 +115,7 @@ function microdataRecipe(html: string): Item | undefined {
       stack.pop();
       if (stack.length === 0) return parent.item;
       if (name === "/li" || name === "/p") parent.text?.push("\n");
-      if (parent.item && parent.text && parent.fields.length > 0) {
-        const value = parent.text.join("");
-        for (const field of parent.fields) add(parent.item, field, value);
-      }
+      if (parent.text !== stack.at(-1)?.text) flushText(parent);
       continue;
     }
 

@@ -52,6 +52,23 @@ describe("pageRecipe", () => {
     ]);
   });
 
+  test.each(["recipeInstructions", "itemListElement"])(
+    "preserves text before and after a scoped step inside %s",
+    (field) => {
+      const directions = `<div itemprop=${field}>Heat.<em><span itemprop=${field} itemscope itemtype="https://schema.org/HowToStep"><span itemprop=text>Serve.</span></span></em>Cool.</div>`;
+      const instructions =
+        field === "recipeInstructions"
+          ? directions
+          : `<div itemprop=recipeInstructions itemscope itemtype="https://schema.org/HowToSection">${directions}</div>`;
+      const html = article(`<meta itemprop=recipeIngredient content="water">${instructions}`);
+      expect(convert(html).implementations[0]?.nodes).toMatchObject([
+        { text: "Heat." },
+        { text: "Serve." },
+        { text: "Cool." },
+      ]);
+    },
+  );
+
   test("ignores unrelated scopes, examples and later recipes", () => {
     const html = `<!-- ${simple} --><textarea>${simple}</textarea><template>${simple}</template>
       <script>${simple}</script><style>${simple}</style><div title='${simple}'></div>
