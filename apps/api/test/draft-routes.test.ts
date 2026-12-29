@@ -52,21 +52,25 @@ async function setup() {
   const { db } = database;
   const auth = createAuth({ db, secret: "test-secret-that-is-at-least-32-characters", baseURL: ORIGIN });
   const app = createApp({ logger: { error: () => undefined }, auth, db, conversionModel: "fake:small" });
-  const owner = async (name: string) => {
-    const id = await createHousehold(db, name);
+  const signUp = async (name: string, householdId?: string) => {
     const expiresAt = new Date(Date.now() + 3_600_000);
-    const invite = await createInvite(db, { expiresAt, householdId: id, role: "owner" });
+    const invite = await createInvite(
+      db,
+      householdId === undefined ? { expiresAt } : { expiresAt, householdId, role: "owner" },
+    );
     const res = await app.request("/api/auth/sign-up/email", {
       method: "POST",
       headers: { "Content-Type": "application/json", Origin: ORIGIN },
       body: JSON.stringify({ name, email: `${name}@example.com`, password: "correct horse battery", invite }),
     });
+    expect(res.status).toBe(200);
     const session = res.headers
       .getSetCookie()
       .map((cookie) => cookie.split(";")[0])
       .join("; ");
-    return { id, session };
+    return { id: householdId, session };
   };
+  const owner = async (name: string) => signUp(name, await createHousehold(db, name));
   const mine = await owner("mine");
   const theirs = await owner("theirs");
   const form = new FormData();
@@ -93,7 +97,7 @@ async function setup() {
   const reject = (session = mine.session) => send("DELETE", "/api/v1/recipes/garlic-toast/draft", session);
   const head = async () => (await (await send("GET", "/api/v1/recipes/garlic-toast")).json()) as { target: string };
   const save = (version: unknown) => send("POST", "/api/v1/recipes/garlic-toast/versions", mine.session, version);
-  return { app, mine, theirs, send, convert, read, reject, head, save };
+  return { app, signUp, mine, theirs, send, convert, read, reject, head, save };
 }
 
 const problem = async (res: Response) => ({ status: res.status, type: ((await res.json()) as { type: string }).type });
@@ -119,8 +123,22 @@ describe("a draft awaiting review", () => {
     });
   });
 
-  test("is not found before a conversion", async () => {
-    const { read, reject } = await setup();
+  test.each(["Bad%20Name", "%00"])("refuses an invalid ref %s when reading or rejecting", async (ref) => {
+    const { send } = await setup();
+    for (const method of ["DELETE", "GET"]) {
+      const res = await send(method, `/api/v1/recipes/${ref}/draft`);
+      expect(res.status).toBe(422);
+      expect(res.headers.get("content-type")).toBe("application/problem+json");
+      expect(await res.json()).toMatchObject({
+        type: `${PROBLEMS}validation-failed`,
+        errors: [{ pointer: "/path/ref" }],
+      });
+    }
+  });
+
+  test("is not found for a missing recipe or before a conversion", async () => {
+    const { read, reject, send } = await setup();
+    expect(await problem(await send("GET", "/api/v1/recipes/missing%2Ftoast/draft"))).toEqual(notFound);
     expect(await problem(await read())).toEqual(notFound);
     expect(await problem(await reject())).toEqual(notFound);
   });
@@ -175,10 +193,17 @@ describe("a draft awaiting review", () => {
     expect((await read()).status).toBe(200);
   });
 
-  test("needs a session", async () => {
+  test("needs a session before validating the ref", async () => {
     const { app } = await setup();
     const res = await app.request("/api/v1/recipes/garlic-toast/draft");
     expect(res.status).toBe(401);
+    expect((await app.request("/api/v1/recipes/Bad%20Name/draft")).status).toBe(401);
+  });
+
+  test("is not found for a caller without a household, even for an invalid ref", async () => {
+    const { signUp, send } = await setup();
+    const { session } = await signUp("alone");
+    expect(await problem(await send("GET", "/api/v1/recipes/Bad%20Name/draft", session))).toEqual(notFound);
   });
 
   test("is in the OpenAPI document", async () => {

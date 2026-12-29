@@ -322,8 +322,12 @@ describe("household recipe forks", () => {
     const path = previewPath(query);
     await problemOf(await get(path, ""), 401, "unauthorized");
     await problemOf(await get(path, theirs.cookie), 404, "not-found");
-    for (const extra of ["&fork=variation", "&namespaceId=" + theirs.id])
-      await problemOf(await get(path + extra), 422, "validation-failed");
+    await problemOf(await get(path + "&namespaceId=" + theirs.id), 422, "validation-failed");
+    const repeated = await problemOf(await get(path + "&fork=variation"), 422, "validation-failed");
+    expect(repeated).toMatchObject({ errors: [{ pointer: "/query/fork", code: "custom" }] });
+    const malformed = previewPath({ ...query, upstream: "draft/hidden" });
+    const invalid = await problemOf(await get(malformed + "&fork=variation"), 422, "validation-failed");
+    expect(invalid).toMatchObject({ errors: [{ pointer: "/query/upstream", code: "custom" }] });
     for (const other of [
       { expected: versionId(edited) },
       { expectedUpstream: id },
@@ -782,9 +786,14 @@ describe("household recipe forks", () => {
     await problemOf(await post("/forks", { ...request, namespaceId: theirs.id }), 422, "validation-failed");
     await problemOf(await post("/forks", { ...request, expected: null }), 422, "validation-failed");
 
-    for (const path of ["/forks/lineage", "/forks/lineage?fork=Bad%20Name", "/forks/lineage?fork=one&fork=two"]) {
+    for (const path of [
+      "/forks/lineage",
+      "/forks/lineage?fork=Bad%20Name",
+      "/forks/lineage?fork=one&fork=two",
+      "/forks/lineage?fork=one&unexpected=two",
+    ]) {
       const body = await problemOf(await get(path), 422, "validation-failed");
-      expect(body).toMatchObject({ errors: [{ pointer: "/query/fork" }] });
+      expect(body).toMatchObject({ errors: [{ pointer: "/query/fork", code: "custom" }] });
     }
 
     expect(await getRef(db, mine.id, "variation")).toBeUndefined();

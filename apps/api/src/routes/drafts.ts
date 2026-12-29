@@ -11,7 +11,7 @@ import type { AppEnv } from "../context.ts";
 import { SourceBody } from "../conversion.ts";
 import { getRef, getVersion } from "../objects.ts";
 import { problem, problemResponses } from "../problems.ts";
-import { householdOf } from "../request.ts";
+import { householdOf, requireHousehold } from "../request.ts";
 import { RecipeVersionSchema } from "./library.ts";
 
 export const RecipeDraftSchema = z
@@ -114,22 +114,22 @@ async function reviewSourceOf(
 
 /** Register the drafts routes. */
 export function registerDrafts(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): void {
-  app.openAPIRegistry.registerPath(getRecipeDraft);
-
-  app.get("/api/v1/recipes/:ref/draft", async (c) => {
-    const householdId = await householdOf(c, db);
-    if (typeof householdId !== "string") return householdId;
-    const pending = await pendingDraftOf(db, householdId, c.req.param("ref"));
+  app.openapi({ ...getRecipeDraft, middleware: requireHousehold(db) }, async (c) => {
+    const { householdId } = c.var;
+    const pending = await pendingDraftOf(db, householdId, c.req.valid("param").ref);
     if (pending === undefined) return problem(c, "not-found");
     const source = await reviewSourceOf(db, householdId, pending.ref);
     if (source === undefined) return problem(c, "not-found");
-    return c.json({
-      ref: pending.ref,
-      target: pending.target,
-      draft: pending.draft,
-      version: pending.version,
-      source,
-    });
+    return c.json(
+      {
+        ref: pending.ref,
+        target: pending.target,
+        draft: pending.draft,
+        version: pending.version,
+        source,
+      },
+      200,
+    );
   });
 
   app.openapi(rejectRecipeDraft, async (c) => {
