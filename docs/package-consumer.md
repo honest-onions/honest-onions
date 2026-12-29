@@ -3,6 +3,26 @@
 Run both checks from the repository root with Node 24, the pinned pnpm, installed
 workspace dependencies and tar.
 
+## Check licenses and notices
+
+Run `pnpm exec vitest run scripts/license-map.test.ts scripts/boundaries.test.ts`.
+The tests check workspace license boundaries and use `pnpm licenses list` to
+inventory the installed external production dependencies of the five reusable
+packages, including transitive dependencies. Review new dependencies, license
+text changes and new notice files under [ADR-016](technical-design.md#adr-016-one-way-borrowing-policy-settled-2026-10-11)
+before updating the expected inventory. Check each installed version against
+the notices in the candidate distribution.
+
+The [schema notice](../packages/recipe-schema/THIRD_PARTY.md) records the
+installed `canonicalize` attribution and the source of the QUDT unit identifiers.
+For the QUDT v3.5.5 recheck, all 27 `qunit:` mappings matched the vocabulary.
+To repeat it, download the linked Turtle file and check its SHA-256 digest
+(`2dfbdb63b42f6fe9b4345231113c11dc3e2e0288b7cd786319daa106a9feaae9`).
+For each `qunit:X` value in the JSON-LD unit context, find subject `unit:X`
+and compare its case-sensitive `qudt:ucumCode` with the context key.
+Check the vocabulary's attribution and separate UCUM notice before release.
+Record a new revision and repeat the comparison when the mapping changes.
+
 ## Inspect the archives
 
 Run `pnpm exec vitest run scripts/package-files.test.ts`. For each of the five
