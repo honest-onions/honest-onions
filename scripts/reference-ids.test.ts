@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { globSync, readFileSync } from "node:fs";
 import { expect, test } from "vitest";
+import { readSharedSkus } from "../apps/api/src/shared-sku-registry.ts";
 import { referenceId } from "../packages/recipe-schema/src/reference-id.ts";
 import { ledgerPath, registry } from "./reference-ids.ts";
 
@@ -42,16 +43,57 @@ test("the ID, dropped aliases and all prior slugs lead directly to the current s
   expect(resolve("p", "chicken broth")).toBeUndefined();
 });
 
-function baseLedger() {
+function baseFile(path: string) {
   const base = process.env["REFERENCE_BASE"];
-  if (!base) return "";
+  if (!base) return undefined;
   if (!/^[0-9a-f]{40}$/.test(base)) throw new Error("Invalid CI base revision");
   const git = (...args: string[]) => execFileSync("git", args, { encoding: "utf8" });
-  return git("ls-tree", base, "--", ledgerPath) ? git("show", base + ":" + ledgerPath) : "";
+  return git("ls-tree", base, "--", path) ? git("show", base + ":" + path) : undefined;
 }
 
+function checkSharedSkus(text: string, previous: string | undefined, hasProduct: (id: string) => boolean) {
+  const { packages, retired } = readSharedSkus(text);
+  for (const { sku, product } of packages)
+    if (!hasProduct(product)) throw new Error("Missing shared Product " + product + " for SKU " + sku);
+
+  if (previous === undefined) return;
+  const base = readSharedSkus(previous);
+  const active = new Map(packages.map((row) => [row.sku, row]));
+  for (const sku of base.retired) if (!retired.has(sku)) throw new Error("Retired SKU must remain reserved " + sku);
+  for (const { sku, product, quantity } of base.packages) {
+    if (retired.has(sku)) continue;
+    const next = active.get(sku);
+    if (next?.product !== product || next.quantity !== quantity)
+      throw new Error("Keep Product and quantity or retire SKU " + sku);
+  }
+}
+
+test("shared SKUs require a current Product and keep their identity through alias changes and retirement", () => {
+  const row = { sku: "pack", product: id, quantity: "1/2 L", barcodes: ["001"] };
+  const file = (packages: (typeof row)[], retired: string[] = []) => JSON.stringify({ packages, retired });
+  const initial = file([row]);
+  const gone = file([], [row.sku]);
+  const exists = (product: string) => product === id || product === other;
+  checkSharedSkus(initial, undefined, exists);
+  checkSharedSkus(file([{ ...row, barcodes: ["002"] }]), initial, exists);
+  checkSharedSkus(gone, initial, () => false);
+  expect(() => {
+    checkSharedSkus(initial, undefined, () => false);
+  }).toThrow(/Missing shared Product/);
+  for (const rows of [[], [{ ...row, quantity: "1 L" }], [{ ...row, product: other }]]) {
+    expect(() => {
+      checkSharedSkus(file(rows), initial, exists);
+    }).toThrow(/retire SKU/);
+  }
+  for (const next of [file([]), initial]) {
+    expect(() => {
+      checkSharedSkus(next, gone, exists);
+    }).toThrow(/reserved/);
+  }
+});
+
 test("shared records and fixture references use reserved IDs and names, including at integration", () => {
-  const ledger = registry(readFileSync(ledgerPath, "utf8"), baseLedger());
+  const ledger = registry(readFileSync(ledgerPath, "utf8"), baseFile(ledgerPath));
   const files = globSync([
     "fixtures/{recipes,history}/*.json",
     "packages/reference-data/**/*.json",
@@ -68,6 +110,8 @@ test("shared records and fixture references use reserved IDs and names, includin
     checkReferences(doc, ledger.check);
   }
   const resolve = ledger.index(records);
+  const skus = "apps/api/shared-skus.json";
+  checkSharedSkus(readFileSync(skus, "utf8"), baseFile(skus), (product) => resolve("p", product)?.id === product);
   for (const record of records)
     expect(resolve(record.id.startsWith("p-") ? "p" : record.id.startsWith("e-") ? "e" : "t", record.id)?.id).toBe(
       record.id,
