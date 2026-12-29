@@ -33,6 +33,7 @@ describe("fromSchemaOrg", () => {
   test("keeps reference ID syntax out of imported slugs", () => {
     const bundle = Bundle.parse(fromSchemaOrg(recipe({ name: "p-7q3k5rh2nu9" }), source));
     expect(bundle.products?.[0]?.slug).toBe("recipe-p-7q3k5rh2nu9");
+    expect(() => fromSchemaOrg(recipe(), { ...source, slug: "p-7q3k5rh2nu9" })).toThrow(/reserved/);
   });
 
   test("makes a valid, canonical L0 bundle: unparsed lines, a chain of steps, and provenance", () => {

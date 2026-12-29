@@ -2,6 +2,7 @@
 // generic steps, and private-source provenance. Template-only: the caller names the source and its date.
 import {
   FORMAT,
+  ReferenceSlug,
   privateProductId,
   formatQuantity,
   rat,
@@ -177,7 +178,7 @@ export function fromSchemaOrg(jsonld: unknown, source: SchemaOrgSource): Bundle 
   if (!recipe) throw new Error("no schema.org Recipe found");
   const recipeName = nameOf(recipe.name);
   const name = recipeName ?? UNTITLED;
-  const slug = source.slug ?? idStemOf(recipeName);
+  const slug = ReferenceSlug.parse(source.slug ?? idStemOf(recipeName));
   const rawIngredients = ingredientLines(recipe.recipeIngredient);
   if (rawIngredients.length === 0) throw new Error("recipe has no ingredients");
   const steps = instructionTexts(recipe.recipeInstructions);

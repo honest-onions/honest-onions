@@ -5,6 +5,8 @@ import {
   localReferenceId,
   privateProductId,
   EquipmentTypes,
+  EquipmentTypeId,
+  ReferenceSlug,
   cmp,
   formatQuantity,
   parseLooseNumber,
@@ -134,7 +136,9 @@ export function fromCooklang(text: string, source: CooklangSource): Bundle {
   const byName = new Map<string, string>();
   const equipmentIds = new Map<string, string>();
   for (const tool of source.equipmentTypes ?? defaultEquipmentTypes) {
+    EquipmentTypeId.parse(tool.id);
     for (const alias of [tool.slug, ...(tool.aliases ?? [])]) {
+      ReferenceSlug.parse(alias);
       if (equipmentIds.has(alias) && equipmentIds.get(alias) !== tool.id)
         throw new Error("Ambiguous equipment name " + alias);
       equipmentIds.set(alias, tool.id);

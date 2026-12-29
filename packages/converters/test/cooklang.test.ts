@@ -124,3 +124,12 @@ it("resolves Cooklang cookware aliases across renames", () => {
     "e-6u5qxngz92b",
   );
 });
+
+it("rejects legacy IDs from a custom cookware catalog", () => {
+  expect(() =>
+    fromCooklang("Mix in a #bowl{}.", {
+      retrieved: "2026-12-19",
+      equipmentTypes: [{ id: "bowl", slug: "bowl" }],
+    }),
+  ).toThrow(/reference ID/);
+});
