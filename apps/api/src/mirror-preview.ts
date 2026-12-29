@@ -1,5 +1,6 @@
-import { type Diff, type Conflict, diff, graphIssues, merge } from "@honestonions/engines/core";
+import { type Diff, type Conflict, diff, graphIssues, lockIssues, merge } from "@honestonions/engines/core";
 import { Ref, Version, canonicalJson, canonicalVersion, parseStrictJson, versionId } from "@honestonions/recipe-schema";
+import { type MirrorFile as ExportedMirrorFile, mirrorPath } from "./mirror.ts";
 
 /** Trusted local history and the ref snapshots at export and preview time. */
 export interface MirrorSnapshot {
@@ -28,13 +29,16 @@ export interface MirrorPreview {
   readonly conflicts: readonly Conflict[];
 }
 
-function parseFile(text: string): MirrorFile {
+function parseDocument(text: string): object {
   const raw = parseStrictJson(text);
   canonicalJson(raw);
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new Error("Invalid mirror document");
+  return raw;
+}
+
+function parseFile(text: string): MirrorFile {
+  const raw = parseDocument(text);
   if (
-    typeof raw !== "object" ||
-    raw === null ||
-    Array.isArray(raw) ||
     !("base" in raw) ||
     !("version" in raw) ||
     Object.keys(raw).some((k) => !["base", "version", "proposedId"].includes(k))
@@ -48,8 +52,8 @@ function parseFile(text: string): MirrorFile {
   return { base, version, proposedId: raw.proposedId };
 }
 
-function checkRecipe(version: Version): void {
-  const issues = graphIssues(version.implementation);
+function checkRecipe(version: Version, objects: ReadonlyMap<string, Version>): void {
+  const issues = [...graphIssues(version.implementation), ...lockIssues(version, objects)];
   if (issues.length) throw new Error(issues.join("\n"));
 }
 
@@ -69,10 +73,12 @@ function indexHistory(snapshot: MirrorSnapshot) {
     canonicalJson(version);
     const body = canonicalVersion(Version.parse(version));
     if (versionId(body) !== id) throw new Error(`Object hash mismatch ${id}`);
-    checkRecipe(body);
     objects.set(id, body);
   }
-  for (const version of objects.values()) checkParents(version, objects);
+  for (const version of objects.values()) {
+    checkParents(version, objects);
+    checkRecipe(version, objects);
+  }
 
   function get(id: string): Version {
     const version = objects.get(id);
@@ -129,12 +135,41 @@ function indexHistory(snapshot: MirrorSnapshot) {
  * Invalid claims throw. Stale edits return three-way merge conflicts as data.
  */
 export function previewMirror(files: readonly string[], snapshot: MirrorSnapshot): MirrorPreview[] {
+  return previewFiles(indexHistory(snapshot), files.map(parseFile));
+}
+
+/**
+ * Preview files from exportMirror. Keep the original Ref pairs locally, one per selected
+ * Implementation. A file's versionId identifies its exported base, even after an edit.
+ * A subset of files may be reviewed. Omissions never propose deletions.
+ */
+export function previewMirrorExport(files: readonly ExportedMirrorFile[], snapshot: MirrorSnapshot): MirrorPreview[] {
   const history = indexHistory(snapshot);
+  const byPath = new Map<string, Ref>();
+  for (const { exported } of history.refs.values()) {
+    const path = mirrorPath(history.get(exported.target).implementation.id);
+    if (byPath.has(path)) throw new Error(`Duplicate exported path ${path}`);
+    byPath.set(path, exported);
+  }
+
+  const edits = files.map(({ path, contents }) => {
+    const base = byPath.get(path);
+    if (!base) throw new Error("Unknown mirror path");
+    const raw = parseDocument(contents);
+    if (!("versionId" in raw) || raw.versionId !== base.target) {
+      throw new Error("Version id does not match the exported ref");
+    }
+    const { versionId: _id, ...body } = raw;
+    return { base, version: canonicalVersion(Version.parse(body)) };
+  });
+  return previewFiles(history, edits);
+}
+
+function previewFiles(history: ReturnType<typeof indexHistory>, files: readonly MirrorFile[]): MirrorPreview[] {
   const names = new Set<string>();
   const implementations = new Set<string>();
 
-  return files.map<MirrorPreview>((text) => {
-    const file = parseFile(text);
+  return files.map<MirrorPreview>((file) => {
     const { name, target, seq } = file.base;
     const pair = history.refs.get(name);
     if (pair === undefined) throw new Error(`Unknown ref ${name}`);
@@ -163,7 +198,7 @@ export function previewMirror(files: readonly string[], snapshot: MirrorSnapshot
     if (edited.format !== base.format || versionId(original) !== target) {
       throw new Error("Exported Version header mismatch");
     }
-    checkRecipe(edited);
+    checkRecipe(edited, history.objects);
 
     const changes = diff(base, edited);
     const unchanged = versionId(edited) === target;
