@@ -63,7 +63,7 @@ These were settled 2026-10-11; see the [domain model](domain-model.md).
   - `pnpm hon schedule <impl> --serve-by HH:MM` prints a timeline in the sample kitchen; use it to check a fixture's `expect.schedule` cases (golden ones are asserted in `packages/engines/test/schedule.test.ts`).
   - `pnpm hon expand <impl> [--set k=v --select product=impl --choose path=opt --optional]`.
   - `pnpm hon review <impl>`, for menus.
-  - `pnpm hon lint [impl]`: every recipe's lint findings (or one recipe's), grouped by recipe and marked when `expect.lint` records them; it never fails on them.
+  - Run `pnpm hon lint [impl]` for one recipe or the whole library. It groups findings by recipe and marks those recorded in `expect.lint`. For L0 imports it also shows how to reach L1 and L2. These suggestions do not affect `pnpm hon check`. The lint command never fails on findings.
   - `pnpm hon deps <product>`.
   - `pnpm hon metrics [impl]`: critical path, step, branch, and ingredient counts, and Peterson's complexity score, at the recipe's defaults (informational; no rule fails on them). Each recipe also lists the timeline's notes that bear on its critical path (control edges it ignores, durations that fall back), and the expansion's issues, which fail the command as they fail `expand`.
   - `pnpm verify`: typecheck, lint, tests, `hon check`, and formatting in one run, listing changed golden files first.
