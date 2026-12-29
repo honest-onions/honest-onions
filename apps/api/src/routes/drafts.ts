@@ -49,6 +49,10 @@ export const getRecipeDraft = createRoute({
   },
 });
 
+const RejectQuery = z.strictObject({
+  expected: Ref.shape.target.optional().openapi({ description: "The draft Version id returned when review began." }),
+});
+
 export const rejectRecipeDraft = createRoute({
   method: "delete",
   path: "/api/v1/recipes/{ref}/draft",
@@ -56,8 +60,8 @@ export const rejectRecipeDraft = createRoute({
   tags: ["library"],
   summary: "Reject the draft awaiting review",
   description:
-    "Removes the draft waiting on `draft/<ref>`, leaving the recipe's head where it is; the draft Version stays stored.",
-  request: { params: RefParams },
+    "Removes the pending draft ref, leaving the recipe head and stored Version intact. With `expected`, a different pending draft returns 409 and stays available.",
+  request: { params: RefParams, query: RejectQuery },
   responses: { 204: { description: "The draft was rejected." }, ...problemResponses },
 });
 
@@ -111,7 +115,6 @@ async function reviewSourceOf(
 /** Register the drafts routes. */
 export function registerDrafts(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): void {
   app.openAPIRegistry.registerPath(getRecipeDraft);
-  app.openAPIRegistry.registerPath(rejectRecipeDraft);
 
   app.get("/api/v1/recipes/:ref/draft", async (c) => {
     const householdId = await householdOf(c, db);
@@ -129,12 +132,14 @@ export function registerDrafts(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): vo
     });
   });
 
-  app.delete("/api/v1/recipes/:ref/draft", async (c) => {
+  app.openapi(rejectRecipeDraft, async (c) => {
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
-    const pending = await pendingDraftOf(db, householdId, c.req.param("ref"));
+    const { expected } = c.req.valid("query");
+    const pending = await pendingDraftOf(db, householdId, c.req.valid("param").ref);
     if (pending === undefined) return problem(c, "not-found");
-    // A conversion may have replaced the draft since the read. Reject only the Version we found.
+    if (expected !== undefined && expected !== pending.draft) return problem(c, "conflict");
+    // A conversion may also replace the draft between this request's read and the delete.
     const deleted = await withNamespace(db, householdId, (tx) =>
       tx
         .delete(schema.refs)
@@ -147,7 +152,7 @@ export function registerDrafts(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): vo
         )
         .returning({ name: schema.refs.name }),
     );
-    if (deleted.length === 0) return problem(c, "not-found");
+    if (deleted.length === 0) return problem(c, expected === undefined ? "not-found" : "conflict");
     return c.body(null, 204);
   });
 }

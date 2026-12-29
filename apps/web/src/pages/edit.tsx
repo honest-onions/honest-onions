@@ -44,8 +44,9 @@ const NEW_INGREDIENT = "new ingredient";
 /** What a draft that can't be rejected says, whether the request failed or no response came. */
 const REJECT_FAILED = "Couldn't reject the draft. Try again.";
 
-/** What the review screen adds to the editor: the node whose source lines show, and accept and reject in place of save. */
+/** The draft opened for review and the node whose source lines are highlighted. */
 export interface Review {
+  readonly draftId: string;
   readonly selected: string | undefined;
   readonly onSelect: (id: string) => void;
 }
@@ -233,15 +234,17 @@ export function Editor(props: {
     }, "Couldn't save. Try again.");
 
   /** Discards the draft the review was opened on, then shows the recipe it left. */
-  const reject = () =>
+  const reject = (expected: string) =>
     write(async () => {
       const { response } = await api.DELETE("/api/v1/recipes/{ref}/draft", {
-        params: { path: { ref: recipeRef } },
+        params: { path: { ref: recipeRef }, query: { expected } },
       });
       if (response.status === 204) {
         void navigate(recipePath(recipeRef));
         return undefined;
       }
+      if (response.status === 404 || response.status === 409)
+        return "This draft is out of date. Reload to check for a new draft.";
       return REJECT_FAILED;
     }, REJECT_FAILED);
 
@@ -325,7 +328,7 @@ export function Editor(props: {
             type="button"
             disabled={saving}
             onClick={() => {
-              void reject();
+              void reject(review.draftId);
             }}
           >
             Reject
