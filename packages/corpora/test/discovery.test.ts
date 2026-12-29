@@ -53,6 +53,24 @@ describe("offline discovery eligibility", () => {
     ]);
   });
 
+  it("honors a host refusal over stale permission regardless of hostname spelling or policy order", () => {
+    const entries: [string, HostPolicy][] = [...hosts, ["A.Example.", { optedOut: true }]];
+    const candidates = [
+      { url: "https://a.example/old", atMs: 0, robotsAllowed: true },
+      { url: "http://A.example.:8080/new", atMs: 0 },
+      { url: "https://b.example./open", atMs: 0, robotsAllowed: true },
+      { url: "https://b.example/open", atMs: 0, robotsAllowed: true },
+    ];
+    for (const policies of [new Map(entries), new Map(entries.toReversed())]) {
+      expect(simulateDiscovery(candidates, policies)).toEqual([
+        { status: "skip", reason: "opt-out" },
+        { status: "skip", reason: "opt-out" },
+        { status: "postpone", reason: "unknown-opt-out" },
+        eligible,
+      ]);
+    }
+  });
+
   it("keeps independent host windows, including at the exact reset time", () => {
     const candidates = [
       { url: "https://A.example/first", atMs: 5, robotsAllowed: true },
@@ -103,6 +121,20 @@ describe("offline discovery eligibility", () => {
 
   it.each(["bad url", "ftp://a.example/"])("skips non-web candidate %s", (url) => {
     expect(simulateDiscovery([{ url, atMs: 0 }], hosts)).toEqual([{ status: "skip", reason: "invalid-url" }]);
+  });
+
+  it.each([
+    "https://user@a.example/page",
+    "https://:synthetic@a.example/page",
+    "https://@a.example/page",
+    "https:a.example/page",
+    "https:///a.example/page",
+    "https://a.exa\nmple/page",
+    "https://a.example\\page",
+  ])("skips %j before spending a slot on the host", (url) => {
+    const candidate = { url, atMs: 0, robotsAllowed: true };
+    const page = { ...candidate, url: "HTTPS://a.example:8443/@author?q=lime%20tart" };
+    expect(simulateDiscovery([candidate, page], hosts)).toEqual([{ status: "skip", reason: "invalid-url" }, eligible]);
   });
 
   it("rejects a backwards fake clock and malformed budgets", () => {

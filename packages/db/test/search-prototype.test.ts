@@ -1,6 +1,11 @@
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { simulateDiscovery, type DiscoveryCandidate, type HostPolicy } from "../../corpora/src/index.ts";
+import {
+  discoveryOptOutKey,
+  simulateDiscovery,
+  type DiscoveryCandidate,
+  type HostPolicy,
+} from "../../corpora/src/index.ts";
 import { startTestServer, type TestServer } from "../src/testing.ts";
 
 // Offline experiment. All sources, ingredient facts and fingerprints are synthetic.
@@ -163,7 +168,8 @@ async function withIndex(run: (index: SearchIndex) => Promise<void>): Promise<vo
       return result.rows.map((row) => row.url);
     }
 
-    async function optOut(site: string): Promise<void> {
+    async function optOut(hostname: string): Promise<void> {
+      const site = discoveryOptOutKey(hostname);
       await tx.execute(sql`
         insert into pg_temp.search_opt_out (site)
         values (${site}) on conflict do nothing
@@ -247,12 +253,14 @@ describe("offline discovery into the public index", () => {
   test("only eligible pointers can claim a fingerprint, including when a host budget resets", async () => {
     await withIndex(async (index) => {
       // Each earlier pointer shares the fingerprint of a later, eligible one.
+      const invalid = { ...tart, url: "https://user@orchard.example/tart" };
       const blocked = { ...tart, url: "https://orchard.example/blocked" };
       const unknown = { ...salad, url: "https://pantry.example/unknown" };
       const deferred = { ...bowl, url: "https://pantry.example/deferred" };
       await simulateIndexing(
         index,
         [
+          { entry: invalid, atMs: 0, robotsAllowed: true },
           { entry: blocked, atMs: 0, robotsAllowed: false },
           { entry: unknown, atMs: 0 },
           { entry: tart, atMs: 1, robotsAllowed: true },
@@ -268,20 +276,23 @@ describe("offline discovery into the public index", () => {
     });
   });
 
-  test("applies a new opt-out without a revisit and prevents reinsertion from a stale policy snapshot", async () => {
-    await withIndex(async (index) => {
-      const candidate = { entry: tart, atMs: 0, robotsAllowed: true };
-      await simulateIndexing(index, [candidate, { ...candidate, entry: salad }], hosts);
-      expect(await index.search("lime")).toEqual([tart.url, salad.url]);
+  test.each([tart.site, "ORCHARD.EXAMPLE."])(
+    "applies an opt-out for %s without a revisit and prevents stale reinsertion",
+    async (site) => {
+      await withIndex(async (index) => {
+        const candidate = { entry: tart, atMs: 0, robotsAllowed: true };
+        await simulateIndexing(index, [candidate, { ...candidate, entry: salad }], hosts);
+        expect(await index.search("lime")).toEqual([tart.url, salad.url]);
 
-      await simulateIndexing(index, [], new Map([[tart.site, { optedOut: true }]]));
-      expect(await index.search("lime")).toEqual([salad.url]);
+        await simulateIndexing(index, [], new Map([[site, { optedOut: true }]]));
+        expect(await index.search("lime")).toEqual([salad.url]);
 
-      await simulateIndexing(index, [candidate], hosts);
-      expect(await index.search("lime")).toEqual([salad.url]);
-      expect(await index.count()).toBe(1);
-    });
-  });
+        await simulateIndexing(index, [candidate], hosts);
+        expect(await index.search("lime")).toEqual([salad.url]);
+        expect(await index.count()).toBe(1);
+      });
+    },
+  );
 
   test("keeps the public fact checks in force for eligible candidates", async () => {
     await withIndex(async (index) => {
@@ -362,6 +373,11 @@ describe("offline public IndexEntry search", () => {
       await optOut(salad.site);
       expect(await count()).toBe(1);
       expect(await search("beans")).toEqual([]);
+
+      await optOut("ORCHARD.EXAMPLE.");
+      expect(await count()).toBe(0);
+      await insert(tart);
+      expect(await count()).toBe(0);
     });
   });
 
