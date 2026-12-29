@@ -745,6 +745,26 @@ describe("schedule (#26): oven temperature, preheats, and racks", () => {
     ]);
   });
 
+  it("does not heat the oven when a preheat targets another item but retains the oven setting", () => {
+    const exp = expand(lib, "beets-roasted-whole");
+    const opts = { equipment, lexicon, stations: stationDataOf(read(join(ref, "stations.json"))) };
+    const plan = schedule(exp, lib, opts);
+    const heat = plan.tasks.find((t) => t.kind === "preheat")!;
+    expect(startPrerequisites(exp, lib, plan, opts).get("roast")).toEqual([heat.node]);
+    const tasks = plan.tasks.map((t) => (t === heat ? { ...t, target: equipmentId("whisk") } : t));
+    const edited = { ...plan, tasks };
+    const missing = `roast: the ${equipmentId("oven")} isn't heated to 325 °F first`;
+    expect.soft(validateTimeline(exp, lib, edited, opts)).toEqual([missing]);
+    expect.soft(startPrerequisites(exp, lib, edited, opts).get("roast")).not.toContain(heat.node);
+    const next = replan(exp, lib, edited, { now: heat.start, done: [], running: [] }, opts);
+    expect.soft(next.issues).toEqual([missing]);
+    expect(next.tasks).toEqual(tasks);
+    const focus = focusSteps(edited, exp, lib, labels).find((step) => step.node === heat.node);
+    expect.soft(focus?.settings).toEqual({});
+    const text = renderTimeline(edited, exp, 18 * 60, labels);
+    expect(text).not.toMatch(/\(preheat; inferred\).*325 °F/);
+  });
+
   it("a kitchen with two ovens runs both temperatures at once, one per oven", () => {
     const { l, exp } = twoBakes("350 [degF]", "450 [degF]");
     const opts = { equipment: { kitchen: twoOvens, registry } };
@@ -762,6 +782,23 @@ describe("schedule (#26): oven temperature, preheats, and racks", () => {
         .sort(),
     ).toEqual([`preheat@${equipmentId("oven")} 1`, `preheat@${equipmentId("oven")} 2`]);
     expect(validateTimeline(exp, l, tl, opts)).toEqual([]);
+  });
+
+  it("a preheat sets only the named oven even if it carries settings for both", () => {
+    const { l, exp } = twoBakes("350 [degF]", "450 [degF]");
+    const opts = { equipment: { kitchen: twoOvens, registry } };
+    const plan = schedule(exp, l, opts);
+    const [first, second] = plan.tasks.filter((t) => t.kind === "preheat");
+    const tasks = plan.tasks
+      .filter((t) => t !== second)
+      .map((t) => (t === first ? { ...t, settings: { ...first.settings, ...second!.settings } } : t));
+    const edited = { ...plan, tasks };
+    const b = task(plan, "b");
+    const oven = Object.keys(b.settings!)[0]!;
+    expect(validateTimeline(exp, l, edited, opts)).toEqual([`b: the ${oven} isn't heated to 450 °F first`]);
+    const required = startPrerequisites(exp, l, edited, opts);
+    expect(required.get("a")).toContain(first!.node);
+    expect(required.get("b")).not.toContain(first!.node);
   });
 
   it("buttermilk soup: roasts at 375 °F, then the oven drops to 350 °F for the pepitas while the soup simmers and blends", () => {

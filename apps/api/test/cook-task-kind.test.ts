@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { buildLibrary, expand, wrapLibrary } from "@honestonions/engines/core";
 import { focusSteps } from "@honestonions/engines/render";
 import { schedule } from "@honestonions/engines/schedule";
-import { Bundle, parseStrictJson } from "@honestonions/recipe-schema";
+import { Bundle, localReferenceId, parseStrictJson } from "@honestonions/recipe-schema";
 import { kitchen, registry, lexicon, stations } from "../src/references.ts";
 import { cookSteps, CookTaskSchema, CookTimelineSchema } from "../src/routes/cooks.ts";
 
@@ -49,7 +49,7 @@ describe("Cook task kinds", () => {
   });
 });
 
-describe("storage instructions in Cook and focus mode", () => {
+describe("scheduled instructions in Cook and focus mode", () => {
   const dir = join(import.meta.dirname, "../../../fixtures/recipes");
   const library = buildLibrary(
     readdirSync(dir)
@@ -58,6 +58,19 @@ describe("storage instructions in Cook and focus mode", () => {
       .map((f) => Bundle.parse(parseStrictJson(readFileSync(join(dir, f), "utf8")))),
   );
   const { versions } = wrapLibrary(library);
+
+  it("never displays another item's temperature in a preheat instruction", () => {
+    const root = "beets-roasted-whole";
+    const plan = schedule(expand(library, root), library, { equipment: { kitchen, registry }, lexicon, stations });
+    const timeline = CookTimelineSchema.parse(plan);
+    const heat = timeline.tasks.find((t) => t.kind === "preheat");
+    if (heat?.kind !== "preheat") throw new Error("Missing preheat");
+    const loaded = { library, root, version: versions.get(root)!.version, issues: [] };
+    const instruction = () => cookSteps(loaded, timeline, {}, {}).find((s) => s.node === heat.node)?.text;
+    expect(instruction()).toBe("Set the oven to 325 °F.");
+    heat.target = localReferenceId("e", "whisk");
+    expect(instruction()).toBe("Set the whisk.");
+  });
 
   it.each([
     ["menu-chefsteps-tasting", "batch:demi-glace-beef/season", "exit", "beef demi-glace"],

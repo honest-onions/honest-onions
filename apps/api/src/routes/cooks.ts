@@ -12,6 +12,7 @@ import {
   nodeOfRef,
   productName,
   roundInstructions,
+  taskSettings,
 } from "@honestonions/engines/core";
 import {
   displayDraw,
@@ -419,8 +420,7 @@ function scheduledStep(
       ingredients: [],
       recipe: null,
     };
-  const settings = task.settings ?? {};
-  const state = settings[resource] ?? Object.values(settings)[0];
+  const state = taskSettings(task)?.[resource];
   const to = state === undefined ? "" : ` to ${setting(state)}`;
   return { node: task.node, text: `Set the ${name.replace(/-/g, " ")}${to}.`, ingredients: [], recipe: null };
 }

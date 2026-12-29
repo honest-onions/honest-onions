@@ -1,5 +1,12 @@
 import type { Expansion, Library, TaskAction, XNode } from "../core/index.ts";
-import { equipmentLabel, nodeOfRef, productName, roundInstructions, storedOutput } from "../core/index.ts";
+import {
+  equipmentLabel,
+  nodeOfRef,
+  productName,
+  roundInstructions,
+  storedOutput,
+  taskSettings,
+} from "../core/index.ts";
 
 /**
  * The scheduled task fields focus mode consumes, with times in seconds relative to serving.
@@ -194,7 +201,7 @@ export function buildFocusSteps(
       text,
       kind: task.kind,
       resources: task.resources,
-      settings: task.settings ?? {},
+      settings: taskSettings(task) ?? {},
       timers,
       meanwhile,
       reminders,

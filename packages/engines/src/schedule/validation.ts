@@ -1,4 +1,5 @@
 import { add, ceil, mul, neg, rat, toNumber, ZERO } from "@honestonions/recipe-schema";
+import { taskSettings } from "../core/index.ts";
 import { fmt } from "./fmt.ts";
 import { type Occupancy } from "./people.ts";
 import {
@@ -247,13 +248,14 @@ export function placedOf(ops: Map<string, Op>, timeline: Timeline, stateful: Sta
   const bound: Placed[] = [];
   return timeline.tasks.flatMap((t): Placed[] => {
     const op = ops.get(t.node);
-    // A preheat sets each stateful resource it names, with the item to itself.
+    // A preheat takes the entire item, including all racks.
     const heat: Heat[] =
       t.kind === "preheat"
-        ? Object.entries(t.settings ?? {}).flatMap(([r, state]): Heat[] => {
+        ? Object.entries(taskSettings(t) ?? {}).flatMap(([r, state]): Heat[] => {
             const lane = [...stateful.keys()].find((l) => r === l || r.startsWith(`${l} `));
             if (!lane) return [];
             const item = itemOf(lane, [r]);
+            if (resourceOf({ lane, item }, stateful) !== r) return [];
             return [
               {
                 lane,

@@ -1,4 +1,4 @@
-import { equipmentLabel, type Expansion, roundInstructions } from "../core/index.ts";
+import { equipmentLabel, type Expansion, roundInstructions, taskSettings } from "../core/index.ts";
 import { fmt, setting } from "./fmt.ts";
 import type { Task, Timeline } from "./index.ts";
 
@@ -39,10 +39,12 @@ export function renderTimeline(
     const step = n?.kind === "op" ? `${t.node} (${labels?.get(n.technique) ?? n.text})` : t.node;
     return round ? `${step}  ${round.label}` : step;
   };
-  const lanesOf = (t: Task) =>
-    t.resources
+  const lanesOf = (t: Task) => {
+    const settings = taskSettings(t);
+    return t.resources
       .filter((r) => r !== "cook")
-      .map((r) => (t.settings?.[r] !== undefined ? `${show(r)} @ ${setting(t.settings[r])}` : show(r)));
+      .map((r) => (settings?.[r] !== undefined ? `${show(r)} @ ${setting(settings[r])}` : show(r)));
+  };
   let first = Infinity;
   for (const t of tl.tasks) {
     if (t.load > 0 && t.end > t.start) first = Math.min(first, t.start);
@@ -58,7 +60,7 @@ export function renderTimeline(
     const assigned = t.assignment?.unavailable ? `${t.assignment.person} (unavailable)` : t.assignment?.person;
     const person = assigned ?? (node?.kind === "op" && node.role ? "unassigned" : "cook");
     const who = t.load === 100 ? person : t.load > 0 ? `${person} ${t.load}%` : (assigned ?? "");
-    const where = t.assignment?.station ? ` at ${t.assignment.station}` : "";
+    const where = t.kind === "move" ? ` to ${t.target}` : t.assignment?.station ? ` at ${t.assignment.station}` : "";
     const keep = t.imputedKeep !== undefined ? `  (keeps ≤ ${fmt(t.imputedKeep)}, imputed)` : "";
     L.push(
       `  ${clock(t.start, serveBy).padEnd(5)}–${clock(t.end, serveBy).padEnd(5)}  ${fmt(t.end - t.start).padStart(12)}  ${who.padEnd(8)} ${label(t)}${where}  [${lanesOf(t).join(", ")}]${keep}`,

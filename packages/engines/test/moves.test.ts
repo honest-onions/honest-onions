@@ -179,6 +179,13 @@ describe("moving between stations (#395)", () => {
     expect(text).toContain("move@stove (move; inferred)");
   });
 
+  it("shows the destination of a move with an opaque event ID", () => {
+    const { l, exp } = counterThenStove;
+    const plan = schedule(exp, l, { stations: stations() });
+    const tasks = plan.tasks.map((t) => (t.kind === "move" ? { ...t, node: "event-6" } : t));
+    expect(renderTimeline({ ...plan, tasks }, exp, 18 * 60)).toContain("event-6 (move; inferred) to stove");
+  });
+
   it("never has the cook move while doing other hands-on work, in any fixture", () => {
     let checked = 0;
     for (const impl of lib.implementations.values()) {
