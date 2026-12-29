@@ -1,0 +1,192 @@
+import { Bundle, FORMAT, convertQuantity, displayQuantity, parseQuantity, rat } from "@honestonions/recipe-schema";
+import { describe, expect, it } from "vitest";
+import { type CapacityRequirement, buildLibrary, expand, planCapacityBatches } from "../src/core/index.ts";
+import { productId, techniqueId } from "./references.ts";
+
+const stock = productId("stock");
+const liner = productId("liner");
+const bundle = Bundle.parse({
+  format: FORMAT,
+  products: [
+    { id: stock, slug: "stock", name: "Stock", state: { texture: { values: ["thin", "thick"] } } },
+    { id: liner, slug: "liner", name: "Liner" },
+  ],
+  implementations: [
+    {
+      id: "portion",
+      produces: [{ port: "out", product: stock }],
+      params: { volume: { kind: "scale", default: "1 L" } },
+      nodes: [
+        { id: "liquid", kind: "input", product: stock, qty: "1 L" },
+        {
+          id: "pack",
+          kind: "op",
+          technique: techniqueId("pack"),
+          text: "Pack the stock in lined containers.",
+          in: ["liquid"],
+          optional: true,
+        },
+      ],
+      outputs: { out: { from: "pack" } },
+    },
+  ],
+});
+const lib = buildLibrary([bundle], new Map([[stock, [{ state: { texture: "thick" }, qty: "1 L", equals: "1200 g" }]]]));
+
+function portion(volume: string, includeOptional = true) {
+  const exp = expand(lib, "portion", { params: { volume }, includeOptional });
+  expect(lib.issues).toEqual([]);
+  expect(exp.issues).toEqual([]);
+  return exp;
+}
+
+const requirement: CapacityRequirement = {
+  product: stock,
+  measured: "after",
+  items: ["container-1"],
+  usableCapacity: parseQuantity("1 L"),
+  perBatch: [{ product: liner, qty: parseQuantity("1 {liner}") }],
+};
+
+function plan(req: CapacityRequirement) {
+  return planCapacityBatches(portion("1 L"), lib, new Map([["pack", req]]));
+}
+
+describe("consumables for capacity-limited operations (#132)", () => {
+  it.each([
+    ["2 L", 2],
+    ["21/10 L", 3],
+    ["20000000000000001/10000000000000000 L", 3],
+  ] as const)("uses one liner per full or partial batch for a Cook making %s", (volume, count) => {
+    const exp = portion(volume);
+    const demand = exp.nodes.find((n) => n.path === "liquid")!.qty!;
+    const result = planCapacityBatches(exp, lib, new Map([["pack", { ...requirement, demand }]]));
+    expect(result.issues).toEqual([]);
+    expect(result.plans).toEqual([
+      {
+        path: "pack",
+        demand,
+        batches: rat(count),
+        rounds: rat(count),
+        consumables: [{ product: liner, qty: parseQuantity(`${count} {liner}`) }],
+      },
+    ]);
+  });
+
+  it("counts no consumables for an omitted op, even when its input survives", () => {
+    const exp = portion("2 L", false);
+    expect(exp.dropped).toMatchObject([{ path: "pack", reason: "optional" }]);
+    expect(
+      planCapacityBatches(exp, lib, new Map([["pack", { ...requirement, demand: parseQuantity("2 L") }]])),
+    ).toEqual({ plans: [], issues: [] });
+  });
+
+  it("keeps the count when different display units hide a partial final batch", () => {
+    const ml = parseQuantity("2001 mL");
+    const liters = convertQuantity(ml, parseQuantity("1 L"), [])!;
+    expect(displayQuantity(ml)).toBe("2001 ml");
+    expect(displayQuantity(liters)).toBe("about 2 l");
+    const byUnit = (demand: typeof ml) => plan({ ...requirement, demand }).plans;
+    expect(byUnit(ml)).toEqual(byUnit(liters));
+    expect(byUnit(liters)[0]?.batches).toEqual(rat(3));
+  });
+
+  it("uses distinct physical items concurrently without pooling fill limits or changing per-batch needs", () => {
+    const req = {
+      ...requirement,
+      demand: parseQuantity("2100 mL"),
+      perBatch: [
+        { product: liner, qty: parseQuantity("2 {liner}") },
+        { product: productId("tape"), qty: parseQuantity("7/2 cm") },
+      ],
+    };
+    const once = plan({ ...req, items: ["a", "a"] }).plans[0];
+    expect(once).toMatchObject({
+      batches: rat(3),
+      rounds: rat(3),
+      consumables: [
+        { product: liner, qty: parseQuantity("6 {liner}") },
+        { product: productId("tape"), qty: parseQuantity("21/2 cm") },
+      ],
+    });
+    expect(plan({ ...req, items: ["a", "b"] }).plans).toEqual([{ ...once, rounds: rat(2) }]);
+    expect(plan({ ...req, perBatch: [] }).plans[0]?.consumables).toEqual([]);
+  });
+
+  it("reports both missing usable fill and missing conversion even when nominal volume is known", () => {
+    const req: CapacityRequirement = {
+      product: stock,
+      measured: "after",
+      demand: parseQuantity("2855 g"),
+      nominalCapacity: parseQuantity("1 L"),
+      items: ["a"],
+      perBatch: requirement.perBatch,
+    };
+    expect(plan(req)).toEqual({
+      plans: [],
+      issues: [
+        "pack: need a known positive usable fill limit",
+        `pack: demand 2855 g not comparable with 1 L for ${stock} in the measured state`,
+      ],
+    });
+    expect(plan({ ...req, state: { texture: "thick" } })).toEqual({
+      plans: [],
+      issues: ["pack: need a known positive usable fill limit"],
+    });
+  });
+
+  it("uses facts for the measured state, preferring explicit output conversions and bypassing both before a transform", () => {
+    const req = { ...requirement, demand: parseQuantity("2400 g"), state: { texture: "thick" } };
+    expect(plan(req).plans).toMatchObject([{ demand: parseQuantity("~2 L"), batches: rat(2) }]);
+    const override = { ...req, outputConversions: [{ qty: "1 L", equals: "900 g" }] };
+    expect(plan(override).plans).toMatchObject([{ demand: parseQuantity("~8/3 L"), batches: rat(3) }]);
+    for (const unresolved of [
+      { ...req, state: { texture: "thin" } },
+      { ...override, measured: "before" as const },
+    ]) {
+      expect(plan(unresolved)).toEqual({
+        plans: [],
+        issues: [`pack: demand 2400 g not comparable with 1 L for ${stock} in the measured state`],
+      });
+    }
+  });
+
+  it("accepts a supported two-fact conversion and does not use a range as a density", () => {
+    const req = {
+      ...requirement,
+      demand: parseQuantity("2250 g"),
+      outputConversions: [
+        { qty: "1 {portion}", equals: "750 g" },
+        { qty: "1 {portion}", equals: "1/2 L" },
+      ],
+    };
+    expect(plan(req).plans).toMatchObject([{ demand: parseQuantity("~3/2 L"), batches: rat(2) }]);
+    expect(plan({ ...req, outputConversions: [{ qty: "1 L", equals: "700-900 g" }] })).toEqual({
+      plans: [],
+      issues: [`pack: demand 2250 g not comparable with 1 L for ${stock} in the measured state`],
+    });
+  });
+
+  it.each(["0 L", "~1 L", "1-2 L", ">=1 L", "1 L + 1 mL", "1 min"])(
+    "does not use %s as a known usable fill",
+    (fill) => {
+      expect(plan({ ...requirement, demand: parseQuantity("2 L"), usableCapacity: parseQuantity(fill) })).toEqual({
+        plans: [],
+        issues: ["pack: need a known positive usable fill limit"],
+      });
+    },
+  );
+
+  it("keeps missing demand and missing assignments distinct from zero demand", () => {
+    expect(plan(requirement)).toEqual({ plans: [], issues: ["pack: need a single scaled demand for batch planning"] });
+    expect(plan({ ...requirement, demand: parseQuantity("1-2 L") })).toEqual({
+      plans: [],
+      issues: ["pack: need a single scaled demand for batch planning"],
+    });
+    expect(plan({ ...requirement, demand: parseQuantity("2 L"), items: [] })).toEqual({
+      plans: [],
+      issues: ["pack: no equipment assigned for batching"],
+    });
+    expect(plan({ ...requirement, demand: parseQuantity("0 L") })).toEqual({ plans: [], issues: [] });
+  });
+});
