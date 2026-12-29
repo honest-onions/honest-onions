@@ -61,6 +61,7 @@ import {
 import {
   tasksStored,
   storagePlan,
+  storageTimingIssues,
   withStorageSteps,
   heldStorageSteps,
   keptAhead,
@@ -141,18 +142,33 @@ export function schedule(exp: Expansion, lib: Library, opts: ScheduleOptions = {
   let placed = withTransitions(best.placed);
   // `placedOps` is what `placed` was placed from: `ops`, plus the storage steps once they are placed too.
   let placedOps = ops;
-  const storedTasks = tasksStored(ops, placed, lib);
-  const plan = storagePlan(storedTasks, ops, placed, lib);
-  const fallback = storageSteps(storedTasks, ops, placed, lib, windows, opts.lexicon);
+  const planFor = (steps: readonly Placed[]) =>
+    storagePlan(tasksStored(ops, steps, lib), ops, new Map(steps.map((p) => [p.path, p])), lib);
+  const plan = planFor(placed);
+  const fallback = storageSteps(plan, ops, placed, lib, windows, opts.lexicon);
   const withFallback = [...placed, ...fallback.steps];
-  if (plan.size) {
+  // One edge cannot route its early additions through the producer and its later ones
+  // through the exit. Keep the first placement and append the exit at the stored draw.
+  if (plan.size && ![...plan.values()].some((p) => p.before !== undefined && p.direct.has(p.before))) {
     const chosen = new Map([...plan].map(([path, p]) => [path, p.condition]));
     const stepIssues: string[] = [];
     const stepped = withStorageSteps(limitedBy(ops, chosen, lib), plan, lib, opts.lexicon, stepIssues);
     const tried = search(stepped);
     const all = withTransitions(tried.placed);
-    // The condition was chosen from the first placement, so the second has to choose the same one.
-    const holds = [...plan].every(([path, p]) => storedIn(must(ops, path), ops, all, lib) === p.condition);
+    // Replaying the second placement must recover the same storage dependencies.
+    const replay = planFor(all);
+    const holds =
+      replay.size === plan.size &&
+      [...plan].every(([path, p]) => {
+        const next = replay.get(path);
+        return (
+          next?.condition === p.condition &&
+          next.before === p.before &&
+          next.serveDirect === p.serveDirect &&
+          next.direct.size === p.direct.size &&
+          [...p.direct].every((draw) => next.direct.has(draw))
+        );
+      });
     // What appending the steps to the first placement would report.
     const before = validate(ops, withFallback, forced, stateful, windows).length + fallback.windowIssues.length;
     if (holds && validate(stepped, all, tried.forced, stateful, windows).length <= before) {
@@ -216,6 +232,7 @@ export function schedule(exp: Expansion, lib: Library, opts: ScheduleOptions = {
     tasks,
     goals: { ...goals, F: fresh.F },
     issues: [...new Set(issues)],
+    ...(placedOps === ops && fallback.steps.length ? { appendedStorage: true as const } : {}),
     ...(opts.lexicon !== undefined ? { lexicon: opts.lexicon.contentId } : {}),
   };
 }
@@ -266,7 +283,11 @@ export function validateTimeline(
   const ops = heldStorageSteps(kept, timeline, lib, opts.lexicon);
   const forced = new Map<string, number>();
   buildGroups(ops, forced, pools);
-  return [...issues, ...validate(ops, placedOf(ops, timeline, stateful, pools), forced, stateful, windows, occupancy)];
+  return [
+    ...issues,
+    ...validate(ops, placedOf(ops, timeline, stateful, pools), forced, stateful, windows, occupancy),
+    ...storageTimingIssues(kept, timeline.tasks, lib),
+  ];
 }
 
 /** The best timeline every priority rule finds for these ops: the fewest broken constraints, then the mode's goals. */

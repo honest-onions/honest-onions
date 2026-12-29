@@ -14,7 +14,7 @@ import {
   cmpStr,
 } from "./model.ts";
 import { lagOf, additionsOf } from "./interjections.ts";
-import { heldStorageSteps, keptAhead, additionsByTask } from "./storage-plan.ts";
+import { heldStorageSteps, keptAhead, additionsByTask, storageTimingIssues } from "./storage-plan.ts";
 import { assignmentOf } from "./people.ts";
 import { buildOps, addCleanings, statefulLanes } from "./operations.ts";
 import {
@@ -129,26 +129,40 @@ export function replan(
     );
     // Steps the plan already leaves closer than the gap they need (a no-wait group, a control edge) stay that close.
     const close = new Set(timeline.tasks.filter((x) => tight(x, t)).map((x) => x.node));
-    return firstFree(
-      [...placed.values(), ...reservations],
-      after,
-      dur,
-      must(shapes, t.node),
-      op,
-      stateful,
-      move,
-      wash,
-      close,
-    );
+    // A running fallback step can overlap work in the original plan. Preserve that
+    // overlap only at the planned times. A late start or overrun still occupies the cook.
+    const taken = [...placed.values(), ...reservations];
+    const busy =
+      timeline.appendedStorage && after === t.start
+        ? taken.filter((p) => {
+            if (ops.get(p.path)?.appendedTo === undefined || p.end <= t.start || t.end <= p.start) return true;
+            const original = must(planned, p.path);
+            return p.start !== original.start || p.end !== original.end;
+          })
+        : taken;
+    return firstFree(busy, after, dur, must(shapes, t.node), op, stateful, move, wash, close);
   };
   // A shared-rack bake may need an ingredient that depends on a step inside
   // that same bake. Replay the pending work when a delayed ingredient moves
   // the actual setter past our initial estimate. Never move fixed progress.
   const fixed = new Map(placed);
   const remaining = timeline.tasks
-    .filter((t) => !fixed.has(t.node) && !isTransition(t.node))
+    .filter((t) => !fixed.has(t.node) && !isTransition(t.node) && ops.get(t.node)?.appendedTo === undefined)
     .sort((a, b) => a.start - b.start || cmpStr(a.node, b.node));
 
+  const appendStorage = () => {
+    if (!timeline.appendedStorage) return;
+    // Follow the original placement's fallback. An appended step can't displace the recipe,
+    // even when the timeline already reports a conflict with the cook's other work.
+    for (const t of timeline.tasks) {
+      const anchor = ops.get(t.node)?.appendedTo;
+      if (anchor === undefined || fixed.has(t.node)) continue;
+      const edge = t.node.endsWith(":enter") ? "end" : "start";
+      const shift = anchor === null ? 0 : must(placed, anchor)[edge] - must(planned, anchor)[edge];
+      const start = Math.max(progress.now, t.start, t.start + shift);
+      fix(t.node, start, start + t.end - t.start);
+    }
+  };
   const placePending = (): boolean => {
     const floors = new Map<string, number>();
     let first: Map<string, Placed> | undefined;
@@ -182,6 +196,7 @@ export function replan(
         pending.splice(pending.indexOf(t), 1);
       }
 
+      appendStorage();
       first ??= placed;
       let changed = false;
       for (const t of remaining) {
@@ -321,11 +336,12 @@ export function replan(
     }),
     ...[...placed.values()].filter((p) => p.addition),
   ];
-  const moves = movesFor(steps, move, windows).filter((m) => m.start >= progress.now);
-  const washes = washesFor([...steps, ...moves], wash, move, windows).filter((w) => w.start >= progress.now);
+  const recipe = timeline.appendedStorage ? steps.filter((p) => ops.get(p.path)?.appendedTo === undefined) : steps;
+  const moves = movesFor(recipe, move, windows).filter((m) => m.start >= progress.now);
+  const washes = washesFor([...recipe, ...moves], wash, move, windows).filter((w) => w.start >= progress.now);
   const seen = new Set([...progress.done, ...progress.running].map((p) => p.node));
   // A move or wash the cook has already started isn't added again.
-  const transitions = plannedNames([...moves, ...washes], steps, timeline).filter((p) => !seen.has(p.path));
+  const transitions = plannedNames([...moves, ...washes], recipe, timeline).filter((p) => !seen.has(p.path));
   const all = [...steps, ...transitions];
   const added = additionsByTask(all);
   const ends = new Map(all.map((p) => [p.path, p.end] as const));
@@ -374,10 +390,12 @@ export function replan(
       ];
     })
     .sort((a, b) => a.start - b.start || a.end - b.end || cmpStr(a.node, b.node));
+  issues.push(...storageTimingIssues(kept, tasks, lib));
   return {
     mode: timeline.mode,
+    ...(timeline.appendedStorage ? { appendedStorage: true as const } : {}),
     tasks,
-    goals: measure(ops, all),
+    goals: measure(ops, [...recipe, ...transitions]),
     issues: [...new Set([...built.serviceIssues, ...issues])],
     ...(timeline.lexicon !== undefined ? { lexicon: timeline.lexicon } : {}),
   };

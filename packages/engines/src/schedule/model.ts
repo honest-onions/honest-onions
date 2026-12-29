@@ -104,6 +104,8 @@ export interface Goals {
 export interface Timeline {
   readonly mode: Mode;
   readonly tasks: readonly Task[];
+  /** Storage tasks were appended to the placement without changing its dependencies. */
+  readonly appendedStorage?: true;
   readonly goals: Goals;
   readonly issues: readonly string[];
   /** The content id of the Technique lexicon the schedule took its defaults from, when it had one. */
@@ -293,6 +295,8 @@ export interface Op {
   stored?: true;
   /** Added by the scheduler, not a step of the recipe: a cleaning (#348). */
   readonly cleaning?: true;
+  /** Task an appended storage step follows when moved, or null for serving. */
+  readonly appendedTo?: string | null;
   /** The station the step works at, when stations are given. */
   readonly station?: string | undefined;
   /** The step's technique keeps the cook at its station (#396). */
