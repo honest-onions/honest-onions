@@ -88,6 +88,16 @@ describe("Product state conversions", () => {
     expect(exp.nodes[0]?.qty).toEqual(parseQuantity("~180 g"));
   });
 
+  it("accepts diced yellow onion for chopped onion only when the parent lists both cuts", () => {
+    // Yellow onion is a subtype. Diced comes first in the Product's order, but cut has no hierarchy.
+    const chopped = meal("chopped", { subtype: true });
+    const either = meal(["chopped", "diced"], { subtype: true });
+    expect(chopped.selections[0]).toMatchObject({ state: { cut: "chopped" }, problems: [] });
+    expect(either.selections[0]).toMatchObject({ state: { cut: "diced" }, problems: [] });
+    expect(chopped.nodes[0]?.qty).toEqual(parseQuantity("~160 g"));
+    expect(either.nodes[0]?.qty).toEqual(parseQuantity("~150 g"));
+  });
+
   it("uses an explicit output conversion ahead of even a matching Product fact", () => {
     expect(meal("minced", { override: true }).nodes[0]?.qty).toEqual(parseQuantity("~170 g"));
   });
