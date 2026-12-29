@@ -3,7 +3,7 @@ import { localReferenceId, Version, versionId } from "@honestonions/recipe-schem
 import { act, screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import type { Schemas } from "../src/api/client.ts";
-import { json, renderAt } from "./render.tsx";
+import { json, renderAt, type FakeApi } from "./render.tsx";
 
 const ref = "breakfast/toast";
 const path = "/recipes/breakfast%2Ftoast";
@@ -298,24 +298,25 @@ test("a late fork response cannot navigate away from editing", async () => {
   expect(router.state.location.pathname).toBe(path + "/edit");
 });
 
-test("opening a changed fork compares both saved edits and dismisses the suggestion without a write", async () => {
-  const edited = (text: string) =>
-    Version.parse({
-      ...version,
-      parents: [target],
-      implementation: {
-        ...version.implementation,
-        nodes: version.implementation.nodes.map((node) => (node.kind === "op" ? { ...node, text } : node)),
-      },
-    });
-  const local = edited("Toast until golden.");
-  const upstream = edited("Toast both sides.");
+function edited(text: string) {
+  return Version.parse({
+    ...version,
+    parents: [target],
+    implementation: {
+      ...version.implementation,
+      nodes: version.implementation.nodes.map((node) => (node.kind === "op" ? { ...node, text } : node)),
+    },
+  });
+}
+
+async function previewFork(local: Version, upstream: Version, check?: FakeApi[string]) {
   const origin = {
     base: target,
     fork: { name: ref, target: versionId(local) },
     upstream: { name: "bread/toast", target: versionId(upstream) },
   };
   const { user, requests } = renderAt(path, {
+    ...(check && { [`POST ${api}/check`]: check }),
     [`GET ${api}/view`]: () => json({ ...view, target: origin.fork.target }),
     "GET /api/v1/forks/lineage": () => json(origin),
     "GET /api/v1/forks/preview": (request) => {
@@ -341,6 +342,11 @@ test("opening a changed fork compares both saved edits and dismisses the suggest
   });
   await user.click(await button("Recipe forks"));
   await screen.findByRole("region", { name: "Upstream preview" });
+  return { user, requests };
+}
+
+test("opening a changed fork compares both saved edits and dismisses the suggestion without a write", async () => {
+  const { user, requests } = await previewFork(edited("Toast until golden."), edited("Toast both sides."));
   expect(screen.getByText("Merge conflicts")).toBeTruthy();
   expect(screen.getByText("Suggestion only")).toBeTruthy();
   expect(screen.queryByText("Preferred upstream")).toBeNull();
@@ -364,6 +370,127 @@ test("opening a changed fork compares both saved edits and dismisses the suggest
   expect(screen.getByText("Merge conflicts")).toBeTruthy();
   expect(screen.queryByRole("region", { name: "Proposed edits to this fork" })).toBeNull();
   expect(requests.filter((request) => !request.startsWith("GET "))).toEqual([]);
+});
+
+const checkButton = () => screen.getByRole("button", { name: "Check combined recipe" });
+const cleanCheck = "No issues or lint findings for this combined recipe and its Lock.";
+const clean = { issues: [], findings: [], productNames: {} } satisfies Schemas["CheckedDraft"];
+
+test("checks a trial pin and Lock on the fork ref with both saved heads as parents, without saving", async () => {
+  const local = edited("Brown it.");
+  local.meta = { message: "Local edit" };
+  local.implementation.name = "Weekend toast";
+  local.lock = { bread: `sha-256:${"c".repeat(64)}` };
+  const upstream = edited("Toast both sides.");
+  upstream.implementation.nodes = upstream.implementation.nodes.map((node) =>
+    node.kind === "use" ? { ...node, select: { implementation: "sourdough" } } : node,
+  );
+  upstream.lock = { bread: `sha-256:${"d".repeat(64)}` };
+  const checked: Version[] = [];
+  const { user, requests } = await previewFork(local, upstream, async (request) => {
+    checked.push(Version.parse(await request.json()));
+    return json(clean);
+  });
+
+  expect(screen.queryByRole("button", { name: "Check combined recipe" })).toBeNull();
+  const choice = screen.getByRole("combobox", { name: /bread.*select/ });
+  await user.selectOptions(choice, "Try upstream");
+  expect(checked).toEqual([]);
+  await user.click(checkButton());
+  await screen.findByText(cleanCheck);
+  expect(screen.queryByText(/still need validation/)).toBeNull();
+  expect(checked).toEqual([
+    {
+      format: local.format,
+      implementation: { ...upstream.implementation, name: local.implementation.name },
+      lock: upstream.lock,
+      parents: [versionId(local), versionId(upstream)],
+    },
+  ]);
+  await user.selectOptions(choice, "Keep local");
+  expect(screen.queryByText(cleanCheck)).toBeNull();
+  expect(screen.getByText(/still need validation/)).toBeTruthy();
+  expect(requests.filter((request) => !request.startsWith("GET "))).toEqual([`POST ${api}/check`]);
+});
+
+test("a late check cannot replace issues or lint findings for a different choice or outlive dismissal", async () => {
+  const first = Promise.withResolvers<Response>();
+  const last = Promise.withResolvers<Response>();
+  const signals: AbortSignal[] = [];
+  const { user, requests } = await previewFork(
+    edited("Toast until golden."),
+    edited("Toast both sides."),
+    (request) => {
+      signals.push(request.signal);
+      if (signals.length === 1) return first.promise;
+      if (signals.length === 3) return last.promise;
+      return json({
+        issues: ["Missing locked bread."],
+        productNames: {},
+        findings: [
+          { severity: "error", rule: "double-use", at: "toast/bread", message: "This slice was used twice." },
+          { severity: "warning", rule: "split-overdraw", at: "toast/brown", message: "Check the amount." },
+        ],
+      } satisfies Schemas["CheckedDraft"]);
+    },
+  );
+  const choice = screen.getByRole("combobox", { name: /brown.*text/ });
+  await user.selectOptions(choice, "Try upstream");
+  await user.click(checkButton());
+  expect(checkButton().hasAttribute("disabled")).toBe(true);
+  await user.selectOptions(choice, "Keep local");
+  expect(signals[0]?.aborted).toBe(true);
+  await user.click(checkButton());
+  await screen.findByText("Missing locked bread.");
+  await act(async () => {
+    first.resolve(json(clean));
+    await first.promise;
+  });
+  expect(screen.getByText("Missing locked bread.")).toBeTruthy();
+  expect(screen.getByText(/error.*double-use.*toast\/bread.*used twice/i)).toBeTruthy();
+  expect(screen.getByText(/warning.*split-overdraw.*toast\/brown.*Check the amount/i)).toBeTruthy();
+  expect(screen.queryByText(cleanCheck)).toBeNull();
+  await user.selectOptions(choice, "Try upstream");
+  expect(screen.queryByText("Missing locked bread.")).toBeNull();
+  await user.click(checkButton());
+  await user.click(await button("Dismiss preview"));
+  expect(signals[2]?.aborted).toBe(true);
+  await act(async () => {
+    last.resolve(json(clean));
+    await last.promise;
+  });
+  expect(screen.queryByText(cleanCheck)).toBeNull();
+  expect(requests.filter((request) => !request.startsWith("GET "))).toEqual(Array(3).fill(`POST ${api}/check`));
+});
+
+test("a conflict-free preview can retry failed checks and shows warnings separately from a clean result", async () => {
+  let count = 0;
+  const { user } = await previewFork(version, edited("Toast both sides."), () => {
+    count++;
+    if (count === 1) return json({ errors: [{ pointer: "/body/lock", code: "invalid_type" }] }, 422);
+    if (count === 2) throw new Error("offline");
+    if (count === 3) return json({ issues: [] });
+    if (count === 4)
+      return json({
+        ...clean,
+        findings: [{ severity: "warning", rule: "split-overdraw", at: "toast/brown", message: "Check the amount." }],
+      });
+    return json(clean);
+  });
+  expect(count).toBe(0);
+  await user.click(checkButton());
+  await screen.findByText(/\/body\/lock.*invalid_type/);
+  for (const _ of [2, 3]) {
+    await user.click(checkButton());
+    await screen.findByText(/Couldn’t check the combined recipe/);
+    expect(screen.queryByText(cleanCheck)).toBeNull();
+  }
+  await user.click(checkButton());
+  await screen.findByText(/warning.*Check the amount/i);
+  expect(screen.queryByText(cleanCheck)).toBeNull();
+  await user.click(checkButton());
+  await screen.findByText(cleanCheck);
+  expect(screen.queryByText(/Check the amount/)).toBeNull();
 });
 
 test.each(["moved", "hidden", "local only"])("a %s fork does not request a preview", async (condition) => {
