@@ -160,6 +160,106 @@ describe("the editor", () => {
     expect(nodeOf(saved[0], "butter")).toMatchObject({ qty: "33/100 [cup_m]" });
   });
 
+  test("Simple creates a first named count from a plain name and keeps it with its Product", async () => {
+    const { user, edit, saved } = await open();
+    await user.type(await box("New ingredient"), "garlic");
+    await user.click(await button("Add garlic"));
+    await edit("Amount of garlic", "1 1/2");
+    const unit = () => screen.getByRole<HTMLSelectElement>("combobox", { name: "Unit for garlic" });
+    expect(within(unit()).queryByRole("option", { name: "clove (count)" })).toBeNull();
+    expect([...unit().options].at(-1)?.textContent).toBe("New named count…");
+    await user.selectOptions(unit(), "New named count…");
+    expect(document.activeElement).toBe(await box("Count name for garlic"));
+    expect((await button("Save")).disabled).toBe(true);
+    await user.keyboard("clove{Enter}");
+    expect(document.activeElement).toBe(unit());
+    expect(unit().selectedOptions[0]?.textContent).toBe("clove (count)");
+    expect(within(await part("bread")).queryByRole("option", { name: "clove (count)" })).toBeNull();
+    await user.clear(await box("New ingredient"));
+    await user.type(await box("New ingredient"), "garlic");
+    await user.click(await button("Add garlic"));
+    const other = screen.getByRole<HTMLSelectElement>("combobox", { name: "Unit for garlic-2" });
+    expect(other.value).toBe("");
+    expect(within(other).getByRole("option", { name: "clove (count)" })).toBeDefined();
+    await user.click(await button("Save"));
+    await waitFor(() => {
+      expect(saved).toHaveLength(1);
+    });
+    expect(nodeOf(saved[0], "garlic")).toMatchObject({ qty: "3/2 {clove}" });
+    expect(nodeOf(saved[0], "garlic-2")).toMatchObject({ qty: "1" });
+  });
+
+  test("a count name can be corrected or cancelled without committing a partial unit", async () => {
+    const { user, edit, checked } = await open();
+    await edit("Amount of bread", "3");
+    const unit = () => screen.getByRole<HTMLSelectElement>("combobox", { name: "Unit for butter" });
+    await user.selectOptions(unit(), "New named count…");
+    const name = await box("Count name for butter");
+    await user.keyboard("a pat{Enter}");
+    expect(name.getAttribute("aria-invalid")).toBe("true");
+    expect(name.getAttribute("aria-describedby")).toBe(within(await part("butter")).getByRole("alert").id);
+    expect((await button("Save")).disabled).toBe(true);
+    expect((await button("Advanced amount for butter")).disabled).toBe(true);
+    await user.clear(name);
+    await user.type(name, "pat");
+    expect(name.getAttribute("aria-invalid")).toBe("false");
+    await user.click(await button("Cancel count for butter"));
+    expect(document.activeElement).toBe(unit());
+    expect(unit().value).toBe("g");
+    expect(within(unit()).queryByRole("option", { name: "pat (count)" })).toBeNull();
+    expect((await button("Save")).disabled).toBe(false);
+    await user.selectOptions(unit(), "New named count…");
+    await user.keyboard("{Escape}");
+    expect(document.activeElement).toBe(unit());
+    expect(checked).toHaveLength(2);
+    await user.click(await button("Undo"));
+    expect((await box("Amount of bread")).value).toBe("2");
+    expect((await button("Undo")).disabled).toBe(true);
+  });
+
+  test("deleting an ingredient clears only its own unfinished count before its ID is reused", async () => {
+    const { user, edit } = await open();
+    const addGarlic = async () => {
+      await edit("New ingredient", "garlic");
+      await user.click(await button("Add garlic"));
+    };
+    const unit = () => screen.getByRole<HTMLSelectElement>("combobox", { name: "Unit for garlic" });
+    await addGarlic();
+    await user.selectOptions(unit(), "New named count…");
+    await user.keyboard("clove");
+    await edit("Amount of bread", "1/0");
+    await user.click(await button("Delete garlic"));
+    expect((await button("Save")).disabled).toBe(true);
+    await edit("Amount of bread", "2");
+    expect((await button("Save")).disabled).toBe(false);
+
+    await addGarlic();
+    expect((await box("Amount of garlic")).value).toBe("1");
+    expect(unit().disabled).toBe(false);
+    expect(within(await part("garlic")).queryByRole("alert")).toBeNull();
+    expect((await button("Save")).disabled).toBe(false);
+    await user.click(await button("Undo"));
+    expect(screen.queryByRole("region", { name: "garlic" })).toBeNull();
+    await user.click(await button("Undo"));
+    expect(unit().value).toBe("");
+    expect(unit().disabled).toBe(false);
+  });
+
+  test("switching Products clears the unfinished count name", async () => {
+    const { user, edit, checked } = await open();
+    await user.selectOptions(screen.getByRole("combobox", { name: "Unit for butter" }), "New named count…");
+    await user.keyboard("stick");
+    await edit("Search products for butter", "rye");
+    await user.click(await button("Rye bread"));
+    expect((await box("Count name for butter")).value).toBe("");
+    await user.click(await button("Cancel count for butter"));
+    expect(within(await part("butter")).queryByRole("option", { name: "stick (count)" })).toBeNull();
+    expect(nodeOf(checked.at(-1), "butter")).toMatchObject({
+      product: localReferenceId("p", "rye-bread"),
+      qty: "10 g",
+    });
+  });
+
   test("a second garlic input can reuse cloves in Simple without offering them for other Products", async () => {
     const head = withNode(version, { id: "garlic", kind: "input", product: garlic.id, qty: "1 {clove}" });
     const { user, edit, saved } = await open({ head });

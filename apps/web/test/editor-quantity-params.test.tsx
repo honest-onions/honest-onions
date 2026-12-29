@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { isNamedUnit, localReferenceId, Version } from "@honestonions/recipe-schema";
+import { isNamedUnit, localReferenceId, UNITS, Version } from "@honestonions/recipe-schema";
 import { screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { withAmount } from "../src/ui/draft.ts";
@@ -98,6 +98,51 @@ test.each([
     expect(saved).toHaveLength(1);
   });
   expect(saved[0]?.implementation.nodes.at(-1)).toMatchObject({ qty, scaling: "fixed", per_batch: "box" });
+});
+
+test("Simple edits a length per batch and keeps its exact range and fixed slot", async () => {
+  const saved: Version[] = [];
+  const { user } = open(withAmount(perBatchVersion(), "liner", "~9/16-5/8 [in_i]"), saved);
+  const unit = await screen.findByRole<HTMLSelectElement>("combobox", { name: "Unit for liner" });
+  expect(unit.selectedOptions[0]?.textContent).toBe("inch");
+  const choices = [...unit.options].map((option) => option.value);
+  for (const { code, dimension } of UNITS.values()) {
+    expect(choices.includes(code)).toBe(["mass", "volume", "length"].includes(dimension));
+  }
+  expect(screen.queryByRole("combobox", { name: "Amount basis for liner" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Add measure for liner" })).toBeNull();
+  await user.selectOptions(unit, "cm");
+  await user.click(screen.getByRole("button", { name: "Advanced amount for liner" }));
+  expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Amount of liner" }).value).toBe("~9/16-5/8 cm");
+  await user.click(screen.getByRole("button", { name: "Simple amount for liner" }));
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => {
+    expect(saved).toHaveLength(1);
+  });
+  expect(saved[0]?.implementation.nodes.at(-1)).toMatchObject({
+    qty: "~9/16-5/8 cm",
+    scaling: "fixed",
+    per_batch: "box",
+  });
+});
+
+test("naming one measure of a rate preserves the other measures, qualifiers and basis", async () => {
+  const saved: Version[] = [];
+  const { user } = open(withAmount(menu(), "broth", "~1/16-1/8 [cup_us] + <=1/3 g per {guest}"), saved);
+  const unit = await screen.findByRole("combobox", { name: "Unit 2 for broth" });
+  await user.selectOptions(unit, "New named count…");
+  expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Minimum 1 of broth" }).disabled).toBe(true);
+  await user.type(screen.getByRole("textbox", { name: "Count name 2 for broth" }), "half-cube");
+  await user.click(screen.getByRole("button", { name: "Use count 2 for broth" }));
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => {
+    expect(saved).toHaveLength(1);
+  });
+  expect(saved[0]?.implementation.nodes[1]).toMatchObject({
+    qty: "~1/16-1/8 [cup_us] + <=1/3 {half-cube} per {guest}",
+    measured: "after",
+    select: { buy: {} },
+  });
 });
 
 test("a batch input can reuse counts from supported rate measures but keeps its fixed basis", async () => {
