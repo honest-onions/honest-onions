@@ -139,3 +139,36 @@ test.each([
   expect(screen.queryByText(empty)).toBeNull();
   expect(screen.queryByRole("list", { name: "Scheduled meals" })).toBeNull();
 });
+
+test("reschedules in local time, checks the saved serving time and refreshes the selected dates", async () => {
+  const writes: unknown[] = [];
+  const { user } = renderAt(path, {
+    "GET /api/v1/cooks": () => json({ cooks: writes.length ? [] : [pie] }),
+    [`PUT /api/v1/cooks/${pie.id}/serve-time`]: async (request: Request) => {
+      writes.push(await request.json());
+      return new Response(null, { status: 204 });
+    },
+  });
+  await user.click(await screen.findByRole("button", { name: "Reschedule Original apple pie" }));
+  fireEvent.change(screen.getByLabelText("Serve Original apple pie at"), { target: { value: "2026-03-09T13:15" } });
+  await user.click(screen.getByRole("button", { name: "Save serving time" }));
+  await screen.findByText(empty);
+  expect(writes).toEqual([{ expected: start, serveBy: new Date(2026, 2, 9, 13, 15).toISOString() }]);
+  expect(screen.getByRole("status").textContent).toContain("Serving time changed");
+});
+
+test("a stale meal or one with events keeps its displayed time", async () => {
+  const { user } = renderAt(path, {
+    "GET /api/v1/cooks": () => json({ cooks: [pie] }),
+    [`PUT /api/v1/cooks/${pie.id}/serve-time`]: () => json({}, 409),
+  });
+  await user.click(await screen.findByRole("button", { name: "Reschedule Original apple pie" }));
+  fireEvent.change(screen.getByLabelText("Serve Original apple pie at"), { target: { value: "2026-03-09T13:15" } });
+  await user.click(screen.getByRole("button", { name: "Save serving time" }));
+  await screen.findByText(/already has events/);
+  expect(
+    within(screen.getByRole("list", { name: "Scheduled meals" }))
+      .getByRole("listitem")
+      .querySelector("time")?.dateTime,
+  ).toBe(start);
+});

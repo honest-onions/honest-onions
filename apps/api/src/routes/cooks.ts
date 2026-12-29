@@ -317,6 +317,26 @@ export const getCook = createRoute({
   },
 });
 
+const ServeTime = z.strictObject({
+  expected: NewCookSchema.shape.serveBy,
+  serveBy: NewCookSchema.shape.serveBy,
+});
+
+const rescheduleCook = createRoute({
+  method: "put",
+  path: "/api/v1/cooks/{id}/serve-time",
+  operationId: "rescheduleCook",
+  tags: ["cooks"],
+  summary: "Move an unstarted meal to another serving time",
+  description:
+    "Keeps the saved Version, selections and relative timeline. Returns 409 if the serving time changed or the Cook has any recorded events.",
+  request: {
+    params: IdParams,
+    body: { required: true, content: { "application/json": { schema: ServeTime } } },
+  },
+  responses: { 204: { description: "Serving time saved." }, ...problemResponses },
+});
+
 export const replanCook = createRoute({
   method: "get",
   path: "/api/v1/cooks/{id}/replan",
@@ -586,6 +606,7 @@ export function registerCooks(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): voi
   app.openAPIRegistry.registerPath(createCook);
   app.openAPIRegistry.registerPath(getCook);
   app.openAPIRegistry.registerPath(replanCook);
+  app.openAPIRegistry.registerPath(rescheduleCook);
   app.openAPIRegistry.registerPath(addCookEvent);
 
   app.post("/api/v1/cooks", async (c) => {
@@ -692,6 +713,38 @@ export function registerCooks(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): voi
         serveBy: cook.serveBy.toISOString(),
       })),
     });
+  });
+
+  app.put("/api/v1/cooks/:id/serve-time", async (c) => {
+    const householdId = await householdOf(c, db);
+    if (typeof householdId !== "string") return householdId;
+    const id = c.req.param("id");
+    if (!z.uuid().safeParse(id).success) return problem(c, "not-found");
+    const json = await jsonOf(c);
+    if (json instanceof Response) return json;
+    const parsed = ServeTime.safeParse(json.body);
+    if (!parsed.success) return problem(c, "validation-failed", { errors: toValidationErrors("json", parsed.error) });
+
+    const { expected, serveBy } = parsed.data;
+    const failure = await withNamespace(db, householdId, async (tx) => {
+      const match = and(eq(schema.cooks.namespaceId, householdId), eq(schema.cooks.id, id));
+      // Lock before checking events. Their foreign key also locks this row on insert.
+      const [cook] = await tx.select({ serveBy: schema.cooks.serveBy }).from(schema.cooks).where(match).for("update");
+      if (!cook) return "not-found" as const;
+      if (cook.serveBy.getTime() !== Date.parse(expected)) return "conflict" as const;
+      const [event] = await tx
+        .select({ id: schema.cookEvents.id })
+        .from(schema.cookEvents)
+        .where(and(eq(schema.cookEvents.namespaceId, householdId), eq(schema.cookEvents.cookId, id)))
+        .limit(1);
+      if (event) return "conflict" as const;
+      await tx
+        .update(schema.cooks)
+        .set({ serveBy: new Date(serveBy) })
+        .where(match);
+      return undefined;
+    });
+    return failure ? problem(c, failure) : c.body(null, 204);
   });
 
   app.get("/api/v1/cooks/:id", async (c) => {

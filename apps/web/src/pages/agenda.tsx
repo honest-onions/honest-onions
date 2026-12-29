@@ -4,6 +4,7 @@ import { useApi } from "../api/context.ts";
 import { useLoad } from "../api/useLoad.ts";
 import { Loaded } from "../ui/loaded.tsx";
 import { Page } from "../ui/page.tsx";
+import { ServeTime } from "../ui/serve-time.tsx";
 
 type Interval = { from: string; until: string };
 
@@ -38,7 +39,7 @@ function failureOf(status: number): string {
   return "Couldn't load the agenda. Try again.";
 }
 
-function AgendaResults({ from, until }: Interval) {
+function AgendaResults({ from, until, onSaved }: Interval & { onSaved: (date: Date) => void }) {
   const api = useApi();
   const load = useCallback(
     (signal: AbortSignal) =>
@@ -75,6 +76,7 @@ function AgendaResults({ from, until }: Interval) {
                 {Object.entries(cook.choose).map(([path, option]) => (
                   <p key={path}>{`${path}: ${option}`}</p>
                 ))}
+                <ServeTime cook={cook} onSaved={onSaved} />
               </li>
             ))}
           </ol>
@@ -86,6 +88,8 @@ function AgendaResults({ from, until }: Interval) {
 
 /** The household's scheduled meals, defaulting to seven local calendar days. */
 export function AgendaPage() {
+  const [revision, setRevision] = useState(0);
+  const [saved, setSaved] = useState<Date>();
   const [search, setSearch] = useSearchParams();
   const [defaults] = useState(() => {
     const today = new Date();
@@ -103,7 +107,10 @@ export function AgendaPage() {
     const form = new FormData(event.currentTarget);
     const first = form.get("from");
     const last = form.get("to");
-    if (typeof first === "string" && typeof last === "string") setSearch({ from: first, to: last });
+    if (typeof first === "string" && typeof last === "string") {
+      setSaved(undefined);
+      setSearch({ from: first, to: last });
+    }
   }
 
   return (
@@ -120,10 +127,18 @@ export function AgendaPage() {
         </label>
         <button type="submit">Show meals</button>
       </form>
+      {saved && <p role="status">Serving time changed to {saved.toLocaleString()}.</p>}
       {interval === undefined ? (
         <p role="alert">Choose valid dates with the end on or after the start.</p>
       ) : (
-        <AgendaResults key={`${interval.from}/${interval.until}`} {...interval} />
+        <AgendaResults
+          key={`${interval.from}/${interval.until}/${revision}`}
+          {...interval}
+          onSaved={(date) => {
+            setSaved(date);
+            setRevision((n) => n + 1);
+          }}
+        />
       )}
     </Page>
   );

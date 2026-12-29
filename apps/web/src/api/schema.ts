@@ -364,6 +364,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cooks/{id}/serve-time": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Move an unstarted meal to another serving time
+         * @description Keeps the saved Version, selections and relative timeline. Returns 409 if the serving time changed or the Cook has any recorded events.
+         */
+        put: operations["rescheduleCook"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/cooks/{id}/events": {
         parameters: {
             query?: never;
@@ -2076,6 +2096,59 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["CookReplan"];
                 };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    rescheduleCook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * Format: date-time
+                     * @description When the cook serves, as an ISO date-time.
+                     */
+                    expected: string;
+                    /**
+                     * Format: date-time
+                     * @description When the cook serves, as an ISO date-time.
+                     */
+                    serveBy: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Serving time saved. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Client error */
             "4XX": {

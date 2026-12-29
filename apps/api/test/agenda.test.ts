@@ -121,6 +121,34 @@ test("a household reads its scheduled Versions, in serving order across a local 
     expect(events).toEqual([]);
     const invalid = await app.request(path + "?from=" + until + "&until=" + from, { headers: { Cookie: mine.cookie } });
     expect(invalid.status).toBe(422);
+
+    const meal = ids[0]!;
+    const move = async (cookie: string, body: unknown) =>
+      (
+        await app.request(path + "/" + meal + "/serve-time", {
+          method: "PUT",
+          headers: { Cookie: cookie, Origin: origin, "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        })
+      ).status;
+    const request = { expected: from, serveBy: until };
+    expect(await move(other.cookie, request)).toBe(404);
+    expect(await move(mine.cookie, { ...request, version })).toBe(422);
+    expect(await move(mine.cookie, { ...request, serveBy: "invalid" })).toBe(422);
+    expect((await Promise.all([move(mine.cookie, request), move(mine.cookie, request)])).sort()).toEqual([204, 409]);
+    expect(await view(mine.cookie)).toMatchObject({ cooks: expected.cooks.slice(1) });
+    const later = await view(mine.cookie, until, "2026-03-10T04:00:00.000Z");
+    expect(later).toMatchObject({
+      cooks: expect.arrayContaining([expect.objectContaining({ ...expected.cooks[0], serveBy: until })]),
+    });
+    const note = await app.request(path + "/" + meal + "/events", {
+      method: "POST",
+      headers: { Cookie: mine.cookie, Origin: origin, "Content-Type": "application/json" },
+      body: JSON.stringify({ type: "note", text: "Started setting up" }),
+    });
+    expect(note.status).toBe(201);
+    expect(await move(mine.cookie, { expected: until, serveBy: from })).toBe(409);
+    expect(await view(mine.cookie)).toMatchObject({ cooks: expected.cooks.slice(1) });
   } finally {
     await server.stop();
   }
