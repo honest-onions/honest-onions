@@ -1,4 +1,5 @@
 import type { StorageEntry } from "@honestonions/recipe-schema";
+import { imputedStorageMax } from "../core/index.ts";
 import { span, seconds } from "./duration.ts";
 
 /**
@@ -55,12 +56,7 @@ export function aheadOf(storage: readonly StorageEntry[] | undefined): Limit | u
   return best.max > limitOfEntry(asMade).max ? best : undefined;
 }
 
-const IMPUTED = (condition: string | undefined): number =>
-  condition && /fridge|refrigerat/i.test(condition)
-    ? 3 * 86400
-    : condition && /freez/i.test(condition)
-      ? 3 * 2629800
-      : 2 * 3600;
+const IMPUTED = (condition: string | undefined): number => seconds(imputedStorageMax(condition));
 
 /**
  * Both placement passes use the same timing and attention for a storage step.

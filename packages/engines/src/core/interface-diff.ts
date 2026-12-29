@@ -10,6 +10,7 @@ import {
 import { allergens } from "./allergens.ts";
 import { type Expansion, expand } from "./expand.ts";
 import { type Library, conversionsOf, isA, lineage, storageOf, productName } from "./library.ts";
+import { imputedStorageMax } from "./storage.ts";
 import { compareCodeUnits } from "./order.ts";
 
 /**
@@ -329,8 +330,13 @@ export function interfaceDiff(a: Resolved, b: Resolved): InterfaceDiff {
       const at = `${pa.port}/${ea.condition ?? "as made"}`;
       const eb = entriesB.find((e) => e.condition === ea.condition);
       if (!eb) add("storage", at, `storage ${ea.condition ?? "as made"} of ${pa.port} was removed`);
-      else if (eb.max !== undefined && (ea.max === undefined || shorter(eb.max, ea.max)))
-        add("storage", at, `storage ${ea.condition ?? "as made"} of ${pa.port} now lasts only ${eb.max}`);
+      else {
+        const max = eb.max ?? imputedStorageMax(eb.condition);
+        if (ea.max === undefined ? eb.max !== undefined : shorter(max, ea.max)) {
+          const limit = eb.max ?? `${max} (imputed)`;
+          add("storage", at, `storage ${ea.condition ?? "as made"} of ${pa.port} now lasts only ${limit}`);
+        }
+      }
     }
     const pairsB = pairsFor(b, ib, pa.port, pb.product);
     for (const pair of pairsFor(a, ia, pa.port, pa.product))

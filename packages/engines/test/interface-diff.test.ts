@@ -229,6 +229,26 @@ describe("interfaceDiff", () => {
     });
   });
 
+  it.each([
+    ["fridge, wrapped", "5 d", "3 d"],
+    ["freezer", "4 mo", "3 mo"],
+    ["counter", "3 h", "2 h"],
+  ])("checks the imputed %s limit when a written max is dropped", (condition, longer, imputed) => {
+    const to = { storage: [{ condition }] };
+    const from = (max: string) => resolved({ storage: [{ condition, max }] });
+    const diff = interfaceDiff(from(longer), resolved(to));
+    expect(diff.compatibility).toBe("breaking");
+    expect(diff.reasons).toEqual([
+      {
+        part: "storage",
+        at: `out/${condition}`,
+        reason: `storage ${condition} of out now lasts only ${imputed} (imputed)`,
+      },
+    ]);
+    keeps(to, from(imputed));
+    keeps(to, from("1 h"));
+  });
+
   it("Conversions of an output", () => {
     breaks(
       { conversions: [{ qty: "1 [tbs_us]", equals: "15 g" }] },

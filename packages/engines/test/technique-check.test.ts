@@ -1,6 +1,6 @@
 // Target: packages/engines/test/technique-check.test.ts
 import { productId, techniqueId } from "./references.ts";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -103,6 +103,33 @@ describe("technique references resolve", () => {
     }
   }, 30_000);
 });
+
+it("reports duplicate set elements as fixture problems before hashing recipes", () => {
+  const dir = mkdtempSync(join(tmpdir(), "hon-duplicate-"));
+  try {
+    const root = join(import.meta.dirname, "../../..");
+    const duplicate = {
+      ...soup,
+      products: soup.products.map((p) => ({ ...p, allergens: ["milk", "milk"] })),
+      implementations: soup.implementations.map((impl) => ({ ...impl, tags: ["x", "x"] })),
+    };
+    writeFileSync(join(dir, "duplicate.json"), JSON.stringify(duplicate));
+    const run = spawnSync(
+      join(root, "node_modules/.bin/tsx"),
+      ["packages/engines/src/cli.ts", "check", "--fixtures", dir],
+      {
+        cwd: root,
+        encoding: "utf8",
+      },
+    );
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain('duplicate.json: broth: duplicate element in a set: "milk"');
+    expect(run.stderr).toContain('duplicate.json: soup: duplicate element in a set: "x"');
+    expect(run.stderr).not.toContain("CanonicalError");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 30_000);
 
 describe("a step with no time takes its technique's attention", () => {
   const only = (technique: string, withLexicon: boolean, time?: object) => {

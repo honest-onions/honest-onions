@@ -8,6 +8,7 @@ import {
   Implementation,
   bundleJsonSchema,
   canonicalProblems,
+  canonicalSetProblems,
   FORMAT,
   implementationId,
   parseStrictJson,
@@ -176,13 +177,17 @@ function main(argv: string[]): number {
   for (const f of files) {
     try {
       const raw = parseStrictJson(readFileSync(join(dir, f), "utf8"));
-      problems.push(...canonicalProblems(raw).map((p) => `${f}: ${p}`));
+      const rawProblems = canonicalProblems(raw);
+      problems.push(...rawProblems.map((p) => `${f}: ${p}`));
       const parsed = Bundle.safeParse(raw);
       if (!parsed.success) {
         for (const iss of parsed.error.issues) problems.push(`${f}: ${iss.path.join("/")}: ${iss.message}`);
         continue;
       }
-      bundles.push(parsed.data);
+      if (rawProblems.length) continue;
+      const setProblems = canonicalSetProblems(parsed.data);
+      problems.push(...setProblems.map((p) => `${f}: ${p}`));
+      if (!setProblems.length) bundles.push(parsed.data);
     } catch (e) {
       problems.push(`${f}: ${(e as Error).message}`);
     }
