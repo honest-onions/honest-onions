@@ -160,19 +160,56 @@ class Feasibility(unittest.TestCase):
         p["windows"][0][0] = -38
         self.assertEqual(solve(p)["status"], "infeasible")
 
-    def test_unsupported_storage_and_open_ranges_do_not_force_a_deadline(self):
+    def test_unsupported_storage_does_not_force_a_deadline(self):
         a = task("a", 30, 100, deadline={"at": 0, "max": 0})
-        for option in ({"ahead": {"max": 30}}, {"storage": [{"max": 0, "exit": {}}]},
-                       {"range": {"min": 15}}):
+        for option in ({"ahead": {"max": 30}}, {"storage": [{"max": 0, "exit": {}}]}):
             b = task("b", 30, 100, deadline={"at": 0, "max": 0}, **option)
             with self.subTest(option=option):
                 result = solve(problem(a, b))
                 self.assertEqual(result["status"], "inconclusive")
                 self.assertEqual([t["node"] for t in result["mandatoryOutputLoads"]], ["a"])
 
+        # Loaded tasks use typical durations even without a maximum.
+        b = task("b", 30, 100, deadline={"at": 0, "max": 0}, range={"min": 15})
+        self.assertEqual(solve(problem(a, b))["status"], "infeasible")
         # Both loaded tasks use typical durations even with bounded ranges.
         b = task("b", 30, 100, deadline={"at": 0, "max": 0}, range={"min": 15, "max": 30})
         self.assertEqual(solve(problem(a, b))["status"], "infeasible")
+
+    def test_storage_choices_with_different_limits_are_inconclusive(self):
+        step = task("store", 30, 0, storage=[
+            {"condition": "fridge", "max": 3600},
+            {"condition": "freezer", "max": 7200},
+        ])
+        self.assertIn("different storage limits", solve(problem(step))["unsupported"])
+
+    def test_performer_windows_are_not_the_global_windows(self):
+        step = task("serve", 30, 100, range={"min": 30}, deadline={"at": 0, "max": 0},
+                    assignment={"person": "Ben"}, personWindows=[[-30, -1]])
+        for bounds in ({"min": 30}, {"min": 30, "max": 30}):
+            step["range"] = bounds
+            result = solve(problem(step), optimize=True)
+            self.assertEqual(result["status"], "inconclusive")
+            self.assertIn("performer availability", result["unsupported"])
+
+    def test_open_ranges_are_constrained_by_window_edges(self):
+        chill = task("chill", 30, 0, safe=True, range={"min": 10},
+                     deadline={"at": 0, "max": 0})
+        p = problem(chill, windows=[[-600, -600], [0, 0]])
+        result = solve(p, optimize=True)
+        self.assertEqual(result["status"], "optimal")
+        self.assertEqual(result["schedule"], [{"node": "chill", "start": -600, "end": 0}])
+        # A typical finish in a gap can only reach the very next window.
+        p["windows"].insert(1, [-5, -5])
+        self.assertEqual(solve(p)["status"], "infeasible")
+        p["windows"] = [[-10, 0]]
+        self.assertEqual(solve(p)["status"], "feasible")
+        p["windows"] = [[0, 0]]
+        self.assertEqual(solve(p)["status"], "infeasible")
+        p["windows"] = []
+        self.assertEqual(solve(p)["schedule"], [{"node": "chill", "start": -30, "end": 0}])
+        chill["range"]["min"] = 31
+        self.assertIn("inconsistent duration range", solve(p)["unsupported"])
 
     def test_stretch_stops_at_the_first_window_and_honors_the_maximum(self):
         chill = task("chill", 30, 0, safe=True, range={"min": 10, "max": 50},

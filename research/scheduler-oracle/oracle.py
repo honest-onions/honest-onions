@@ -42,9 +42,11 @@ def unsupported(problem, lanes):
     adjustable = {t["node"] for t in tasks if flexible(t, problem["windows"])}
     for task in tasks:
         bounds = task["range"]
-        if "max" not in bounds:
-            reasons.add("open-ended duration")
-        elif not 0 <= bounds["min"] <= task["duration"] <= bounds["max"]:
+        if task.get("personWindows"):
+            reasons.add("performer availability")
+        if len({entry.get("max") for entry in task.get("storage", [])}) > 1:
+            reasons.add("different storage limits")
+        if not 0 <= bounds["min"] <= task["duration"] <= bounds.get("max", task["duration"]):
             reasons.add("inconsistent duration range")
         if task["additions"] and (
             problem["windows"]
@@ -116,7 +118,7 @@ def available(model, task, start, end, windows, grouped):
         normal = model.new_bool_var("")
         model.add(end == start + typical).only_enforce_if(normal)
         choices = [normal]
-        if task["range"]["max"] > typical:
+        if "max" not in task["range"] or task["range"]["max"] > typical:
             for (_, left), (right, _) in zip(windows, windows[1:]):
                 # If the typical finish falls in this gap, stop at the
                 # first available instant, never at a later window.
@@ -212,7 +214,12 @@ def full_model(model, problem, lanes, optimize):
         start, end = starts[node], ends[node]
         if flexible(task, windows):
             bounds = task["range"]
-            duration = model.new_int_var(bounds["min"], bounds["max"], "")
+            # Even with no written maximum, both endpoints must be present.
+            # No legal stretch can exceed the span of all availability windows.
+            # Keep a valid variable domain even when the windows cannot
+            # fit the minimum. available() then proves infeasibility.
+            span_limit = max(bounds["min"], windows[-1][1] - windows[0][0])
+            duration = model.new_int_var(bounds["min"], bounds.get("max", span_limit), "")
             interval = model.new_interval_var(start, duration, end, node)
         else:
             interval = model.new_fixed_size_interval_var(start, task["duration"], node)

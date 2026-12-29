@@ -118,9 +118,27 @@ class Objectives(unittest.TestCase):
                 self.assertEqual(row["engineGoals"]["S"], (2100, 1800, 41)[index // 2])
                 self.assertEqual(row["gap"], {"F": 0, "S": 0, "O": 0})
                 self.assertEqual(row["comparison"], 0)
+                if row["root"] == "irish-coffee":
+                    tasks = {t["node"]: t for t in row["oracle"]["schedule"]}
+                    waits = tasks["float"]["start"] > tasks["cream/whisk"]["end"]
+                    self.assertEqual(row.get("storage", {}).get("cream/whisk"),
+                                     "fridge" if waits else None)
             else:
-                self.assertIn("open-ended duration", row["oracle"]["unsupported"])
+                self.assertIn("station moves", row["oracle"]["unsupported"])
+                self.assertNotIn("open-ended duration", row["oracle"]["unsupported"])
                 self.assertNotIn("gap", row)
+
+    def test_open_duration_against_the_engine(self):
+        script = Path(__file__).with_name("compare.mjs")
+        rows = subprocess.check_output([
+            "node", script, "--python", sys.executable, "--cook-only", "rhubarb-fool",
+        ], text=True).splitlines()
+        self.assertEqual(len(rows), 2)
+        for line in rows:
+            row = json.loads(line)
+            self.assertEqual(row["oracle"]["status"], "optimal")
+            self.assertEqual(row["engineGoals"], {"F": .025, "S": 9180, "O": 0})
+            self.assertEqual(row["gap"], {"F": 0, "S": 0, "O": 0})
 
     def test_comparison_checks_rounding_grouping_and_duration_adjustments(self):
         script = Path(__file__).with_name("boundaries.mjs")
@@ -137,6 +155,8 @@ class Objectives(unittest.TestCase):
         for row in rows[:3]:
             self.assertNotIn("gap", row)
             self.assertNotIn("comparison", row)
+        self.assertEqual(rows[5]["oracle"]["status"], "optimal")
+        self.assertEqual(rows[5]["gap"], {"F": 0, "S": 0, "O": 0})
         for row, start in [(rows[3], -40), (rows[4], -10)]:
             self.assertEqual(row["oracle"]["status"], "optimal")
             self.assertEqual(row["oracle"]["schedule"], [
