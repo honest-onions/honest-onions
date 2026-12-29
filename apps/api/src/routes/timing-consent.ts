@@ -8,7 +8,7 @@ import { getTimingConsent, setTimingConsent, TimingConsentChange } from "../timi
 
 export const TimingBinding = z
   .string()
-  .regex(/^[a-f0-9]{64}$/u)
+  .regex(/^[a-f0-9]{64}$/)
   .openapi({
     description: "Opaque check for the signed-in session, account and household that loaded this choice.",
   });
