@@ -44,6 +44,19 @@ export const kitchenProfiles = pgTable(
   () => [tenantPolicy()],
 );
 
+/** Private Product links and package corrections. Even an empty replacement keeps its own revision. */
+export const householdSkus = pgTable(
+  "household_skus",
+  {
+    namespaceId: namespaceId()
+      .primaryKey()
+      .references(() => household.namespaceId, { onDelete: "cascade" }),
+    revision: uuid("revision").notNull().defaultRandom(),
+    snapshot: jsonb("snapshot").notNull(),
+  },
+  () => [tenantPolicy()],
+);
+
 /** One household per user in M0: `user_id` is the primary key. */
 export const member = pgTable(
   "member",

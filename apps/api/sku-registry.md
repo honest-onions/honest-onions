@@ -2,9 +2,10 @@
 
 The operator chose a shared SKU registry with private household overrides.
 The shopper confirms the barcode and package on every scan.
-[The server-side lookup](src/sku-registry.ts) implements that decision in memory.
+The [shared registry](src/sku-registry.ts) stays in memory. The [household store](src/sku-store.ts)
+persists private corrections and reviewed Product links in PostgreSQL.
 The [examples](test/sku-registry.test.ts) use synthetic data from the [#647 comparison](test/barcode-comparison.test.ts).
-There is no route, catalog download, persistence or shared editing authority here.
+There is no route, catalog download or shared editing authority here.
 
 ## Identity and corrections
 
@@ -48,13 +49,43 @@ private corrections invalidate the supplied view.
    An existing `buy.sku` remains opaque. Lookup leaves pins, locks and Version
    hashes untouched.
 
+## Private storage
+
+Pass the authenticated account and the household the action was prepared for
+as `actor`. The [membership check](src/household-member.ts) holds both rows
+through commit. All three operations return `undefined` without a current
+membership. The `household_skus` table enforces tenant isolation, including
+for the table owner. It keeps one snapshot per household so that an alias
+can move between packages in a single checked edit.
+
+- `loadHouseholdSkus(db, actor)` returns `{ revision, snapshot }`. The first
+  read returns a null revision and empty `links` and `overrides` arrays.
+  A missing Product leaves its correction visible for repair.
+- `saveHouseholdSkus(db, actor, registry, { reviewed: true, expected, snapshot })`
+  replaces the whole snapshot after review. Pass the loaded revision as
+  `expected`. Include the household ID on every row. Omit `sku` on a new
+  override and keep the returned private ID when changing aliases. To change
+  Product or quantity, replace the package with a new one. Omit a row to
+  remove it. Each successful save returns a fresh revision and the saved
+  snapshot, even when clearing the last entry. Reload and review after a
+  conflict. Missing household Products, shared Products absent from the
+  supplied registry, and malformed or competing rows refuse the entire edit.
+- `lookupHouseholdSku(db, actor, registry, scan)` returns `{ revision, result }`.
+  To confirm, repeat with a fifth argument `{ expected, choice }`. Use the
+  outer storage revision for `expected` and the displayed package revision
+  from `result` in the explicit `choice` above. A change to either invalidates
+  the review. Supply the current shared registry each time. A lookup and a
+  confirmation both leave the private snapshot and pantry balances alone.
+
+See the [storage tests](test/sku-store.test.ts) for concurrent edits, changed
+membership, exact aliases and a catalog refresh.
+
 ## Boundaries for follow-up work
 
-The revision detects changes to displayed facts. A future API must still
-authorize the current member, bind the active scan to the session and check
-current storage revisions when saving corrections or balances. Confirmation
-alone never remembers a correction. Shared ID allocation, retirement, review
-and write permissions remain separate operational decisions.
+A future API must bind the active scan to the authenticated session and
+check the current pantry revision on a separate, explicit balance save for
+the confirmed Product. Shared ID allocation, retirement, review and write
+permissions remain separate operational decisions.
 
 Under [ADR-011](../../docs/technical-design.md#adr-011-nutrition-and-food-data-settled-2026-10-11),
 linked evidence stays separate. The optional input carries only reviewed
