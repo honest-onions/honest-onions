@@ -322,6 +322,31 @@ pre {
   margin-top: 0.25rem;
 }
 
+.editor-step-preview {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.editor-step-parts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+  margin-bottom: 0.5rem;
+}
+
+.editor-step-parts textarea {
+  width: auto;
+  margin: 0;
+  field-sizing: content;
+  min-width: 4ch;
+}
+
+.editor-step-parts textarea,
+.editor-node select {
+  max-width: 100%;
+}
+
 .editor-product {
   font-family: ui-monospace, monospace;
 }

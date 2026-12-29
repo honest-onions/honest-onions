@@ -1034,7 +1034,7 @@ export interface components {
         /** @description A draft Version's library, lock, and expansion issues, and its recipe lint findings. */
         CheckedDraft: {
             issues: string[];
-            /** @description Names for the draft’s input and use nodes, keyed by Product ID. */
+            /** @description Names for the draft’s inputs, uses and default choice options, keyed by Product ID. */
             productNames: {
                 [key: string]: string;
             };

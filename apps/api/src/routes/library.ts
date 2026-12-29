@@ -99,7 +99,7 @@ export const CheckedDraftSchema = z
     issues: z.array(z.string()),
     productNames: z
       .record(ProductId, z.string())
-      .openapi({ description: "Names for the draft’s input and use nodes, keyed by Product ID." }),
+      .openapi({ description: "Names for the draft’s inputs, uses and default choice options, keyed by Product ID." }),
     findings: z.array(
       z.object({
         rule: z.string(),
@@ -837,8 +837,11 @@ export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, nu
       issues,
       productNames: Object.fromEntries(
         impl.nodes.flatMap((node) => {
-          if (node.kind !== "input" && node.kind !== "use") return [];
-          const product = loaded.library.products.get(node.product);
+          if (node.kind !== "input" && node.kind !== "use" && node.kind !== "choice") return [];
+          if (node.kind === "choice" && !Object.hasOwn(node.options, node.default)) return [];
+          const id = node.kind === "choice" ? node.options[node.default]?.product : node.product;
+          if (id === undefined) return [];
+          const product = loaded.library.products.get(id);
           return product ? [[product.id, product.name]] : [];
         }),
       ),
