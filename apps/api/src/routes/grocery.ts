@@ -19,7 +19,7 @@ import { and, eq } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { Context } from "hono";
 import type { AppEnv } from "../context.ts";
-import { appendSources, deleteGrocery, groceries, putGrocery, type GrocerySource } from "../groceries.ts";
+import { appendSources, deleteGrocery, editGrocery, groceries, putGrocery, type GrocerySource } from "../groceries.ts";
 import { containsInvalidJsonbText, invalidRecipeMap } from "../jsonb.ts";
 import { getRef } from "../objects.ts";
 import { problem, problemResponses, toValidationErrors } from "../problems.ts";
@@ -475,22 +475,9 @@ export function registerGrocery(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
     const parsed = CheckGroceryItemSchema.safeParse(body);
     if (!parsed.success) return problem(c, "validation-failed", { errors: toValidationErrors("json", parsed.error) });
 
-    const updated = await withHouseholdSync(db, householdId, async (tx, locked) => {
-      const items = await groceries(tx, householdId);
-      const item = items.find((row) => row.id === itemId);
-      if (!item) return false;
-
-      // Unticking takes in the other open demand for this Product, in list order.
-      const checked = parsed.data.checked;
-      const others =
-        checked || item.product === null
-          ? []
-          : items.filter((other) => other.id !== item.id && other.product === item.product && !other.checked);
-      const additions = others.flatMap((other) => other.source);
-      await locked.apply(putGrocery(item.id, { checked, ...appendSources(item.source.length, additions) }));
-      for (const other of others) await locked.apply(deleteGrocery(other.id));
-      return true;
-    });
+    const updated = await withHouseholdSync(db, householdId, (tx, locked) =>
+      editGrocery(tx, householdId, locked, putGrocery(itemId, parsed.data), "web"),
+    );
     if (!updated) return problem(c, "not-found");
     return c.body(null, 204);
   });

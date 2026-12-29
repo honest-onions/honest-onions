@@ -1,0 +1,128 @@
+// Exercise the real mobile queue alongside the typed web client against one
+// in-process API. Only the HTTP transport and device storage are test doubles.
+import { randomUUID } from "node:crypto";
+import createClient from "openapi-fetch";
+import { beforeAll, expect, test } from "vitest";
+import { groceryHouseholds, startTestServer, type TestServer } from "../../api/test/grocery-fixture.ts";
+import { Library } from "../../mobile/src/library.ts";
+import type { Exchange } from "../../mobile/src/groceries.ts";
+import type { components, paths } from "../src/api/schema.ts";
+
+let server: TestServer;
+beforeAll(async () => {
+  server = await startTestServer();
+  return () => server.stop();
+}, 60_000);
+
+async function setup() {
+  const { app, mine, signUp, send } = await groceryHouseholds(await server.freshDatabase());
+  const cook = await signUp("cook", mine.id);
+  const web = createClient<paths>({
+    baseUrl: "http://localhost",
+    fetch: async (request) => {
+      request.headers.set("Cookie", mine.session);
+      return app.request(request);
+    },
+  });
+  const items = async () => {
+    const result = await web.GET("/api/v1/grocery");
+    if (!result.data) throw new Error("missing web list");
+    return result.data.items;
+  };
+  const exchange =
+    (session: string): Exchange =>
+    async (scope, batch) => {
+      const response = await send("POST", "/grocery/sync", { ...scope, ...batch }, session);
+      if (!response.ok) throw new Error("sync refused");
+      return (await response.json()) as components["schemas"]["GroceryChanges"];
+    };
+  const phone = new Library({ cache: new Map() }, cook.scope, () => Promise.reject(new Error("offline"))).groceries;
+  const sync = exchange(cook.session);
+  const loseReply: Exchange = async (scope, batch) => {
+    await sync(scope, batch);
+    throw new Error("lost reply");
+  };
+  return { web, items, phone, sync, loseReply, switched: exchange(mine.session) };
+}
+
+const put = (rowId: string, fields: Record<string, string | boolean>) => ({
+  type: "put" as const,
+  kind: "grocery",
+  opId: randomUUID(),
+  rowId,
+  fields,
+});
+
+test("a cook can retry a manual edit, see a web tick and keep stale edits from undoing a web deletion", async () => {
+  const { phone, web, items, switched, sync, loseReply } = await setup();
+  const id = randomUUID();
+  phone.edit(put(id, { text: "milk" }));
+  expect(await phone.sync(switched)).toBe(false);
+  expect(phone.queued).toBe(1);
+  expect(await items()).toEqual([]);
+  expect(await phone.sync(sync)).toBe(true);
+  expect(phone.queued).toBe(0);
+  expect(await items()).toMatchObject([{ id, text: "milk", checked: false }]);
+
+  phone.edit(put(id, { text: "oat milk" }));
+  expect(await phone.sync(loseReply)).toBe(false);
+  expect(await items()).toMatchObject([{ id, text: "oat milk" }]);
+  const params = { path: { id } };
+  expect((await web.PATCH("/api/v1/grocery/{id}", { params, body: { checked: true } })).response.status).toBe(204);
+  expect(await phone.sync(sync)).toBe(true);
+  expect(phone.items).toEqual([
+    { rowId: id, kind: "grocery", deleted: false, fields: { text: "oat milk", checked: true } },
+  ]);
+  phone.edit(put(id, { checked: false }));
+  expect((await web.DELETE("/api/v1/grocery/{id}", { params })).response.status).toBe(204);
+  expect(await phone.sync(sync)).toBe(true);
+  expect(phone.items).toEqual([]);
+  phone.edit(put(id, { text: "whole milk" }));
+  expect(await phone.sync(sync)).toBe(true);
+  expect(phone.queued).toBe(0);
+  expect(await items()).toEqual([]);
+});
+
+test("retrying a device untick never folds in a newer web addition or exposes pinned recipe fields", async () => {
+  const { web, items, phone, sync, loseReply } = await setup();
+  const add = async () => {
+    const result = await web.POST("/api/v1/grocery/from-recipe", { body: { ref: "pie-dough" } });
+    expect(result.response.status).toBe(201);
+  };
+  const butter = async () => (await items()).filter((row) => row.product === "p-s5n6zst43dr");
+  await add();
+  const [original] = await butter();
+  if (!original) throw new Error("missing butter");
+  expect(await phone.sync(sync)).toBe(true);
+  const visible = (id: string) => phone.items.find((item) => item.rowId === id);
+  expect(visible(original.id)).toEqual({
+    kind: "grocery",
+    rowId: original.id,
+    deleted: false,
+    fields: { text: original.text, checked: false },
+  });
+
+  phone.edit(put(original.id, { checked: true }));
+  expect(await phone.sync(sync)).toBe(true);
+  await add();
+  const second = (await butter()).find((row) => !row.checked);
+  if (!second) throw new Error("missing second item");
+  expect(await phone.sync(sync)).toBe(true);
+  expect(visible(second.id)).toBeDefined();
+  phone.edit(put(original.id, { checked: false }));
+  expect(await phone.sync(loseReply)).toBe(false);
+  expect(await butter()).toEqual([{ ...original, totals: ["5 sticks"] }]);
+
+  const params = { path: { id: original.id } };
+  expect((await web.PATCH("/api/v1/grocery/{id}", { params, body: { checked: true } })).response.status).toBe(204);
+  await add();
+  const beforeRetry = await butter();
+  const latest = beforeRetry.find((row) => !row.checked);
+  if (!latest) throw new Error("missing newest item");
+  expect(await phone.sync(sync)).toBe(true);
+  expect(phone.queued).toBe(0);
+  expect(visible(second.id)).toBeUndefined();
+  expect(visible(original.id)?.fields).toEqual({ text: original.text, checked: true });
+  expect(visible(latest.id)?.fields).toEqual({ text: original.text, checked: false });
+  expect(await butter()).toEqual(beforeRetry);
+});

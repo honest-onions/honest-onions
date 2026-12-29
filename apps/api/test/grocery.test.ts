@@ -1,36 +1,19 @@
 // Target: apps/api/test/grocery.test.ts
 import { schema, withNamespace } from "@honestonions/db";
 import { startTestServer, type TestDatabase, type TestServer } from "@honestonions/db/testing";
-import { buildLibrary, expand, wrapLibrary } from "@honestonions/engines/core";
+import { expand } from "@honestonions/engines/core";
 import { shoppingList } from "@honestonions/engines/scale";
-import { localReferenceId, Bundle, Version, versionId } from "@honestonions/recipe-schema";
+import { localReferenceId, Version, versionId } from "@honestonions/recipe-schema";
 import { sync } from "@honestonions/household-sync";
 import { sql } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { fileURLToPath } from "node:url";
-import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { createApp } from "../src/app.ts";
-import { createAuth, createInvite } from "../src/auth.ts";
-import { createHousehold } from "../src/household.ts";
-import { moveRef, putVersion } from "../src/objects.ts";
+import { DOUGH, PIE, pies, library, versionOf, groceryHouseholds, type Item } from "./grocery-fixture.ts";
+import { moveRef } from "../src/objects.ts";
 import { openApiDocument } from "../src/openapi.ts";
 
-const ORIGIN = "http://localhost";
 const PROBLEMS = "https://honestonions.org/problems/";
-const DOUGH = "pie-dough-easy";
-const PIE = "apple-pie-pecan-bourbon-caramel";
-
-const pies = Bundle.parse(
-  JSON.parse(readFileSync(new URL("../../../fixtures/recipes/pie-dough.json", import.meta.url), "utf8")),
-);
-const library = buildLibrary([pies]);
-const wrapped = wrapLibrary(library).versions;
-const versionOf = (id: string) => {
-  const found = wrapped.get(id);
-  if (found === undefined) throw new Error(`no fixture Version of ${id}`);
-  return found.version;
-};
 
 /** The shopping lines of these recipes' expansions taken together, which is what merging means. */
 const together = (...ids: string[]) =>
@@ -38,16 +21,6 @@ const together = (...ids: string[]) =>
     { ...expand(library, DOUGH), nodes: ids.flatMap((id) => expand(library, id).nodes), dropped: [] },
     library,
   ).lines;
-
-interface Item {
-  id: string;
-  product: string | null;
-  text: string;
-  checked: boolean;
-  totals: string[];
-  unquantified: string[];
-  recipes: string[];
-}
 
 let server: TestServer;
 beforeAll(async () => {
@@ -57,80 +30,8 @@ afterAll(async () => {
   await server.stop();
 });
 
-/** A fresh database with two households; the first holds the apple pie, its dough, an L0 recipe, and their Products. */
 async function setup(existing?: TestDatabase) {
-  const database = existing ?? (await server.freshDatabase());
-  const auth = createAuth({ db: database.db, secret: "test-secret-that-is-at-least-32-characters", baseURL: ORIGIN });
-  const app = createApp({ logger: { error: () => undefined }, auth, db: database.db });
-  const owner = async (name: string) => {
-    const id = await createHousehold(database.db, name);
-    const expiresAt = new Date(Date.now() + 3_600_000);
-    const invite = await createInvite(database.db, { expiresAt, householdId: id, role: "owner" });
-    const res = await app.request("/api/auth/sign-up/email", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Origin: ORIGIN },
-      body: JSON.stringify({ name, email: `${name}@example.com`, password: "correct horse battery", invite }),
-    });
-    expect(res.status).toBe(200);
-    const session = res.headers
-      .getSetCookie()
-      .map((cookie) => cookie.split(";")[0])
-      .join("; ");
-    return { id, session };
-  };
-  const mine = await owner("mine");
-  const theirs = await owner("theirs");
-  const store = async (ref: string, version: Version) => {
-    const id = versionId(version);
-    await putVersion(database.db, mine.id, id, version);
-    expect(await moveRef(database.db, mine.id, { name: ref, expected: null, target: id })).toMatchObject({ ok: true });
-  };
-  await withNamespace(database.db, mine.id, async (tx) => {
-    for (const product of pies.products ?? [])
-      await tx.insert(schema.products).values({ namespaceId: mine.id, id: product.id, body: product });
-  });
-  await store("pie-dough", versionOf(DOUGH));
-  await store("apple-pie", versionOf(PIE));
-  await store(
-    "toast",
-    Version.parse({
-      format: pies.format,
-      implementation: {
-        id: "toast-l0",
-        name: "Toast",
-        maturity: "L0",
-        raw_ingredients: ["2 slices bread"],
-        produces: [{ port: "out", product: localReferenceId("p", "toast") }],
-        params: {},
-        nodes: [{ id: "step-1", kind: "op", technique: localReferenceId("t", "step"), text: "Toast the bread." }],
-        outputs: { out: { from: "step-1" } },
-      },
-      parents: [],
-      lock: {},
-    }),
-  );
-  const send = (method: string, path: string, body?: unknown, session = mine.session) =>
-    app.request(`/api/v1${path}`, {
-      method,
-      headers: { Cookie: session, Origin: ORIGIN, "Content-Type": "application/json" },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
-  const items = async (session = mine.session) => {
-    const res = await send("GET", "/grocery", undefined, session);
-    expect(res.status).toBe(200);
-    return ((await res.json()) as { items: Item[] }).items;
-  };
-  const addRecipe = async (ref: string, body: object = {}) => {
-    const res = await send("POST", "/grocery/from-recipe", { ref, ...body });
-    expect(res.status).toBe(201);
-    return ((await res.json()) as { ids: string[] }).ids;
-  };
-  const addText = async (text: string) => {
-    const res = await send("POST", "/grocery", { text });
-    expect(res.status).toBe(201);
-    return ((await res.json()) as { id: string }).id;
-  };
-  return { app, mine, theirs, send, items, addRecipe, addText, store, db: database.db };
+  return groceryHouseholds(existing ?? (await server.freshDatabase()));
 }
 
 async function problemOf(res: Response, status: number, slug: string) {
