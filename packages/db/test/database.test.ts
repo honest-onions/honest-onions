@@ -66,6 +66,50 @@ describe("conventions", () => {
 describe("withNamespace", () => {
   const count = sql`select count(*)::int as n from note`;
 
+  test("nested switches restore each caller's namespace, including an unscoped transaction", async () => {
+    const database = await server.freshDatabase();
+    await noteTable(database);
+    const visible = sql`select hon_namespace_id() as tenant, (select body from note) as body`;
+    await database.db.transaction(async (outer) => {
+      expect((await outer.execute(visible)).rows).toEqual([{ tenant: null, body: null }]);
+      const result = await withNamespace(outer, ONE, async (first) => {
+        await first.execute(sql`insert into note values (${ONE}, 'first')`);
+        await withNamespace(first, TWO, async (second) => {
+          await second.execute(sql`insert into note values (${TWO}, 'second')`);
+          const nested = await withNamespace(second, ONE, (inner) => inner.execute(visible));
+          expect(nested.rows).toEqual([{ tenant: ONE, body: "first" }]);
+          expect((await second.execute(visible)).rows).toEqual([{ tenant: TWO, body: "second" }]);
+        });
+        return first.execute(visible);
+      });
+      expect(result.rows).toEqual([{ tenant: ONE, body: "first" }]);
+      expect((await outer.execute(visible)).rows).toEqual([{ tenant: null, body: null }]);
+    });
+    expect((await withNamespace(database.db, TWO, (tx) => tx.execute(visible))).rows).toEqual([
+      { tenant: TWO, body: "second" },
+    ]);
+  });
+
+  test("rolling back a nested switch preserves the tenant and the original error", async () => {
+    const database = await server.freshDatabase();
+    await noteTable(database);
+    const tenant = sql`select hon_namespace_id() as tenant`;
+    await withNamespace(database.db, ONE, async (outer) => {
+      await expect(
+        withNamespace(outer, TWO, async (inner) => {
+          await inner.execute(sql`insert into note values (${TWO}, 'discarded')`);
+          throw new Error("cancel");
+        }),
+      ).rejects.toThrow("cancel");
+      expect((await outer.execute(tenant)).rows).toEqual([{ tenant: ONE }]);
+      await expect(
+        withNamespace(outer, TWO, (inner) => inner.execute(sql`insert into note values (${ONE}, 'refused')`)),
+      ).rejects.toMatchObject({ cause: { code: "42501" } });
+      expect((await outer.execute(tenant)).rows).toEqual([{ tenant: ONE }]);
+    });
+    expect((await withNamespace(database.db, TWO, (tx) => tx.execute(count))).rows).toEqual([{ n: 0 }]);
+  });
+
   test("a namespace sees and writes only its own rows", async () => {
     const database = await server.freshDatabase();
     await noteTable(database);
@@ -284,6 +328,64 @@ describe("0018 upgrades saved Cook timelines", () => {
     expect(await read(database, ONE, "timeline")).toEqual(one);
     expect(await read(database, TWO, "timeline")).toEqual(two);
   });
+});
+
+test("0022–0023 preserve existing CookEvents without enrolling anyone or assigning a recorder", async () => {
+  const { db, migrator, app } = await server.freshDatabase({ migrated: false });
+  const migrations = readMigrationFiles({ migrationsFolder: fileURLToPath(new URL("../migrations", import.meta.url)) });
+  await migrator.query(
+    migrations
+      .slice(0, 22)
+      .flatMap((m) => m.sql)
+      .join("\n"),
+  );
+  await db.insert(schema.namespace).values({ id: ONE, kind: "household" });
+  await db.insert(schema.user).values({ id: "alex", name: "Alex", email: "alex@example.com" });
+  await db.insert(schema.member).values({ userId: "alex", householdId: ONE, role: "owner" });
+  await withNamespace(db, ONE, async (tx) => {
+    await tx.insert(schema.household).values({ namespaceId: ONE, name: "Home" });
+    await tx.insert(schema.cooks).values({
+      namespaceId: ONE,
+      id: TWO,
+      ref: "recipe",
+      version: "v1",
+      params: {},
+      choose: {},
+      serveBy: new Date(),
+      mode: "jit",
+      kitchen: "k",
+      timeline: { tasks: [{ kind: "step", node: "mix" }] },
+    });
+    await tx.insert(schema.cookEvents).values({
+      namespaceId: ONE,
+      cookId: TWO,
+      type: "step-start",
+      node: "mix",
+      at: new Date(),
+    });
+  });
+  const history = () => withNamespace(db, ONE, (tx) => tx.execute(sql`select * from cook_events`));
+  const before = await history();
+  expect(before.rowCount).toBe(1);
+  await migrator.query(
+    migrations
+      .slice(22, 24)
+      .flatMap((m) => m.sql)
+      .join("\n"),
+  );
+  expect((await history()).rows).toStrictEqual(before.rows);
+  await withNamespace(db, ONE, async (tx) => {
+    expect(await tx.select().from(schema.householdTiming)).toEqual([]);
+    expect(await tx.select().from(schema.memberTiming)).toEqual([]);
+    expect(await tx.select().from(schema.timingAttributions)).toEqual([]);
+  });
+  const grants = await app.query(`
+    select has_function_privilege(current_user, 'public.forget_member_timing()', 'execute') as trigger,
+           has_table_privilege(current_user, 'household_timing', 'update') as household,
+           has_table_privilege(current_user, 'member_timing', 'update') as member,
+           has_table_privilege(current_user, 'timing_attributions', 'update, delete') as attribution
+  `);
+  expect(grants.rows).toEqual([{ trigger: false, household: false, member: false, attribution: false }]);
 });
 
 describe("jobs", () => {

@@ -401,7 +401,10 @@ const ON_A_NODE: ReadonlySet<string> = new Set(["step-start", "step-done", "time
 const WITH_TEXT: ReadonlySet<string> = new Set(["note", "deviation"]);
 
 /** The node ids an event may name: each timeline task's, and an L0 recipe's ops, whose steps have no tasks. */
-function eventNodes(timeline: z.infer<typeof CookTimelineSchema>, impl: Implementation | undefined): Set<string> {
+export function eventNodes(
+  timeline: z.infer<typeof CookTimelineSchema>,
+  impl: Implementation | undefined,
+): Set<string> {
   const nodes = new Set(timeline.tasks.map((task) => task.node));
   if (impl?.maturity === "L0") for (const node of impl.nodes) if (node.kind === "op") nodes.add(node.id);
   return nodes;

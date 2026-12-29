@@ -2,7 +2,7 @@
 // owns hangs off one tenant. `member` has no row-level security, like `session`: it is how a request finds
 // its namespace, and app code filters by `household_id`.
 import { sql } from "drizzle-orm";
-import { check, jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { check, jsonb, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { namespaceId, tenantPolicy } from "../tenancy.ts";
 import { user } from "./auth.ts";
 
@@ -57,5 +57,9 @@ export const member = pgTable(
     role: text("role", { enum: MEMBER_ROLES }).notNull(),
     createdAt: at("created_at").notNull().defaultNow(),
   },
-  (table) => [check("member_role", sql`${table.role} in ('owner', 'cook')`)],
+  (table) => [
+    check("member_role", sql`${table.role} in ('owner', 'cook')`),
+    // Tenant-qualified references must match the user's current household too.
+    unique("member_household_user").on(table.householdId, table.userId),
+  ],
 );
