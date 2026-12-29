@@ -126,6 +126,14 @@ export function refOf(item: InItem): string {
  */
 export const nodeOfRef = (ref: string) => ref.split(".")[0]!;
 
+/**
+ * Matches each instruction placeholder, capturing the local node or state name.
+ * @experimental
+ */
+export function stepPlaceholderPattern(): RegExp {
+  return /\{([a-z0-9_-]+)\}/g;
+}
+
 /** @experimental */
 export function dependencies(node: Node): string[] {
   const deps: string[] = [];

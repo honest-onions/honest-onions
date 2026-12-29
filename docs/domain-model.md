@@ -168,6 +168,10 @@ For example, a parent can use “sweat onions” to say “sweat the onions and 
 The pure engine fills these slots deterministically. [Printable recipes](https://github.com/richard-berg/honest-onions/issues/35) implement this rule.
 Only templates are in scope now. A later, optional language model pass outside the engine may polish the text and cache it per Version.
 
+In an expanded step, `{id}` names a state parameter first, then a local node. An unknown placeholder stays literal.
+Inlining updates instruction references along with the recipe graph edges. For example, if a parent already has `garlic`, a child step might become `Mince {mince_garlic}.` so it still names the child's clove.
+The editor refuses an extract that would separate a step from a reference it needs, or an inline that would give an unresolved child placeholder a meaning in the parent.
+
 ## Version (immutable, content-addressed)
 - **Identity:**
   - SHA-256 over **RFC 8785 (JCS)** canonical JSON plus our canonicalization rules (technical-design ADR-002), written as `sha-256:<hex>` so the algorithm can change later (*Settled* 2026-10-11; ID format revised after R4a);
