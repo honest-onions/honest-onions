@@ -56,7 +56,8 @@ const confirmation = z.strictObject({
   sku: identifier,
 });
 
-export type SharedSku = z.infer<typeof pack>;
+export const SharedSku = pack;
+export type SharedSku = z.infer<typeof SharedSku>;
 export type LinkedBarcodes = z.infer<typeof catalog>;
 export type HouseholdSkus = z.infer<typeof HouseholdSkus>;
 export type BarcodeScan = z.infer<typeof scan>;
