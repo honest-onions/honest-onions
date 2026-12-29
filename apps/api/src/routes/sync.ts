@@ -7,7 +7,7 @@ import type { AppEnv } from "../context.ts";
 import { commitVersions } from "../commit.ts";
 import { problem, problemResponses, toValidationErrors } from "../problems.ts";
 import { fetchObjects, storeObjects, SYNC_BATCH } from "../sync.ts";
-import { householdOf, jsonOf } from "../request.ts";
+import { householdOf, jsonOf, type RouteResult } from "../request.ts";
 
 /** The most ids a fetch's `want` or `have`, or refs a push, may list. */
 const MAX_IDS = 10_000;
@@ -118,7 +118,7 @@ export const syncPush = createRoute({
 });
 
 /** The request's JSON body as `schema` reads it, or the problem response that answers instead. */
-async function bodyOf<T>(c: Context<AppEnv>, schema: z.ZodType<T>): Promise<{ data: T } | Response> {
+async function bodyOf<T>(c: Context<AppEnv>, schema: z.ZodType<T>) {
   const json = await jsonOf(c);
   if (json instanceof Response) return json;
   const { body } = json;
@@ -132,7 +132,7 @@ export function registerSync(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): void
   app.openAPIRegistry.registerPath(syncFetch);
   app.openAPIRegistry.registerPath(syncPush);
 
-  app.post("/api/v1/sync/fetch", async (c) => {
+  app.post(syncFetch.getRoutingPath(), async (c): RouteResult<typeof syncFetch> => {
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
     const body = await bodyOf(c, SyncFetchBodySchema);
@@ -143,10 +143,10 @@ export function registerSync(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): void
       return problem(c, "not-found");
     }
     const page = await fetchObjects(db, householdId, body.data, scope?.account);
-    return page ? c.json(page) : problem(c, "not-found");
+    return page ? c.json(page, 200) : problem(c, "not-found");
   });
 
-  app.post("/api/v1/sync/push", async (c) => {
+  app.post(syncPush.getRoutingPath(), async (c): RouteResult<typeof syncPush> => {
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
     const body = await bodyOf(c, SyncPushBodySchema);
@@ -157,7 +157,7 @@ export function registerSync(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): void
       const errors = refused.map(({ path, code }) => ({ pointer: `/body/objects/${path.join("/")}`, code }));
       return problem(c, "validation-failed", { errors });
     }
-    const refs = [];
+    const refs: z.infer<typeof SyncPushedSchema>["refs"] = [];
     for (const move of body.data.refs) {
       // One commit per move: the protocol moves each ref on its own (docs/sync-protocol.md).
       const moved = await commitVersions(db, householdId, { moves: [move] });
@@ -166,6 +166,6 @@ export function registerSync(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): void
       else if (moved.reason === "missing-object") refs.push({ name: move.name, status: "missing-object" });
       else throw new Error("a commit without Versions can't be invalid");
     }
-    return c.json({ refs });
+    return c.json({ refs }, 200);
   });
 }

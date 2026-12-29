@@ -70,6 +70,26 @@ test("a client can fetch past 10,000 saves by listing only the tip of a stored c
   expect(closureOf(graph, ids.slice(-1), new Set(closureOf(graph, have)))).toEqual(ids.slice(-1));
 });
 
+test("sync checks household membership before parsing either request body", async () => {
+  const database = await server.freshDatabase();
+  const { app, mine, theirs } = await syncHouseholds(database);
+  await database.migrator.query("delete from member where user_id = $1", [theirs.scope.account]);
+  for (const operation of ["fetch", "push"]) {
+    const malformed = (session: string, type = "application/json") =>
+      app.request(`/api/v1/sync/${operation}`, {
+        method: "POST",
+        headers: { Cookie: session, Origin: ORIGIN, "Content-Type": type },
+        body: "{",
+      });
+    expect((await malformed("")).status).toBe(401);
+    expect((await malformed(theirs.session)).status).toBe(404);
+    expect((await malformed(mine.session, "text/plain")).status).toBe(415);
+    const response = await malformed(mine.session);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ type: "https://honestonions.org/problems/malformed-request" });
+  }
+});
+
 describe("sync push", () => {
   test("stores objects in any order and creates, moves, and refuses refs", async () => {
     const { push, fetched } = await setup();

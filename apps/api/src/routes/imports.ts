@@ -16,7 +16,7 @@ import {
   type LocalPageExtractor,
 } from "../page-import.ts";
 import { problem, problemResponses, toValidationErrors } from "../problems.ts";
-import { householdOf, jsonOf } from "../request.ts";
+import { householdOf, jsonOf, type RouteResult } from "../request.ts";
 
 export const ImportStatusSchema = z.enum(["queued", "running", "done", "failed"]).openapi("ImportStatus", {
   description: "What an import is doing.",
@@ -291,7 +291,7 @@ export function registerImports(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, ex
 
   const pages = createPageImports(db);
 
-  app.post("/api/v1/imports/:id/capture", async (c) => {
+  app.post(capturePage.getRoutingPath(), async (c): RouteResult<typeof capturePage> => {
     c.header("Cache-Control", "private, no-store");
     const namespaceId = await householdOf(c, db);
     if (typeof namespaceId !== "string") return namespaceId;
@@ -315,33 +315,33 @@ export function registerImports(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, ex
     const importId = params.data.id;
     const retrieved = new Date().toISOString().slice(0, 10);
     const result = await pages.capture({ namespaceId, importId, retrieved, kind: file.kind }, file.provider);
-    if (result === "done") return c.json({ id: importId });
+    if (result === "done") return c.json({ id: importId }, 200);
     if (result === "invalid-response") {
       return problem(c, "validation-failed", { errors: [{ pointer: "/body", code: "custom" }] });
     }
     return problem(c, "internal-error");
   });
 
-  app.get("/api/v1/imports/reviews", async (c) => {
+  app.get(listPageReviews.getRoutingPath(), async (c): RouteResult<typeof listPageReviews> => {
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
     c.header("Cache-Control", "private, no-store");
     const pending = await pages.pending(householdId);
     if (extract) c.header(CAPTURE_HEADER, pageScope(c.var.ctx.user?.id, householdId));
-    return c.json(pending);
+    return c.json(pending, 200);
   });
 
-  app.get("/api/v1/imports/:id/review", async (c) => {
+  app.get(getPageReview.getRoutingPath(), async (c): RouteResult<typeof getPageReview> => {
     const namespaceId = await householdOf(c, db);
     if (typeof namespaceId !== "string") return namespaceId;
     c.header("Cache-Control", "private, no-store");
     const review = await pages.review({ namespaceId, importId: c.req.param("id") });
     if (!review) return problem(c, "not-found");
     c.header(REVIEW_HEADER, pageScope(c.var.ctx.user?.id, namespaceId));
-    return c.json(review);
+    return c.json(review, 200);
   });
 
-  app.post("/api/v1/imports/:id/review", async (c) => {
+  app.post(acceptPageReview.getRoutingPath(), async (c): RouteResult<typeof acceptPageReview> => {
     const namespaceId = await householdOf(c, db);
     if (typeof namespaceId !== "string") return namespaceId;
     c.header("Cache-Control", "private, no-store");
@@ -352,7 +352,7 @@ export function registerImports(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, ex
     const json = await jsonOf(c);
     if (json instanceof Response) return json;
     try {
-      return c.json(await pages.accept({ namespaceId, importId: c.req.param("id") }, json.body));
+      return c.json(await pages.accept({ namespaceId, importId: c.req.param("id") }, json.body), 200);
     } catch (error) {
       if (!(error instanceof PageReviewError)) throw error;
       if (error.reason === "missing") return problem(c, "not-found");
@@ -361,7 +361,7 @@ export function registerImports(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, ex
     }
   });
 
-  app.post("/api/v1/imports", async (c) => {
+  app.post(createImport.getRoutingPath(), async (c): RouteResult<typeof createImport> => {
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
 
@@ -392,7 +392,7 @@ export function registerImports(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, ex
     return c.json({ id }, 202);
   });
 
-  app.post("/api/v1/imports/url", async (c) => {
+  app.post(createUrlImport.getRoutingPath(), async (c): RouteResult<typeof createUrlImport> => {
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
 
@@ -416,7 +416,7 @@ export function registerImports(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, ex
     return c.json({ id }, 202);
   });
 
-  app.get("/api/v1/imports/:id", async (c) => {
+  app.get(getImport.getRoutingPath(), async (c): RouteResult<typeof getImport> => {
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
     const id = c.req.param("id");
@@ -439,6 +439,6 @@ export function registerImports(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, ex
         .limit(1),
     );
     if (row === undefined) return problem(c, "not-found");
-    return c.json(row);
+    return c.json(row, 200);
   });
 }
