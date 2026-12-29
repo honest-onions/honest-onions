@@ -232,7 +232,7 @@ export function renderDemo(demo: Demo, redraw: (changes?: Partial<Demo>) => void
           </Text>
           {library.status === "refreshing" && <Text accessibilityLiveRegion="polite">Refreshing…</Text>}
 
-          {library.status === "unavailable" && (
+          {(library.status === "empty" || library.status === "unavailable") && (
             <Text accessibilityLiveRegion="polite" style={styles.message}>
               {library.hasSnapshot
                 ? "Refresh unavailable. Showing the last complete library."
