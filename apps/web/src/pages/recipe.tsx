@@ -142,7 +142,12 @@ export function RecipePage() {
         {(data) => (
           <>
             <section>
-              <RecipeFork key={JSON.stringify([data.ref, data.target])} name={data.ref} target={data.target} />
+              <p>
+                Recipe ID <code>{data.ref}</code>
+              </p>
+              {data.maturity !== "L0" && !data.ref.startsWith("draft/") && (
+                <RecipeFork key={data.ref + ":" + data.target} name={data.ref} target={data.target} />
+              )}
               <h2>Cook</h2>
               <form
                 onSubmit={(event) => {

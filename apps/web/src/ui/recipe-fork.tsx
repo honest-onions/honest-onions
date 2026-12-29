@@ -1,5 +1,5 @@
 import { Ref } from "@honestonions/recipe-schema";
-import { useCallback, useState, type SubmitEvent } from "react";
+import { useCallback, useState, useRef, useEffect, type SubmitEvent } from "react";
 import { Link, useNavigate } from "react-router";
 import { useApi } from "../api/context.ts";
 import { useLoad } from "../api/useLoad.ts";
@@ -54,6 +54,13 @@ function Origin({ name, target }: Head) {
 function ForkControls({ name, target }: Head) {
   const api = useApi();
   const navigate = useNavigate();
+  const active = useRef(false);
+  useEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
   const [destination, setDestination] = useState("");
   const { saving, message, write } = useWrite();
   async function submit(event: SubmitEvent<HTMLFormElement>) {
@@ -66,7 +73,7 @@ function ForkControls({ name, target }: Head) {
       if (fork === name) return "Use a different ID for the fork.";
       const { data, response } = await api.POST("/api/v1/forks", { body: { upstream: name, expected: target, fork } });
       if (data) {
-        void navigate(recipePath(data.fork.name));
+        if (active.current) void navigate(recipePath(data.fork.name));
         return undefined;
       }
       if (response.status === 409)

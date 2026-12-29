@@ -6,11 +6,14 @@ import { createFork, getForkLineage } from "../forks.ts";
 import { problem, problemResponses, toValidationErrors } from "../problems.ts";
 import { householdOf, jsonOf } from "../request.ts";
 
+// Pending conversions are temporary refs. Recording either end of a fork would prevent draft deletion.
+const forkName = Ref.shape.name.refine((name) => !name.startsWith("draft/"));
+
 export const ForkBodySchema = z
   .object({
-    upstream: Ref.shape.name,
+    upstream: forkName,
     expected: Ref.shape.target,
-    fork: Ref.shape.name,
+    fork: forkName,
   })
   .strict()
   .openapi("ForkBody", {

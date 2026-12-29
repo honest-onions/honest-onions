@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { localReferenceId, Version, versionId } from "@honestonions/recipe-schema";
-import { screen } from "@testing-library/react";
+import { act, screen } from "@testing-library/react";
 import { expect, test } from "vitest";
 import type { Schemas } from "../src/api/client.ts";
 import { json, renderAt } from "./render.tsx";
@@ -224,7 +224,7 @@ test("forks the displayed saved Version and opens a nested destination", async (
       writes.push(await request.json());
       return json({ base: target, fork: { name: "my/toast", target }, upstream: { name: ref, target } }, 201);
     },
-    "GET /api/v1/recipes/my%2Ftoast/view": () => json({ ...view, ref: "my/toast", title: "My toast" }),
+    "GET /api/v1/recipes/my%2Ftoast/view": () => json({ ...view, ref: "my/toast" }),
   });
   await shown();
   expect(requests.some((r) => r.includes("forks"))).toBe(false);
@@ -232,7 +232,7 @@ test("forks the displayed saved Version and opens a nested destination", async (
   expect((await link("bread/toast")).getAttribute("href")).toBe("/recipes/bread%2Ftoast");
   await user.type(screen.getByLabelText("New recipe ID"), "my/toast");
   await user.click(await button("Create fork"));
-  await screen.findByRole("heading", { name: "My toast", level: 1 });
+  await screen.findByText("my/toast");
   expect(router.state.location.pathname).toBe("/recipes/my%2Ftoast");
   expect(writes).toEqual([{ upstream: ref, expected: target, fork: "my/toast" }]);
   expect(screen.queryByLabelText("New recipe ID")).toBeNull();
@@ -261,4 +261,39 @@ test("refuses hidden draft refs and never retargets a stale fork request", async
   await screen.findByText(/original changed/);
   expect(writes).toBe(1);
   expect(router.state.location.pathname).toBe(path);
+});
+
+test.each([
+  { ...view, ref: "draft/toast" },
+  { ...view, maturity: "L0" },
+])("does not offer a fork of $ref at $maturity", async (data) => {
+  const route = "/recipes/" + encodeURIComponent(data.ref);
+  renderAt(route, { [`GET /api/v1${route}/view`]: () => json(data) });
+  await shown();
+  expect(screen.queryByRole("button", { name: "Recipe forks" })).toBeNull();
+});
+
+test("identifies same-title forks by recipe ID in the library", async () => {
+  renderAt("/library", { "GET /api/v1/library": () => json({ recipes: [entry, { ...entry, ref: "weekend/toast" }] }) });
+  expect((await link("Toast weekend/toast")).getAttribute("href")).toBe("/recipes/weekend%2Ftoast");
+  expect((await link("Toast breakfast/toast")).getAttribute("href")).toBe(path);
+});
+
+test("a late fork response cannot navigate away from editing", async () => {
+  const first = Promise.withResolvers<Response>();
+  const { user, router } = renderAt(path, {
+    ...routes,
+    "GET /api/v1/forks/lineage": () => json({}, 404),
+    "POST /api/v1/forks": () => first.promise,
+  });
+  await user.click(await button("Recipe forks"));
+  await user.type(screen.getByLabelText("New recipe ID"), "other");
+  await user.click(await button("Create fork"));
+  await user.click(await link("Edit"));
+  await screen.findByRole("textbox", { name: "Step 1 (toast)" });
+  await act(async () => {
+    first.resolve(json({ fork: { name: "other", target } }, 201));
+    await first.promise;
+  });
+  expect(router.state.location.pathname).toBe(path + "/edit");
 });
