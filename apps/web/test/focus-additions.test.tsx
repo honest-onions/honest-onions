@@ -1,7 +1,7 @@
 // Target: apps/web/test/focus-additions.test.tsx
 // @vitest-environment jsdom
 import { localReferenceId } from "@honestonions/recipe-schema";
-import { screen, within } from "@testing-library/react";
+import { act, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { json, renderAt, type FakeApi } from "./render.tsx";
 
@@ -103,6 +103,39 @@ describe("timed additions in focus mode", () => {
     await user.click(await screen.findByRole("button", { name: "Replan" }));
     await region("Replanned");
     expect(additions(await region("Now"))).toEqual(lines(-900));
+  });
+
+  test("a new serving time replaces the plan and discards even a pending replan from the old deadline", async () => {
+    const held = Promise.withResolvers<Response>();
+    const later = new Date(Date.parse(SERVE_BY) + 3_600_000).toISOString();
+    let serveBy = SERVE_BY;
+    let requests = 0;
+    const plan = () =>
+      json({ serveBy, tasks: [simmer(-900), serve], moved: [{ node: "simmer", start: -900 }], issues: [] });
+    const { user } = renderAt("/cooks/c1", {
+      "GET /api/v1/cooks/c1": () => json({ ...cook(), serveBy }),
+      "GET /api/v1/cooks/c1/replan": () => (++requests === 2 ? held.promise : plan()),
+    });
+
+    const replan = await screen.findByRole("button", { name: "Replan" });
+    await user.click(replan);
+    await region("Replanned");
+    await user.click(replan);
+    const stale = plan();
+    serveBy = later;
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(additions(await region("Now"))).toEqual(lines(3600 - 1200));
+    expect(screen.queryByRole("region", { name: "Replanned" })).toBeNull();
+    await act(async () => {
+      held.resolve(stale);
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(screen.queryByRole("region", { name: "Replanned" })).toBeNull();
+
+    await user.click(replan);
+    expect((await region("Replanned")).textContent).toContain(`Simmer the soup. at ${clock(3600 - 900)}`);
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(additions(await region("Now"))).toEqual(lines(3600 - 900));
   });
 
   test("a step that nothing is added to shows no additions", async () => {
