@@ -127,7 +127,7 @@ test("reset clears the query and keeps the ref encoded in the address and decode
   await shown();
   expect(router.state.location).toMatchObject({ pathname: path, search: "" });
   await user.click(await button("Add to grocery list"));
-  await screen.findByText("Added to your grocery list.");
+  await screen.findByText("No items were added to your grocery list.");
   expect(bodies).toEqual([{ ref, params: {}, choose: {} }]);
 });
 
