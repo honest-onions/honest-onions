@@ -51,18 +51,19 @@ export function estimatePrivateStepTime(
 
   const equipment = target.equipment.toSorted(compareCodeUnits);
   const household = cooks.filter((cook) => cook.namespaceId === target.namespaceId);
-  const personal = events.filter(
-    (event) => event.namespaceId === target.namespaceId && event.userId === target.userId && event.node === target.node,
-  );
-  const byCook = Map.groupBy(personal, (event) => event.cookId);
+  const stepEvents = events.filter((event) => event.namespaceId === target.namespaceId && event.node === target.node);
+  const byCook = Map.groupBy(stepEvents, (event) => event.cookId);
   const elapsedMs: number[] = [];
   // Replayed Cook bindings cannot add evidence. Ignore conflicting bindings.
   for (const [id, bindings] of Map.groupBy(household, (cook) => cook.id)) {
     const cook = bindings[0];
     const history = byCook.get(id);
     if (!cook || !history || !bindings.every((binding) => matches(binding, target, equipment))) continue;
-    const samples = collectTimingSamples(target.namespaceId, cook, history, collectedAt, consent);
-    const sample = samples.find(({ node }) => node === target.node);
+    // Any household member's earlier progress can disqualify this step.
+    // Once eligible, only the requested user's own pair can supply its duration.
+    if (!collectTimingSamples(target.namespaceId, cook, history, collectedAt, consent).length) continue;
+    const personal = history.filter((event) => event.userId === target.userId);
+    const [sample] = collectTimingSamples(target.namespaceId, cook, personal, collectedAt, consent);
     if (sample) elapsedMs.push(sample.elapsedMs);
   }
   return estimateStepTime(priorSeconds, elapsedMs, "milliseconds");

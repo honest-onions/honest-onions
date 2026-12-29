@@ -56,6 +56,21 @@ describe("private step estimates from synthetic Cook histories", () => {
     expect(estimatePrivateStepTime(...args, { ...granted, namespaceId: "other" })).toStrictEqual(prior);
   });
 
+  it("rejects a timer restart after another household member began the step before consent", () => {
+    const consent = { ...granted, since: new Date(100) };
+    const early = { ...events("a", 1000, "sam")[0], at: new Date(50), createdAt: new Date(50) };
+    const restart = { ...history[0], type: "timer-start" as const, at: new Date(150), createdAt: new Date(150) };
+    const done = { ...history[1], at: new Date(90_150), createdAt: new Date(90_150) };
+    function estimate(first: typeof early) {
+      return estimatePrivateStepTime(target, 120, [a], [restart, done, first], cutoff, consent);
+    }
+    expect(estimate(early)).toStrictEqual(prior);
+    expect(estimate({ ...early, at: new Date(120) })).toStrictEqual(prior);
+    expect(estimate({ ...early, namespaceId: "other" })).toStrictEqual(single);
+    expect(estimate({ ...early, cookId: "b" })).toStrictEqual(single);
+    expect(estimate({ ...early, node: "other" })).toStrictEqual(single);
+  });
+
   it("cannot pair events across users, households or Cooks, including reused Cook ids", () => {
     const foreign = events("a", 60_000, "sam");
     const other = history.map((entry) => ({ ...entry, namespaceId: "other" }));
