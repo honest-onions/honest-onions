@@ -146,21 +146,23 @@ export interface Conversion {
 
 /** One Product fact read both ways: the base-value ratio between the two measures it names. */
 interface FactStep {
-  readonly fact: Conversion;
   readonly from: MeasureKey;
   readonly to: MeasureKey;
-  readonly ratio: Rational;
+  readonly ratio: Rational | undefined;
 }
 
 /** Every Product fact as a ratio between its two measures, in the order given. */
-function factSteps(facts: readonly Conversion[]): FactStep[] {
+function factSteps(facts: readonly Conversion[], acceptFact?: (fact: Conversion) => boolean): FactStep[] {
   const out: FactStep[] = [];
   for (const f of facts) {
     const [a, b] = [termToBase(parseQuantity(f.qty).terms[0]!), termToBase(parseQuantity(f.equals).terms[0]!)];
-    if (!a || !b || a.key === b.key || a.lo.n === 0n || b.lo.n === 0n) continue;
+    if (!a || !b || a.key === b.key) continue;
+    // Keep a rejected fact in order so a less specific one cannot silently replace it.
+    const accepted = !acceptFact || acceptFact(f);
+    if (accepted && (a.lo.n === 0n || b.lo.n === 0n)) continue;
     out.push(
-      { fact: f, from: a.key, to: b.key, ratio: div(b.lo, a.lo) },
-      { fact: f, from: b.key, to: a.key, ratio: div(a.lo, b.lo) },
+      { from: a.key, to: b.key, ratio: accepted ? div(b.lo, a.lo) : undefined },
+      { from: b.key, to: a.key, ratio: accepted ? div(a.lo, b.lo) : undefined },
     );
   }
   return out;
@@ -177,14 +179,14 @@ function conversionFactor(
   acceptFact?: (fact: Conversion) => boolean,
 ): Rational | undefined {
   if (from === to) return ONE;
-  const steps = factSteps(facts);
+  const steps = factSteps(facts, acceptFact);
   const direct = steps.find((s) => s.from === from && s.to === to);
-  if (direct) return acceptFact && !acceptFact(direct.fact) ? undefined : direct.ratio;
+  if (direct) return direct.ratio;
   for (const first of steps) {
     if (first.from !== from) continue;
     const second = steps.find((s) => s.from === first.to && s.to === to);
     if (second) {
-      if (acceptFact && (!acceptFact(first.fact) || !acceptFact(second.fact))) return undefined;
+      if (!first.ratio || !second.ratio) return undefined;
       return mul(first.ratio, second.ratio);
     }
   }

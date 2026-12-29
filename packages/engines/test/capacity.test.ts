@@ -173,6 +173,7 @@ describe("consumables for capacity-limited operations (#132)", () => {
     const indirect = { qty: "1 {portion}", equals: "700-900 g" };
     for (const input of [
       { ...req, state: { texture: "thick" }, outputConversions: [direct] },
+      { ...req, state: { texture: "thick" }, outputConversions: [{ qty: "1 L", equals: "0-900 g" }] },
       {
         ...req,
         outputConversions: [indirect, { qty: "1 {portion}", equals: "1200 g" }, { qty: "1 {portion}", equals: "1 L" }],
