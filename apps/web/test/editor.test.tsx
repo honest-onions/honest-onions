@@ -3,6 +3,7 @@
 import { localReferenceId, Version } from "@honestonions/recipe-schema";
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
+import { withAmount } from "../src/ui/draft.ts";
 import { json, renderAt, type FakeApi } from "./render.tsx";
 
 const HEAD = `sha-256:${"a".repeat(64)}`;
@@ -48,13 +49,19 @@ interface Checked {
 const CLEAN: Checked = { issues: [], findings: [] };
 
 /** A fake API for the editor, keeping every draft it was asked to check or save. */
-function fake(options: { check?: (draft: Sent) => Checked; saveStatus?: number } = {}) {
+function fake(options: { head?: Sent; check?: (draft: Sent) => Checked; saveStatus?: number } = {}) {
   const checked: Sent[] = [];
   const saved: Sent[] = [];
   const queries: string[] = [];
   const routes: FakeApi = {
     "GET /api/v1/recipes/toast": () =>
-      json({ ref: "toast", target: HEAD, seq: 1, updatedAt: "2026-12-20T00:00:00.000Z", version }),
+      json({
+        ref: "toast",
+        target: HEAD,
+        seq: 1,
+        updatedAt: "2026-12-20T00:00:00.000Z",
+        version: options.head ?? version,
+      }),
     "POST /api/v1/recipes/toast/check": async (request) => {
       const draft = Version.parse(await request.json());
       checked.push(draft);
@@ -301,7 +308,110 @@ describe("the editor", () => {
     expect((await button("Save")).disabled).toBe(false);
   });
 
-  test.each(["1 g + 2-3 g", "1 g + ~2 g", "1 g + >=2 g", "1 g + 2 g per {guest}", "1 h + 2 min"])(
+  test("creates a range and an approximate bound on ordinary measures without writing an expression", async () => {
+    const { edit, user, saved } = await open();
+    const type = screen.getByRole("combobox", { name: "Amount type for bread" });
+    await user.selectOptions(type, "Range");
+    expect(document.activeElement).toBe(await box("Maximum of bread"));
+    expect((await box("Minimum of bread")).value).toBe("2");
+    await user.keyboard("2 1/2{Tab}");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Amount type for butter" }), "At least");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Precision of butter" }), "Approximate");
+    await edit("Amount of butter", "0.33");
+    const unit = screen.getByRole("combobox", { name: "Unit for butter" });
+    await user.selectOptions(unit, within(unit).getByRole("option", { name: "cup (metric)" }));
+    await user.click(await button("Save"));
+    await waitFor(() => {
+      expect(saved).toHaveLength(1);
+    });
+    const [bread, butter, ...steps] = version.implementation.nodes;
+    expect(saved[0]?.implementation).toEqual({
+      ...version.implementation,
+      nodes: [{ ...bread, qty: "2-5/2 {slice}" }, { ...butter, qty: "~>=33/100 [cup_m]" }, ...steps],
+    });
+    expect(saved[0]?.lock).toEqual(version.lock);
+  });
+
+  test("keeps both ends of an unfinished range and its sibling edits out of the draft until valid", async () => {
+    const head = withAmount(version, "butter", "1 [cup_us] + ~1/16-1/3 [tbs_us]");
+    const { edit, user, checked, advanced } = await open({ head });
+    const low = await box("Minimum 2 of butter");
+    const high = await box("Maximum 2 of butter");
+    expect(low.value).toBe("1/16");
+    expect(high.value).toBe("⅓");
+    await edit("Minimum 2 of butter", "⅓");
+    const error = within(await part("butter")).getByRole("alert");
+    expect(error.textContent).toContain("greater than");
+    expect(high.getAttribute("aria-describedby")).toBe(error.id);
+    await edit("Minimum 2 of butter", "½");
+    expect(low.getAttribute("aria-invalid")).toBe("true");
+    await edit("Maximum 2 of butter", "1/0");
+    await edit("Amount 1 of butter", "1½");
+    expect(low.value).toBe("½");
+    expect(high.value).toBe("1/0");
+    expect(high.getAttribute("aria-invalid")).toBe("true");
+    expect((await button("Save")).disabled).toBe(true);
+    expect((await button("Advanced amount for butter")).disabled).toBe(true);
+    expect((await button("Undo")).disabled).toBe(true);
+    expect(checked).toHaveLength(1);
+    await edit("Maximum 2 of butter", "0.66");
+    await waitFor(() => {
+      expect(nodeOf(checked.at(-1), "butter")).toMatchObject({ qty: "3/2 [cup_us] + ~1/2-33/50 [tbs_us]" });
+    });
+    expect((await button("Save")).disabled).toBe(false);
+    await advanced("butter");
+    expect((await box("Amount of butter")).value).toBe("3/2 [cup_us] + ~1/2-33/50 [tbs_us]");
+    await user.click(await button("Undo"));
+    expect((await box("Maximum 2 of butter")).value).toBe("⅓");
+    expect((await button("Undo")).disabled).toBe(true);
+  });
+
+  test("a new range waits for a second number and can be cancelled without making up a limit", async () => {
+    const { user, checked } = await open({ head: withAmount(version, "bread", "<=5/2 {slice}") });
+    const type = screen.getByRole<HTMLSelectElement>("combobox", { name: "Amount type for bread" });
+    expect(type.selectedOptions[0]?.textContent).toBe("At most");
+    await user.selectOptions(type, "Range");
+    expect(document.activeElement).toBe(await box("Minimum of bread"));
+    expect((await box("Minimum of bread")).value).toBe("");
+    expect((await box("Maximum of bread")).value).toBe("2½");
+    expect(within(await part("bread")).queryByRole("alert")).toBeNull();
+    await user.tab();
+    expect((await box("Minimum of bread")).getAttribute("aria-invalid")).toBe("true");
+    await user.selectOptions(type, "At most");
+    expect((await box("Amount of bread")).value).toBe("2½");
+    expect((await button("Undo")).disabled).toBe(true);
+    expect((await button("Advanced amount for bread")).disabled).toBe(false);
+    await user.selectOptions(type, "Range");
+    await user.keyboard("1{Tab}");
+    await user.selectOptions(type, "At most");
+    await user.click(await button("Add measure for bread"));
+    await waitFor(() => {
+      expect(nodeOf(checked.at(-1), "bread")).toMatchObject({ qty: "<=5/2 {slice} + 1 {slice}" });
+    });
+  });
+
+  test.each([
+    ["1 g + 2-3 g", "Range", false],
+    ["1 g + ~2 g", "Single value", true],
+    ["1 g + >=2 g", "At least", false],
+    ["1 g + ~<=2 g", "At most", true],
+  ] as const)("round-trips %s through Simple with its qualifiers intact", async (amount, kind, approximate) => {
+    const { advanced, edit, user, checked } = await open();
+    await advanced("butter");
+    await edit("Amount of butter", amount);
+    expect(nodeOf(checked.at(-1), "butter")).toMatchObject({ qty: amount });
+    await user.click(await button("Simple amount for butter"));
+    const type = screen.getByRole<HTMLSelectElement>("combobox", { name: "Amount type 2 for butter" });
+    expect(type.selectedOptions[0]?.textContent).toBe(kind);
+    const precision = screen.getByRole<HTMLSelectElement>("combobox", { name: "Precision 2 of butter" });
+    expect(precision.selectedOptions[0]?.textContent).toBe(approximate ? "Approximate" : "Exact");
+    await advanced("butter");
+    expect((await box("Amount of butter")).value).toBe(amount);
+    await user.click(await button("Undo"));
+    expect((await box("Amount of butter")).value).toBe("10");
+  });
+
+  test.each(["1 g + 2-3 min", "1 g + ~2 %", "1 g + >=2 Cel", "1 g + 2 g per {guest}", "1 h + 2 min"])(
     "keeps %s intact in Advanced when a measure cannot be edited as a number and unit",
     async (amount) => {
       const { advanced, edit, checked } = await open();
