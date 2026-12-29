@@ -1,60 +1,19 @@
 // The mobile replica can change manual labels and ticks. Product links and
 // pinned recipe sources belong to the server and never cross this boundary.
-import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
+import { createRoute, type OpenAPIHono } from "@hono/zod-openapi";
 import { schema } from "@honestonions/db";
 import { withHouseholdSync } from "@honestonions/household-sync";
+import { groceryExchangeSchemas } from "@honestonions/household-sync/grocery";
 import { and, eq, gt } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { AppEnv } from "../context.ts";
 import { decodeGrocery, editGrocery } from "../groceries.ts";
-import { containsInvalidJsonbText } from "../jsonb.ts";
 import { problem, problemResponses } from "../problems.ts";
 import { membershipOf } from "./household.ts";
 
-const uuid = z.uuid().toLowerCase();
-const cursor = z.number().int().min(0).max(2_147_483_647);
-const row = { kind: z.literal("grocery"), rowId: uuid };
-const target = { ...row, opId: uuid };
-const text = z
-  .string()
-  .max(1024)
-  .refine((s) => s.trim() !== "" && !containsInvalidJsonbText(s));
-const fields = z.union([
-  z.strictObject({ text }),
-  z.strictObject({ checked: z.boolean() }),
-  z.strictObject({ text, checked: z.boolean() }),
-]);
-const operation = z.discriminatedUnion("type", [
-  z.strictObject({ ...target, type: z.literal("put"), fields }),
-  z.strictObject({ ...target, type: z.literal("delete") }),
-]);
-const request = z
-  .strictObject({
-    account: z.string().min(1).max(256).openapi({ description: "User ID that owns the queue." }),
-    household: uuid.openapi({ description: "Household ID that owns the queue." }),
-    cursor,
-    ops: z
-      .array(operation)
-      .max(256)
-      .refine((ops) => new Set(ops.map((op) => op.opId)).size === ops.length),
-  })
-  .openapi("GrocerySyncRequest");
-
-const changes = z
-  .strictObject({
-    cursor,
-    rows: z.array(
-      z.discriminatedUnion("deleted", [
-        z.strictObject({
-          ...row,
-          deleted: z.literal(false),
-          fields: z.strictObject({ text: z.string(), checked: z.boolean().optional() }),
-        }),
-        z.strictObject({ ...row, deleted: z.literal(true), fields: z.strictObject({}) }),
-      ]),
-    ),
-  })
-  .openapi("GroceryChanges");
+const wire = groceryExchangeSchemas();
+const request = wire.request.openapi("GrocerySyncRequest");
+const changes = wire.changes.openapi("GroceryChanges");
 
 const syncGrocery = createRoute({
   method: "post",
