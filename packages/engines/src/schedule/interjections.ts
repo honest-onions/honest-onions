@@ -30,13 +30,21 @@ function pointsOf(interject: Interjection, typical: number, actual: number): num
  * @experimental
  */
 export function lagOf(edge: Edge, consumer: Op, actual: number): { readonly first: number; readonly last: number } {
+  const points = drawOffsets(edge, consumer, actual);
+  return { first: Math.min(...points), last: Math.max(...points) };
+}
+
+/** Every time an edge draws its input, in seconds from the consumer's start.
+ * @experimental
+ */
+export function drawOffsets(edge: Edge, consumer: Op, actual: number): number[] {
   if (edge.pipelined !== undefined) {
     // A step held up by a late producer runs longer, and needs its last item that much later.
     const at = edge.pipelined + Math.max(0, actual - consumer.dur);
-    return { first: at, last: at };
+    return [at];
   }
   const points = (edge.enters ?? []).flatMap((e) => pointsOf(e.interject, consumer.dur, actual));
-  return points.length ? { first: Math.min(...points), last: Math.max(...points) } : { first: 0, last: 0 };
+  return points.length ? points : [0];
 }
 
 /** An op's additions when it runs from `start` to `end`, as slices of the cook that fill what the op leaves free.

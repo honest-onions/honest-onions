@@ -91,6 +91,169 @@ describe("schedule: storage steps are placed like any other step (#383)", () => 
   });
 });
 
+describe("storage for only the portion that waits (#141)", () => {
+  const impl = Implementation.parse({
+    id: "split",
+    produces: [
+      { port: "out", product: productId("water") },
+      { port: "portion", product: productId("water") },
+    ],
+    params: {},
+    equipment: {},
+    nodes: [
+      active("make", {
+        storage: [
+          {
+            condition: "fridge",
+            max: "3 d",
+            enter: step("chill", "passive", "1 h"),
+            exit: step("warm", "active", "30 min"),
+          },
+        ],
+      }),
+      active("take", {
+        in: ["make"],
+        time: { attention: "active", duration: "50 min" },
+        storage: [{ condition: "fridge", max: "3 d" }],
+      }),
+      active("finish", { in: ["make", "take"] }),
+    ],
+    outputs: { out: { from: "finish" }, portion: { from: "take" } },
+  });
+  const lib = buildLibrary([{ format: "recipe-graph/1.0", implementations: [impl] }]);
+  const exp = expand(lib, "split");
+
+  it.each([40, 10])("leaves the early draw in place with a %i minute final window", (late) => {
+    const opts = { available: windows((late === 40 ? 70 : 60) * 60, late * 60), serveBy: { portion: -20 * H } };
+
+    const tl = schedule(exp, lib, opts);
+    expect(tl.appendedStorage).toBe(late === 40 ? undefined : true);
+    expect(by(tl, "make:exit").end).toBe(by(tl, "finish").start);
+    expect(by(tl, "take").start).toBeLessThan(by(tl, "make:enter").end);
+    expect(tl.issues).toEqual(
+      late === 40
+        ? []
+        : [
+            "make:enter: ends while the cook is away, and can't stretch to a window",
+            "make:exit: needs the cook, but runs outside the availability windows",
+          ],
+    );
+    expect(validateTimeline(exp, lib, tl, opts)).toEqual(tl.issues);
+    const next = replan(exp, lib, tl, { now: -24 * H, done: [], running: [] }, opts);
+    expect(next.tasks).toEqual(tl.tasks);
+    expect(next.issues).toEqual(tl.issues);
+    expect(validateTimeline(exp, lib, next, opts)).toEqual(tl.issues);
+  });
+
+  it("appends the enter step after a delayed producer without holding the early draw", () => {
+    const opts = { available: windows(H), serveBy: { portion: -20 * H } };
+    const tl = schedule(exp, lib, opts);
+    const made = by(tl, "make");
+    const done = { ...made, end: made.end + 60 };
+    const next = replan(exp, lib, tl, { now: done.end, done: [done], running: [] }, opts);
+    expect(by(next, "make:enter").start).toBe(done.end);
+    expect(by(next, "take").start).toBe(done.end);
+  });
+});
+
+describe("the first draw that needs storage (#141)", () => {
+  const fridge = {
+    condition: "fridge",
+    max: "3 d",
+    enter: step("chill", "passive", "1 h"),
+    exit: step("warm", "passive", "30 min"),
+  };
+  it("warms the portion for the third hourly addition when the first two keep as made", () => {
+    const impl = Implementation.parse({
+      id: "additions",
+      params: {},
+      equipment: {},
+      produces: [
+        { port: "out", product: productId("water") },
+        { port: "early", product: productId("water") },
+      ],
+      nodes: [
+        active("make", { storage: [fridge] }),
+        active("finish", {
+          in: [{ from: "make", interject: { every: "1 h" } }],
+          time: { attention: "passive", duration: "3 h" },
+        }),
+      ],
+      outputs: { out: { from: "finish" }, early: { from: "make" } },
+    });
+    const lib = buildLibrary([{ format: "recipe-graph/1.0", implementations: [impl] }]);
+    const exp = expand(lib, "additions");
+    const opts = { serveBy: { early: -3 * H } };
+    const tl = schedule(exp, lib, opts);
+    expect(by(tl, "make").end).toBe(-3 * H);
+    expect(by(tl, "make:exit").end).toBe(0);
+    expect(tl.issues).toEqual([]);
+    expect(validateTimeline(exp, lib, tl, opts)).toEqual([]);
+    expect(replan(exp, lib, tl, { now: -6 * H, done: [], running: [] }, opts).tasks).toEqual(tl.tasks);
+  });
+
+  const several = (...other: object[]) => {
+    const impl = Implementation.parse({
+      id: "several",
+      params: {},
+      equipment: {},
+      produces: ["out", "early", "middle"].map((port) => ({ port, product: productId("water") })),
+      nodes: [
+        active("make", {
+          storage: [{ ...fridge, enter: step("chill", "passive", "3 h") }, ...other],
+        }),
+        active("take", { in: ["make"] }),
+        active("finish", { in: ["make"] }),
+      ],
+      outputs: { out: { from: "finish" }, early: { from: "make" }, middle: { from: "take" } },
+    });
+    const lib = buildLibrary([{ format: "recipe-graph/1.0", implementations: [impl] }]);
+    const exp = expand(lib, "several");
+    const opts = { serveBy: { early: -4 * H, middle: -50 * 60 } };
+    return { exp, lib, opts };
+  };
+
+  it("reports when no storage steps can fit before the first stored draw", () => {
+    const { exp, lib, opts } = several();
+    const tl = schedule(exp, lib, opts);
+    expect(by(tl, "make").stored).toBeUndefined();
+    const problem = "make: storage steps need at least 3 h 30 min, but only 3 h are available before take";
+    expect(tl.issues).toEqual([problem]);
+    expect(validateTimeline(exp, lib, tl, opts)).toEqual([problem]);
+    const next = replan(exp, lib, tl, { now: -6 * H, done: [], running: [] }, opts);
+    expect(next.tasks).toEqual(tl.tasks);
+    expect(next.issues).toEqual([problem]);
+  });
+
+  it("rechecks the time for storage when a draw moves", () => {
+    const { exp, lib, opts } = several();
+    const tl = schedule(exp, lib, opts);
+    const done = [by(tl, "make"), { ...by(tl, "take"), start: -70 * 60, end: -H }];
+    const next = replan(exp, lib, tl, { now: -H, done, running: [] }, opts);
+    const problem = "make: storage steps need at least 3 h 30 min, but only 2 h 50 min are available before take";
+    expect(next.issues).toEqual([problem]);
+    expect(validateTimeline(exp, lib, next, opts)).toEqual([problem]);
+  });
+
+  it("accepts an exact fit before the first stored draw", () => {
+    const { exp, lib, opts } = several();
+    const later = { serveBy: { ...opts.serveBy, middle: -20 * 60 } };
+    const tl = schedule(exp, lib, later);
+    expect(by(tl, "make").stored).toBe("fridge");
+    expect(tl.issues).toEqual([]);
+    expect(validateTimeline(exp, lib, tl, later)).toEqual([]);
+    expect(replan(exp, lib, tl, { now: -6 * H, done: [], running: [] }, later).issues).toEqual([]);
+  });
+
+  it("selects a condition whose steps fit before the first stored draw, even when the last draw is later", () => {
+    const { exp, lib, opts } = several({ condition: "freezer", max: "5 d" });
+    const tl = schedule(exp, lib, opts);
+    expect(by(tl, "make").stored).toBe("freezer");
+    expect(tl.issues).toEqual([]);
+    expect(validateTimeline(exp, lib, tl, opts)).toEqual([]);
+  });
+});
+
 describe("intermittent storage steps (#141)", () => {
   const lexicon = loadLexicon();
   const enter = step("sear", "intermittent", "10 min");
@@ -149,6 +312,33 @@ describe("intermittent storage steps (#141)", () => {
     expect(validateTimeline(exp, lib, tl, opts)).toContain(
       "make:exit: needs the cook, but runs outside the availability windows",
     );
+    const next = replan(exp, lib, tl, { now: -24 * H, done: [], running: [] }, opts);
+    expect(next.tasks).toEqual(tl.tasks);
+    expect(next.goals).toEqual(tl.goals);
+    expect(new Set(next.issues)).toEqual(new Set(tl.issues));
+    expect(validateTimeline(exp, lib, next, opts)).toEqual(next.issues);
+  });
+
+  it("keeps an on-time running fallback exit from moving prep", () => {
+    const { exp, lib } = build({ exit }, true);
+    const opts = { available: windows(H, 12 * 60), lexicon };
+    const tl = schedule(exp, lib, opts);
+    const progress = { now: -720, done: [by(tl, "make")], running: [by(tl, "make:exit")] };
+    const next = replan(exp, lib, tl, progress, opts);
+    expect(next.tasks).toEqual(tl.tasks);
+    expect(new Set(next.issues)).toEqual(new Set(tl.issues));
+    expect(validateTimeline(exp, lib, next, opts)).toEqual(next.issues);
+  });
+
+  it("keeps the actual times and cook load of a late running fallback exit", () => {
+    const { exp, lib } = build({ exit }, true);
+    const opts = { available: windows(H, 12 * 60), lexicon };
+    const tl = schedule(exp, lib, opts);
+    const running = [{ node: "make:exit", start: -840 }];
+    const next = replan(exp, lib, tl, { now: -720, done: [by(tl, "make")], running }, opts);
+    expect(by(next, "make:exit")).toMatchObject({ start: -840, end: -540, polls: [-740, -640] });
+    expect(by(next, "prep").start).toBe(-540);
+    expect(by(next, "finish").start).toBe(-420);
   });
 
   it("reports an unattended fallback exit consistently without a lexicon", () => {

@@ -509,10 +509,13 @@ export function cookSteps(
 /** A stored timeline as the engines read it: a task's `range.max` and other optional fields are absent, not undefined. */
 // Every stored Cook uses both resources. Keep the public response contract unchanged.
 const StoredTimeline = CookTimelineSchema.required({ lexicon: true, stations: true });
+// Older timelines have no marker. Only the engine needs to distinguish appended steps on replay.
+const ReplanTimeline = StoredTimeline.extend({ appendedStorage: z.literal(true).optional() });
 
-function timelineOf(stored: z.infer<typeof StoredTimeline>): Timeline {
+function timelineOf(stored: z.infer<typeof ReplanTimeline>): Timeline {
   return {
     mode: stored.mode,
+    ...(stored.appendedStorage ? { appendedStorage: true } : {}),
     goals: stored.goals,
     issues: stored.issues,
     tasks: stored.tasks.map((task) => ({
@@ -612,6 +615,7 @@ export function registerCooks(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): voi
     const timeline = schedule(expansion, loaded.library, { mode, equipment: { kitchen, registry }, lexicon, stations });
     const stored = {
       mode: timeline.mode,
+      ...(timeline.appendedStorage ? { appendedStorage: true } : {}),
       tasks: timeline.tasks,
       goals: timeline.goals,
       issues: [...loaded.issues, ...expansion.issues, ...kitchen.issues, ...timeline.issues],
@@ -785,7 +789,7 @@ export function registerCooks(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): voi
 
     const loaded = await loadRecipe(db, householdId, cook.version);
     if (loaded === undefined) return problem(c, "not-found");
-    const stored = StoredTimeline.parse(cook.timeline);
+    const stored = ReplanTimeline.parse(cook.timeline);
     const timeline = timelineOf(stored);
     const events = await withNamespace(db, householdId, (tx) =>
       tx
