@@ -14,16 +14,8 @@ import apartment from "@honestonions/reference-data/kitchens/typical-us-apartmen
 import stationData from "@honestonions/reference-data/stations.json" with { type: "json" };
 import * as z from "zod";
 import { lexicon, registry } from "./references.ts";
-import { renderSource, sourceLines, sourceRef } from "./source.ts";
+import { renderSource, sourceLines, sourceRef, sourceSchema } from "./source.ts";
 import { validateConversion } from "./validate.ts";
-
-const sourceSchema = z.object({
-  id: z.string(),
-  title: z.string(),
-  url: z.string().optional(),
-  ingredients: z.array(z.string()),
-  steps: z.array(z.string()),
-});
 
 // The defaults of `hon schedule`. Check each conversion alone, even when two recipes define the same Product.
 const kitchen = resolveEquipment(EquipmentSnapshot.parse(apartment), registry);

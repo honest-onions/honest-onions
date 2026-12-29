@@ -1,3 +1,13 @@
+import * as z from "zod";
+
+export const sourceSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  url: z.string().optional(),
+  ingredients: z.array(z.string()),
+  steps: z.array(z.string()),
+});
+
 /** The text of one recipe to convert. It stays on this machine and in the model call (ADR-016). */
 export interface ConversionSource {
   /** Lowercase [a-z0-9_-]: names the Implementation and the source in provenance. */

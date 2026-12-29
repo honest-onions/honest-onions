@@ -1,7 +1,8 @@
 // `pnpm --filter @honestonions/conversion eval [--corpus yamakata-r-100] [--gold <dir>]`: scores each current
 // conversion in research/data/conversions/ and prints a markdown table, a column per model and prompt version.
 // Gold is the corpus's flow graphs, or with --gold a directory of hand-converted bundles of the corpus's
-// recipes (one each, its Implementation id the title's slug). No model calls, and no recipe text in the output.
+// recipes (one each, its Implementation id the title's slug). --gold-run pairs private sources and bundles
+// by manifest id and scores only their own cache. No model calls or recipe text in the output.
 import { existsSync, readdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -12,7 +13,9 @@ import { Bundle, parseStrictJson } from "@honestonions/recipe-schema";
 import * as z from "zod";
 import { conversionEntry, corpusSource } from "./cache.ts";
 import { bundleGraph, score, type ScoredGraph } from "./eval.ts";
+import { checkGoldFile, readGoldJson, readGoldRun } from "./gold-run.ts";
 import { resultsTable, type EvalRecord, type EvalRun } from "./report.ts";
+import { reviewGold } from "./review-gold.ts";
 import { slug } from "./source.ts";
 
 /** Only fixed diagnostics from this CLI may be shown. Parser and engine errors can quote private text. */
@@ -21,6 +24,7 @@ class EvalInputError extends Error {}
 interface GoldRecipe {
   readonly id: string;
   readonly graph: ScoredGraph;
+  readonly privateRun?: boolean;
 }
 
 const corpusSchema = z.array(
@@ -117,6 +121,7 @@ function directories(root: string): string[] {
 /** Keep even failures during expansion and scoring local to this file. Report only the unusable count. */
 async function cachedRecord(path: string, gold: GoldRecipe): Promise<EvalRecord | undefined> {
   try {
+    if (gold.privateRun && !checkGoldFile(path)) return undefined;
     const conversion = conversionSchema.parse(JSON.parse(await readFile(path, "utf8")));
     const { bundle } = conversion;
     if (bundle !== undefined && (bundle.implementations.length !== 1 || bundle.implementations[0]?.id !== gold.id)) {
@@ -138,8 +143,27 @@ async function cachedRecord(path: string, gold: GoldRecipe): Promise<EvalRecord 
 /** Score one normalized corpus against the local conversion cache, without any model calls. */
 export async function evaluationReport(data: string, corpusName: string, goldDirectory?: string): Promise<string> {
   const { byFile, expected } = await goldGraphs(data, corpusName, goldDirectory);
+  return report(join(data, "conversions"), byFile, expected);
+}
+
+/** Only the operator's separate L2 files can supply gold. Do not score a cached draft against itself. */
+async function goldRunReport(path: string): Promise<string> {
+  const { root, entries, cache } = readGoldRun(path);
+  const byFile = new Map<string, GoldRecipe>();
+  for (const { source, file } of entries) {
+    try {
+      const raw = readGoldJson(root, source.id + ".json");
+      if (reviewGold(source.id, source, raw).status === "invalid") throw new Error();
+      byFile.set(file, { id: source.id, graph: bundleGraph(Bundle.parse(raw)), privateRun: true });
+    } catch {
+      throw new EvalInputError(`Check ${source.id}.json with review-gold before scoring this run.`);
+    }
+  }
+  return report(cache, byFile, entries.length);
+}
+
+async function report(root: string, byFile: ReadonlyMap<string, GoldRecipe>, expected: number): Promise<string> {
   const runs: EvalRun[] = [];
-  const root = join(data, "conversions");
   // Only directory names the conversion writer can produce may appear in the report.
   for (const model of existsSync(root) ? directories(root) : []) {
     if (model !== slug(model)) continue;
@@ -168,14 +192,22 @@ if (import.meta.main) {
     const data = fileURLToPath(new URL("../../../research/data/", import.meta.url));
     const { values } = parseArgs({
       args: process.argv.slice(2).filter((arg) => arg !== "--"),
-      options: { corpus: { type: "string", default: "yamakata-r-100" }, gold: { type: "string" } },
+      options: { corpus: { type: "string" }, gold: { type: "string" }, "gold-run": { type: "string" } },
     });
-    process.stdout.write(`${await evaluationReport(data, values.corpus, values.gold)}\n`);
+    const run = values["gold-run"];
+    if (run !== undefined && (values.corpus !== undefined || values.gold !== undefined)) {
+      throw new EvalInputError("Use --gold-run on its own without --corpus or --gold.");
+    }
+    const output =
+      run === undefined
+        ? await evaluationReport(data, values.corpus ?? "yamakata-r-100", values.gold)
+        : await goldRunReport(run);
+    process.stdout.write(output + "\n");
   } catch (error) {
     const message =
       error instanceof EvalInputError
         ? error.message
-        : "Evaluation failed. Check the conversion cache and run eval [--corpus <name>] [--gold <directory>].";
+        : "Evaluation failed. Check the conversion cache and run eval [--corpus <name>] [--gold <directory>] or eval --gold-run <directory>.";
     process.stderr.write(`${message}\n`);
     process.exitCode = 1;
   }
