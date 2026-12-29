@@ -8,6 +8,7 @@ import { shoppingList } from "@honestonions/engines/scale";
 import { ProductId, Ref } from "@honestonions/recipe-schema";
 import { and, asc, eq, ne, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import type { Context } from "hono";
 import type { AppEnv } from "../context.ts";
 import { getRef } from "../objects.ts";
 import { problem, problemResponses, toValidationErrors } from "../problems.ts";
@@ -55,6 +56,10 @@ export const FromRecipeSchema = z
       .openapi({ description: "The cook's pick among a choice's options." }),
   })
   .openapi("GroceryFromRecipe", { description: "A recipe to add the shopping list of, at chosen params and choices." });
+
+const FromCookSchema = z.strictObject({ cook: z.uuid() }).openapi("GroceryFromCook", {
+  description: "The id of a Cook in this household.",
+});
 
 export const AddedGroceryItemsSchema = z
   .object({ ids: z.array(z.string()) })
@@ -108,6 +113,23 @@ export const addRecipeToGroceryList = createRoute({
   description:
     "Adds a recipe's shopping-list lines, one unchecked item per Product, merging into an unchecked item for the same Product.",
   request: { body: { required: true, content: { "application/json": { schema: FromRecipeSchema } } } },
+  responses: {
+    201: {
+      description: "The items inserted or added to.",
+      content: { "application/json": { schema: AddedGroceryItemsSchema } },
+    },
+    ...problemResponses,
+  },
+});
+
+export const addCookToGroceryList = createRoute({
+  method: "post",
+  path: "/api/v1/grocery/from-cook",
+  operationId: "addCookToGroceryList",
+  tags: ["grocery"],
+  summary: "Add groceries for a scheduled Cook",
+  description: "Use the Version, scale and choices saved with the Cook, even if the recipe has changed.",
+  request: { body: { required: true, content: { "application/json": { schema: FromCookSchema } } } },
   responses: {
     201: {
       description: "The items inserted or added to.",
@@ -222,6 +244,7 @@ export function registerGrocery(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
   app.openAPIRegistry.registerPath(getGroceryList);
   app.openAPIRegistry.registerPath(addGroceryItem);
   app.openAPIRegistry.registerPath(addRecipeToGroceryList);
+  app.openAPIRegistry.registerPath(addCookToGroceryList);
   app.openAPIRegistry.registerPath(checkGroceryItem);
   app.openAPIRegistry.registerPath(deleteGroceryItem);
   app.openAPIRegistry.registerPath(clearCheckedGroceryItems);
@@ -297,22 +320,59 @@ export function registerGrocery(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
 
     const ref = await getRef(db, householdId, parsed.data.ref);
     if (ref === undefined) return problem(c, "not-found");
-    const loaded = await loadRecipe(db, householdId, ref.target);
+    return addSource(
+      c,
+      householdId,
+      {
+        ref: ref.name,
+        version: ref.target,
+        params: parsed.data.params ?? {},
+        choose: parsed.data.choose ?? {},
+      },
+      "ref",
+    );
+  });
+
+  app.post("/api/v1/grocery/from-cook", async (c) => {
+    const householdId = await householdOf(c, db);
+    if (typeof householdId !== "string") return householdId;
+    const json = await jsonOf(c);
+    if (json instanceof Response) return json;
+    const parsed = FromCookSchema.safeParse(json.body);
+    if (!parsed.success) return problem(c, "validation-failed", { errors: toValidationErrors("json", parsed.error) });
+
+    const { cooks } = schema;
+    const [source] = await withNamespace(db, householdId, (tx) =>
+      tx
+        .select({ ref: cooks.ref, version: cooks.version, params: cooks.params, choose: cooks.choose })
+        .from(cooks)
+        .where(and(eq(cooks.namespaceId, householdId), eq(cooks.id, parsed.data.cook)))
+        .limit(1),
+    );
+    if (source === undefined) return problem(c, "not-found");
+    return addSource(c, householdId, source, "cook");
+  });
+
+  async function addSource(
+    c: Context<AppEnv>,
+    householdId: string,
+    source: schema.GrocerySource,
+    field: "ref" | "cook",
+  ) {
+    const loaded = await loadRecipe(db, householdId, source.version);
     if (loaded === undefined) return problem(c, "not-found");
-    if (unusableRecipeIssues(loaded).length > 0) return invalidField(c, "ref");
+    if (unusableRecipeIssues(loaded).length > 0) return invalidField(c, field);
 
     const impl = loaded.version.implementation;
     // An L0 recipe has no shopping list to take: its ingredients are still raw lines.
-    if (impl.maturity === "L0") return invalidField(c, "ref");
+    if (impl.maturity === "L0") return invalidField(c, field);
 
-    const params = parsed.data.params ?? {};
-    const choose = parsed.data.choose ?? {};
+    const { params, choose } = source;
     for (const [name, value] of Object.entries(params))
-      if (!paramFits(impl, name, value)) return invalidField(c, "params");
+      if (!paramFits(impl, name, value)) return invalidField(c, field === "cook" ? field : "params");
 
     const expansion = expand(loaded.library, loaded.root, { params, choose });
     const lines = shoppingList(expansion, loaded.library).lines;
-    const source: schema.GrocerySource = { ref: ref.name, version: ref.target, params, choose };
 
     const ids = await withNamespace(db, householdId, async (tx) => {
       await lockGroceryList(tx, householdId);
@@ -354,7 +414,7 @@ export function registerGrocery(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
       return added;
     });
     return c.json({ ids }, 201);
-  });
+  }
 
   app.patch("/api/v1/grocery/:id", async (c) => {
     const householdId = await householdOf(c, db);

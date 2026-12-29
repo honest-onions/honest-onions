@@ -1,6 +1,7 @@
 import { Bundle, FORMAT, convertQuantity, displayQuantity, parseQuantity, rat } from "@honestonions/recipe-schema";
 import { describe, expect, it } from "vitest";
 import { type CapacityRequirement, buildLibrary, expand, planCapacityBatches } from "../src/core/index.ts";
+import { shoppingListForCooks } from "../src/scale/index.ts";
 import { productId, techniqueId } from "./references.ts";
 
 const stock = productId("stock");
@@ -211,5 +212,74 @@ describe("consumables for capacity-limited operations (#132)", () => {
       issues: ["pack: no equipment assigned for batching"],
     });
     expect(plan({ ...requirement, demand: parseQuantity("0 L") })).toEqual({ plans: [], issues: [] });
+  });
+});
+
+describe("shopping for capacity-limited operations (#132)", () => {
+  function packing(cook: string, volume: string, includeOptional = true) {
+    const exp = portion(volume, includeOptional);
+    const demand = exp.nodes.find((n) => n.path === "liquid")!.qty!;
+    return { cook, exp, capacity: new Map([["pack", { ...requirement, demand }]]) };
+  }
+
+  it("counts a partial last batch per Cook before spending pantry stock once", () => {
+    const cooks = [packing("first", "2 L"), packing("second", "21/10 L")];
+    const pantry = [{ product: liner, qty: parseQuantity("3 {liner}") }];
+    const result = shoppingListForCooks(cooks, lib, pantry);
+    expect(result.issues).toBeUndefined();
+    expect(result.balances.find((b) => b.product === liner)).toMatchObject({
+      contributions: [
+        { cook: "first", path: "pack", qty: parseQuantity("2 {liner}") },
+        { cook: "second", path: "pack", qty: parseQuantity("3 {liner}") },
+      ],
+      measures: [
+        {
+          demand: parseQuantity("5 {liner}").terms[0],
+          used: parseQuantity("3 {liner}").terms[0],
+          need: parseQuantity("2 {liner}").terms[0],
+        },
+      ],
+    });
+    expect(result.list.lines.find((l) => l.product === liner)?.totals).toEqual(["2 liners"]);
+    expect(result.remaining).toEqual([]);
+    expect(shoppingListForCooks(cooks, undefined, pantry)).toEqual(result);
+  });
+
+  it("keeps unused stock and reports no missing data for omitted operations", () => {
+    const omitted = packing("omitted", "2 L", false);
+    const pantry = [{ product: liner, qty: parseQuantity("1 {liner}") }];
+    const incomplete = { ...omitted, cook: "incomplete", capacity: new Map([["pack", requirement]]) };
+    const result = shoppingListForCooks([omitted, incomplete], lib, pantry);
+    expect(result.issues).toBeUndefined();
+    expect(result.balances.some((b) => b.product === liner)).toBe(false);
+    expect(result.remaining).toEqual(pantry);
+  });
+
+  it("reports missing fill and conversion for one Cook while using another Cook's measured state", () => {
+    const req: CapacityRequirement = {
+      product: stock,
+      measured: "after",
+      items: ["container-1", "container-2"],
+      demand: parseQuantity("2 L"),
+      nominalCapacity: parseQuantity("1000 g"),
+      perBatch: requirement.perBatch,
+    };
+    const known = { ...req, usableCapacity: parseQuantity("1000 g"), state: { texture: "thick" } };
+    const exp = portion("2 L");
+    const result = shoppingListForCooks(
+      [
+        { cook: "known", exp, capacity: new Map([["pack", known]]) },
+        { cook: "unknown", exp, capacity: new Map([["pack", req]]) },
+      ],
+      lib,
+    );
+    expect(result.issues).toEqual([
+      "unknown: pack: need a known positive usable fill limit",
+      `unknown: pack: demand 2 L not comparable with 1000 g for ${stock} in the measured state`,
+    ]);
+    expect(result.balances.find((b) => b.product === liner)?.contributions).toEqual([
+      // 2 L of thick stock weighs 2400 g. Two rounds across two items still need three liners.
+      { cook: "known", path: "pack", qty: parseQuantity("3 {liner}") },
+    ]);
   });
 });

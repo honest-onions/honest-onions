@@ -4,13 +4,12 @@
 // these is in main.ts.
 import {
   ArchiveTooLargeError,
-  findRecipes,
   fromPaprika,
   fromSchemaOrg,
   idStemOf,
-  jsonLdBlocks,
   nameOf,
   nextFree,
+  pageRecipe,
 } from "@honestonions/converters";
 import { schema, tasks, withNamespace } from "@honestonions/db";
 import type { runDueJobs } from "@honestonions/db";
@@ -336,7 +335,7 @@ async function runPaprikaImport(db: NodePgDatabase, payload: unknown): Promise<v
   }
 }
 
-/** Runs one URL import: read the page's JSON-LD Recipe, then store it the way the Paprika job stores one. */
+/** Runs one URL import: read the page's schema.org Recipe, then store it the way the Paprika job stores one. */
 async function runUrlImport(db: NodePgDatabase, fetchPage: FetchPage, payload: unknown): Promise<void> {
   const { namespaceId, importId, url } = UrlImportPayload.parse(payload);
   const row = await startImport(db, namespaceId, importId);
@@ -355,11 +354,11 @@ async function runUrlImport(db: NodePgDatabase, fetchPage: FetchPage, payload: u
   const allocate = await importStemAllocator(db, namespaceId);
   let bundle: Bundle;
   try {
-    const blocks = jsonLdBlocks(await fetchPage(url));
-    const [recipe] = findRecipes(blocks);
-    if (recipe === undefined) throw new PageError("no recipe found on the page");
+    const found = pageRecipe(await fetchPage(url));
+    if (!found) throw new PageError("no recipe found on the page");
+    const { recipe, source } = found;
     const slug = allocate(nameOf(recipe.name));
-    bundle = fromSchemaOrg(blocks, { retrieved: row.createdAt.toISOString().slice(0, 10), url, slug });
+    bundle = fromSchemaOrg(recipe, { ...source, retrieved: row.createdAt.toISOString().slice(0, 10), url, slug });
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     await setImport(db, namespaceId, importId, { status: "failed", error: reason });

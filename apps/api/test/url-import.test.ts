@@ -131,6 +131,32 @@ describe("URL import", () => {
     ]);
   });
 
+  test("imports inline microdata once and stores only the private recipe and its source", async () => {
+    const html = `<article itemscope itemtype="https://schema.org/Recipe">
+      <h1 itemprop=name>Fruit cup</h1>
+      <p itemprop=description>Story to drop.</p>
+      <link itemprop=url href="https://other.example/">
+      <meta itemprop=recipeIngredient content="1 pear">
+      <p itemprop=recipeInstructions>Slice.<br>Serve.</p>
+    </article>`;
+    const { imported, library, database, id, fetched } = await setup({ [URL_]: html });
+    expect(await imported(URL_)).toMatchObject({ status: "done", imported: 1 });
+    expect(await imported(URL_)).toMatchObject({ status: "done", imported: 0, duplicates: 1 });
+    expect(fetched).toEqual([URL_]);
+    expect(await library()).toMatchObject([{ ref: "fruit-cup", title: "Fruit cup", maturity: "L0" }]);
+    const rows = await withNamespace(database.db, id, (tx) => tx.select().from(schema.sources));
+    expect(rows).toMatchObject([
+      {
+        body: {
+          source: { via: "schema.org microdata", url: URL_, license_status: "private-source" },
+          ingredients: ["1 pear"],
+          directions: ["Slice.", "Serve."],
+        },
+      },
+    ]);
+    expect(JSON.stringify(rows)).not.toContain("Story to drop.");
+  });
+
   test("finds the Recipe among several JSON-LD blocks, past one that isn't JSON", async () => {
     const html = page(
       script("{ not json"),
@@ -142,7 +168,12 @@ describe("URL import", () => {
   });
 
   test.each([
-    ["no JSON-LD at all", page(), "no recipe found on the page"],
+    [
+      "a microdata Recipe with no instructions",
+      '<article itemscope itemtype="https://schema.org/Recipe"><meta itemprop=recipeIngredient content="1 pear"></article>',
+      "recipe has no instructions",
+    ],
+    ["no structured data", page(), "no recipe found on the page"],
     ["JSON-LD with no Recipe", page(script(JSON.stringify({ "@type": "WebSite" }))), "no recipe found on the page"],
     [
       "a Recipe with no ingredients",
