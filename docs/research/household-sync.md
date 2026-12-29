@@ -126,8 +126,10 @@ The reply contains `cursor` and `rows`. Each changed grocery appears once, order
 
 The cursor advances to the last returned sequence. Other kinds can leave gaps. An empty reply keeps the previous cursor so the [mobile queue](../../apps/mobile/src/groceries.ts) can verify that every advance includes visible changes. The [integration tests](../../apps/web/test/grocery-sync.test.ts) exchange edits alongside the web client against a temporary database. The Expo demo still uses its synthetic server.
 
+The [mobile adapter](../../apps/mobile/README.md#opting-into-the-grocery-api) accepts an authorized transport. It sends the largest ordered batch that fits both limits. Each verified reply commits its rows, cursor and remaining queue together before the next request. A lost reply leaves the unacknowledged batch at the front of the queue for retry with its original IDs. New edits wait for the next sync. A refused batch stops the exchange and stays on the device.
+
 ## Before shipping offline support
 
-Revisit how to present stale overwrites, deletions and duplicate adds. Decide how long to retain operation IDs and delete markers and how to handle older clients. Handle queues larger than one request and add a way to notify devices of changes.
+Revisit how to present stale overwrites, deletions and duplicate adds. Decide how long to retain operation IDs and delete markers and how to handle older clients. Add a way to notify devices of changes and let people review rejected batches.
 
 The SQLite tests run under Node. Check storage, restart recovery, account isolation and sign-out on native Expo devices. Decide how to handle unsent edits and storage errors in the app. The web client has no offline store. Test browser persistence separately if offline web support is adopted.

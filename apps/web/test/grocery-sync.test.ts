@@ -3,10 +3,12 @@
 import { randomUUID } from "node:crypto";
 import createClient from "openapi-fetch";
 import { beforeAll, expect, test } from "vitest";
+// Exercise loading the mobile schemas before Hono adds OpenAPI support to Zod.
+import { groceryExchange } from "../../mobile/src/grocery-exchange.ts";
 import { groceryHouseholds, startTestServer, type TestServer } from "../../api/test/grocery-fixture.ts";
 import { Library } from "../../mobile/src/library.ts";
 import type { Exchange } from "../../mobile/src/groceries.ts";
-import type { components, paths } from "../src/api/schema.ts";
+import type { paths } from "../src/api/schema.ts";
 
 let server: TestServer;
 beforeAll(async () => {
@@ -15,7 +17,7 @@ beforeAll(async () => {
 }, 60_000);
 
 async function setup() {
-  const { app, mine, signUp, send } = await groceryHouseholds(await server.freshDatabase());
+  const { app, mine, signUp } = await groceryHouseholds(await server.freshDatabase());
   const cook = await signUp("cook", mine.id);
   const web = createClient<paths>({
     baseUrl: "http://localhost",
@@ -29,13 +31,10 @@ async function setup() {
     if (!result.data) throw new Error("missing web list");
     return result.data.items;
   };
-  const exchange =
-    (session: string): Exchange =>
-    async (scope, batch) => {
-      const response = await send("POST", "/grocery/sync", { ...scope, ...batch }, session);
-      if (!response.ok) throw new Error("sync refused");
-      return (await response.json()) as components["schemas"]["GroceryChanges"];
-    };
+  const exchange = (session: string) =>
+    groceryExchange(async (path, request) =>
+      app.request(path, { ...request, headers: { ...request.headers, Cookie: session } }),
+    );
   const phone = new Library({ cache: new Map() }, cook.scope, () => Promise.reject(new Error("offline"))).groceries;
   const sync = exchange(cook.session);
   const loseReply: Exchange = async (scope, batch) => {
@@ -58,9 +57,11 @@ test("a cook can retry a manual edit, see a web tick and keep stale edits from u
   const id = randomUUID();
   phone.edit(put(id, { text: "milk" }));
   expect(await phone.sync(switched)).toBe(false);
+  expect(phone.syncFailure).toBe("access");
   expect(phone.queued).toBe(1);
   expect(await items()).toEqual([]);
   expect(await phone.sync(sync)).toBe(true);
+  expect(phone.syncFailure).toBeUndefined();
   expect(phone.queued).toBe(0);
   expect(await items()).toMatchObject([{ id, text: "milk", checked: false }]);
 
@@ -81,6 +82,43 @@ test("a cook can retry a manual edit, see a web tick and keep stale edits from u
   expect(await phone.sync(sync)).toBe(true);
   expect(phone.queued).toBe(0);
   expect(await items()).toEqual([]);
+});
+
+test("the authorized mobile transport drains a queue larger than one request in order", async () => {
+  const { phone, items, sync } = await setup();
+  const id = randomUUID();
+  phone.edit(put(id, { text: "milk" }));
+  for (let i = 1; i < 256; i++) phone.edit(put(id, { checked: i % 2 === 1 }));
+  phone.edit(put(id, { text: "oat milk" }));
+  const batches: [number, number][] = [];
+  expect(
+    await phone.sync((scope, request) => {
+      batches.push([request.cursor, request.ops.length]);
+      return sync(scope, request);
+    }),
+  ).toBe(true);
+  expect(batches).toEqual([
+    [0, 256],
+    [256, 1],
+  ]);
+  expect(phone.queued).toBe(0);
+  expect(await items()).toMatchObject([{ id, text: "oat milk", checked: true }]);
+});
+
+test("a recipe rename rejected by the API leaves its entire batch on the device", async () => {
+  const { web, items, phone, sync } = await setup();
+  const result = await web.POST("/api/v1/grocery/from-recipe", { body: { ref: "pie-dough" } });
+  expect(result.response.status).toBe(201);
+  expect(await phone.sync(sync)).toBe(true);
+  const original = await items();
+  const [recipe] = original;
+  if (!recipe) throw new Error("missing recipe item");
+  phone.edit(put(randomUUID(), { text: "milk" }));
+  phone.edit(put(recipe.id, { text: "oat milk" }));
+  expect(await phone.sync(sync)).toBe(false);
+  expect(phone.syncFailure).toBe("rejected");
+  expect(phone.queued).toBe(2);
+  expect(await items()).toEqual(original);
 });
 
 test("retrying a device untick never folds in a newer web addition or exposes pinned recipe fields", async () => {

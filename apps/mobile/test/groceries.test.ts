@@ -23,7 +23,7 @@ const put = (n: number, fields: Fields, rowId = milk): Op => ({
 });
 const item = (fields: Fields, rowId = milk) => ({ kind: "grocery", rowId, fields, deleted: false });
 
-function handset() {
+function handset(saved?: Map<string, string>) {
   const dir = mkdtempSync(join(import.meta.dirname, "../node_modules/.grocery-"));
   const file = join(dir, "device.sqlite");
   let connection = openDevice(file);
@@ -31,6 +31,7 @@ function handset() {
     connection.db.close();
     rmSync(dir, { recursive: true, force: true });
   });
+  for (const [key, snapshot] of saved ?? []) connection.device.cache.set(key, snapshot);
   const recipes = new FakeServer();
   function open(scope = home) {
     return new Library(connection.device, scope, recipes.fetch);
@@ -182,6 +183,49 @@ it("keeps edits made in flight queued on top of the reply across a restart", asy
   ).toBe(true);
   expect(next).toEqual({ cursor: 1, ops: [put(21, { checked: true })] });
   expect(phone.restart().queued).toBe(0);
+});
+
+it("restarts at the last saved batch after losing a reply and leaves edits made in flight for the next sync", async () => {
+  const server = new FakeServer();
+  server.publish(home, fixture("Home").initial);
+  // Prepare a large queue in memory so setup needs only one SQLite write.
+  const seed = disposableDevice();
+  const offline = new Library(seed, home, server.fetch).groceries;
+  const ops = Array.from({ length: 513 }, (_, i) => put(100 + i, { text: String(i) }));
+  for (const op of ops) offline.edit(op);
+  const phone = handset(seed.cache);
+  const list = phone.open().groceries;
+  const later = put(700, { checked: true });
+  const sent: { cursor: number; ops: readonly Op[] }[] = [];
+  const push = list.sync(async (scope, request) => {
+    sent.push(request);
+    const answer = await server.exchange(scope, request);
+    if (sent.length === 2) throw new Error("Lost reply");
+    return answer;
+  });
+  list.edit(later);
+  expect(await push).toBe(false);
+  expect(sent).toEqual([
+    { cursor: 0, ops: ops.slice(0, 256) },
+    { cursor: 256, ops: ops.slice(256, 512) },
+  ]);
+  const retry = phone.restart();
+  expect(retry.queued).toBe(258);
+  expect(retry.items).toEqual([item({ text: "512", checked: true })]);
+  const requests: typeof sent = [];
+  const final = put(701, { text: "rice" }, rice);
+  const replay = retry.sync((scope, request) => {
+    requests.push(request);
+    return server.exchange(scope, request);
+  });
+  retry.edit(final);
+  expect(await replay).toBe(true);
+  expect(requests).toEqual([sent[1], { cursor: 512, ops: [...ops.slice(512), later] }]);
+  expect(phone.restart().queued).toBe(1);
+  expect(await server.exchange(home, { cursor: 0, ops: [] })).toEqual({
+    cursor: 514,
+    rows: [item({ text: "512", checked: true })],
+  });
 });
 
 it("reports a deletion once when it beats a check made during a pull", async () => {

@@ -8,9 +8,11 @@ import {
   type Changes,
   type Op,
   type Replica,
+  type Row,
 } from "@honestonions/household-sync/client";
 import { parseStrictJson } from "@honestonions/recipe-schema";
 import { z } from "zod";
+import { groceryBatch, GrocerySyncError } from "./grocery-exchange.ts";
 import type { Device, Library, Scope } from "./library.ts";
 
 export type Exchange = (scope: Scope, request: { cursor: number; ops: readonly Op[] }) => Promise<Changes>;
@@ -87,38 +89,31 @@ function checkReply(before: Replica, sent: readonly Op[], result: Changes) {
     if (rewritten) minimumChanges++;
   }
   check(minimumChanges <= result.cursor - before.cursor);
-  return { expected, updated };
 }
 
 // Keep only row IDs and affected field names in this session. The reply
 // reveals the final values, not who changed them or any intermediate writes.
-function lostEdits(sent: readonly Op[], pending: readonly Op[], { expected, updated }: ReturnType<typeof checkReply>) {
+function lostEdits(start: Replica, sent: ReadonlyMap<string, Row>, next: Replica) {
   const deleted = new Set<string>();
   const overwritten = new Map<string, Set<string>>();
-  for (const op of sent) {
-    if (op.type !== "put") continue;
-    const id = rowKey(op.kind, op.rowId);
-    const local = expected.get(id);
-    const remote = updated.get(id);
-    if (!local || local.deleted || !remote) continue;
+  for (const [id, local] of sent) {
+    const remote = next.confirmed.get(id);
+    if (local.deleted || !remote || start.confirmed.get(id)?.deleted) continue;
     if (remote.deleted) {
-      deleted.add(op.rowId);
+      deleted.add(local.rowId);
       continue;
     }
-    // Compare the last local value only for fields this device wrote.
-    for (const name of Object.keys(op.fields)) {
-      if (local.fields[name] === remote.fields[name]) continue;
-      const names = overwritten.get(op.rowId) ?? new Set<string>();
-      names.add(name);
-      overwritten.set(op.rowId, names);
-    }
+    const changed = Object.keys(local.fields).filter((name) => local.fields[name] !== remote.fields[name]);
+    if (changed.length > 0) overwritten.set(local.rowId, new Set(changed));
   }
   // A new delete marker also defeats edits made during the exchange.
   // Their next push will see the marker locally and get no new row.
-  for (const op of pending) {
+  for (const op of next.pending) {
     if (op.type !== "put") continue;
     const id = rowKey(op.kind, op.rowId);
-    if (updated.get(id)?.deleted && !expected.get(id)?.deleted) deleted.add(op.rowId);
+    if (next.confirmed.get(id)?.deleted && !start.confirmed.get(id)?.deleted && !sent.get(id)?.deleted) {
+      deleted.add(op.rowId);
+    }
   }
   return { deleted, overwritten };
 }
@@ -163,6 +158,7 @@ export function groceryList(session: Pick<Library, "scope" | "active">, cache: D
   const key = groceryKey(scopeKey);
   let replica: Replica | undefined;
   let conflicts: ReturnType<typeof lostEdits> | undefined;
+  let failure: GrocerySyncError["reason"] | undefined;
   let syncing = false;
 
   function current(): Replica {
@@ -184,6 +180,9 @@ export function groceryList(session: Pick<Library, "scope" | "active">, cache: D
     get queued() {
       return session.active ? current().pending.length : 0;
     },
+    get syncFailure() {
+      return session.active ? failure : undefined;
+    },
     get conflicts() {
       if (!session.active || !conflicts) return { deleted: 0, overwritten: new Set<string>() };
       return { deleted: conflicts.deleted.size, overwritten: new Set(conflicts.overwritten.keys()) };
@@ -198,22 +197,36 @@ export function groceryList(session: Pick<Library, "scope" | "active">, cache: D
     async sync(exchange: Exchange): Promise<boolean> {
       if (syncing || !session.active) return false;
       syncing = true;
+      failure = undefined;
       try {
-        const { cursor, pending } = current();
-        const sent = Object.freeze([...pending]);
-        const reply = await exchange(session.scope, { cursor, ops: sent });
-        // Recheck the session and include edits made while the exchange was in flight.
-        const before = current();
-        const result = changes.parse(reply);
-        const checked = checkReply(before, sent, result);
-        const next = receive(before, sent, result);
-        const lost = lostEdits(sent, next.pending, checked);
-        for (const op of next.pending) supersede(lost, op);
-        commit(next);
-        conflicts = lost;
+        const start = current();
+        const sent = new Map<string, Row>();
+        let offset = 0;
+        do {
+          const { cursor } = current();
+          const batch = groceryBatch(session.scope, cursor, start.pending, offset);
+          const reply = await exchange(session.scope, { cursor, ops: batch });
+          // Recheck the session and retain edits appended while waiting.
+          const before = current();
+          const result = changes.parse(reply);
+          checkReply(before, batch, result);
+          const next = receive(before, batch, result);
+          // A later reply may change a field written in an earlier batch.
+          // Compare only this sync's last local value for each sent field.
+          for (const op of batch) {
+            const id = rowKey(op.kind, op.rowId);
+            sent.set(id, applyOp(sent.get(id), op));
+          }
+          const lost = lostEdits(start, sent, next);
+          for (const op of next.pending) supersede(lost, op);
+          commit(next);
+          conflicts = lost;
+          offset += batch.length;
+        } while (offset < start.pending.length);
         return true;
-      } catch {
+      } catch (error) {
         // The last committed cursor and original operation IDs remain available for retry.
+        failure = error instanceof GrocerySyncError ? error.reason : "unavailable";
         return false;
       } finally {
         syncing = false;
