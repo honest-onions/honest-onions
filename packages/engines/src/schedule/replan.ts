@@ -31,10 +31,22 @@ import {
   byHeatStart,
   heatRuns,
   itemProblems,
+  lastWalk,
+  moveOrigin,
   movesFor,
   washesFor,
 } from "./placement.ts";
-import { measure, validate, heldCleanings, storedBy, isTransition, taskStation, placedOf } from "./validation.ts";
+import {
+  measure,
+  validate,
+  heldCleanings,
+  storedBy,
+  isTransition,
+  savedStation,
+  placedOf,
+  incompleteWorkIssues,
+  retainedIssues,
+} from "./validation.ts";
 import { windowsOf } from "./availability.ts";
 
 function timelineOps(
@@ -50,6 +62,27 @@ function timelineOps(
   const kept = heldCleanings(addCleanings(keptAhead(built.ops, chosen), opts, stateful), timeline);
   const { ops, missing } = replayStorageSteps(kept, timeline, lib, opts.lexicon, mode);
   return { stateful, built, kept, ops, chosen, missing };
+}
+
+// Moves and washes sit between hands-on tasks on the shared cook lane.
+// A wash can lead directly to a move. Passive work in the gap is unrelated.
+function transitionPredecessors(timeline: Timeline): Map<string, string> {
+  const transitions = new Map<string, string>();
+  let previous: Task | undefined;
+  for (const task of timeline.tasks) {
+    if (task.load === 0 || task.end < task.start || (task.end === task.start && !isTransition(task.node))) continue;
+    if (previous && (isTransition(previous.node) || isTransition(task.node))) {
+      transitions.set(task.node, previous.node);
+    }
+    if (!previous || task.end >= previous.end) previous = task;
+  }
+  return transitions;
+}
+
+// A recorded arrival covers travel from earlier work, even if another cook
+// was still finishing it. Any hand-washing requirement still applies.
+function remainingMove(walk: Placed | undefined, earlier: GapTask, later: GapTask, move: number): number {
+  return walk && earlier.start < walk.end && walk.station === later.station ? 0 : move;
 }
 
 /**
@@ -68,17 +101,7 @@ export function startPrerequisites(
   const placed = placedOf(ops, timeline, stateful, built.pools);
   const paths = new Map(placed.map((step) => [step.path, step]));
   const heat = heatWaits(placed, stateful);
-  // Moves and washes sit between hands-on tasks on the shared cook lane.
-  // A wash can lead directly to a move. Passive work in the gap is unrelated.
-  const transitions = new Map<string, string>();
-  let previous: Task | undefined;
-  for (const task of timeline.tasks) {
-    if (task.load === 0 || task.end <= task.start) continue;
-    if (previous && (isTransition(previous.node) || isTransition(task.node))) {
-      transitions.set(task.node, previous.node);
-    }
-    if (!previous || task.end >= previous.end) previous = task;
-  }
+  const transitions = transitionPredecessors(timeline);
   return new Map(
     timeline.tasks.map(({ node, start, end, inferred }) => {
       const op = ops.get(node);
@@ -107,11 +130,11 @@ export function startPrerequisites(
  * The timeline re-placed from `progress.now`. Done and running steps keep their times. Other steps,
  * including inferred preheats, keep their durations and start no earlier than now or their planned start.
  * Each waits for its inputs, the required state on each item and a free cook and equipment.
- * If required recipe or storage tasks are missing, report them and leave the timeline in place.
+ * If required recipe or storage tasks are missing, report them and refresh bindings at the original times.
  * Replanning reports steps outside the kitchen's availability windows and broken control edges in
- * `issues` without re-solving those constraints. With a complete people map, check
- * the resulting work, including recorded moves and washes, against each person's
- * availability and load. Pending work still uses one cook lane.
+ * `issues` without re-solving those constraints. With a people map, report missing
+ * assignments and check each owner's availability and load, including recorded
+ * moves and washes. Pending work still uses one cook lane.
  * @experimental
  */
 export function replan(
@@ -123,15 +146,29 @@ export function replan(
 ): Timeline {
   const opts = serviceBindings(options);
   const { stateful, built, kept, ops, chosen, missing } = timelineOps(exp, lib, timeline, opts);
-  if (missing.length) return { ...timeline, issues: [...new Set([...timeline.issues, ...missing])] };
+  const windows = windowsOf(opts.available);
+  const bound = placedOf(ops, timeline, stateful, built.pools);
+  const assigned = ({ assignment: _previous, ...task }: Task): Task => ({
+    ...task,
+    ...sharedAssignment(ops.get(task.node), task, options.people),
+  });
+  if (missing.length) {
+    const owners = options.people && occupancyOf(ops, timeline, options.people);
+    const tasks = timeline.tasks.map(assigned);
+    const retained = retainedIssues(ops, bound, timeline, opts, owners?.occupancy);
+    const current = incompleteWorkIssues(ops, bound, windows, owners?.occupancy);
+    return {
+      ...timeline,
+      tasks,
+      issues: [...new Set([...retained, ...missing, ...built.serviceIssues, ...(owners?.issues ?? []), ...current])],
+    };
+  }
   const { pools } = built;
   const move = moveTime(opts.stations);
   const wash = washTime(opts.stations);
-  const windows = windowsOf(opts.available);
   const forced = new Map<string, number>();
-  buildGroups(ops, forced, pools);
+  const groups = buildGroups(ops, forced, pools);
   const planned = new Map(timeline.tasks.map((t) => [t.node, t] as const));
-  const bound = placedOf(ops, timeline, stateful, pools);
   const shapes = new Map(bound.map((p) => [p.path, p] as const));
   const heatFor = (node: string) => (heat.get(node) ?? []).map((edge) => earliestSetter(edge, placed));
   const waitsFor = (node: string) => {
@@ -139,8 +176,7 @@ export function replan(
     return [...preds, ...heatFor(node)];
   };
   let placed = new Map<string, Placed>();
-  // Keep the original transition names and times for shared validation. These
-  // are already recorded, so they must not generate additional moves or washes.
+  // Keep the original transition names and times for shared validation.
   const recorded = new Map<string, Placed>();
   const fix = (node: string, start: number, end: number) => {
     const shape = shapes.get(node);
@@ -163,6 +199,16 @@ export function replan(
     if (t !== undefined && !placed.has(r.node) && !recorded.has(r.node))
       fix(r.node, r.start, Math.max(progress.now, r.start + (t.end - t.start)));
   }
+  // Carry a recorded wash or walk's end through any pending transitions before
+  // the next hands-on task. A new destination can require another walk.
+  const afterTransition = new Map<string, number>();
+  if (recorded.size) {
+    for (const [node, prior] of transitionPredecessors(timeline)) {
+      if (!isTransition(prior)) continue;
+      const end = recorded.get(prior)?.end ?? afterTransition.get(prior);
+      if (end !== undefined) afterTransition.set(node, Math.max(progress.now, end));
+    }
+  }
   // In a pipeline the second step's last item waits for the first step's, so a late first step holds the second.
   for (const r of progress.running) {
     const t = planned.get(r.node);
@@ -182,18 +228,18 @@ export function replan(
       end: t.end,
       load: t.load,
       // Only the old binding can establish a no-wait exception in the original plan.
-      station:
-        op?.x.node.kind === "op" && op.x.node.place ? t.assignment?.station : (taskStation(t.node) ?? op?.station),
+      station: savedStation(t, op),
       raw: op?.raw,
     };
   };
-  const tight = (a: Task, b: Task): boolean => closeAtStations(gapTask(a), gapTask(b), move, wash);
   const earliest = (t: Task, from: number, reservations: Placed[] = []) => {
     const dur = t.end - t.start;
     const op = ops.get(t.node);
+    const ready = afterTransition.get(t.node);
     const after = Math.max(
       from,
       t.start,
+      ready ?? -Infinity,
       ...waitsFor(t.node).flatMap((edge) => {
         const at = placed.get(edge.op);
         if (at === undefined) return [];
@@ -201,11 +247,23 @@ export function replan(
         return [at.end - (op ? lagOf(edge, op, dur).first : 0)];
       }),
     );
-    // Steps the plan already leaves closer than the gap they need (a no-wait group, a control edge) stay that close.
-    const close = new Set(timeline.tasks.filter((x) => tight(x, t)).map((x) => x.node));
+    // Keep no-wait groups and control edges close. A walk already taken to
+    // the saved destination can also explain a short gap in a shared plan.
+    const target = gapTask(t);
+    const prior = recorded.size && move > 0 ? lastWalk(bound, target.station, t.start) : undefined;
+    const walk = prior && recorded.has(prior.path) ? prior : undefined;
+    // A shared Cook can rebind two steps that originally used the same station.
+    // Preserve their no-wait group even when the saved gap required no travel.
+    const group = options.people && groups.find((g) => g.offsets.has(t.node));
+    const close = new Set(group?.offsets.keys());
+    for (const task of timeline.tasks) {
+      const step = gapTask(task);
+      if (closeAtStations(step, target, remainingMove(walk, step, target, move), wash)) close.add(task.node);
+    }
     // A running fallback step can overlap work in the original plan. Preserve that
     // overlap only at the planned times. A late start or overrun still occupies the cook.
-    const taken = [...placed.values(), ...reservations];
+    // A walk or wash in progress still occupies the shared lane.
+    const taken = [...placed.values(), ...recorded.values(), ...reservations];
     const busy =
       timeline.appendedStorage && after === t.start
         ? taken.filter((p) => {
@@ -214,7 +272,18 @@ export function replan(
             return p.start !== original.start || p.end !== original.end;
           })
         : taken;
-    return firstFree(busy, after, dur, must(shapes, t.node), op, stateful, move, wash, close);
+    const shape = must(shapes, t.node);
+    const available = (at: number) => firstFree(busy, at, dur, shape, op, stateful, move, wash, close);
+    const start = available(after);
+    // Decide from the actual gap and current stations, just as movesFor will.
+    if (recorded.size && move > 0 && shape.load > 0) {
+      const origin = moveOrigin(busy, shape.station, start, close);
+      if (origin && (ready !== undefined || origin.recordedWalk)) {
+        const arrival = Math.max(ready ?? progress.now, origin.end) + move;
+        if (start < arrival) return available(arrival);
+      }
+    }
+    return start;
   };
   // A shared-rack bake may need an ingredient that depends on a step inside
   // that same bake. Replay the pending work when a delayed ingredient moves
@@ -411,13 +480,14 @@ export function replan(
     ...[...placed.values()].filter((p) => p.addition),
   ];
   const recipe = timeline.appendedStorage ? steps.filter((p) => ops.get(p.path)?.appendedTo === undefined) : steps;
-  const moves = movesFor(recipe, move, windows).filter((m) => m.start >= progress.now);
-  const washes = washesFor([...recipe, ...moves], wash, move, windows).filter((w) => w.start >= progress.now);
+  const occupied = [...recipe, ...recorded.values()];
+  const moves = movesFor(occupied, move, windows).filter((m) => m.start >= progress.now);
+  const washes = washesFor([...occupied, ...moves], wash, move, windows).filter((w) => w.start >= progress.now);
   const seen = new Set([...progress.done, ...progress.running].map((p) => p.node));
   // A move or wash the cook has already started isn't added again.
   const transitions = [
     ...recorded.values(),
-    ...plannedNames([...moves, ...washes], recipe, timeline).filter((p) => !seen.has(p.path)),
+    ...plannedNames([...moves, ...washes], recipe, timeline, recorded).filter((p) => !seen.has(p.path)),
   ];
   const all = [...steps, ...transitions];
   const added = additionsByTask(all);
@@ -442,13 +512,12 @@ export function replan(
       const t = planned.get(p.path);
       if (t === undefined) return [];
       // A check stays the same distance from the step's start.
-      const { assignment: _previous, ...original } = t;
       const moved = p.start - t.start;
       const polls = t.polls === undefined ? undefined : t.polls.map((at) => at + moved);
       const additions = added.get(p.path);
       return [
         {
-          ...original,
+          ...t,
           start: p.start,
           end: p.end,
           ...(polls !== undefined ? { polls } : {}),
@@ -457,31 +526,30 @@ export function replan(
       ];
     })
     .sort((a, b) => a.start - b.start || a.end - b.end || cmpStr(a.node, b.node));
-  const owners = options.people && occupancyOf({ tasks }, options.people);
-  const issues = validate(ops, all, forced, stateful, windows, Array.isArray(owners) ? undefined : owners).map(
-    (issue) => {
-      const late = /^(.*): ends after serving$/.exec(issue);
-      const node = late?.[1];
-      const end = node === undefined ? undefined : ends.get(node);
-      const at = node === undefined ? undefined : ops.get(node)?.deadline?.at;
-      return node === undefined || end === undefined || at === undefined
-        ? issue
-        : `${node}: ends ${fmt(end - at)} after serving`;
-    },
-  );
-  if (Array.isArray(owners)) issues.push(...owners);
+  const owners = options.people && occupancyOf(ops, { tasks }, options.people);
+  const issues = validate(ops, all, forced, stateful, windows, owners?.occupancy).map((issue) => {
+    const late = /^(.*): ends after serving$/.exec(issue);
+    const node = late?.[1];
+    const end = node === undefined ? undefined : ends.get(node);
+    const at = node === undefined ? undefined : ops.get(node)?.deadline?.at;
+    return node === undefined || end === undefined || at === undefined
+      ? issue
+      : `${node}: ends ${fmt(end - at)} after serving`;
+  });
   issues.push(...storageTimingIssues(kept, ops, tasks, lib));
   return {
     mode: timeline.mode,
     ...(timeline.appendedStorage ? { appendedStorage: true as const } : {}),
-    tasks: tasks.map((task) => ({
-      ...task,
-      ...sharedAssignment(ops.get(task.node), task, options.people),
-    })),
+    tasks: tasks.map(assigned),
     // As in schedule(), measure freshness on the original food draws including time in storage steps.
     goals: measure(limitedBy(kept, chosen, lib), [...recipe, ...transitions]),
     issues: [
-      ...new Set([...built.serviceIssues, ...issues, ...itemStateIssues(tasks, opts.items, opts.equipment, all)]),
+      ...new Set([
+        ...built.serviceIssues,
+        ...(owners?.issues ?? []),
+        ...issues,
+        ...itemStateIssues(tasks, opts.items, opts.equipment, all),
+      ]),
     ],
     ...(timeline.lexicon !== undefined ? { lexicon: timeline.lexicon } : {}),
   };
@@ -491,7 +559,12 @@ export function replan(
  * A replan's moves and washes under the names the plan gave them: the same task at the same station before the
  * same hands-on step keeps its name, and one the plan didn't have takes a number the plan didn't use.
  */
-function plannedNames(transitions: readonly Placed[], steps: readonly Placed[], timeline: Timeline): Placed[] {
+function plannedNames(
+  transitions: readonly Placed[],
+  steps: readonly Placed[],
+  timeline: Timeline,
+  recorded: ReadonlyMap<string, Placed>,
+): Placed[] {
   const inferred = new Set(timeline.tasks.filter((t) => t.inferred).map((t) => t.node));
   const handsOn = (tasks: readonly TimedStep[]) =>
     tasks
@@ -504,6 +577,8 @@ function plannedNames(transitions: readonly Placed[], steps: readonly Placed[], 
   const plannedSteps = handsOn(planned);
   const names = new Map<string, string[]>();
   for (const t of planned.filter((p) => isTransition(p.path))) {
+    // A return to a station is a new walk, even before the same recipe step.
+    if (t.path.startsWith("move@") && recorded.has(t.path)) continue;
     const k = key(t, plannedSteps);
     names.set(k, [...(names.get(k) ?? []), t.path]);
   }
@@ -659,13 +734,20 @@ function firstFree(
           }))
         : []),
     ];
+    const walk = move > 0 ? lastWalk(placed, shape.station, start) : undefined;
     const gaps =
       move > 0 || wash > 0
         ? gapSpans.flatMap((span) =>
             placed.flatMap((x) => {
-              if (stepOfTask(x) === self || close.has(stepOfTask(x) ?? "") || !closeAtStations(x, span, move, wash))
+              if (isTransition(x.path)) return [];
+              const remaining = remainingMove(walk, x, span, move);
+              if (
+                stepOfTask(x) === self ||
+                close.has(stepOfTask(x) ?? "") ||
+                !closeAtStations(x, span, remaining, wash)
+              )
                 return [];
-              const needed = gapNeeded(x, span, move, wash);
+              const needed = gapNeeded(x, span, remaining, wash);
               return [{ x, offset: span.offset, needed }];
             }),
           )

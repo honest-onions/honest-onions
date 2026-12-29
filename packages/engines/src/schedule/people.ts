@@ -20,33 +20,55 @@ export function serviceBindings(opts: ScheduleOptions & { readonly people?: Peop
   return opts.people ? { ...opts, service: { ...opts.service, people: opts.people } } : opts;
 }
 
-/** @experimental */
+/** A resolved roster key and its normalized availability windows.
+ * @experimental
+ */
 export interface Person {
   readonly name: string;
   readonly windows: readonly Window[];
 }
 
-/** Resolve a named owner and check any role required by the recipe.
+const noPerson = (role: OpNode["role"]) => `no person assigned${role ? ` for role ${role}` : ""}`;
+const unknownPerson = "unknown person ";
+const missingRole = (role: string) => ` does not have role ${role}`;
+
+/** Recognize the roster lookup errors that personFor checks again, including failed reassignments.
+ * @experimental
+ */
+export function ownerBindingIssue(issue: string, node: string, op: Op | undefined): boolean {
+  const prefix = `${node}: `;
+  if (!issue.startsWith(prefix)) return false;
+  const reason = issue.slice(prefix.length);
+  const role = op?.x.node.kind === "op" ? op.x.node.role : undefined;
+  return (
+    reason === noPerson(role) ||
+    reason === noPerson(undefined) ||
+    reason.startsWith(unknownPerson) ||
+    (role !== undefined && reason.endsWith(missingRole(role)))
+  );
+}
+
+/** Resolve a task's owner from this Cook's roster, checking the required role before replaying work.
  * @experimental
  */
 export function personFor(
   node: string,
   people: People | undefined,
   role: OpNode["role"],
-  issues: string[],
+  issues: string[] = [],
 ): Person | undefined {
   const name = people?.assigned.get(node);
   if (!name) {
-    issues.push(`${node}: no person assigned${role ? ` for role ${role}` : ""}`);
+    issues.push(`${node}: ${noPerson(role)}`);
     return;
   }
   const available = people?.available.get(name);
   if (available === undefined) {
-    issues.push(`${node}: unknown person ${name}`);
+    issues.push(`${node}: ${unknownPerson}${name}`);
     return;
   }
   if (role && !people?.roles?.get(name)?.includes(role)) {
-    issues.push(`${node}: ${name} does not have role ${role}`);
+    issues.push(`${node}: ${name}${missingRole(role)}`);
     return;
   }
   return { name, windows: windowsOf(available) };
@@ -75,7 +97,7 @@ export function assignmentOf(op: Op | undefined, at?: Pick<Task, "start" | "end"
 export function sharedAssignment(op: Op | undefined, task: Task, people: People | undefined): Pick<Task, "assignment"> {
   const service = assignmentOf(op, task);
   if (!people || op?.person || (op?.x.node.kind === "op" && op.x.node.role)) return service;
-  const person = personFor(task.node, people, undefined, []);
+  const person = personFor(task.node, people, undefined);
   if (!person) return service;
   const problems = op
     ? opWindowProblems(person.windows, op, task)
@@ -97,25 +119,26 @@ export type Occupancy = (node: string | undefined) => Person | undefined;
 /**
  * Resolve each task's responsible person before checking the timeline.
  * Passive steps still have an owner. Additions inherit the receiving step's owner.
+ * Keep valid assignments when a different task has an unresolved owner.
  *
  * A future planner must choose owners and place individual polls against each
  * person's other commitments. The current validator accounts for intermittent
  * attention through Task.load and does not validate individual poll timestamps.
  * @experimental
  */
-export function occupancyOf(timeline: Pick<Timeline, "tasks">, people: People): Occupancy | string[] {
+export function occupancyOf(ops: ReadonlyMap<string, Op>, timeline: Pick<Timeline, "tasks">, people: People) {
+  const issues: string[] = [];
   const owners = new Map<string, Person>();
   const persons = new Map<string, Person>();
-  const issues: string[] = [];
-
   for (const { node } of timeline.tasks) {
-    const person = personFor(node, people, undefined, issues);
+    const source = ops.get(node)?.x.node;
+    const person = personFor(node, people, source?.kind === "op" ? source.role : undefined, issues);
     if (!person) continue;
+    // Intern by name so the same person on two tasks occupies the same lane.
     const owner = persons.get(person.name) ?? person;
     persons.set(person.name, owner);
     owners.set(node, owner);
   }
-
-  if (issues.length) return issues;
-  return (node) => (node === undefined ? undefined : owners.get(node));
+  const occupancy: Occupancy = (node) => (node === undefined ? undefined : owners.get(node));
+  return { occupancy, issues };
 }

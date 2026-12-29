@@ -144,9 +144,110 @@ describe("explicit person assignments", () => {
     expect(replan(exp, lib, original, progress, opts).issues).toEqual(["b: over-books the cook or equipment"]);
   });
 
+  it("keeps checking each person's work while a pending task lacks an owner", () => {
+    const { exp, lib, original, opts, check } = example();
+    const roster = people("Ben", present, [[-150, 0]]);
+    const assigned = new Map(roster.assigned);
+    assigned.delete("serve");
+    const partial = { ...roster, assigned };
+    const done = ["a", "b"].map((node) => ({ node, start: -300, end: -180 }));
+    const next = replan(exp, lib, original, { now: -180, running: [], done }, { ...opts, people: partial });
+    expect(next.tasks).toMatchObject([
+      { ...done[0], assignment: { person: "Ada" } },
+      { ...done[1], assignment: { person: "Ben", unavailable: true } },
+      { node: "serve", start: -60, end: 0 },
+    ]);
+    expect(next.tasks.at(-1)?.assignment).toBeUndefined();
+    const issues = ["serve: no person assigned", "Ben: b: needs the cook, but runs outside the availability windows"];
+    expect(next.issues).toEqual(issues);
+    expect(check(partial, next)).toEqual(issues);
+  });
+
   it("names the person whose hands are double-booked", () => {
     const { check } = example();
     expect(check(people("Ada"))).toEqual(["b: over-books Ada"]);
+  });
+
+  it("checks shared work at the saved times when an incomplete Cook changes owners", () => {
+    const { exp, lib, simultaneous, opts, check } = example();
+    const edited = { ...simultaneous, tasks: simultaneous.tasks.filter((t) => t.node !== "serve") };
+    const progress = { now: 0, done: [], running: [] };
+    const together = replan(exp, lib, edited, progress, { ...opts, people: people("Ada") });
+    expect(together.issues).toEqual(["serve: missing task", "b: over-books Ada"]);
+    expect(check(people("Ada"), together)).toEqual(together.issues);
+    const split = replan(exp, lib, together, progress, { ...opts, people: people() });
+    expect(split.issues).toEqual(["serve: missing task"]);
+    expect(check(people(), split)).toEqual(split.issues);
+
+    const saved = JSON.parse(JSON.stringify(together)) as Timeline;
+    const remaining = { ...saved, tasks: saved.tasks.filter((t) => t.node !== "a") };
+    const single = replan(exp, lib, remaining, progress, { ...opts, people: people() });
+    expect(single.tasks).toMatchObject([{ node: "b", assignment: { person: "Ben" } }]);
+    expect(new Set(single.issues)).toEqual(new Set(["serve: missing task", "a: missing task"]));
+  });
+
+  it("clears a roster member's conflict after both of their tasks are removed", () => {
+    const step = (id: string, inputs: string[] = []) => ({
+      id,
+      kind: "op",
+      text: id,
+      technique: techniqueId("mix"),
+      in: inputs,
+      time: { attention: "active", duration: "1 min" },
+    });
+    const impl = Implementation.parse({
+      id: "shared-blend",
+      params: {},
+      produces: [{ port: "out", product: productId("water") }],
+      nodes: [step("a"), step("b"), step("blend", ["a", "b"]), step("serve", ["blend"])],
+      outputs: { out: { from: "serve" } },
+    });
+    const lib = buildLibrary([...bundles, { format: "recipe-graph/1.0", implementations: [impl] }]);
+    const exp = expand(lib, impl.id);
+    const opts = {
+      people: {
+        ...people("Ada"),
+        assigned: new Map([
+          ["a", "Ada"],
+          ["b", "Ada"],
+          ["blend", "Ben"],
+          ["serve", "Ben"],
+        ]),
+      },
+    };
+    const plan = schedule(exp, lib);
+    const edited = {
+      ...plan,
+      tasks: plan.tasks
+        .filter((t) => t.node !== "serve")
+        .map((t) => (t.node === "blend" ? t : { ...t, start: -180, end: -120 })),
+    };
+    const progress = { now: 0, done: [], running: [] };
+    const together = replan(exp, lib, edited, progress, opts);
+    expect(together.issues).toEqual(["serve: missing task", "b: over-books Ada"]);
+    const unrelated = "b: over-books a different resource";
+    const remaining = {
+      ...together,
+      tasks: together.tasks.filter((t) => t.node === "blend"),
+      issues: [...together.issues, unrelated],
+    };
+    const next = replan(exp, lib, remaining, progress, opts);
+    expect(next.tasks).toMatchObject([{ node: "blend", assignment: { person: "Ben" } }]);
+    expect(new Set(next.issues)).toEqual(new Set([...validateTimeline(exp, lib, next, opts), unrelated]));
+  });
+
+  it("replaces anonymous availability problems when an incomplete Cook gains owners", () => {
+    const { exp, lib, original, opts } = example();
+    const edited = { ...original, tasks: original.tasks.filter((t) => t.node !== "serve") };
+    const progress = { now: 0, done: [], running: [] };
+    const limited = { ...opts, available: [[-100, 0]] as const };
+    const empty = { assigned: new Map(), available: new Map() };
+    const unassigned = replan(exp, lib, edited, progress, { ...limited, people: empty });
+    const problem = "needs the cook, but runs outside the availability windows";
+    expect(unassigned.issues).toContain(`a: ${problem}`);
+    const named = replan(exp, lib, unassigned, progress, { ...limited, people: people() });
+    expect(new Set(named.issues)).toEqual(new Set(["serve: missing task", `Ada: a: ${problem}`, `Ben: b: ${problem}`]));
+    expect(validateTimeline(exp, lib, named, { ...limited, people: people() })).toEqual(named.issues);
   });
 
   it("allows one person to work during a passive step", () => {
@@ -194,6 +295,32 @@ describe("explicit person assignments", () => {
     const { check, first } = example("active", 1);
     expect(first.resources).toContain(equipmentId("burner"));
     expect(check(people())).toEqual([`b: over-books the ${equipmentId("burner")}`]);
+  });
+
+  it.each(["a", "b"])("clears a burner conflict when task %s is removed from an incomplete plan", (node) => {
+    const { exp, lib, simultaneous, opts } = example("active", 1);
+    const options = { ...opts, people: people() };
+    const progress = { now: 0, done: [], running: [] };
+    const edited = { ...simultaneous, tasks: simultaneous.tasks.filter((t) => t.node !== "serve") };
+    const shared = replan(exp, lib, edited, progress, options);
+    expect(shared.issues).toEqual(["serve: missing task", `b: over-books the ${equipmentId("burner")}`]);
+    const unrelated = `b: over-books the ${equipmentId("oven")}`;
+    const deleted = {
+      ...shared,
+      tasks: shared.tasks.filter((task) => task.node !== node),
+      issues: [...shared.issues, unrelated],
+    };
+    const next = replan(exp, lib, deleted, progress, options);
+    expect(new Set(next.issues)).toEqual(new Set(["serve: missing task", `${node}: missing task`, unrelated]));
+  });
+
+  it("reports a shared burner conflict even before its two users are assigned", () => {
+    const { check } = example("active", 1);
+    expect(check({ ...people(), assigned: new Map([["serve", "Ada"]]) })).toEqual([
+      "b: no person assigned",
+      "a: no person assigned",
+      `b: over-books the ${equipmentId("burner")}`,
+    ]);
   });
 
   it("allows simultaneous use when two burners are available", () => {
