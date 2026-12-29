@@ -17,6 +17,7 @@ import {
   compareGoals,
   renderTimeline,
   schedule,
+  scheduleProblem,
   setting,
   validateTimeline,
 } from "../src/schedule/index.ts";
@@ -42,6 +43,113 @@ const hard = (issues: readonly string[]) =>
   issues.filter((i) => /starts before|over-books|ends after|needs the .* while|isn't heated/.test(i));
 const overlap = (a: { start: number; end: number }, b: { start: number; end: number }) =>
   a.start < b.end && b.start < a.end;
+
+describe("scheduling problem export", () => {
+  it("keeps the tasting menu's one circulator, distinct temperatures and imputed wait before placement", () => {
+    const exp = expand(lib, "menu-chefsteps-tasting");
+    const problem = scheduleProblem(exp, lib, { equipment });
+    const json = JSON.stringify(problem);
+    expect(JSON.stringify(scheduleProblem(exp, lib, { equipment }))).toBe(json);
+    expect(parseStrictJson(json)).toEqual(problem);
+    expect(problem.mode).toBe("jit");
+    expect(problem.windows).toEqual([]);
+    expect(problem.resources.find((r) => r.lane === "refrigerator")?.capacity).toBe("unlimited");
+    const bath = "sous-vide-circulator";
+    expect(problem.resources.find((r) => r.lane === bath)).toMatchObject({ items: [4], preheat: { typ: 20 * M } });
+    const states = problem.tasks.flatMap((t) => t.heat.filter((h) => h.lane === bath).map((h) => h.state));
+    expect(new Set(states)).toEqual(new Set(["135 [degF]", "90 Cel", "75 Cel", "95 [degF]"]));
+    expect(problem.tasks.find((t) => t.node === "beef/cook")).toMatchObject({
+      duration: 24 * H,
+      load: 0,
+      successors: [{ op: "beef/pat_dry", max: 2 * H, imputed: true, allowedWait: 2 * H, freshnessMax: 2 * H }],
+    });
+    expect(problem.issues).toContain("canape/gel/juicer: the kitchen has no juicer");
+  });
+
+  it("exports every equipment choice even when greedy grouping cannot assign them", () => {
+    const kitchen = resolveEquipment(
+      EquipmentSnapshot.parse({
+        format: "recipe-graph/1.0",
+        id: "three-pots",
+        name: "Three pots",
+        items: ["dutch-oven", "stockpot", "saucepan"].map((type) => ({ type, count: 1 })),
+      }),
+      registry,
+    );
+    const opts = { equipment: { kitchen, registry } };
+    const choice = { choice: [{ type: "dutch-oven" }, { type: "saucepan" }] };
+    const impl = Implementation.parse({
+      id: "boil-water",
+      produces: [{ port: "out", product: "water" }],
+      params: {},
+      equipment: { first: { type: "pot" }, second: choice, third: choice },
+      nodes: [
+        {
+          id: "boil",
+          kind: "op",
+          technique: "boil",
+          text: "Boil.",
+          uses: ["first", "second", "third"],
+          time: { attention: "active", duration: "10 min" },
+          storage: [{ max: "0 s" }],
+        },
+        {
+          id: "serve",
+          kind: "op",
+          technique: "plate",
+          text: "Serve.",
+          in: ["boil"],
+          time: { attention: "active", duration: "1 min" },
+        },
+      ],
+      outputs: { out: { from: "serve" } },
+    });
+    const lib = buildLibrary([{ format: "recipe-graph/1.0", implementations: [impl] }]);
+    const exp = expand(lib, impl.id);
+    // Taking the Dutch oven first blocks the third slot. Taking the stockpot first fits all three.
+    const problem = scheduleProblem(exp, lib, opts);
+    expect(problem.issues).toContain("boil: grouping found no placement, forced waits unavailable");
+    expect(problem.forcedWaitsAvailable).toBe(false);
+    expect(problem.tasks.find((t) => t.node === "boil")).toMatchObject({
+      duration: 10 * M,
+      needs: [
+        { slot: "first", lanes: ["dutch-oven", "stockpot"], units: 1 },
+        { slot: "second", lanes: ["dutch-oven", "saucepan"], units: 1 },
+        { slot: "third", lanes: ["dutch-oven", "saucepan"], units: 1 },
+      ],
+      successors: [{ op: "serve", max: 0, allowedWait: "unavailable" }],
+    });
+    expect(problem.tasks.find((t) => t.node === "serve")?.deadline?.at).toBe(0);
+  });
+
+  it("preserves control edges, load and merged availability windows", () => {
+    const problem = scheduleProblem(expand(lib, "jollof-chicken-thighs"), lib, {
+      equipment,
+      available: [
+        [-H, 0],
+        [-2 * H, -H],
+        [-5 * H, -4 * H],
+      ],
+    });
+    expect(problem.windows).toEqual([
+      [-5 * H, -4 * H],
+      [-2 * H, 0],
+    ]);
+    expect(problem.tasks.find((t) => t.node === "salt_chicken")).toMatchObject({
+      load: 100,
+      control: [{ kind: "start-when", op: "bake_rice", offset: 0 }],
+    });
+    expect(problem.tasks.find((t) => t.node === "roast_chicken")?.control).toEqual([
+      { kind: "finish-together", op: "bake_rice", offset: 0 },
+    ]);
+  });
+
+  it("distinguishes the pasta's zero storage limit from the wait forced by the other steps", () => {
+    const problem = scheduleProblem(expand(lib, "spaghetti-carbonara-bacon"), lib, { equipment });
+    const drain = problem.tasks.find((t) => t.node === "drain")!;
+    expect(drain.successors.find((e) => e.op === "combine")).toMatchObject({ max: 0, allowedWait: 45 });
+  });
+});
 
 describe("schedule v0 (#25): golden cases from whipped-cream.json", () => {
   const exp = expand(lib, "chocolate-pots-de-creme");

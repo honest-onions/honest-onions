@@ -24,6 +24,17 @@ Use Node 24 and pnpm. From the repository root, run `pnpm install` before the fi
 | `pnpm hon <command>` | Inspects recipe files: `check`, `show`, `diff`, `expand`, `review`, `lint`, `metrics`, `deps`, `schedule`, and `schema`. `pnpm hon help` lists every option. For example: `pnpm hon schedule <impl> --serve-by 18:30`. |
 | `pnpm schema` | Regenerates and formats the published JSON Schema (`packages/recipe-schema/schema/`) after a format change. |
 
+### Export a scheduling problem
+
+Run `pnpm hon schedule menu-chefsteps-tasting --export-problem > problem.json` to inspect the initial constraints. The usual schedule options apply. The experimental `scheduleProblem()` function returns the same data before the scheduler chooses times or storage conditions.
+
+- Times are integer seconds. Windows and deadlines are relative to the latest serving deadline (zero). Addition times are relative to the start of their task. An empty `windows` array allows any start. The cook has capacity 100. Each task's `load` is a percentage.
+- Each task has a `node` path, typical `duration`, range, equipment `needs` and temperature requirements in `heat`. The `resources` array gives capacities, including `"unlimited"`. Stateful lanes list the capacity of each item in `items`.
+- A task's `successors` name consumers. For the typical duration, the producer finishes by the consumer's start plus `lag.first`. The wait ends at the consumer's start plus `lag.last`. The storage limit is `max`. Validation uses `allowedWait` to account for forced waits. The freshness goal uses `freshnessMax`. An absent limit means no upper bound.
+- If greedy grouping fails, `forcedWaitsAvailable` is false. Bounded edges retain their original `max` and report `allowedWait: "unavailable"`. The equipment choices remain available to another solver.
+- Each task's `control` edges name its start or finish partners. Output tasks have a `deadline.at`. The export includes inferred cleanings, storage options and transition times. Preheats, moves, washes and storage steps that depend on placement have no assigned times.
+- Check `issues` and `warnings` before comparing schedules. Missing equipment and untimed steps can relax the problem. Export alone cannot establish feasibility.
+
 ## The app
 
 | Command | What it does |

@@ -28,7 +28,7 @@
  */
 import { type Expansion, type Library } from "../core/index.ts";
 import { fmt } from "./fmt.ts";
-import { moveTime, washTime } from "./stations.ts";
+import { prepareSchedule } from "./problem.ts";
 import { limitOfEntry } from "./storage.ts";
 import {
   type Mode,
@@ -58,10 +58,9 @@ import {
   storedIn,
   storageSteps,
 } from "./storage-plan.ts";
-import { summaryIssues, pollTimes, buildOps, addCleanings, statefulLanes, storageFor } from "./operations.ts";
+import { pollTimes, addCleanings, storageFor } from "./operations.ts";
 import { buildGroups, place, preheats, movesFor, washesFor } from "./placement.ts";
 import { measure, validate, vesselProblems } from "./validation.ts";
-import { windowsOf } from "./availability.ts";
 
 export { stationOf, type StationData } from "./stations.ts";
 export type { People } from "./people.ts";
@@ -85,23 +84,16 @@ export {
 } from "./model.ts";
 export { type CriticalPath, criticalPath } from "./operations.ts";
 export { validateTimeline } from "./validation.ts";
+export { scheduleProblem } from "./problem.ts";
 export { replan } from "./replan.ts";
 
 /** @experimental */
 export function schedule(exp: Expansion, lib: Library, opts: ScheduleOptions = {}): Timeline {
-  const mode = opts.mode ?? "jit";
-  const windows = windowsOf(opts.available);
-  const issues: string[] = [];
-  const stateful = statefulLanes(opts);
-  const built = buildOps(exp, lib, opts, stateful, issues);
-  issues.push(...summaryIssues(built));
-  const { pools } = built;
-  const move = moveTime(opts.stations);
-  const wash = washTime(opts.stations);
+  const { mode, windows, issues, stateful, pools, move, wash, ops: initial } = prepareSchedule(exp, lib, opts);
   const search = (ops: Map<string, Op>) => searchPlacements(ops, pools, mode, windows, stateful, move, wash);
   // Each variant of the ops gets its cleaning steps (#348) before it is placed.
   const cleaned = (o: Map<string, Op>) => addCleanings(o, opts, stateful);
-  let raw = built.ops;
+  let raw = initial;
   let ops = cleaned(raw);
   let best = search(ops);
   const ahead = new Set([...raw.keys()].filter((p) => must(raw, p).ahead !== undefined));
