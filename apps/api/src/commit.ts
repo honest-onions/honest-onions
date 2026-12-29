@@ -103,9 +103,17 @@ class Refused extends Error {
 
 /** PostgreSQL jsonb cannot store NUL in either a string value or an object key, even in canonical JSON. */
 export function containsNul(value: unknown): boolean {
-  if (typeof value === "string") return value.includes("\u0000");
-  if (value === null || typeof value !== "object") return false;
-  return Object.entries(value).some(([key, item]) => key.includes("\u0000") || containsNul(item));
+  const pending = [value];
+  while (pending.length > 0) {
+    const current = pending.pop();
+    if (typeof current === "string" && current.includes("\u0000")) return true;
+    if (current === null || typeof current !== "object") continue;
+    for (const [key, item] of Object.entries(current)) {
+      if (key.includes("\u0000")) return true;
+      pending.push(item);
+    }
+  }
+  return false;
 }
 
 /** Each Version in canonical form under its content id, or why it has none. Reads nothing. */
