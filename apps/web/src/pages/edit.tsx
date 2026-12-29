@@ -27,6 +27,7 @@ import { editorAmounts } from "../ui/editor-amount.tsx";
 import { edgesOf } from "../ui/editor-edges.ts";
 import { EditorNode } from "../ui/editor-node.tsx";
 import { EditorAdd, EditorExtract, EditorProblems } from "../ui/editor-panels.tsx";
+import { editorSteps } from "../ui/editor-step.tsx";
 import { Loaded } from "../ui/loaded.tsx";
 import { Page } from "../ui/page.tsx";
 import { DraftGraph } from "../ui/recipe-graph.tsx";
@@ -43,8 +44,9 @@ const NEW_INGREDIENT = "new ingredient";
 /** What a draft that can't be rejected says, whether the request failed or no response came. */
 const REJECT_FAILED = "Couldn't reject the draft. Try again.";
 
-/** What the review screen adds to the editor: the node whose source lines show, and accept and reject in place of save. */
+/** The draft opened for review and the node whose source lines are highlighted. */
 export interface Review {
+  readonly draftId: string;
   readonly selected: string | undefined;
   readonly onSelect: (id: string) => void;
 }
@@ -101,7 +103,7 @@ export function Editor(props: {
   const [past, setPast] = useState<readonly Version[]>([]);
   const [settled, setSettled] = useState(0);
   const [bad, setBad] = useState<Readonly<Record<string, boolean>>>({});
-  const [searchedNames, setSearchedNames] = useState<Readonly<Record<string, string>>>({});
+  const [knownNames, setKnownNames] = useState<Readonly<Record<string, string>>>({});
   const [matches, setMatches] = useState<Readonly<Record<string, readonly Match[]>>>({});
   const { saving, message, write } = useWrite();
   const [ticked, setTicked] = useState<ReadonlySet<string>>(() => new Set());
@@ -120,12 +122,18 @@ export function Editor(props: {
   const check = useLoad(checkDraft);
   const checked = check.state === "ready" ? check.data : undefined;
 
-  const names = { ...searchedNames, ...checked?.productNames };
+  const names = useMemo(() => ({ ...knownNames, ...checked?.productNames }), [knownNames, checked]);
+
+  /** Product names belong to their IDs. Keep them when a change invalidates the check's diagnostics. */
+  const changeDraft = (next: Version) => {
+    if (checked?.productNames) setKnownNames((previous) => ({ ...previous, ...checked.productNames }));
+    setDraft(next);
+  };
 
   /** Makes `next` the draft, keeping the one it replaces as an undo step. */
   const commit = (next: Version) => {
     setPast([...past, draft]);
-    setDraft(next);
+    changeDraft(next);
   };
 
   /** Puts back the draft before the last change, and every box with it. */
@@ -133,7 +141,7 @@ export function Editor(props: {
     const previous = past.at(-1);
     if (previous === undefined) return;
     setPast(past.slice(0, -1));
-    setDraft(previous);
+    changeDraft(previous);
     setBad({});
     setSettled(settled + 1);
   };
@@ -170,7 +178,7 @@ export function Editor(props: {
     try {
       const { data, response } = await api.GET("/api/v1/products", { params: { query: { q } } });
       if (asked.current[id] !== seq || !response.ok || data === undefined) return;
-      setSearchedNames((previous) => ({
+      setKnownNames((previous) => ({
         ...previous,
         ...Object.fromEntries(data.products.map((product) => [product.id, product.name])),
       }));
@@ -206,6 +214,8 @@ export function Editor(props: {
 
   /** Takes a node out of the draft, and every edge, bind, and lock entry that named it, as one undo step. */
   const drop = (id: string) => {
+    // A new ingredient can reuse this id, but its amount starts valid.
+    setBad(({ [id]: _removed, ...remaining }) => remaining);
     commit(withoutNode(draft, id));
   };
 
@@ -224,15 +234,17 @@ export function Editor(props: {
     }, "Couldn't save. Try again.");
 
   /** Discards the draft the review was opened on, then shows the recipe it left. */
-  const reject = () =>
+  const reject = (expected: string) =>
     write(async () => {
       const { response } = await api.DELETE("/api/v1/recipes/{ref}/draft", {
-        params: { path: { ref: recipeRef } },
+        params: { path: { ref: recipeRef }, query: { expected } },
       });
       if (response.status === 204) {
         void navigate(recipePath(recipeRef));
         return undefined;
       }
+      if (response.status === 404 || response.status === 409)
+        return "This draft is out of date. Reload to check for a new draft.";
       return REJECT_FAILED;
     }, REJECT_FAILED);
 
@@ -281,6 +293,7 @@ export function Editor(props: {
   const impl = draft.implementation;
   const nodes = impl.nodes;
   const amounts = useMemo(() => editorAmounts(impl), [impl]);
+  const steps = useMemo(() => editorSteps(impl, names), [impl, names]);
   const findings = checked?.findings ?? [];
   const otherFindings = findings.filter((finding) => !nodes.some((node) => findingAt(finding, impl.id, node.id)));
   const issues = checked?.issues ?? [];
@@ -315,7 +328,7 @@ export function Editor(props: {
             type="button"
             disabled={saving}
             onClick={() => {
-              void reject();
+              void reject(review.draftId);
             }}
           >
             Reject
@@ -324,6 +337,7 @@ export function Editor(props: {
       </div>
       {message === undefined ? null : <p role="alert">{message}</p>}
       <EditorAdd
+        rawIngredients={steps.raw ? impl.raw_ingredients : undefined}
         matches={matches[NEW_INGREDIENT] ?? []}
         onAddStep={addStep}
         onSearch={(q) => {
@@ -331,7 +345,7 @@ export function Editor(props: {
         }}
         onAddIngredient={addIngredient}
       />
-      {review === undefined ? (
+      {review === undefined && !steps.raw ? (
         <EditorExtract
           name={newName}
           disabled={extractDisabled}
@@ -342,7 +356,7 @@ export function Editor(props: {
         />
       ) : null}
       <DraftGraph
-        nodes={nodes.map((node) => ({ id: node.id, label: labelOf(node, names) }))}
+        nodes={nodes.map((node) => ({ id: node.id, label: labelOf(node, names, steps.label) }))}
         edges={edgesOf(nodes, review !== undefined)}
         onConnect={connect}
       />
@@ -350,6 +364,7 @@ export function Editor(props: {
         <EditorNode
           key={node.id}
           node={node}
+          steps={steps}
           names={names}
           nodes={nodes}
           amount={amounts.get(node)}

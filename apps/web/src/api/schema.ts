@@ -727,7 +727,7 @@ export interface paths {
         post?: never;
         /**
          * Reject the draft awaiting review
-         * @description Removes the draft waiting on `draft/<ref>`, leaving the recipe's head where it is; the draft Version stays stored.
+         * @description Removes the pending draft ref, leaving the recipe head and stored Version intact. With `expected`, a different pending draft returns 409 and stays available.
          */
         delete: operations["rejectRecipeDraft"];
         options?: never;
@@ -1034,7 +1034,7 @@ export interface components {
         /** @description A draft Version's library, lock, and expansion issues, and its recipe lint findings. */
         CheckedDraft: {
             issues: string[];
-            /** @description Names for the draft’s input and use nodes, keyed by Product ID. */
+            /** @description Names for the draft’s inputs, uses and default choice options, keyed by Product ID. */
             productNames: {
                 [key: string]: string;
             };
@@ -3442,7 +3442,10 @@ export interface operations {
     };
     rejectRecipeDraft: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The draft Version id returned when review began. */
+                expected?: string;
+            };
             header?: never;
             path: {
                 ref: string;

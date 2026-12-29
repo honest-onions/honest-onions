@@ -91,12 +91,12 @@ interface Checked {
 function fake(options: { check?: Checked; saveStatus?: number; rejectStatus?: number; missing?: boolean } = {}) {
   const checked: Sent[] = [];
   const saved: Sent[] = [];
-  const rejected: string[] = [];
+  const rejected: (string | null)[] = [];
   const routes: FakeApi = {
     "GET /api/v1/recipes/toast/draft": () =>
       options.missing === true ? json({ title: "Not found", status: 404 }, 404) : json(pending),
-    "DELETE /api/v1/recipes/toast/draft": () => {
-      rejected.push("toast");
+    "DELETE /api/v1/recipes/toast/draft": (request) => {
+      rejected.push(new URL(request.url).searchParams.get("expected"));
       const status = options.rejectStatus ?? 204;
       return status === 204 ? new Response(null, { status }) : json({ title: "No", status }, status);
     },
@@ -123,7 +123,7 @@ const lines = (name: "Source ingredients" | "Source directions") =>
 /** The source lines marked as the selected node's. */
 const marked = () =>
   [...lines("Source ingredients"), ...lines("Source directions")]
-    .filter((line) => line.getAttribute("aria-current") === "true")
+    .filter((line) => line.matches('.review-source [aria-current="true"]'))
     .map((line) => line.textContent);
 const nodeOf = (draft: Sent | undefined, id: string) => draft?.implementation.nodes.find((node) => node.id === id);
 
@@ -239,14 +239,24 @@ describe("the review screen", () => {
     expect(router.state.location.pathname).toBe("/recipes/toast/review");
   });
 
-  test("reject discards the draft and saves nothing", async () => {
-    const { user, saved, rejected, router } = await open();
+  test("reject discards only the draft originally opened, even after edits, and saves nothing", async () => {
+    const { user, saved, rejected, router, edit } = await open();
+    await edit("Step 2 (toast)", "Toast it well.");
     await user.click(await button("Reject"));
     await waitFor(() => {
       expect(router.state.location.pathname).toBe("/recipes/toast");
     });
-    expect(rejected).toEqual(["toast"]);
+    expect(rejected).toEqual([DRAFT]);
     expect(saved).toEqual([]);
+  });
+
+  test.each([404, 409])("a stale rejection (%i) prompts a reload and stays on the review", async (rejectStatus) => {
+    const { user, router } = await open({ rejectStatus });
+    await user.click(await button("Reject"));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "This draft is out of date. Reload to check for a new draft.",
+    );
+    expect(router.state.location.pathname).toBe("/recipes/toast/review");
   });
 
   test("a reject that fails says so and stays", async () => {

@@ -106,6 +106,28 @@ describe("checking a draft", () => {
     expect(productNames[localReferenceId("p", "apple-pie")]).toBeUndefined();
   });
 
+  test("names only a choice's default Product, scoped to the household that holds the recipe", async () => {
+    const { check, draft, database, theirs } = await setup();
+    const version = draft();
+    const spelt = localReferenceId("p", "flour-spelt");
+    const other = localReferenceId("p", "apple-pie");
+    version.implementation.nodes.push({
+      id: "topping",
+      kind: "choice",
+      default: "dust",
+      options: { dust: { product: spelt, qty: "2 g" }, other: { product: other, qty: "1" } },
+    });
+    const { productNames } = await checkedOf(await check(version));
+    expect(productNames[spelt]).toBe("spelt flour");
+    expect(productNames[other]).toBeUndefined();
+
+    // The second household holds the same recipe and has no Product rows of its own.
+    const target = versionId(version);
+    await putVersion(database.db, theirs.id, target, version);
+    await moveRef(database.db, theirs.id, { name: "pie-dough", expected: null, target });
+    expect((await checkedOf(await check(version, theirs.session))).productNames).toEqual({});
+  });
+
   test("reports a recipe lint finding, without storing the draft or moving the ref", async () => {
     const { check, draft, database, mine, headId } = await setup();
     const edited = draft((json) => json.replace('"qty":"5/3 [cup_us]"', '"qty":"3 [cup_us]"'));

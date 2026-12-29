@@ -24,11 +24,62 @@ import { type Scaling, scaled } from "./scaling.ts";
 /** One entry of an Implementation's `outputs` (the schema exports no name for it). */
 type Output = Implementation["outputs"][string];
 
+function stateNames(impl: Implementation) {
+  return new Set(Object.keys(impl.params).filter((key) => impl.params[key]?.kind === "state"));
+}
+
 /** Instruction references are local to a recipe, even when they aren't draws. */
 function* instructionRefs(nodes: readonly Node[]) {
   for (const node of nodes) {
     if (node.kind !== "op") continue;
     for (const [, key] of node.text.matchAll(stepPlaceholderPattern())) if (key) yield { step: node.id, key };
+  }
+}
+
+/** Text that renderPrint fills from state alone. The endpoint is an open object. */
+function* detailTemplates(op: OpNode) {
+  for (const edge of op.control ?? []) if (edge.type === "start-when" && edge.note) yield edge.note;
+  const endpoint = op.time?.endpoint;
+  if (!endpoint) return;
+  const { sensory, measurable, undershoot, overshoot } = endpoint;
+  // The printer joins sensory text, including lists, into the endpoint line.
+  for (const part of [sensory].flat(Infinity)) if (typeof part === "string") yield part;
+
+  // qtyText passes through $ references verbatim, but removes the braces around named units.
+  const verbatim = (value: unknown): value is string => typeof value === "string" && value.startsWith("$");
+  if (verbatim(measurable)) yield measurable;
+  if (measurable && typeof measurable === "object") {
+    for (const [label, value] of Object.entries(measurable)) {
+      if (label === "by") continue;
+      yield label;
+      if (verbatim(value)) yield value;
+    }
+  }
+  for (const [warning, key] of [
+    [undershoot, "below"],
+    [overshoot, "above"],
+  ] as const) {
+    if (typeof warning === "string") yield warning;
+    else if (warning && typeof warning === "object" && "sign" in warning && typeof warning.sign === "string") {
+      yield warning.sign;
+      const value = key === "below" ? "below" in warning && warning.below : "above" in warning && warning.above;
+      if (verbatim(value)) yield value;
+    }
+  }
+}
+
+/** The extracted or inlined child has just a scale param, so only the parent's states can change binding. */
+function checkDetailStates(child: Implementation, states: ReadonlySet<string>, action: "extract" | "inline") {
+  if (!states.size) return;
+  for (const node of child.nodes) {
+    if (node.kind !== "op") continue;
+    for (const text of detailTemplates(node)) {
+      for (const [, key] of text.matchAll(stepPlaceholderPattern())) {
+        if (!key || !states.has(key)) continue;
+        const change = action === "extract" ? "lose" : "gain";
+        throw new Error(`${action}: ${node.id} would ${change} the state reference {${key}}`);
+      }
+    }
   }
 }
 
@@ -205,6 +256,7 @@ export function extractSubRecipe(
   product: string,
   childId: string = product,
 ): { parent: Implementation; child: Implementation; lineage: LineageRecord[] } {
+  if (impl.maturity === "L0") throw new Error("extract: structure the ingredients of an L0 import first");
   if (!ProductId.safeParse(product).success) throw new Error("extract: invalid Product ID");
   const nodes = impl.nodes;
   const byId = new Map(nodes.map((n) => [n.id, n]));
@@ -231,11 +283,11 @@ export function extractSubRecipe(
   if (result === undefined) throw new Error("extract: nothing outside the sub-recipe draws the chosen nodes");
   if (others.length > 0) throw new Error(`extract: ${results.join(", ")} are all drawn outside the sub-recipe`);
   // The result keeps its id on both sides. Other references must stay with their step.
+  const states = stateNames(impl);
   for (const { step, key } of instructionRefs(nodes)) {
-    const losesReference =
-      impl.params[key]?.kind === "state"
-        ? moved.has(step)
-        : byId.has(key) && key !== result && moved.has(key) !== moved.has(step);
+    const losesReference = states.has(key)
+      ? moved.has(step)
+      : byId.has(key) && key !== result && moved.has(key) !== moved.has(step);
     if (losesReference) throw new Error(`extract: ${step} would lose the reference {${key}}`);
   }
   // The use that replaces the branch has one port, so nothing may ask for a port of the result.
@@ -254,6 +306,7 @@ export function extractSubRecipe(
   };
   const childIssues = graphIssues(child);
   if (childIssues.length) throw new Error(`extract: the sub-recipe is not a recipe: ${childIssues.join("; ")}`);
+  checkDetailStates(child, states, "extract");
   const keep = nodes.filter((n) => !moved.has(n.id));
   const stillUsed = slotsOf(keep);
   const parentEquipment = Object.fromEntries(
@@ -343,7 +396,8 @@ export function inlineWithLineage(
   if (factor === undefined)
     throw new Error(`inline: ${qty} is not comparable with ${child.id}'s ${scale[0]} (${scale[1].default})`);
   // Only an instruction that names a node can lose it to a state of the same name.
-  const states = new Set(Object.keys(impl.params).filter((key) => impl.params[key]?.kind === "state"));
+  const states = stateNames(impl);
+  checkDetailStates(child, states, "inline");
   const reserved = new Set(impl.nodes.filter((n) => n.id !== useNodeId).map((n) => n.id));
   const childIds = new Set(child.nodes.map((n) => n.id));
   const parentSlots = impl.equipment ?? {};

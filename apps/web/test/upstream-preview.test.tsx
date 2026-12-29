@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { buildLibrary, lockFor } from "@honestonions/engines/core";
@@ -12,6 +12,8 @@ import {
   versionId,
   type Version,
 } from "@honestonions/recipe-schema";
+import { createApiClient } from "../src/api/client.ts";
+import { ApiContext } from "../src/api/context.ts";
 import { UpstreamPreview, type FollowedUpstream, type ResolvedVersion } from "../src/ui/upstream-preview.tsx";
 
 afterEach(() => {
@@ -149,11 +151,12 @@ function setup(local: Version, upstreams: readonly FollowedUpstream[], parents: 
 const source = (name: string) => within(screen.getByRole("article", { name }));
 const dismiss = () => screen.getByRole("button", { name: "Dismiss preview" });
 
-function forkPreview(base: Version, local: Version, upstream: Version) {
+function forkPreview(base: Version, local: Version, upstream: Version, recipeRef?: string) {
   return (
     <UpstreamPreview
       name="Alice"
       fork={{
+        ...(recipeRef && { recipeRef }),
         base,
         local,
         upstream,
@@ -234,6 +237,39 @@ describe("trying resolutions in a household fork", () => {
     expect(proposed()).toBeNull();
     expect(canonicalJson([base, local, upstream])).toBe(saved);
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  test("changing either saved head invalidates the check even when the combined edits stay the same", async () => {
+    const base = recipe();
+    const upstream = recipe({ stir: "Stir slowly." });
+    const pending = Promise.withResolvers<Response>();
+    const signals: AbortSignal[] = [];
+    const api = createApiClient((request) => {
+      signals.push(request.signal);
+      if (signals.length === 1) return Promise.resolve(Response.json({ issues: ["Missing milk."], findings: [] }));
+      return pending.promise;
+    });
+    const preview = (local: Version, incoming: Version) => (
+      <ApiContext.Provider value={api}>{forkPreview(base, local, incoming, "weekend/sauce")}</ApiContext.Provider>
+    );
+    const user = userEvent.setup();
+    const check = () => user.click(screen.getByRole("button", { name: "Check combined recipe" }));
+    const { rerender } = render(preview(base, upstream));
+    await check();
+    await screen.findByText("Missing milk.");
+    const next = { ...upstream, meta: { message: "New upstream head" } };
+    rerender(preview(base, next));
+    expect(screen.queryByText("Missing milk.")).toBeNull();
+    await check();
+    rerender(preview({ ...base, meta: { message: "New local head" } }, next));
+    expect(signals[1]?.aborted).toBe(true);
+    await act(async () => {
+      pending.resolve(Response.json({ issues: ["Stale issue."], findings: [] }));
+      await pending.promise;
+    });
+    expect(screen.queryByText("Stale issue.")).toBeNull();
+    expect(screen.getByText(/still need validation/)).toBeTruthy();
+    expect(signals).toHaveLength(2);
   });
 
   test("a new graph issue blocks the proposal and disappears when the choice changes", async () => {

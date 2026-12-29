@@ -3,8 +3,28 @@ import type { Schemas } from "../api/client.ts";
 import { useApi } from "../api/context.ts";
 import { useWrite } from "./useWrite.ts";
 
+export function localDay(date: Date): string {
+  const year = String(date.getFullYear()).padStart(4, "0");
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 function localMinute(date: Date) {
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  // getTimezoneOffset() drops the seconds in some historical offsets.
+  const hour = String(date.getHours()).padStart(2, "0");
+  const minute = String(date.getMinutes()).padStart(2, "0");
+  return `${localDay(date)}T${hour}:${minute}`;
+}
+
+/** Read a local serving time or explain why the Cook can't use it. */
+export function readServeTime(value: string): Date | string {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime()) || date.getUTCFullYear() < 1 || date.getUTCFullYear() > 9999)
+    return "Choose a valid local date and time.";
+  // Date silently advances through a clock change that skips the requested minute.
+  if (localMinute(date) !== value) return "That time doesn't exist in your time zone. Choose another time.";
+  return date;
 }
 
 /** Move an unstarted meal without reloading the recipe at its current Ref. */
@@ -46,14 +66,8 @@ function ChangeTime({
   async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     await write(async () => {
-      const date = new Date(value);
-      if (
-        !Number.isFinite(date.getTime()) ||
-        date.getUTCFullYear() < 1 ||
-        date.getUTCFullYear() > 9999 ||
-        localMinute(date) !== value
-      )
-        return "Choose a valid local date and time.";
+      const date = readServeTime(value);
+      if (typeof date === "string") return date;
       const { response } = await api.PUT("/api/v1/cooks/{id}/serve-time", {
         params: { path: { id: cook.id } },
         body: { expected: cook.serveBy, serveBy: date.toISOString() },

@@ -35,15 +35,18 @@ import {
   type XNode,
   additionalDuration,
   allergens,
+  buildLibrary,
   dependents,
   displayAmount,
   durationSpan,
+  expand,
   nodeOfRef,
   refOf,
   pinLabel,
   productName,
   stepPlaceholderPattern,
   topoOrder,
+  unusableRecipe,
   upstream,
   withDefaultSteps,
 } from "../core/index.ts";
@@ -123,20 +126,24 @@ function placeholderState(state: Readonly<Record<string, string>>, key: string):
   return Object.hasOwn(state, key) ? state[key] : undefined;
 }
 
+type ProductLabel = (product: string, node: string) => string;
+
 /**
  * Fills "{id}" placeholders with Product names (inputs, uses, choices) or state values.
  * Open inputs use the Product bound by this recipe instance when supplied.
+ * Drafts can supply a name lookup when only the checked Product names are available.
  * @experimental
  */
 export function fillText(
   text: string,
   impl: Implementation,
-  lib: Library,
+  lib: Library | ProductLabel,
   state: Readonly<Record<string, string>> = {},
   amountOf: (id: string, offset: number) => string | IngredientAmount | undefined = () => undefined,
   optionOf?: (id: string) => string | undefined,
   boundProductOf?: (id: string) => string | undefined,
 ): string {
+  if (!text.includes("{")) return text;
   const byId = new Map(impl.nodes.map((n) => [n.id, n]));
   return text.replace(stepPlaceholderPattern(), (whole, id: string, offset: number) => {
     const value = placeholderState(state, id);
@@ -145,15 +152,17 @@ export function fillText(
     if (!n) return whole;
     const shown = amountOf(id, offset);
     const { amount, suffix } = typeof shown === "object" ? shown : { amount: shown, suffix: "" };
+    const productLabel = (product: string) =>
+      typeof lib === "function" ? lib(product, id) : productName(lib, product);
     const named = (name: string) => (amount ? amountWithName(amount, name) + suffix : name);
     if (n.kind === "input" || n.kind === "use") {
       const bound = n.kind === "input" && n.open ? boundProductOf?.(id) : undefined;
-      return named(productName(lib, bound ?? n.product));
+      return named(productLabel(bound ?? n.product));
     }
     if (n.kind === "choice") {
       const option = optionOf?.(id) ?? (optionOf && n.optional ? undefined : n.default);
       const p = option === undefined ? undefined : n.options[option]?.product;
-      return named(p ? productName(lib, p) : id);
+      return named(p ? productLabel(p) : id);
     }
     return amount ? `${amount} ${id.replace(/_/g, " ")}` : `the ${id.replace(/_/g, " ")}`;
   });
@@ -732,9 +741,44 @@ function preparedFrom(draw: XEdge, path: string, exp: Expansion): boolean {
  */
 export function stepText(n: XNode, exp: Expansion, lib: Library): string {
   if (n.node.kind !== "op") return `discard ${n.inputs.map((e) => e.from).join(", ")}`;
+  const { continuation, text } = stepWords(n, exp, lib, n.node.text);
+  return [continuation, text, serviceText(n.node), placementText(n.node, n.placementSources)].filter(Boolean).join(" ");
+}
+
+/**
+ * Show a draft's references at its default quantities, with Product names from the draft check.
+ * A draft has no library of pinned recipes or Product facts. Omitted or unusable steps get names only.
+ * @experimental
+ */
+export function draftStepWords(impl: Implementation, names: Readonly<Record<string, string>>) {
+  const lib = buildLibrary([{ format: FORMAT, implementations: [impl] }]);
+  const exp = unusableRecipe(impl).issues.length ? undefined : expand(lib, impl.id);
+  // Never let a duplicate node id silently pick one of two ingredients on an invalid draft.
+  const fallback = exp
+    ? impl
+    : {
+        ...impl,
+        nodes: [...Map.groupBy(impl.nodes, (node) => node.id).values()].filter((group) => group.length === 1).flat(),
+      };
+  const state = Object.fromEntries(
+    Object.entries(impl.params).flatMap(([key, param]) => (param.kind === "state" ? [[key, param.default]] : [])),
+  );
+  const productLabel = (product: string, id: string) => names[product] ?? id.replaceAll("_", " ");
+  const steps = new Map(exp?.nodes.map((n) => [n.path, n]));
+  return (op: OpNode, text = op.text, offset = 0) => {
+    const step = steps.get(op.id);
+    return step && exp
+      ? stepWords(step, exp, lib, text, offset, productLabel).text
+      : fillText(text, fallback, productLabel, state);
+  };
+}
+
+/** Keep batch guidance separate from the editable instruction or reference. */
+function stepWords(n: XNode, exp: Expansion, lib: Library, text: string, start = 0, names?: ProductLabel) {
   const impl = lib.implementations.get(n.impl)!;
   const prefix = n.path.slice(0, n.path.lastIndexOf("/") + 1);
   const op = n.node;
+  if (op.kind !== "op") return { continuation: "", text };
   // A guard can skip this operation for the earlier portion, so there is no time
   // already spent at this step. The withdrawal still precedes the same batch's remainder.
   const first = n.inputs[0];
@@ -769,7 +813,7 @@ export function stepText(n: XNode, exp: Expansion, lib: Library): string {
       if (
         !e.asNeeded &&
         !src?.equivalent &&
-        MEASURE_BEFORE_NAME.test(op.text.slice(0, offset)) &&
+        MEASURE_BEFORE_NAME.test(op.text.slice(0, start + offset)) &&
         op.in?.some((item) => typeof item === "object" && item.from === id && item.qty && parseRate(item.qty))
       )
         return undefined;
@@ -781,8 +825,8 @@ export function stepText(n: XNode, exp: Expansion, lib: Library): string {
   };
   const optionOf = (id: string) => stepOption(exp, prefix + id);
   const boundProductOf = (id: string) => exp.nodes.find((x) => x.path === prefix + id)?.product;
-  const text = fillText(op.text, impl, lib, n.state, amountOf, optionOf, boundProductOf);
-  return [continuation, text, serviceText(op), placementText(op, n.placementSources)].filter(Boolean).join(" ");
+  const filled = fillText(text, impl, names ?? lib, n.state, amountOf, optionOf, boundProductOf);
+  return { continuation, text: filled };
 }
 
 /** A use's share taken out of a split batch before the rest goes on to a later state: a step for the cook. */

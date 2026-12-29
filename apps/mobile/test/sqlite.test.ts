@@ -55,6 +55,30 @@ it("reopens the last complete library offline after a process stops between page
   expect(updated.open(recipes.broth.id)).toEqual(recipes.broth.body);
 });
 
+it("opens an older snapshot without exposing its pending draft and refreshes after discard", async () => {
+  const { device, restart, server } = setup();
+  const key = scopeKey(home);
+  const draft = { name: "draft/soup", target: recipes.revisedSoup.id, seq: 2 };
+  const saved = JSON.stringify({
+    key,
+    refs: [...recipes.initial.refs, draft],
+    objects: [...recipes.initial.objects, recipes.revisedSoup],
+  });
+  device.cache.set(key, saved);
+  server.online = false;
+  const reopened = restart();
+  const reader = new Library(reopened, home, server.fetch);
+  expect(reader.refs).toEqual(recipes.initial.refs);
+  expect(reader.open(recipes.revisedSoup.id)).toBeUndefined();
+  expect(reader.open(recipes.broth.id)).toEqual(recipes.broth.body);
+  expect(reopened.cache.get(key)).toBe(saved);
+
+  server.online = true;
+  expect(await reader.refresh()).toBe(true);
+  expect(reopened.cache.get(key)).not.toContain(recipes.revisedSoup.id);
+  expect(new Library(restart(), home, server.fetch).refs).toEqual(recipes.initial.refs);
+});
+
 it("isolates both identity components and erases only the signed-out scope", async () => {
   const { device, restart, server } = setup();
   const otherAccount = { ...home, account: "Sam's" };

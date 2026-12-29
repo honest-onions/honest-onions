@@ -20,7 +20,10 @@ import {
 import { useId, useRef, useState } from "react";
 import { amountOf, productOf, takesAmount } from "./draft.ts";
 
-const measures = [...UNITS.values()].filter(({ dimension }) => dimension === "mass" || dimension === "volume");
+const measures = [...UNITS.values()].filter(
+  ({ dimension }) => dimension === "mass" || dimension === "volume" || dimension === "length",
+);
+const NEW_COUNT = "new count";
 
 /** Text stays editable even when an endpoint is missing or a range is backwards. */
 interface Measure {
@@ -35,7 +38,7 @@ function numberText(n: Rational): string {
   return isKitchen(n) ? displayRational(n) : formatRational(n);
 }
 
-/** Keep the whole expression in Advanced unless every term is a count, weight or volume. */
+/** Keep the whole expression in Advanced unless every term is a count, weight, volume or length. */
 function editable(qty: Quantity): boolean {
   return qty.terms.every(({ unit }) => !unit || isNamedUnit(unit) || measures.some(({ code }) => code === unit));
 }
@@ -151,6 +154,72 @@ function changeKind(measure: Measure, kind: Measure["kind"]): Measure {
   return { ...measure, kind, lo, hi: undefined };
 }
 
+/** Name a count for this Product. Only a confirmed name replaces the previous unit. */
+function NewCount(props: { readonly label: string; readonly onFinish: (unit?: string) => void }) {
+  const { label, onFinish } = props;
+  const error = useId();
+  const input = useRef<HTMLInputElement>(null);
+  const [name, setName] = useState("");
+  const [touched, setTouched] = useState(false);
+  const unit = `{${name.trim()}}`;
+  const valid = isNamedUnit(unit);
+  const invalid = touched && !valid;
+  return (
+    <form
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (valid) onFinish(unit);
+        else {
+          setTouched(true);
+          input.current?.focus();
+        }
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") onFinish();
+      }}
+    >
+      <label>
+        {`Count name${label}`}
+        <input
+          type="text"
+          ref={input}
+          autoFocus
+          autoCapitalize="none"
+          required
+          placeholder="e.g. clove"
+          value={name}
+          aria-invalid={invalid}
+          aria-describedby={invalid ? error : undefined}
+          onChange={(event) => {
+            setName(event.currentTarget.value);
+          }}
+          onBlur={() => {
+            setTouched(true);
+          }}
+        />
+      </label>
+      <button type="submit" aria-label={`Use count${label}`}>
+        Use count
+      </button>{" "}
+      <button
+        type="button"
+        aria-label={`Cancel count${label}`}
+        onClick={() => {
+          onFinish();
+        }}
+      >
+        Cancel
+      </button>
+      {invalid ? (
+        <p id={error} role="alert">
+          Start with a lowercase letter. Use only a–z, 0–9 and hyphens.
+        </p>
+      ) : null}
+    </form>
+  );
+}
+
 export function EditorAmount(props: {
   readonly node: Node;
   readonly product: string;
@@ -165,10 +234,12 @@ export function EditorAmount(props: {
   const error = useId();
   const supported = qty !== undefined;
   const [advanced, setAdvanced] = useState(!supported);
-  const focusMeasure = useRef<{ index: number; field: "lo" | "hi" } | undefined>(undefined);
+  // A new count blocks saving until confirmed or cancelled, without putting a placeholder in the draft.
+  const [naming, setNaming] = useState<number>();
+  const focusMeasure = useRef<{ index: number; field: "lo" | "hi" | "unit" } | undefined>(undefined);
   // Follow view changes, added or removed measures and the new endpoint of a range.
   const measureRef =
-    (index: number, field: "lo" | "hi" = "lo") =>
+    (index: number, field: "lo" | "hi" | "unit" = "lo") =>
     (input: HTMLInputElement | HTMLSelectElement | null) => {
       if (input && focusMeasure.current?.index === index && focusMeasure.current.field === field) {
         focusMeasure.current = undefined;
@@ -259,6 +330,10 @@ export function EditorAmount(props: {
           const update = (change: Partial<Measure>) => {
             commitMeasures(simple.with(index, { ...measure, ...change }));
           };
+          const changeUnit = (unit: string) => {
+            rememberUnits();
+            update({ unit });
+          };
           const numberBox = (field: "lo" | "hi", label: string) => {
             const invalid = (field === "lo" ? check?.invalidLo : check?.invalidHi) ?? false;
             return (
@@ -272,6 +347,7 @@ export function EditorAmount(props: {
                   aria-describedby={invalid ? errorId : undefined}
                   placeholder="e.g. 1 1/2"
                   required={range}
+                  disabled={naming !== undefined}
                   defaultValue={measure[field] ?? ""}
                   onBlur={(event) => {
                     update({ [field]: event.currentTarget.value });
@@ -307,11 +383,17 @@ export function EditorAmount(props: {
               <label>
                 {`Unit${suffix} for ${id}`}
                 <select
+                  ref={measureRef(index, "unit")}
                   disabled={bad}
-                  value={measure.unit}
+                  value={naming === index ? NEW_COUNT : measure.unit}
                   onChange={(event) => {
-                    rememberUnits();
-                    update({ unit: event.currentTarget.value });
+                    const unit = event.currentTarget.value;
+                    if (unit === NEW_COUNT) {
+                      setNaming(index);
+                      onCommit(undefined);
+                      return;
+                    }
+                    changeUnit(unit);
                   }}
                 >
                   <option value="">Count</option>
@@ -325,8 +407,21 @@ export function EditorAmount(props: {
                       {code.endsWith("_us]") ? `US ${singular}` : code === "[oz_av]" ? "oz (weight)" : singular}
                     </option>
                   ))}
+                  <option value={NEW_COUNT}>New named count…</option>
                 </select>
               </label>
+              {naming === index ? (
+                <NewCount
+                  key={product}
+                  label={`${suffix} for ${id}`}
+                  onFinish={(unit) => {
+                    focusMeasure.current = { index, field: "unit" };
+                    setNaming(undefined);
+                    if (unit === undefined) onCommit(amount);
+                    else changeUnit(unit);
+                  }}
+                />
+              ) : null}
               <label>
                 {`Precision${suffix} of ${id}`}
                 <select
@@ -397,7 +492,7 @@ export function EditorAmount(props: {
           {toggle}
         </div>
       )}
-      {bad && !pending ? (
+      {bad && !pending && naming === undefined ? (
         <p role="alert" id={error}>
           {perBatch ? "Enter one measure per batch, such as 1 or 1-2." : "That isn't a quantity we understand."}
         </p>

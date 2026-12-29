@@ -6,16 +6,9 @@ import { useApi } from "../api/context.ts";
 import { useLoad } from "../api/useLoad.ts";
 import { Loaded } from "../ui/loaded.tsx";
 import { Page } from "../ui/page.tsx";
-import { ServeTime } from "../ui/serve-time.tsx";
+import { localDay, ServeTime } from "../ui/serve-time.tsx";
 
 type Interval = { from: string; until: string };
-
-function localDay(date: Date): string {
-  const year = String(date.getFullYear()).padStart(4, "0");
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
 
 function midnight(value: string): Date | undefined {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith("0000")) return undefined;

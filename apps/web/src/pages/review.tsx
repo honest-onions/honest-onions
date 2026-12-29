@@ -48,7 +48,7 @@ function Review(props: { readonly draft: Draft; readonly recipeRef: string }) {
         head={version.data}
         target={draft.target}
         recipeRef={recipeRef}
-        review={{ selected, onSelect: setSelected }}
+        review={{ draftId: draft.draft, selected, onSelect: setSelected }}
       />
     </div>
   );
@@ -72,7 +72,7 @@ function Source(props: { readonly source: Draft["source"]; readonly spans: reado
     </ol>
   );
   return (
-    <section aria-label="Source">
+    <section className="review-source" aria-label="Source">
       <h2>Source</h2>
       {listOf("Source ingredients", source.ingredients, "ingredient")}
       {listOf("Source directions", source.directions, "step")}

@@ -57,14 +57,14 @@ const lexicon = loadLexicon();
 const STAGED_STEP = "t-fqp67cexthu";
 
 /** Use a Technique's current slug for short labels, or the author's own words for staged imports. */
-export function actionOf(step: OpNode): string {
+export function actionOf(step: OpNode, text = step.text): string {
   const technique = lexicon.techniques.get(step.technique);
-  return !technique || step.technique === STAGED_STEP ? step.text.trim() : technique.slug.replace(/[-_]+/gu, " ");
+  return !technique || step.technique === STAGED_STEP ? text.trim() : technique.slug.replace(/[-_]+/gu, " ");
 }
 
 /** Prefer human-readable labels, falling back to a local node ID when the registry has no entry. */
-export function labelOf(node: Node, names: Readonly<Record<string, string>>): string {
-  if (node.kind === "op") return node.text.trim() || actionOf(node) || node.id;
+export function labelOf(node: Node, names: Readonly<Record<string, string>>, words: (step: OpNode) => string): string {
+  if (node.kind === "op") return words(node).trim() || actionOf(node, "") || node.id;
   if (node.kind === "input" || node.kind === "use") return names[node.product] ?? node.id;
   return node.id;
 }
@@ -84,8 +84,9 @@ export function withNode(version: Version, node: Node): Version {
   };
 }
 
-/** Whether `to` can take `from` as an input: a step or a discard, not itself, and not a dependency already. */
+/** Whether `to` can take `from` as a new input. L0 steps have only their fixed ordering. */
 export function canConnect(version: Version, from: string, to: string): boolean {
+  if (version.implementation.maturity === "L0") return false;
   const nodes = version.implementation.nodes;
   const target = nodes.find((node) => node.id === to);
   if (from === to || target === undefined || !nodes.some((node) => node.id === from)) return false;

@@ -315,6 +315,42 @@ describe("starting a Cook from a recipe", () => {
     expect(api.started).toEqual([]);
   });
 
+  test("a Cook cannot start with a serving time skipped by the spring clock change", async () => {
+    vi.stubEnv("TZ", "America/New_York");
+    try {
+      const api = startApi();
+      const { user, requests } = renderAt("/recipes/apple-pie", api.fake);
+      await serveAt("2026-03-08T02:30");
+      const before = [...requests];
+      const start = screen.getByRole("button", { name: "Start cooking" });
+      await user.click(start);
+      expect(api.started).toEqual([]);
+      expect(requests).toEqual(before);
+      expect((await screen.findByRole("alert")).textContent).toContain("doesn't exist in your time zone");
+
+      await serveAt("2026-03-08T03:30");
+      await user.click(start);
+      await region("Now");
+      expect(api.started).toEqual([{ ref: "apple-pie", params: {}, choose: {}, serveBy: "2026-03-08T07:30:00.000Z" }]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  test("accepts a local serving time when the UTC offset includes seconds", async () => {
+    vi.stubEnv("TZ", "Europe/Paris");
+    try {
+      const api = startApi();
+      const { user } = renderAt("/recipes/apple-pie", api.fake);
+      await serveAt("1900-01-01T12:30");
+      await user.click(screen.getByRole("button", { name: "Start cooking" }));
+      await region("Now");
+      expect(api.started).toEqual([{ ref: "apple-pie", params: {}, choose: {}, serveBy: "1900-01-01T12:20:39.000Z" }]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   test("says when a Cook couldn't start", async () => {
     const api = startApi(() => json({ status: 500 }, 500));
     const { user, router } = renderAt("/recipes/apple-pie", api.fake);

@@ -11,6 +11,7 @@ import { Page } from "../ui/page.tsx";
 import { RecipeGraph } from "../ui/recipe-graph.tsx";
 import { RecipeFork } from "../ui/recipe-fork.tsx";
 import { RecipeNutrition } from "../ui/recipe-nutrition.tsx";
+import { readServeTime } from "../ui/serve-time.tsx";
 import { useWrite } from "../ui/useWrite.ts";
 
 type View = Schemas["RecipeView"];
@@ -110,8 +111,10 @@ export function RecipePage() {
     // An empty field can't be read as a time, so there is nothing to start yet.
     if (serveAt === "") return;
     await write(async () => {
+      const date = readServeTime(serveAt);
+      if (typeof date === "string") return date;
       const { data, response } = await api.POST("/api/v1/cooks", {
-        body: { ...selection, serveBy: new Date(serveAt).toISOString() },
+        body: { ...selection, serveBy: date.toISOString() },
       });
       if (response.ok && data !== undefined) {
         void navigate(`/cooks/${data.id}`);

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { actionOf } from "./draft.ts";
+import { ForkCheck } from "./fork-check.tsx";
 import {
   compareCodeUnits,
   diff,
@@ -241,6 +242,8 @@ function ProposedEdits({ local, draft }: { local: Version; draft: Recipe }) {
 }
 
 interface ReviewProps {
+  /** Only a household fork loaded from the API can check a draft against a saved ref. */
+  readonly recipeRef?: string;
   readonly base: Version;
   readonly local: Version;
   readonly upstream: Version;
@@ -287,7 +290,16 @@ function ParentUses({ uses, local }: Pick<ReviewProps, "uses" | "local">) {
   );
 }
 
-function Review({ base, local, upstream, options, compatibility, uses, fork }: ReviewProps & { fork?: boolean }) {
+function Review({
+  base,
+  local,
+  upstream,
+  options,
+  compatibility,
+  uses,
+  fork,
+  recipeRef,
+}: ReviewProps & { fork?: boolean }) {
   const [choices, setChoices] = useState(() => new Map<string, Side>());
   const original = useMemo(() => merge(base, local, upstream, options), [base, local, upstream, options]);
   const result =
@@ -320,10 +332,17 @@ function Review({ base, local, upstream, options, compatibility, uses, fork }: R
   return (
     <>
       <p role={fork ? "status" : undefined}>
-        <strong>{result.conflicts.length === 0 ? "Clean merge" : "Merge conflicts"}</strong>
-        {result.conflicts.length > 0
-          ? ` (${result.conflicts.length})`
-          : " (structure only). The combined recipe and its Lock still need validation."}
+        {result.conflicts.length > 0 ? (
+          <>
+            <strong>Merge conflicts</strong> ({result.conflicts.length})
+          </>
+        ) : recipeRef ? (
+          <strong>No structural conflicts.</strong>
+        ) : (
+          <>
+            <strong>Clean merge</strong> (structure only). The combined recipe and its Lock still need validation.
+          </>
+        )}
         {fork && fields.length > 0 && ` ${choices.size} of ${fields.length} choices made.`}
       </p>
       {fork && fields.length > 0 && (
@@ -403,7 +422,16 @@ function Review({ base, local, upstream, options, compatibility, uses, fork }: R
       })}
       {fork &&
         (result.conflicts.length === 0 ? (
-          <ProposedEdits local={local} draft={result.draft} />
+          <>
+            <ProposedEdits local={local} draft={result.draft} />
+            {recipeRef && (
+              <ForkCheck
+                key={canonicalJson([recipeRef, ...choices])}
+                recipeRef={recipeRef}
+                draft={{ ...result.draft, format: local.format, parents: [versionId(local), versionId(upstream)] }}
+              />
+            )}
+          </>
         ) : (
           <p>
             Proposed edits appear when all conflicts are resolved.

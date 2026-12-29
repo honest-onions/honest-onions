@@ -237,6 +237,23 @@ test("saving a meal preserves another meal's grocery request and serving time dr
   expect(requests.filter((key) => key === "POST /api/v1/grocery/from-cook")).toHaveLength(1);
 });
 
+test("a Cook cannot move to a serving time skipped by the spring clock change", async () => {
+  vi.stubEnv("TZ", "America/New_York");
+  try {
+    const { user, requests } = renderAt(path, {
+      "GET /api/v1/cooks": () => json({ cooks: [{ ...pie, serveBy: "2026-03-08T06:30:00.000Z" }] }),
+    });
+    await user.click(await screen.findByRole("button", { name: "Reschedule Original apple pie" }));
+    const before = [...requests];
+    fireEvent.change(screen.getByLabelText("Serve Original apple pie at"), { target: { value: "2026-03-08T02:30" } });
+    await user.click(screen.getByRole("button", { name: "Save serving time" }));
+    expect(requests).toEqual(before);
+    expect((await screen.findByRole("alert")).textContent).toContain("doesn't exist in your time zone");
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
 test("a local date in year one cannot move a meal into UTC year zero", async () => {
   vi.stubEnv("TZ", "Etc/GMT-1");
   try {

@@ -37,8 +37,11 @@ const options = (connectionString: string, taskList: TaskList) => ({
   logger: quietLogger,
 });
 
+type QueueErrorEvent = WorkerEventMap["worker:getJob:error" | "pool:fatalError"];
+
 /**
  * Runs due jobs and waits for each outcome to be recorded. `connectionString` logs in as `hon_migrator`.
+ * Rejects if the queue cannot claim a job or record its outcome. Task failures stay queued for retry.
  * Each job and the final empty check open a fresh Graphile pool. Use startWorker for sustained work.
  */
 export async function runDueJobs(connectionString: string, taskList: TaskList = tasks): Promise<void> {
@@ -46,15 +49,17 @@ export async function runDueJobs(connectionString: string, taskList: TaskList = 
     // Graphile Worker 0.18 can claim another job before recording the last one. Stop after one
     // task so a failed queue write cannot strand later jobs with the worker's lock.
     const events: WorkerEvents = new EventEmitter();
-    const result: { consumed: boolean; fatal?: WorkerEventMap["pool:fatalError"] } = { consumed: false };
+    const result: { consumed: boolean; fatal?: QueueErrorEvent } = { consumed: false };
     events.once("job:complete", ({ worker }) => {
       result.consumed = true;
       void worker.release();
     });
-    // During shutdown, a failed queue write can emit a fatal error even as runOnce resolves.
-    events.once("pool:fatalError", (event) => {
-      result.fatal = event;
-    });
+    // Graphile can resolve runOnce after a failed claim or a failed queue write during shutdown.
+    const rememberError = (event: QueueErrorEvent) => {
+      result.fatal ??= event;
+    };
+    events.once("worker:getJob:error", rememberError);
+    events.once("pool:fatalError", rememberError);
     // Zero enables batching on the next tick. Shutdown drains both kinds of batched write.
     await runOnce({
       ...options(connectionString, taskList),
