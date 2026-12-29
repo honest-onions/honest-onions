@@ -8,7 +8,7 @@ export interface Feed {
 }
 
 /** Create isolated test storage that survives Library reconstruction. */
-export function disposableDevice(): Device {
+export function disposableDevice(): Device & { cache: Map<string, string> } {
   return { cache: new Map() };
 }
 
