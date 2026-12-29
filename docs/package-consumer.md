@@ -1,6 +1,6 @@
 # Reusable package checks
 
-Run both checks from the repository root with Node 24, the pinned pnpm, installed
+Run these checks from the repository root with Node 24, the pinned pnpm, installed
 workspace dependencies and tar.
 
 ## Check licenses and notices
@@ -21,7 +21,7 @@ To repeat it, download the linked Turtle file and check its SHA-256 digest
 For each `qunit:X` value in the JSON-LD unit context, find subject `unit:X`
 and compare its case-sensitive `qudt:ucumCode` with the context key.
 Check the vocabulary's attribution and separate UCUM notice before release.
-Record a new revision and repeat the comparison when the mapping changes.
+The license test pins the reviewed mapping. Repeat the comparison before updating its fingerprint.
 
 ## Inspect the archives
 

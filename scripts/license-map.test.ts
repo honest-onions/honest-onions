@@ -108,8 +108,20 @@ test("the schema credits QUDT and the installed canonicalize distribution separa
   const dir = "packages/recipe-schema";
   const notice = read(`${dir}/THIRD_PARTY.md`);
   expect(notice).toContain("context/recipe-graph-1.jsonld");
-  expect(notice).toMatch(
-    /https:\/\/github\.com\/qudt\/qudt-public-repo\/blob\/[a-f0-9]{40}\/src\/main\/rdf\/vocab\/unit\/VOCAB_QUDT-UNITS-ALL\.ttl/,
+  const revision = "d7fcec0b03d5ffa613ede46436afe8a64d9398d3";
+  expect(notice).toContain(
+    `https://github.com/qudt/qudt-public-repo/blob/${revision}/src/main/rdf/vocab/unit/VOCAB_QUDT-UNITS-ALL.ttl`,
+  );
+  expect(notice).toContain("https://ucum.org/license");
+  // Review the identifiers against the pinned vocabulary before accepting a new mapping.
+  const context = JSON.parse(read(`${dir}/context/recipe-graph-1.jsonld`)) as {
+    "@context": { unit: { "@context": Record<string, string> } };
+  };
+  const mappings = Object.entries(context["@context"].unit["@context"]).sort(([a], [b]) =>
+    a < b ? -1 : a > b ? 1 : 0,
+  );
+  expect(createHash("sha256").update(JSON.stringify(mappings)).digest("hex")).toBe(
+    "4ea6ac0bf0ca361babf79422708cba06ad6d8fa6dab2bd6138b50ff8b005b8e3",
   );
   expect(notice).toContain("QUDT.org");
   expect(notice).toContain("[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)");
