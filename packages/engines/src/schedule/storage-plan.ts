@@ -1,4 +1,6 @@
+import type { StorageEntry } from "@honestonions/recipe-schema";
 import { type Library } from "../core/index.ts";
+import { fmt } from "./fmt.ts";
 import { type Limit, stepsTime, limitOfEntry } from "./storage.ts";
 import {
   type Window,
@@ -302,6 +304,50 @@ function waitsOf(op: Op, ops: Map<string, Op>, placed: readonly Placed[]) {
   return { end, waitFor };
 }
 
+/** Check the limit against the last draw, then the step durations against the first stored draw. */
+function storageChoices(
+  op: Op,
+  ops: Map<string, Op>,
+  at: ReadonlyMap<string, Pick<Task, "start" | "end">>,
+  storage: readonly StorageEntry[],
+) {
+  const asMade = storage.find((s) => !s.condition);
+  const { firstWait, lastWait, before } = storageDraws(op, ops, at, limitOfEntry(asMade).max);
+  if (!Number.isFinite(firstWait)) return { fits: [] };
+  const covering = storage
+    .flatMap((s) =>
+      s.condition ? [{ condition: s.condition, max: limitOfEntry(s).max, steps: stepsTime(s), exit: !!s.exit }] : [],
+    )
+    .filter((s) => s.max >= lastWait);
+  const fits = covering
+    .filter((s) => s.steps <= firstWait)
+    .sort((a, b) => a.max - b.max || cmpStr(a.condition, b.condition));
+  // Validation already reports a wait beyond every limit.
+  if (covering.length && !fits.length) {
+    const min = Math.min(...covering.map((s) => s.steps));
+    return {
+      fits,
+      problem: `${op.x.path}: storage steps need at least ${fmt(min)}, but only ${fmt(firstWait)} are available before ${before ?? "serving"}`,
+    };
+  }
+  return { fits, asMade };
+}
+
+/** Recheck unstored outputs against the supplied times and original food draws.
+ * @experimental
+ */
+export function storageTimingIssues(ops: Map<string, Op>, tasks: readonly Task[], lib: Library): string[] {
+  const at = new Map(tasks.map((t) => [t.node, t]));
+  return tasks.flatMap((t) => {
+    const op = ops.get(t.node);
+    if (!op || t.inferred || t.stored !== undefined) return [];
+    const storage = storageFor(op.x, lib);
+    if (!storage) return [];
+    const { problem } = storageChoices(op, ops, at, storage);
+    return problem ? [problem] : [];
+  });
+}
+
 /**
  * The listed condition the op's output waits in: the one with the shortest limit that covers its longest wait,
  * and whose written `enter` and `exit` steps fit before the first stored draw (`withStorageSteps` places them).
@@ -317,21 +363,15 @@ export function storedIn(
   issues: string[] = [],
 ): string | undefined {
   const storage = storageFor(op.x, lib);
-  const asMade = storage?.find((s) => !s.condition);
-  if (!storage || (asMade && !op.stored)) return undefined;
+  if (!storage) return undefined;
   const at = new Map(placed.map((p) => [p.path, p]));
-  const { firstWait, lastWait } = storageDraws(op, ops, at, limitOfEntry(asMade).max);
-  if (!Number.isFinite(firstWait)) return undefined;
-  const fits = storage
-    .flatMap((s) =>
-      s.condition ? [{ condition: s.condition, max: limitOfEntry(s).max, steps: stepsTime(s), exit: !!s.exit }] : [],
-    )
-    .filter((s) => s.max >= lastWait && s.steps <= firstWait)
-    .sort((a, b) => a.max - b.max || cmpStr(a.condition, b.condition));
+  const { fits, asMade, problem } = storageChoices(op, ops, at, storage);
+  if (problem) issues.push(problem);
+  if (!fits.length || (asMade && !op.stored)) return undefined;
   // A consumer that needs a state is reached by a condition's `exit` step: waiting past as made, only those bridge it.
   const needs = op.succs.filter((s) => s.requires);
   const bridging = needs.length ? fits.filter((s) => s.exit) : fits;
-  if (fits.length && !bridging.length)
+  if (!bridging.length)
     issues.push(
       ...needs.map(
         (s) =>

@@ -50,6 +50,7 @@ import {
 import {
   tasksStored,
   storagePlan,
+  storageTimingIssues,
   withStorageSteps,
   heldStorageSteps,
   keptAhead,
@@ -259,7 +260,11 @@ export function validateTimeline(
   const ops = heldStorageSteps(kept, timeline, lib, opts.lexicon);
   const forced = new Map<string, number>();
   buildGroups(ops, forced, pools);
-  return [...issues, ...validate(ops, placedOf(ops, timeline, stateful, pools), forced, stateful, windows, occupancy)];
+  return [
+    ...issues,
+    ...validate(ops, placedOf(ops, timeline, stateful, pools), forced, stateful, windows, occupancy),
+    ...storageTimingIssues(kept, timeline.tasks, lib),
+  ];
 }
 
 /** The best timeline every priority rule finds for these ops: the fewest broken constraints, then the mode's goals. */

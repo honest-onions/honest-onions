@@ -192,7 +192,7 @@ describe("the first draw that needs storage (#141)", () => {
     expect(replan(exp, lib, tl, { now: -6 * H, done: [], running: [] }, opts).tasks).toEqual(tl.tasks);
   });
 
-  it("selects a condition whose steps fit before the first stored draw, even when the last draw is later", () => {
+  const several = (...other: object[]) => {
     const impl = Implementation.parse({
       id: "several",
       params: {},
@@ -200,10 +200,7 @@ describe("the first draw that needs storage (#141)", () => {
       produces: ["out", "early", "middle"].map((port) => ({ port, product: productId("water") })),
       nodes: [
         active("make", {
-          storage: [
-            { ...fridge, enter: step("chill", "passive", "3 h") },
-            { condition: "freezer", max: "5 d" },
-          ],
+          storage: [{ ...fridge, enter: step("chill", "passive", "3 h") }, ...other],
         }),
         active("take", { in: ["make"] }),
         active("finish", { in: ["make"] }),
@@ -213,6 +210,43 @@ describe("the first draw that needs storage (#141)", () => {
     const lib = buildLibrary([{ format: "recipe-graph/1.0", implementations: [impl] }]);
     const exp = expand(lib, "several");
     const opts = { serveBy: { early: -4 * H, middle: -50 * 60 } };
+    return { exp, lib, opts };
+  };
+
+  it("reports when no storage steps can fit before the first stored draw", () => {
+    const { exp, lib, opts } = several();
+    const tl = schedule(exp, lib, opts);
+    expect(by(tl, "make").stored).toBeUndefined();
+    const problem = "make: storage steps need at least 3 h 30 min, but only 3 h are available before take";
+    expect(tl.issues).toEqual([problem]);
+    expect(validateTimeline(exp, lib, tl, opts)).toEqual([problem]);
+    const next = replan(exp, lib, tl, { now: -6 * H, done: [], running: [] }, opts);
+    expect(next.tasks).toEqual(tl.tasks);
+    expect(next.issues).toEqual([problem]);
+  });
+
+  it("rechecks the time for storage when a draw moves", () => {
+    const { exp, lib, opts } = several();
+    const tl = schedule(exp, lib, opts);
+    const done = [by(tl, "make"), { ...by(tl, "take"), start: -70 * 60, end: -H }];
+    const next = replan(exp, lib, tl, { now: -H, done, running: [] }, opts);
+    const problem = "make: storage steps need at least 3 h 30 min, but only 2 h 50 min are available before take";
+    expect(next.issues).toEqual([problem]);
+    expect(validateTimeline(exp, lib, next, opts)).toEqual([problem]);
+  });
+
+  it("accepts an exact fit before the first stored draw", () => {
+    const { exp, lib, opts } = several();
+    const later = { serveBy: { ...opts.serveBy, middle: -20 * 60 } };
+    const tl = schedule(exp, lib, later);
+    expect(by(tl, "make").stored).toBe("fridge");
+    expect(tl.issues).toEqual([]);
+    expect(validateTimeline(exp, lib, tl, later)).toEqual([]);
+    expect(replan(exp, lib, tl, { now: -6 * H, done: [], running: [] }, later).issues).toEqual([]);
+  });
+
+  it("selects a condition whose steps fit before the first stored draw, even when the last draw is later", () => {
+    const { exp, lib, opts } = several({ condition: "freezer", max: "5 d" });
     const tl = schedule(exp, lib, opts);
     expect(by(tl, "make").stored).toBe("freezer");
     expect(tl.issues).toEqual([]);

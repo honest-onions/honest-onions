@@ -14,7 +14,7 @@ import {
   cmpStr,
 } from "./model.ts";
 import { lagOf, additionsOf } from "./interjections.ts";
-import { heldStorageSteps, keptAhead, additionsByTask } from "./storage-plan.ts";
+import { heldStorageSteps, keptAhead, additionsByTask, storageTimingIssues } from "./storage-plan.ts";
 import { buildOps, addCleanings, statefulLanes } from "./operations.ts";
 import {
   buildGroups,
@@ -387,6 +387,7 @@ export function replan(
       ];
     })
     .sort((a, b) => a.start - b.start || a.end - b.end || cmpStr(a.node, b.node));
+  issues.push(...storageTimingIssues(kept, tasks, lib));
   return {
     mode: timeline.mode,
     ...(timeline.appendedStorage ? { appendedStorage: true as const } : {}),
