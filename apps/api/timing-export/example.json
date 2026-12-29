@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "rows": [
+    { "implementationId": "demo-a", "nodeId": "mix", "contributorCount": 3, "meanSeconds": "29/2" },
+    { "implementationId": "demo-a", "nodeId": "rest", "contributorCount": 3, "meanSeconds": "60" },
+    { "implementationId": "demo-b", "nodeId": "mix", "contributorCount": 3, "meanSeconds": "0" }
+  ]
+}
