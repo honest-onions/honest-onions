@@ -120,23 +120,26 @@ export function schedule(exp: Expansion, lib: Library, opts: ScheduleOptions = {
   let placed = withTransitions(best.placed);
   // `placedOps` is what `placed` was placed from: `ops`, plus the storage steps once they are placed too.
   let placedOps = ops;
-  const plan = storagePlan(ops, placed, lib);
+  const storedTasks = tasksStored(ops, placed, lib);
+  const plan = storagePlan(storedTasks, ops, placed, lib);
+  const fallback = storageSteps(storedTasks, ops, placed, lib, windows, opts.lexicon);
+  const withFallback = [...placed, ...fallback.steps];
   if (plan.size) {
     const chosen = new Map([...plan].map(([path, p]) => [path, p.condition]));
-    const stepped = withStorageSteps(limitedBy(ops, chosen, lib), plan, lib);
+    const stepIssues: string[] = [];
+    const stepped = withStorageSteps(limitedBy(ops, chosen, lib), plan, lib, opts.lexicon, stepIssues);
     const tried = search(stepped);
     const all = withTransitions(tried.placed);
     // The condition was chosen from the first placement, so the second has to choose the same one.
     const holds = [...plan].every(([path, p]) => storedIn(must(ops, path), ops, all, lib) === p.condition);
     // What appending the steps to the first placement would report.
-    const appended: string[] = [];
-    storageSteps(tasksStored(ops, placed, lib), ops, placed, lib, windows, appended);
-    const before = validate(ops, placed, forced, stateful, windows).length + appended.length;
+    const before = validate(ops, withFallback, forced, stateful, windows).length + fallback.windowIssues.length;
     if (holds && validate(stepped, all, tried.forced, stateful, windows).length <= before) {
+      issues.push(...stepIssues);
       [goals, forced, placed, placedOps] = [tried.goals, tried.forced, all, stepped];
     }
   }
-  issues.push(...validate(placedOps, placed, forced, stateful, windows));
+  issues.push(...validate(placedOps, placedOps === ops ? withFallback : placed, forced, stateful, windows));
   const windowStart = windows[0]?.[0];
   const loaded = placed.filter((p) => p.load > 0 && p.end > p.start);
   const added = additionsByTask(placed);
@@ -147,8 +150,13 @@ export function schedule(exp: Expansion, lib: Library, opts: ScheduleOptions = {
         `doesn't fit the window: the first hands-on step starts ${fmt(-first)} before serving; the window opens ${fmt(-windowStart)} before`,
       );
   }
-  const polls = pollTimes(placed, ops);
-  const tasks = placed
+  const all = placed.map((p) => ({ ...p, poll: placedOps.get(p.path)?.poll }));
+  if (placedOps === ops) {
+    issues.push(...fallback.issues, ...fallback.windowIssues);
+    all.push(...fallback.steps);
+  }
+  const polls = pollTimes(all);
+  const tasks = all
     .filter((p) => !p.addition)
     .map((p): Task => {
       const range = p.inferred?.range ?? rangeOf(placedOps.get(p.path)!.range);
@@ -181,13 +189,9 @@ export function schedule(exp: Expansion, lib: Library, opts: ScheduleOptions = {
     .sort((a, b) => a.start - b.start || a.end - b.end || cmpStr(a.node, b.node));
   const chosen = new Map(tasks.flatMap((t) => (t.stored === undefined ? [] : [[t.node, t.stored] as const])));
   const fresh = chosen.size ? measure(limitedBy(ops, chosen, lib), placed) : goals;
-  const appended = placedOps === ops ? storageSteps(tasks, ops, placed, lib, windows, issues) : [];
-  const withSteps = [...tasks, ...appended].sort(
-    (a, b) => a.start - b.start || a.end - b.end || cmpStr(a.node, b.node),
-  );
   return {
     mode,
-    tasks: withSteps,
+    tasks,
     goals: { ...goals, F: fresh.F },
     issues: [...new Set(issues)],
     ...(opts.lexicon !== undefined ? { lexicon: opts.lexicon.contentId } : {}),

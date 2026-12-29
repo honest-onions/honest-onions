@@ -1,11 +1,19 @@
 import { productId, techniqueId } from "./references.ts";
 import { describe, expect, it } from "vitest";
+import { loadLexicon } from "@honestonions/techniques";
 import { Implementation } from "@honestonions/recipe-schema";
 import { buildLibrary, expand } from "../src/core/index.ts";
-import { type Timeline, type Window, replan, schedule, validateTimeline } from "../src/schedule/index.ts";
+import {
+  type Timeline,
+  type Window,
+  replan,
+  schedule,
+  scheduleProblem,
+  validateTimeline,
+} from "../src/schedule/index.ts";
 
 const H = 3600;
-const step = (technique: string, attention: string, duration: string) => ({
+const step = (technique: string, attention: string | object, duration: string) => ({
   technique: techniqueId(technique),
   text: technique,
   time: { attention, duration },
@@ -20,7 +28,7 @@ const active = (id: string, extra: object = {}) => ({
 });
 
 /** `make` (10 min), stored in the fridge, then `finish` (10 min). */
-const build = (entry: object) => {
+const build = (entry: object, prep = false) => {
   const impl = Implementation.parse({
     id: "stored",
     produces: [{ port: "out", product: productId("water") }],
@@ -28,7 +36,8 @@ const build = (entry: object) => {
     equipment: {},
     nodes: [
       active("make", { storage: [{ condition: "fridge", max: "3 d", ...entry }] }),
-      active("finish", { in: ["make"] }),
+      ...(prep ? [active("prep", { time: { attention: "active", duration: "2 min" } })] : []),
+      active("finish", { in: prep ? ["make", "prep"] : ["make"] }),
     ],
     outputs: { out: { from: "finish" } },
   });
@@ -79,5 +88,97 @@ describe("schedule: storage steps are placed like any other step (#383)", () => 
     const late = by(tl, "make:exit").start + 300;
     const next = replan(exp, lib, tl, { now: late, done: [], running: [] }, { available });
     expect(by(next, "finish").start).toBeGreaterThanOrEqual(by(next, "make:exit").end);
+  });
+});
+
+describe("intermittent storage steps (#141)", () => {
+  const lexicon = loadLexicon();
+  const enter = step("sear", "intermittent", "10 min");
+  const exit = step("warm", { class: "intermittent", polls: "2", poll_cost: "30 s" }, "5 min");
+
+  it("reserves the cook for checks and keeps other active work clear of them", () => {
+    const { exp, lib } = build({ enter, exit }, true);
+    const opts = { available: windows(H, 17 * 60), lexicon };
+    const tl = schedule(exp, lib, opts);
+    expect(tl.issues).toEqual([]);
+    const start = by(tl, "make:enter").start;
+    expect(by(tl, "make:enter")).toMatchObject({
+      load: 17,
+      resources: ["cook"],
+      polls: [100, 200, 300, 400, 500].map((s) => start + s),
+    });
+    expect(by(tl, "make:exit")).toMatchObject({ load: 20, resources: ["cook"], polls: [-800, -700] });
+    expect(by(tl, "prep").end).toBeLessThanOrEqual(by(tl, "make:exit").start);
+    expect(validateTimeline(exp, lib, tl, opts)).toEqual([]);
+
+    const late = replan(
+      exp,
+      lib,
+      tl,
+      {
+        now: -240,
+        done: [by(tl, "make"), by(tl, "make:enter")],
+        running: [],
+      },
+      opts,
+    );
+    expect(by(late, "make:exit")).toMatchObject({ start: -120, load: 20, polls: [-20, 80] });
+    expect(late.issues).toContain("make:exit: needs the cook, but runs outside the availability windows");
+  });
+
+  it("exports the checks and their share of the cook before placement", () => {
+    const { exp, lib } = build({ enter, exit });
+    const problem = scheduleProblem(exp, lib, { lexicon });
+    expect(problem.tasks.find((t) => t.node === "make")?.storage).toMatchObject([
+      {
+        enter: { load: 17, poll: { count: 5, cost: 20 } },
+        exit: { load: 20, poll: { count: 2, cost: 30 } },
+      },
+    ]);
+  });
+
+  it("reports a conflict when the fallback appends a storage step over active prep", () => {
+    // The last window fits prep and finish. Placing the whole exit and finish together
+    // in the early window would remove the stored wait, so the exit is appended.
+    const { exp, lib } = build({ exit }, true);
+    const opts = { available: windows(H, 12 * 60), lexicon };
+    const tl = schedule(exp, lib, opts);
+    expect(by(tl, "make:exit")).toMatchObject({ load: 20, resources: ["cook"], polls: [-800, -700] });
+    expect(tl.issues).toContain("prep: over-books the cook or equipment");
+    expect(tl.issues).toContain("make:exit: needs the cook, but runs outside the availability windows");
+    expect(validateTimeline(exp, lib, tl, opts)).toContain(
+      "make:exit: needs the cook, but runs outside the availability windows",
+    );
+  });
+
+  it("reports an unattended fallback exit consistently without a lexicon", () => {
+    const { exp, lib } = build({ exit }, true);
+    const opts = { available: windows(H, 12 * 60) };
+    const tl = schedule(exp, lib, opts);
+    const unattended = "make:exit: can't be left unattended, but runs while the cook is away";
+    expect(by(tl, "make:exit")).toMatchObject({ load: 0, resources: [] });
+    expect(tl.issues).toEqual([
+      "1 intermittent step(s) are treated as hands-off without a Technique lexicon: make:exit",
+      unattended,
+    ]);
+    expect(validateTimeline(exp, lib, tl, opts)).toEqual([unattended]);
+  });
+
+  it("reports missing defaults only when storage is used", () => {
+    const { exp, lib } = build({ enter: step("x", "intermittent", "10 min") });
+    expect(schedule(exp, lib, { lexicon }).issues).toEqual([]);
+    const tl = schedule(exp, lib, { lexicon, available: windows(H) });
+    expect(by(tl, "make:enter").load).toBe(100);
+    expect(tl.issues).toEqual([`make:enter: no polling defaults for ${techniqueId("x")}; taking all of the cook`]);
+  });
+
+  it("reports hands-off intermittent storage without a lexicon", () => {
+    const { exp, lib } = build({ enter });
+    const tl = schedule(exp, lib, { available: windows(H) });
+    expect(by(tl, "make:enter").load).toBe(0);
+    expect(by(tl, "make:enter").polls).toBeUndefined();
+    expect(tl.issues).toEqual([
+      "1 intermittent step(s) are treated as hands-off without a Technique lexicon: make:enter",
+    ]);
   });
 });
