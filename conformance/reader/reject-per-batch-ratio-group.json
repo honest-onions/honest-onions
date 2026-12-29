@@ -1,0 +1,41 @@
+{
+  "description": "An amount per batch cannot join a whole-recipe ratio group.",
+  "kind": "bundle",
+  "bundle": {
+    "format": "recipe-graph/1.0",
+    "products": [
+      { "id": "p-hn6pgk7jxq7", "slug": "stock", "name": "stock" },
+      { "id": "p-qdeju5tvr4b", "slug": "liner", "name": "liner" }
+    ],
+    "implementations": [
+      {
+        "id": "portion",
+        "params": {},
+        "produces": [{ "port": "out", "product": "p-hn6pgk7jxq7" }],
+        "equipment": { "box": { "type": "e-qsn5ue8ew3q" } },
+        "nodes": [
+          { "id": "stock", "kind": "input", "product": "p-hn6pgk7jxq7", "qty": "2 L" },
+          {
+            "id": "liner",
+            "kind": "input",
+            "product": "p-qdeju5tvr4b",
+            "qty": "1 {liner}",
+            "scaling": "fixed",
+            "per_batch": "box",
+            "ratio_group": "packing"
+          },
+          {
+            "id": "pack",
+            "kind": "op",
+            "technique": "t-vg4y2ngjeag",
+            "text": "Pack the stock.",
+            "in": ["stock", "liner"],
+            "uses": ["box"]
+          }
+        ],
+        "outputs": { "out": { "from": "pack" } }
+      }
+    ]
+  },
+  "reject": "per-batch-quantity"
+}

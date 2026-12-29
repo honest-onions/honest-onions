@@ -109,7 +109,7 @@ function renameNode(node: Node, id: (s: string) => string, slot: (s: string) => 
         ),
       };
     case "input":
-      return { ...node, id: id(node.id) };
+      return { ...node, id: id(node.id), ...(node.per_batch ? { per_batch: slot(node.per_batch) } : {}) };
   }
 }
 

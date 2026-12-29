@@ -73,7 +73,12 @@ function markup(impl: Implementation, node: Ingredient, nameOfProduct: (id: stri
     return `@${optional}${target}{${amountText(impl, node.qty)}}${prep}`;
   }
   if (node.kind === "input") {
-    return `@${optional}${nameText(nameOfProduct(node.product))}{${amountText(impl, node.qty)}}${prep}`;
+    // Cooklang can retain the written rate as words without reporting it as a whole-recipe amount.
+    const amount =
+      node.per_batch && node.qty
+        ? nameText(`${displayQuantity(parseQuantity(node.qty))} per ${words(node.per_batch)} batch`)
+        : amountText(impl, node.qty);
+    return `@${optional}${nameText(nameOfProduct(node.product))}{${amount}}${prep}`;
   }
   const chosen = node.options[node.default];
   const product = chosen?.product ?? node.id;

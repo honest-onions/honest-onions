@@ -83,11 +83,13 @@ export function EditorNode(props: {
       {product === undefined ? null : (
         <>
           <p className="editor-product">{labelOf(node, props.names)}</p>
+          {node.kind === "input" && node.per_batch ? <p>Amount per {node.per_batch} batch</p> : null}
           {amount === undefined ? null : (
             <EditorAmount
               key={settled}
               id={node.id}
               product={product}
+              perBatch={node.kind === "input" && !!node.per_batch}
               amount={amount}
               bad={bad}
               onCommit={(qty) => {

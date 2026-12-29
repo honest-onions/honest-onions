@@ -18,7 +18,7 @@ import {
   displayAmount,
   productName,
 } from "../core/index.ts";
-import { recipeIngredients } from "../scale/index.ts";
+import { recipeIngredients, type ShoppingLine } from "../scale/index.ts";
 
 const COOL = "t-gwx9redp23e";
 const MEASURE = "t-9sqbm73e6sm";
@@ -59,6 +59,23 @@ function componentName(n: XNode, exp: Expansion, lib: Library): string {
   return `${name} (${instance})`;
 }
 
+/**
+ * Keeps each batch requirement and shows repeated notes such as “to taste” only once.
+ * @experimental
+ */
+export function shoppingNotes(line: ShoppingLine): string[] {
+  const seen = new Set<string>();
+  const notes: string[] = [];
+  for (const { text, batchRequirement } of line.unquantified) {
+    if (!batchRequirement) {
+      if (seen.has(text)) continue;
+      seen.add(text);
+    }
+    notes.push(text);
+  }
+  return notes;
+}
+
 function ingredients(exp: Expansion, lib: Library, text: PrintText): string[] {
   const groups = new Map<string, XNode[]>();
 
@@ -86,8 +103,7 @@ function ingredients(exp: Expansion, lib: Library, text: PrintText): string[] {
         lines.push(`- ${text.ingredient(amount, countName(amount, name))}`);
       }
 
-      const notes = new Set(line.unquantified.map((u) => u.text));
-      for (const note of notes) {
+      for (const note of shoppingNotes(line)) {
         lines.push(`- ${note ? `${name} (${note})` : name}`);
       }
     }

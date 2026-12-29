@@ -151,6 +151,7 @@ Every node has `id`, `kind`, and optionally `optional` (boolean), `note`, and `p
 | `measured` | `before` or `after` preparation ("1 onion, diced" vs "1 cup diced onion") |
 | `equivalent` | `{ qty, measured? }`: the source's second estimate of the same amount |
 | `scaling` | `linear` (default) or `fixed` (doesn't scale) |
+| `per_batch` | Equipment slot whose batches each consume this fixed amount (6.8) |
 | `utility` | Used but not eaten or shopped for (soaking water) |
 | `open` | A slot the parent's `bind` fills. An open input MUST NOT have `qty` |
 | `prep`, `ratio_group` | Preparation words; inputs sharing a `ratio_group` keep their ratio |
@@ -238,6 +239,12 @@ A Reader MUST reject invalid references. List order is for presentation. Placeme
 Any op MAY require a `place`. A human op (`actor` omitted or `"cook"`) MAY independently require a `role`. A Reader MUST reject `role` on a `food` or `appliance` op. An omitted field adds no requirement. For example, `"place": "table"` alone leaves the performer open. An op with `"role": "guest"` still has a human actor.
 
 These requirements travel with the recipe. Each Cook supplies the actual people and places. A place does not identify an equipment slot or set an equipment station. Neither field changes the op's timing, attention or dependencies.
+
+### 6.8 Consumables per batch
+
+**Proposed notation.** A purchased input MAY name an equipment slot in `per_batch`. Its `qty` is a single literal term with `scaling: "fixed"`. Use a count (bare or named), mass, volume or length. The term may express a range, a one-sided bound or an approximation. A Reader MUST reject a `per_batch` input with a compound quantity, an unsupported measure, a `ratio_group`, no fixed amount, or `open` or `utility` set to true. Exactly one op draws the entire input once, without an edge quantity or `as_needed`. An `after` dependency orders steps without drawing the input. The input cannot also supply a recipe output or be the first input that a skipped op passes through. A Reader MUST reject a `per_batch` input without this single draw or without the named slot in the consuming op's `uses`.
+
+For example, `"qty": "1 {liner}", "scaling": "fixed", "per_batch": "box"` specifies a liner for each batch in the box. Count each full or partial batch at the scaled demand and usable fill limit of this Cook's assigned items. Apply the Product's `round_to` to the amount for one batch before multiplying by the batch count. When rounding changes that amount, report the exact per-batch quantity too. When a shared batch progresses through multiple states, each active instance of the consuming op needs its own batches. Skipped ops and zero demand consume nothing. If the required data are missing, keep the per-batch amount and report the gap. Nominal capacity alone cannot determine a count.
 
 ## 7. Params and scaling
 

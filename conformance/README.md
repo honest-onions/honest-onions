@@ -41,6 +41,8 @@ Each row quotes the spec and names the data that pins it. `packages/engines/test
 | 6 | The target MUST name an earlier placement in this list | `reader/reject-placement-target.json`, `reader/accept-placements.json` |
 | 6 | A Reader MUST reject invalid references | `reader/reject-placement-input.json`, `reader/reject-placement-slot.json`, `reader/reject-placement-target.json`, `reader/reject-placement-vessel.json` |
 | 6 | A Reader MUST reject `role` on a `food` or `appliance` op | `reader/reject-food-role.json`, `reader/reject-appliance-role.json`, `reader/accept-service.json` |
+| 6 | A Reader MUST reject a `per_batch` input with a compound quantity | `reader/reject-per-batch-compound.json`, `reader/reject-per-batch-unit.json`, `reader/reject-per-batch-ratio-group.json`, `reader/reject-per-batch-quantity.json`, `reader/accept-per-batch.json` |
+| 6 | A Reader MUST reject a `per_batch` input without this single draw or without the named slot | `reader/reject-per-batch-slot.json`, `reader/reject-per-batch-draw.json`, `reader/accept-per-batch.json` |
 | 7 | A `step` MUST be comparable with its `default` | `reader/reject-step-not-comparable.json` |
 | 7 | an Engine MUST NOT switch recipes because of it | `engines/applies-does-not-switch.json` |
 | 8 | a Reader that holds the recipe MUST reject a mismatch | `reader/reject-pin-version-mismatch.json` |
