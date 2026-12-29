@@ -45,22 +45,65 @@ function freePort(): Promise<number> {
   });
 }
 
+class TestPostgres extends EmbeddedPostgres {
+  private startFailed = false;
+
+  async startOnFreePort(): Promise<number> {
+    await this.initialise();
+    // Pick the port after initdb. Another worker can still claim it before Postgres binds.
+    for (let attempt = 1; ; attempt++) {
+      const port = await freePort();
+      this.options.port = port;
+      let output = "";
+      this.options.onLog = (message) => {
+        output += message;
+      };
+      this.startFailed = false;
+      try {
+        await this.start();
+        return port;
+      } catch (error) {
+        this.startFailed = true;
+        if (attempt === 1 && output.includes("Address already in use")) continue;
+        if (error instanceof Error) throw error;
+        const diagnostic = output.trim().replaceAll(this.options.password, "[redacted]");
+        throw new Error(`Postgres failed to start on port ${port}: ${diagnostic}`, { cause: error });
+      } finally {
+        this.options.onLog = () => undefined;
+      }
+    }
+  }
+
+  // embedded-postgres rejects start() on child close. Its exit hook calls stop() on every instance,
+  // which would wait forever for another exit event from the dead child.
+  override async stop(): Promise<void> {
+    if (!this.startFailed) await super.stop();
+  }
+}
+
 /** Starts a throwaway Postgres server with the roles created and a migrated template database. */
 export async function startTestServer(): Promise<TestServer> {
   const directory = await mkdtemp(join(tmpdir(), "hon-pg-"));
   const password = randomBytes(12).toString("hex");
-  const port = await freePort();
-  const server = new EmbeddedPostgres({
+  const server = new TestPostgres({
     databaseDir: join(directory, "data"),
     user: "postgres",
     password,
-    port,
     persistent: false,
-    initdbFlags: ["--encoding=UTF8", "--locale=C"],
+    // Like fsync=off below, skip flushing a disposable cluster that is never recovered after a crash.
+    initdbFlags: ["--encoding=UTF8", "--locale=C", "--no-sync"],
     postgresFlags: ["-c", "fsync=off", "-c", "listen_addresses=127.0.0.1"],
     onLog: () => undefined,
     onError: () => undefined,
   });
+  let port: number;
+  try {
+    port = await server.startOnFreePort();
+  } catch (error) {
+    // Never drain the port that failed to bind. It may belong to another process.
+    await rm(directory, { recursive: true, force: true });
+    throw error;
+  }
   const url = (user: string, database: string) => `postgres://${user}:${password}@127.0.0.1:${port}/${database}`;
   const pools: Pool[] = [];
 
@@ -83,15 +126,12 @@ export async function startTestServer(): Promise<TestServer> {
 
   async function stop(): Promise<void> {
     await Promise.all(pools.splice(0).map((pool) => pool.end()));
-    // Best effort: a server that never started has nothing to drain.
     await asAdmin(drain).catch(() => undefined);
     await server.stop();
     await rm(directory, { recursive: true, force: true });
   }
 
   try {
-    await server.initialise();
-    await server.start();
     await asAdmin(async (admin) => {
       await bootstrapRoles(admin, { app: password, migrator: password });
       await admin.query(`create database ${TEMPLATE} owner ${ROLES.migrator}`);
