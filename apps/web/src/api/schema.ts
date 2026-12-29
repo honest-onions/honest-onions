@@ -3586,6 +3586,8 @@ export interface operations {
             /** @description Pages in source order. A null amount needs an explicit quantity and ingredient. */
             200: {
                 headers: {
+                    /** @description Identifies the reviewing user and household. Echo on acceptPageReview. */
+                    "X-Page-Review-Scope"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -3615,7 +3617,10 @@ export interface operations {
     acceptPageReview: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Echo the scope from getPageReview. A changed user or household returns 409 before acceptance. */
+                "X-Page-Review-Scope"?: string;
+            };
             path: {
                 id: string;
             };

@@ -126,9 +126,10 @@ export const getImport = createRoute({
 });
 
 const CAPTURE_HEADER = "X-Local-Page-Capture";
+const REVIEW_HEADER = "X-Page-Review-Scope";
 
 // A precondition only. The authenticated membership still supplies the namespace on every request.
-function captureScope(userId: string | undefined, householdId: string) {
+function pageScope(userId: string | undefined, householdId: string) {
   if (userId === undefined) return undefined;
   return createHash("sha256")
     .update(JSON.stringify([userId, householdId]))
@@ -224,6 +225,12 @@ const getPageReview = createRoute({
   responses: {
     200: {
       description: "Pages in source order. A null amount needs an explicit quantity and ingredient.",
+      headers: {
+        [REVIEW_HEADER]: {
+          description: "Identifies the reviewing user and household. Echo on acceptPageReview.",
+          schema: { type: "string", pattern: "^[a-f0-9]{64}$" },
+        },
+      },
       content: { "application/json": { schema: z.array(ReviewPage) } },
     },
     ...problemResponses,
@@ -240,6 +247,11 @@ const acceptPageReview = createRoute({
     "Submit every line in page order. Repeating the same review returns the original recipe. Conversion is a separate request.",
   request: {
     params: ImportIdParams,
+    headers: z.object({
+      [REVIEW_HEADER]: z.string().optional().openapi({
+        description: "Echo the scope from getPageReview. A changed user or household returns 409 before acceptance.",
+      }),
+    }),
     body: { required: true, content: { "application/json": { schema: ReviewedLines } } },
   },
   responses: {
@@ -286,7 +298,7 @@ export function registerImports(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, ex
     if (!extract) return problem(c, "conflict", { detail: "no local page extractor is configured" });
 
     const expected = c.req.header(CAPTURE_HEADER);
-    if (expected !== undefined && expected !== captureScope(c.var.ctx.user?.id, namespaceId)) {
+    if (expected !== undefined && expected !== pageScope(c.var.ctx.user?.id, namespaceId)) {
       return problem(c, "conflict");
     }
 
@@ -315,7 +327,7 @@ export function registerImports(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, ex
     if (typeof householdId !== "string") return householdId;
     c.header("Cache-Control", "private, no-store");
     const pending = await pages.pending(householdId);
-    if (extract) c.header(CAPTURE_HEADER, captureScope(c.var.ctx.user?.id, householdId));
+    if (extract) c.header(CAPTURE_HEADER, pageScope(c.var.ctx.user?.id, householdId));
     return c.json(pending);
   });
 
@@ -324,13 +336,19 @@ export function registerImports(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, ex
     if (typeof namespaceId !== "string") return namespaceId;
     c.header("Cache-Control", "private, no-store");
     const review = await pages.review({ namespaceId, importId: c.req.param("id") });
-    return review ? c.json(review) : problem(c, "not-found");
+    if (!review) return problem(c, "not-found");
+    c.header(REVIEW_HEADER, pageScope(c.var.ctx.user?.id, namespaceId));
+    return c.json(review);
   });
 
   app.post("/api/v1/imports/:id/review", async (c) => {
     const namespaceId = await householdOf(c, db);
     if (typeof namespaceId !== "string") return namespaceId;
     c.header("Cache-Control", "private, no-store");
+    const expected = c.req.header(REVIEW_HEADER);
+    if (expected !== undefined && expected !== pageScope(c.var.ctx.user?.id, namespaceId)) {
+      return problem(c, "conflict");
+    }
     const json = await jsonOf(c);
     if (json instanceof Response) return json;
     try {

@@ -24,6 +24,8 @@ export interface ReviewedLine {
 
 export interface PageReviewProps {
   readonly pages: readonly PageReviewSource[];
+  readonly draft?: PageReviewDraft | undefined;
+  readonly onDraft?: (draft: PageReviewDraft | undefined) => void;
   readonly onSave: (lines: readonly ReviewedLine[], signal: AbortSignal) => Promise<void>;
   readonly onCancel: () => void;
 }
@@ -33,6 +35,14 @@ interface Row {
   readonly extracted: string | null;
   readonly originalAmount: string | null | undefined;
   readonly value: ReviewedLine;
+}
+
+/** In-memory edits and reading position, only for the same transcription. */
+export interface PageReviewDraft {
+  readonly original: string;
+  readonly rows: readonly Row[];
+  readonly pageId: string;
+  readonly textOnly: boolean;
 }
 
 type Phase = "editing" | "saving" | "failed" | "saved" | "cancelled";
@@ -62,7 +72,7 @@ function valid(line: ReviewedLine): boolean {
 }
 
 /** Compare synthetic pages with their extractions and explicitly accept the corrections. */
-export function PageReview({ pages, onSave, onCancel }: PageReviewProps) {
+export function PageReview({ pages, ...props }: PageReviewProps) {
   const first = pages[0];
   const ids = pages.map((page) => page.id);
   if (
@@ -88,37 +98,33 @@ export function PageReview({ pages, onSave, onCancel }: PageReviewProps) {
   );
 
   // Equivalent props preserve edits. A different source or extraction starts a fresh review.
-  return (
-    <ReviewForm
-      key={JSON.stringify(rows)}
-      initial={rows}
-      ids={ids}
-      firstId={first.id}
-      onSave={onSave}
-      onCancel={onCancel}
-    />
-  );
+  const original = JSON.stringify(rows);
+  return <ReviewForm key={original} original={original} initial={rows} ids={ids} firstId={first.id} {...props} />;
 }
 
-interface ReviewFormProps {
+interface ReviewFormProps extends Omit<PageReviewProps, "pages"> {
+  readonly original: string;
   readonly initial: readonly Row[];
   readonly ids: readonly string[];
   readonly firstId: string;
-  readonly onSave: PageReviewProps["onSave"];
-  readonly onCancel: PageReviewProps["onCancel"];
 }
 
-function ReviewForm({ initial, ids, firstId, onSave, onCancel }: ReviewFormProps) {
-  const [rows, setRows] = useState(initial);
-  const [pageId, setPageId] = useState(firstId);
+function ReviewForm({ original, initial, ids, firstId, draft, onDraft, onSave, onCancel }: ReviewFormProps) {
+  const resume = draft?.original === original ? draft : undefined;
+  const [rows, setRows] = useState(resume?.rows ?? initial);
+  const [pageId, setPageId] = useState(resume?.pageId ?? firstId);
   const [selected, setSelected] = useState<number>();
-  const [textOnly, setTextOnly] = useState(false);
+  const [textOnly, setTextOnly] = useState(resume?.textOnly ?? false);
   const [phase, setPhase] = useState<Phase>("editing");
   const locked = useRef(false);
   const pending = useRef<AbortController | null>(null);
   const status = useRef<HTMLParagraphElement>(null);
   const sourceId = useId();
   const picker = useRef<HTMLSelectElement>(null);
+
+  useLayoutEffect(() => {
+    onDraft?.(phase === "cancelled" || phase === "saved" ? undefined : { original, rows, pageId, textOnly });
+  }, [onDraft, phase, original, rows, pageId, textOnly]);
 
   useLayoutEffect(() => {
     return () => {
@@ -187,7 +193,7 @@ function ReviewForm({ initial, ids, firstId, onSave, onCancel }: ReviewFormProps
   return (
     <form
       aria-label="Review pages"
-
+      autoComplete="off"
       onSubmit={(event) => {
         // Enter in an editing field must never implicitly accept the review.
         event.preventDefault();

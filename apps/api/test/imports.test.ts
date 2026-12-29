@@ -103,7 +103,7 @@ async function setup(deps: Pick<AppDeps, "localPageExtractor" | "conversionModel
       headers: { Cookie: session, Origin: ORIGIN, "Content-Type": type, ...headers },
       body: new Uint8Array(bytes),
     });
-  return { app, database, mine, theirs, get, post, upload, work, imported, library, capture, error };
+  return { app, auth, database, mine, theirs, get, post, upload, work, imported, library, capture, error };
 }
 
 async function problemOf(res: Response, status: number, slug: string) {
@@ -457,6 +457,48 @@ describe("import API", () => {
     expect(JSON.stringify(rows)).not.toContain(Buffer.from(pdf).toString("base64"));
     expect((await capture(id, pdf, "application/pdf", theirs.session)).status).toBe(200);
     expect(extract).toHaveBeenCalledTimes(failures.length + 2);
+  });
+
+  test("review edits stay with the same account and household even for identical pending imports", async () => {
+    const { auth, database, mine, theirs, get, capture, library, error } = await setup({
+      localPageExtractor: () => Promise.resolve({ pages: [page] }),
+    });
+    const id = crypto.randomUUID();
+    const path = `/imports/${id}/review`;
+    const header = "X-Page-Review-Scope";
+    // Pending drafts are still reviewable when the operator turns off new captures.
+    const app = createApp({ logger: { error }, auth, db: database.db });
+    const accept = (session: string, scope: string) =>
+      app.request(`/api/v1${path}`, {
+        method: "POST",
+        headers: { Cookie: session, Origin: ORIGIN, "Content-Type": "application/json", [header]: scope },
+        body: JSON.stringify([
+          { pageId: "8", line: 1, text: "Black beans" },
+          { pageId: "8", line: 2, text: "beans", amount: "50 g" },
+          { pageId: "8", line: 3, text: "Stir." },
+        ]),
+      });
+    expect((await get(path)).headers.has(header)).toBe(false);
+    for (const session of [mine.session, theirs.session]) {
+      expect((await capture(id, photo, "image/jpeg", session)).status).toBe(200);
+    }
+    const scope = (await get(path)).headers.get(header);
+    const otherScope = (await get(path, theirs.session)).headers.get(header);
+    expect(scope).toMatch(/^[a-f0-9]{64}$/u);
+    expect(otherScope).toMatch(/^[a-f0-9]{64}$/u);
+    const review = await app.request(`/api/v1${path}`, { headers: { Cookie: mine.session } });
+    expect(review.headers.get(header)).toBe(scope);
+    expect(review.headers.has("X-Local-Page-Capture")).toBe(false);
+    await problemOf(await accept(mine.session, ""), 409, "conflict");
+    await problemOf(await accept(theirs.session, scope!), 409, "conflict");
+    expect(await library(theirs.session)).toEqual([]);
+
+    // The other user joins my household. Neither their previous scope nor mine should apply.
+    await database.migrator.query("update member set household_id = $1 where household_id = $2", [mine.id, theirs.id]);
+    await problemOf(await accept(theirs.session, otherScope!), 409, "conflict");
+    await problemOf(await accept(theirs.session, scope!), 409, "conflict");
+    expect(await library()).toEqual([]);
+    expect((await accept(mine.session, scope!)).status).toBe(200);
   });
 
   test("only the staging household can review a photo and accept its corrected lines as one L0", async () => {

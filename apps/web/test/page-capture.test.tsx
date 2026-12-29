@@ -299,7 +299,7 @@ test.each(["selected", "reading", "uploading"])(
     expect(uploads).toHaveLength(sent);
 
     await act(async () => {
-      // The browser freezes this document and later resumes it without unmounting the form.
+      // The browser freezes this document and later resumes the same React root.
       window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
       window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
       read.resolve(jpeg.buffer);
@@ -311,7 +311,10 @@ test.each(["selected", "reading", "uploading"])(
     expect(router.state.location.pathname).toBe("/import");
     if (step === "uploading") expect(uploads[0]?.signal.aborted).toBe(true);
     expect(input.value).toBe("");
-    expect(input.disabled).toBe(false);
+    expect(input.isConnected).toBe(false);
+    const restored = await picker();
+    expect(restored.value).toBe("");
+    expect(restored.disabled).toBe(false);
     expect(send().disabled).toBe(true);
   },
 );
@@ -326,26 +329,136 @@ test("an ordinary page departure clears the native file picker immediately", asy
     expect(input.value).toBe("");
     fireEvent.click(button);
   });
-  expect(button.disabled).toBe(true);
+  expect(button.isConnected).toBe(false);
+  expect(screen.queryByRole("button", { name: "Send for review" })).toBeNull();
   expect(requests.some((line) => line.startsWith("POST"))).toBe(false);
 });
 
 test("a restored picker needs a fresh selection, while an initial page load keeps a deliberate choice", async () => {
   vi.spyOn(crypto, "randomUUID").mockReturnValueOnce(first).mockReturnValueOnce(second);
+  const nextScope = "b".repeat(64);
+  const sent: Request[] = [];
+  let reads = 0;
   const { user, requests } = renderAt("/import", {
-    "GET /api/v1/imports/reviews": () => offer(),
-    [post(second)]: () => json({}, 422),
+    "GET /api/v1/imports/reviews": () => offer([], ++reads === 1 ? scope : nextScope),
+    [post(second)]: (request) => {
+      sent.push(request);
+      return json({}, 422);
+    },
   });
   const input = await picker();
   await user.upload(input, photo());
   fireEvent(window, new PageTransitionEvent("pageshow", { persisted: false }));
   expect(send().disabled).toBe(false);
+  expect(reads).toBe(1);
 
   // A browser may restore form controls before showing the cached document.
   fireEvent(window, new PageTransitionEvent("pageshow", { persisted: true }));
   expect(input.value).toBe("");
+  expect(input.isConnected).toBe(false);
+  const restored = await picker();
+  expect(restored.value).toBe("");
   expect(send().disabled).toBe(true);
-  await user.upload(input, photo());
+  await user.upload(restored, photo());
   await user.click(send());
+  expect(reads).toBe(2);
+  expect(sent[0]?.headers.get(header)).toBe(nextScope);
   expect(requests.filter((line) => line.startsWith("POST"))).toEqual([post(second)]);
+});
+
+test("browser history hides pending titles and the capture offer until the household has been checked again", async () => {
+  const refresh = Promise.withResolvers<Response>();
+  const reads: Request[] = [];
+  const { user, requests } = renderAt("/import", {
+    "GET /api/v1/imports/reviews": (request) => {
+      reads.push(request);
+      return reads.length === 1 ? offer(pending) : refresh.promise;
+    },
+  });
+  const input = await picker();
+  await user.upload(input, photo());
+  expect(screen.getByRole("link", { name: "Earlier recipe" })).toBeTruthy();
+  const address = screen.getByLabelText<HTMLInputElement>("Recipe page address");
+  await user.type(address, "https://example.test/draft");
+
+  act(() => {
+    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+    // Even if React is immediately frozen, the cached document must not contain the old list or picker.
+    expect(screen.queryByText("Earlier recipe")).toBeNull();
+    expect(screen.queryByLabelText("Cookbook photo or PDF")).toBeNull();
+    expect(input.value).toBe("");
+  });
+  expect(reads).toHaveLength(1);
+  fireEvent(window, new PageTransitionEvent("pageshow", { persisted: true }));
+  expect(screen.queryByText("Earlier recipe")).toBeNull();
+  expect(screen.queryByLabelText("Cookbook photo or PDF")).toBeNull();
+  expect(reads).toHaveLength(2);
+  expect(reads[1]?.cache).toBe("no-store");
+  expect(screen.getByLabelText("Recipe page address")).toBe(address);
+  expect(address.value).toBe("https://example.test/draft");
+
+  refresh.resolve(json([{ ...pending[0], id: "other", title: "New recipe" }]));
+  expect(await screen.findByRole("link", { name: "New recipe" })).toBeTruthy();
+  expect(screen.queryByText("Earlier recipe")).toBeNull();
+  expect(screen.queryByLabelText("Cookbook photo or PDF")).toBeNull();
+  expect(requests.some((line) => line.startsWith("POST"))).toBe(false);
+});
+
+test.each(["away", "restored"])("a pending list reply while %s cannot revive previous household data", async (when) => {
+  const stale = Promise.withResolvers<Response>();
+  const refresh = Promise.withResolvers<Response>();
+  const reads: Request[] = [];
+  const { requests } = renderAt("/import", {
+    "GET /api/v1/imports/reviews": (request) => {
+      reads.push(request);
+      return reads.length === 1 ? stale.promise : refresh.promise;
+    },
+  });
+  await waitFor(() => {
+    expect(reads).toHaveLength(1);
+  });
+  fireEvent(window, new PageTransitionEvent("pagehide", { persisted: true }));
+  if (when === "restored") fireEvent(window, new PageTransitionEvent("pageshow", { persisted: true }));
+  await act(async () => {
+    stale.resolve(offer(pending));
+    await setImmediate();
+  });
+  expect(screen.queryByText("Earlier recipe")).toBeNull();
+  expect(screen.queryByLabelText("Cookbook photo or PDF")).toBeNull();
+  expect(reads[0]?.signal.aborted).toBe(true);
+  if (when === "away") fireEvent(window, new PageTransitionEvent("pageshow", { persisted: true }));
+  refresh.resolve(json({ status: 401 }, 401));
+  expect((await screen.findByRole("alert")).textContent).toContain("Couldn't check for cookbook pages");
+  expect(screen.queryByText("Earlier recipe")).toBeNull();
+  expect(screen.queryByLabelText("Cookbook photo or PDF")).toBeNull();
+  expect(reads).toHaveLength(2);
+  expect(requests.some((line) => line.startsWith("POST"))).toBe(false);
+});
+
+test.each([true, false])("Library then Back checks the pending titles again (capture offered: %s)", async (enabled) => {
+  const refresh = Promise.withResolvers<Response>();
+  const reads: Request[] = [];
+  const { router, requests } = renderAt("/import", {
+    "GET /api/v1/imports/reviews": (request) => {
+      reads.push(request);
+      if (reads.length > 1) return refresh.promise;
+      return enabled ? offer(pending) : json(pending);
+    },
+  });
+  await screen.findByRole("link", { name: "Earlier recipe" });
+  await act(async () => {
+    await router.navigate("/library");
+    expect(screen.queryByText("Earlier recipe")).toBeNull();
+    await router.navigate(-1);
+  });
+  expect(router.state.location.pathname).toBe("/import");
+  expect(reads).toHaveLength(2);
+  expect(screen.queryByText("Earlier recipe")).toBeNull();
+  expect(screen.queryByLabelText("Cookbook photo or PDF")).toBeNull();
+
+  refresh.resolve(json({ status: 401 }, 401));
+  expect((await screen.findByRole("alert")).textContent).toContain("Couldn't check for cookbook pages");
+  expect(screen.queryByText("Earlier recipe")).toBeNull();
+  expect(screen.queryByLabelText("Cookbook photo or PDF")).toBeNull();
+  expect(requests.some((line) => line.startsWith("POST"))).toBe(false);
 });
