@@ -49,12 +49,12 @@ export const problemResponses = {
   "5XX": { description: "Server error", content: problemContent },
 } as const;
 
-/** The problem response for the current request. */
+/** Let c.json infer the body and status for app.openapi while retaining the RFC 9457 media type. */
 export function problem(
   c: Context<AppEnv>,
   slug: ProblemSlug,
   extra: { detail?: string; errors?: ValidationError[] } = {},
-): Response {
+) {
   const { status, title } = problemTypes[slug];
   const body: Problem = {
     type: `${PROBLEM_TYPE_BASE}${slug}`,
@@ -63,7 +63,7 @@ export function problem(
     instance: `urn:uuid:${c.var.ctx.requestId}`,
     ...extra,
   };
-  return c.body(JSON.stringify(body), status, { "Content-Type": PROBLEM_CONTENT_TYPE });
+  return c.json(body, status, { "Content-Type": PROBLEM_CONTENT_TYPE });
 }
 
 const LOCATIONS: Readonly<Record<string, string>> = {
