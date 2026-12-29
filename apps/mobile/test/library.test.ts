@@ -56,7 +56,8 @@ describe("offline library", () => {
       return server.fetch(scope, request);
     });
     expect(await resumed.refresh()).toBe(true);
-    expect(requests).toEqual([0, 2, 0, 1]);
+    // The first incremental fetch needs only the soup tip. Its Lock already covers the broth.
+    expect(requests).toEqual([0, 1, 0, 1]);
     expect(resumed.open(data.soup.id)).toBeUndefined();
     expect(resumed.open(replacement.broth.id)).toEqual(replacement.broth.body);
     server.publish(mine, { refs: [{ name: "soup", target: data.broth.id, seq: 3 }], objects: [data.broth] });
@@ -329,4 +330,24 @@ describe("identity and in-flight requests", () => {
     expect(reader.refs).toEqual(data.updated.refs);
     expect(reader.status).toBe("ready");
   });
+});
+
+it("sends history tips across pages and restarts, retaining both unrelated heads", async () => {
+  const { device, server } = setup();
+  server.publish(mine, data.updated);
+  server.batchSize = 1;
+  const requests: string[][] = [];
+  const fetch: Transport = (scope, request) => {
+    requests.push(request.have);
+    return server.fetch(scope, request);
+  };
+  expect(await new Library(device, mine, fetch).refresh()).toBe(true);
+  expect(await new Library(device, mine, fetch).refresh()).toBe(true);
+  expect(requests).toEqual([
+    [],
+    [data.broth.id],
+    [data.soup.id],
+    [data.soup.id, data.revisedBroth.id],
+    [data.revisedBroth.id, data.revisedSoup.id],
+  ]);
 });

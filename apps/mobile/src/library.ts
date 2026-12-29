@@ -66,7 +66,14 @@ function dependencies(body: Version): string[] {
   return [...body.parents, ...Object.values(body.lock)];
 }
 
-function append(versions: Map<string, Version>, objects: readonly unknown[]): void {
+// The server walks a held Version's parents and Lock. A dependency-first stream
+// lets us update the tips in one pass, keeping unrelated branches in the request.
+function noteTip(tips: Set<string>, id: string, body: Version) {
+  tips.add(id);
+  for (const dependency of dependencies(body)) tips.delete(dependency);
+}
+
+function append(versions: Map<string, Version>, objects: readonly unknown[], tips?: Set<string>): void {
   for (const item of objects) {
     const row = record(item, ["id", "body"]);
     const id = Ref.shape.target.parse(row.id);
@@ -74,6 +81,7 @@ function append(versions: Map<string, Version>, objects: readonly unknown[]): vo
     check(!versions.has(id) && versionId(body) === id);
     check(dependencies(body).every((dependency) => versions.has(dependency)));
     versions.set(id, body);
+    if (tips) noteTip(tips, id, body);
   }
 }
 
@@ -191,13 +199,15 @@ export class Library {
     const current = () => this.active && this.#attempt === attempt;
     const previous = this.#snapshot?.versions ?? new Map<string, Version>();
     const staged = new Map(previous);
+    const tips = new Set<string>();
+    for (const [id, body] of previous) noteTip(tips, id, body);
     let incremental = previous.size > 0;
     let refs: Head[] | undefined;
     this.#status = "refreshing";
 
     try {
       for (;;) {
-        const text = await this.#transport(this.scope, { have: [...staged.keys()] });
+        const text = await this.#transport(this.scope, { have: [...tips] });
         if (!current()) return false;
 
         const page = record(decode(text), ["refs", "objects", "more"]);
@@ -212,15 +222,16 @@ export class Library {
           checkRefs(refs, incoming, true);
         }
 
-        append(staged, objects);
+        append(staged, objects, tips);
         if (page.more) {
           check(objects.length > 0);
           check(refs.some((ref) => !staged.has(ref.target)));
           // A full cache can contain obsolete history. Retry once from an
-          // empty staging area before sending a have list over the limit.
+          // empty staging area before exceeding the device storage budget.
           if (staged.size >= this.#capacity) {
             check(incremental);
             staged.clear();
+            tips.clear();
             incremental = false;
           }
           continue;

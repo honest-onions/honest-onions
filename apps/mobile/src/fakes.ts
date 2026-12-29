@@ -80,6 +80,12 @@ export class FakeServer {
     if (!this.online || !feed) return Promise.reject(new Error("Unavailable"));
 
     const held = new Set(have);
+    // The feed is in dependency order. Walk backwards to include the entire held closure.
+    for (let i = feed.objects.length - 1; i >= 0; i--) {
+      const item = feed.objects[i];
+      if (!item || !held.has(item.id)) continue;
+      for (const need of [...item.body.parents, ...Object.values(item.body.lock)]) held.add(need);
+    }
     const missing = feed.objects.filter(({ id }) => !held.has(id));
     const objects = missing.slice(0, this.batchSize);
 
