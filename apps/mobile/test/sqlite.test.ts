@@ -152,3 +152,22 @@ it("detects ignored writes and prevents a failed logout from erasing the next se
   reader.logout();
   expect(new Library(restart(), home, server.fetch).refs).toEqual(recipes.updated.refs);
 });
+
+it("reopens decomposed Unicode identities without merging equivalent spellings", async () => {
+  const { device, restart, server } = setup();
+  const scope = { account: "Jose\u0301", household: "Cafe\u0301" };
+  server.publish(scope, recipes.initial);
+  expect(await new Library(device, scope, server.fetch).refresh()).toBe(true);
+
+  server.online = false;
+  const reopened = restart();
+  const reader = new Library(reopened, scope, server.fetch);
+  expect(reader.refs).toEqual(recipes.initial.refs);
+  expect(reader.open(recipes.soup.id)).toEqual(recipes.soup.body);
+  for (const other of [
+    { ...scope, account: "José" },
+    { ...scope, household: "Café" },
+  ]) {
+    expect(new Library(reopened, other, server.fetch).hasSnapshot).toBe(false);
+  }
+});

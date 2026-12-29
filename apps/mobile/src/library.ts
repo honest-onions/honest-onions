@@ -133,8 +133,10 @@ function serialize(key: string, snapshot: Snapshot): string {
 }
 
 function restore(key: string, text: string, capacity: number): Snapshot {
-  const saved = record(decode(text), ["key", "refs", "objects"]);
+  // The scope is an opaque local identity. Only the recipe data requires NFC.
+  const saved = record(parseStrictJson(text), ["key", "refs", "objects"]);
   check(saved.key === key);
+  check(canonicalProblems({ refs: saved.refs, objects: saved.objects }).length === 0);
   const versions = new Map<string, Version>();
   const objects = list(saved.objects);
   check(objects.length <= capacity);
