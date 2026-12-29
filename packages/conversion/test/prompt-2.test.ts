@@ -52,6 +52,17 @@ describe("params", () => {
     expect(paramsOf(noYield)).toEqual({ servings: { kind: "scale", default: "1 {recipe}" } });
   });
 
+  test.each(["0 g", "1 {pie} + 2 g"])("keeps the yield %s but scales by the recipe", (qty) => {
+    const text = reply((impl) => {
+      impl["produces"] = [{ port: "out", product: "garlic-toast", qty }];
+    });
+    const result = validateDraft(text, EXAMPLE_SOURCE);
+    if (!result.ok) throw new Error(result.problems.join("\n"));
+    const impl = result.bundle.implementations[0]!;
+    expect(impl.produces[0]?.qty).toBe(qty);
+    expect(impl.params).toEqual({ servings: { kind: "scale", default: "1 {recipe}" } });
+  });
+
   test("a bad or missing produces is reported where it is, not in params", () => {
     for (const produces of [undefined, "toast", [null], [{ port: "out", product: "garlic-toast", qty: "1.5 g" }]]) {
       const problems = problemsOf(reply((impl) => (impl["produces"] = produces))).join("\n");
@@ -59,6 +70,11 @@ describe("params", () => {
       expect(problems).not.toContain("params");
     }
   });
+});
+
+test("a repeated set element is reported for repair before a draft can be saved", () => {
+  const duplicate = reply((impl) => (impl["tags"] = ["x", "x"]));
+  expect(problemsOf(duplicate)).toEqual(['garlic-toast: duplicate element in a set: "x"']);
 });
 
 describe("time", () => {

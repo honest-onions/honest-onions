@@ -2,6 +2,16 @@
 import type { StorageCondition, StorageEntry } from "@honestonions/recipe-schema";
 
 /**
+ * The storage limit to impute when the recipe omits a max for this condition.
+ * @experimental
+ */
+export function imputedStorageMax(condition: string | undefined): string {
+  if (condition && /fridge|refrigerat/i.test(condition)) return "3 d";
+  if (condition && /freez/i.test(condition)) return "3 mo";
+  return "2 h";
+}
+
+/**
  * A condition as written is a place, then qualifiers after commas ("fridge, wrapped"). No condition
  * is "as-made". The qualifier "opened" marks a bought package's shelf life once opened.
  * @experimental

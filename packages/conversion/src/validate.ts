@@ -6,8 +6,11 @@ import {
   EquipmentTypeId,
   StrictJsonError,
   canonicalProblems,
+  canonicalSetProblems,
   isCanonicalQuantity,
+  parseQuantity,
   parseStrictJson,
+  quantityRatio,
   type Implementation,
 } from "@honestonions/recipe-schema";
 import { assembleReferences } from "./references.ts";
@@ -25,14 +28,17 @@ export function jsonOf(reply: string): string {
   return start === -1 || end < start ? reply : reply.slice(start, end + 1);
 }
 
-/** The one scale param: the recipe's yield, or one batch of it when `produces` states none. */
+/** The one scale param: the recipe's yield if it can be scaled, otherwise one batch. */
 function paramsOf(impl: object): Implementation["params"] {
   const produces: unknown = "produces" in impl ? impl.produces : undefined;
   const first: unknown = Array.isArray(produces) ? produces[0] : undefined;
   const qty = typeof first === "object" && first !== null && "qty" in first ? first.qty : undefined;
   // Anything else wrong with the yield is reported at produces, where the model can fix it.
-  const yields = typeof qty === "string" && isCanonicalQuantity(qty) ? qty : "1 {recipe}";
-  return { servings: { kind: "scale", default: yields } };
+  if (typeof qty === "string" && isCanonicalQuantity(qty)) {
+    const yieldQty = parseQuantity(qty);
+    if (quantityRatio(yieldQty, yieldQty)) return { servings: { kind: "scale", default: qty } };
+  }
+  return { servings: { kind: "scale", default: "1 {recipe}" } };
 }
 
 /** Sets the fields the pipeline owns, not the model: format, ids, maturity, params, and the source. */
@@ -206,6 +212,8 @@ export function validateDraft(
   if (impl === undefined || others.length > 0) {
     return { ok: false, problems: ["implementations: exactly one Implementation"] };
   }
+  const setProblems = canonicalSetProblems(bundle);
+  if (setProblems.length) return { ok: false, problems: setProblems };
   const library = buildLibrary([bundle]);
   const problems = [...library.issues, ...graphIssues(impl), ...provenanceProblems(impl, source)];
   // Lint and expansion assume a sound graph.

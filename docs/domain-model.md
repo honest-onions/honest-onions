@@ -586,7 +586,7 @@ The app uses [different sync rules](technical-design.md#adr-005-two-sync-models-
 - An op has no attention class.
 
 **Which of these are lint rules** (*Proposed*, #38). `pnpm hon check` fails on an unrecorded finding, so a rule has to be something the recipe graph and the Product facts decide:
-- `oven-temperature-missing`: a step uses the oven and no step in the Implementation sets `settings.oven`.
+- `oven-temperature-missing`: a step uses a slot whose type or choices include the oven, and no step in the Implementation sets that slot in `settings` or `effects`.
 - **An input without a quantity** is normal ("salt", "for grating"), and no fact tells a forgotten amount from an as-you-like one. `unquantified-input` in a fixture's `expect.lint` is an author's note; a heuristic is #40.
 - **A byproduct nothing uses** is normal in a private library, and a later `produces` entry can also be a menu's second course or a plate's leftover. `unconsumed-byproduct` is an author's note too.
 - **A source's own error** is `equivalent-mismatch` when the input records the stated equivalent; `source-quantity-error` records a correction already made.
