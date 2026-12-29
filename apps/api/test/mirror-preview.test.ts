@@ -8,7 +8,8 @@ import {
   canonicalJson,
   versionId,
 } from "@honestonions/recipe-schema";
-import { type MirrorSnapshot, previewMirror } from "../src/mirror-preview.ts";
+import { type MirrorSnapshot, previewMirror, previewMirrorExport } from "../src/mirror-preview.ts";
+import { exportMirror } from "../src/mirror.ts";
 import { moveRef, moveRefIn, putVersion, putVersionIn } from "../src/objects.ts";
 
 vi.mock("../src/objects.ts", () => ({
@@ -199,6 +200,10 @@ describe("mirror return preview", () => {
     }
   });
 
+  it("rejects a Lock entry for a plain ingredient", () => {
+    expect(() => previewMirror([file({ ...edited, lock: { flour: base.id } })], snapshot())).toThrow(/no use pins/);
+  });
+
   it("never publishes synthetic Versions, mutates snapshots, writes objects or refs, or requests a remote", () => {
     const remote = vi.spyOn(globalThis, "fetch").mockImplementation(() => {
       throw new Error("Unexpected network request");
@@ -207,6 +212,11 @@ describe("mirror return preview", () => {
     const before = canonicalJson(state);
     const result = previewMirror([file()], state);
     expect(previewMirror([file()], state)).toEqual(result);
+    const files = exportMirror(new Map([["bread", base.id]]), new Map([[base.id, base.version]]));
+    const edits = files.map(({ path, contents }) => ({ path, contents: contents.replace("500 g", "600 g") }));
+    const input = canonicalJson(edits);
+    expect(previewMirrorExport(edits, state)).toEqual(result);
+    expect(canonicalJson(edits)).toBe(input);
     expect(canonicalJson(state)).toBe(before);
     expect(state.objects.some((entry) => entry.id === proposed.id)).toBe(false);
     expect(Object.keys(result[0] ?? {}).sort()).toEqual([
@@ -227,5 +237,112 @@ describe("mirror return preview", () => {
       expect(write).not.toHaveBeenCalled();
     }
     expect(remote).not.toHaveBeenCalled();
+  });
+});
+
+describe("preview of exported mirror files", () => {
+  const original = exportMirror(new Map([["bread", base.id]]), new Map([[base.id, base.version]]))[0]!;
+  const changed = { ...original, contents: original.contents.replace("500 g", "600 g") };
+
+  it("round-trips the actual export and resolves an edit against the original branch", () => {
+    const branch = ref(base.id, 4, "family/loaves");
+    const state = { objects: [base], refs: [{ exported: branch, current: branch }] };
+    expect(previewMirrorExport([original], state)).toEqual(previewMirror([file(base.version, branch)], state));
+    expect(previewMirrorExport([changed], state)).toEqual(previewMirror([file(edited, branch)], state));
+    expect(previewMirrorExport([changed], state)).toMatchObject([
+      { name: branch.name, status: "proposed", proposedId: proposed.id },
+    ]);
+  });
+
+  it("preserves both merge parents in their exported order", () => {
+    const merged = object(bread("575 g", "350 g", [local.id, proposed.id]));
+    const branch = ref(merged.id, 3);
+    const state = { objects: [merged, local, proposed, base], refs: [{ exported: branch, current: branch }] };
+    const files = exportMirror(new Map([["bread", merged.id]]), new Map([[merged.id, merged.version]]));
+    expect(previewMirrorExport(files, state)).toMatchObject([{ status: "unchanged", proposedId: merged.id }]);
+    const reversed = { ...merged.version, versionId: merged.id, parents: [proposed.id, local.id] };
+    expect(() => previewMirrorExport([{ ...files[0]!, contents: JSON.stringify(reversed) }], state)).toThrow(
+      /parent claims changed/,
+    );
+  });
+
+  it("reports stale conflicts and uses the exported sequence even when the head moved back", () => {
+    expect(previewMirrorExport([changed], snapshot(local))).toEqual(previewMirror([file()], snapshot(local)));
+    const state = { objects: [base], refs: [{ exported, current: ref(base.id, 3) }] };
+    expect(previewMirrorExport([changed], state)).toMatchObject([{ status: "stale", conflicts: [] }]);
+  });
+
+  it("rejects unknown, duplicate or ambiguous paths and mismatched exported identities", () => {
+    const state = snapshot(local);
+    const other = ref(local.id, 1, "other");
+    const ambiguous = { ...state, refs: [...state.refs, { exported: other, current: other }] };
+    expect(() => previewMirrorExport([changed], ambiguous)).toThrow(/Duplicate/);
+    expect(() => previewMirrorExport([changed, changed], state)).toThrow(/Duplicate/);
+    expect(() => previewMirrorExport([{ ...changed, path: "recipes/recipe-other.json" }], state)).toThrow(/path/);
+    expect(() =>
+      previewMirrorExport([{ ...changed, contents: changed.contents.replace(base.id, local.id) }], state),
+    ).toThrow(/exported/);
+    expect(() =>
+      previewMirrorExport([{ ...changed, contents: changed.contents.replace('"bread"', '"rolls"') }], state),
+    ).toThrow(/Implementation id/);
+  });
+
+  it("strictly parses the flat document and keeps Ref claims and header edits out of it", () => {
+    for (const contents of [
+      file(),
+      changed.contents.replace("{", `{"versionId":"${base.id}",`),
+      changed.contents.replace("{", `{"base":${JSON.stringify(exported)},`),
+      changed.contents.replace("{", '{"meta":{"message":"rewritten"},'),
+      changed.contents.replace('"Mix."', '"e\u0301"'),
+      changed.contents.replace('"Mix."', "1.0"),
+    ]) {
+      expect(() => previewMirrorExport([{ ...changed, contents }], snapshot())).toThrow();
+    }
+  });
+
+  it("checks Locks against the complete local history, including the edited Version", () => {
+    const dinner = object(
+      Version.parse({
+        ...base.version,
+        implementation: {
+          ...base.version.implementation,
+          id: "dinner",
+          nodes: [
+            {
+              id: "mix",
+              kind: "use",
+              product: localReferenceId("p", "bread"),
+              measured: "before",
+              qty: "1 g",
+              select: { implementation: "bread" },
+            },
+          ],
+        },
+        lock: { mix: base.id },
+      }),
+    );
+    const files = exportMirror(
+      new Map([
+        ["dinner", dinner.id],
+        ["bread", base.id],
+      ]),
+      new Map([
+        [dinner.id, dinner.version],
+        [base.id, base.version],
+      ]),
+    );
+    const branch = ref(dinner.id, 1, "main");
+    const state = { objects: [dinner, base], refs: [{ exported: branch, current: branch }, ...snapshot().refs] };
+    expect(previewMirrorExport(files, state)).toMatchObject([
+      { name: "bread", status: "unchanged" },
+      { name: "main", status: "unchanged" },
+    ]);
+    const parent = files[1]!;
+    expect(previewMirrorExport([parent], state)).toMatchObject([{ name: "main", status: "unchanged" }]);
+    const invalid = { ...parent, contents: parent.contents.replace(base.id, missing) };
+    expect(() => previewMirrorExport([invalid], state)).toThrow(/locked to unknown Version/);
+    expect(() => previewMirrorExport([parent], { objects: [dinner], refs: [state.refs[0]!] })).toThrow(
+      /locked to unknown Version/,
+    );
   });
 });

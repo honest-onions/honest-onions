@@ -14,7 +14,7 @@ export interface MirrorFile {
 }
 
 // A single ASCII component per recipe. The prefix also keeps device names like "con" safe on Windows.
-function mirrorPath(implementation: string): string {
+export function mirrorPath(implementation: string): string {
   const filename = `recipe-${implementation}.json`;
   if (!Implementation.shape.id.safeParse(implementation).success || filename.length > 255) {
     throw new Error("Invalid mirror path for selected Implementation");
