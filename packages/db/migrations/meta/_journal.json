@@ -169,6 +169,20 @@
       "when": 1798580790199,
       "tag": "0023_protect_timing_consent",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798581049930,
+      "tag": "0024_mirror_exports",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1798581052395,
+      "tag": "0025_protect_mirror_exports",
+      "breakpoints": true
     }
   ]
 }

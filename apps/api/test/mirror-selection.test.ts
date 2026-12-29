@@ -1,14 +1,21 @@
+import { schema, withNamespace } from "@honestonions/db";
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
 import { compareCodeUnits } from "@honestonions/engines/core";
 import { FORMAT, localReferenceId, parseStrictJson, Version, versionId } from "@honestonions/recipe-schema";
+import { eq, sql } from "drizzle-orm";
 import { link, mkdir, readFile, readdir, rename, rm, rmdir, stat, symlink, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { afterAll, beforeAll, expect, onTestFinished, test } from "vitest";
+import { afterAll, beforeAll, expect, onTestFinished, test, vi } from "vitest";
 import { commitVersions } from "../src/commit.ts";
 import { createHousehold } from "../src/household.ts";
 import { exportLocalMirror } from "../src/mirror-directory.ts";
 import { previewMirrorExport } from "../src/mirror-preview.ts";
-import { exportHouseholdMirror } from "../src/mirror-selection.ts";
+import {
+  createMirrorRecord,
+  exportHouseholdMirror,
+  previewMirrorRecord,
+  removeMirrorRecord,
+} from "../src/mirror-selection.ts";
 import { getRef, getVersion, listRefs } from "../src/objects.ts";
 
 let server: TestServer;
@@ -49,7 +56,7 @@ const old = { name: "earlier", target: versionId(previous) };
 const draft = { name: "draft/main", target: versionId(parent) };
 
 async function setup() {
-  const { db } = await server.freshDatabase();
+  const { db, migrator } = await server.freshDatabase();
   const home = await createHousehold(db, "Home");
   const extra = recipe("other", "3 g");
   const refs = [drink, old, draft, { name: "other", target: versionId(extra) }, { ...water, target: old.target }];
@@ -58,7 +65,7 @@ async function setup() {
     moves: [...refs.map((ref) => ({ ...ref, expected: null })), { ...water, expected: old.target }],
   });
   expect(result.ok).toBe(true);
-  return { db, home };
+  return { db, home, migrator };
 }
 
 test("selected library heads round trip locally with their ref counters and only parent hashes in the files", async () => {
@@ -251,7 +258,7 @@ test("requires an explicit non-draft selection with one ref per Implementation",
   await expect(exportHouseholdMirror(db, home, [water, old])).rejects.toThrow("Duplicate mirror Implementation");
 });
 
-async function localMirror({ db, home }: Awaited<ReturnType<typeof setup>>, selection = [water]) {
+async function localMirror({ db, home }: Pick<Awaited<ReturnType<typeof setup>>, "db" | "home">, selection = [water]) {
   const result = await exportLocalMirror(db, home, selection);
   onTestFinished(() => rm(result.directory, { recursive: true, force: true }));
   return result;
@@ -402,4 +409,192 @@ test("a replacement recipe directory is rejected even if all the bytes match", a
   await rename(join(other.directory, "recipes"), recipes);
   await expect(result.verify(home)).rejects.toThrow("replaced");
   await expect(result.preview(db, home)).rejects.toThrow("replaced");
+});
+
+async function members() {
+  const { db, home, migrator } = await setup();
+  const other = await createHousehold(db, "Other");
+  const cook = { userId: "cook", householdId: home };
+  const owner = { userId: "owner", householdId: home };
+  const neighbor = { userId: "neighbor", householdId: other };
+  const accounts = [cook, owner, neighbor];
+  await db
+    .insert(schema.user)
+    .values(accounts.map(({ userId }) => ({ id: userId, name: userId, email: userId + "@example.com" })));
+  await db
+    .insert(schema.member)
+    .values(
+      accounts.map((account) => ({ ...account, role: account === owner ? ("owner" as const) : ("cook" as const) })),
+    );
+  const records = (namespaceId = home) =>
+    withNamespace(db, namespaceId, (tx) => tx.select().from(schema.mirrorExports));
+  return { db, home, other, cook, owner, neighbor, records, migrator };
+}
+
+test("only an explicit, successful household export retains the exact selected heads, without recipe bodies", async () => {
+  const { db, home, cook, records } = await members();
+  const before = await listRefs(db, home);
+  const local = await exportHouseholdMirror(db, home, [drink, water]);
+  for (const selection of [[], [draft, water], [drink], [water, old], [water, water], [{ ...water, seq: 1 }]]) {
+    await expect(createMirrorRecord(db, cook, selection)).rejects.toThrow();
+  }
+  expect(await records()).toEqual([]);
+
+  const input = { ...water };
+  const saving = createMirrorRecord(db, cook, [drink, input]);
+  input.name = old.name;
+  const { id, files } = (await saving)!;
+  expect(files).toEqual(local.files);
+  expect(await records()).toStrictEqual([
+    {
+      namespaceId: home,
+      id,
+      refs: [
+        { ...water, seq: 2 },
+        { ...drink, seq: 1 },
+      ],
+    },
+  ]);
+  const second = (await createMirrorRecord(db, cook, [water, drink]))!;
+  expect(second.id).not.toBe(id);
+  expect(second.files).toEqual(files);
+  expect(await removeMirrorRecord(db, cook, id)).toBe(true);
+  expect(await removeMirrorRecord(db, cook, id)).toBe(false);
+  expect(await previewMirrorRecord(db, cook, id, files)).toBeUndefined();
+  expect(await records()).toStrictEqual([{ namespaceId: home, id: second.id, refs: local.refs }]);
+  expect(await listRefs(db, home)).toEqual(before);
+});
+
+test("a fresh server module previews a subset from the record and keeps the original counter through ABA and conflict", async () => {
+  const { db, home, cook, owner } = await members();
+  const { id, files } = structuredClone((await createMirrorRecord(db, cook, [drink, water]))!);
+  vi.resetModules();
+  const { previewMirrorRecord: preview } = await import("../src/mirror-selection.ts");
+  expect(await preview(db, owner, id, files)).toMatchObject([{ status: "unchanged" }, { status: "unchanged" }]);
+  const file = files[1]!;
+  const changed = { ...file, contents: file.contents.replace('"2 g"', '"4 g"') };
+  const proposedId = versionId(recipe("water", "4 g", [water.target]));
+  const incoming = { ...changed };
+  const first = preview(db, owner, id, [incoming]);
+  incoming.contents = file.contents;
+  expect(await first).toMatchObject([{ name: water.name, status: "proposed", proposedId }]);
+
+  const moved = await commitVersions(db, home, {
+    moves: [
+      { name: water.name, expected: water.target, target: old.target },
+      { ...water, expected: old.target },
+    ],
+  });
+  expect(moved.ok).toBe(true);
+  expect(await preview(db, owner, id, [changed])).toMatchObject([
+    { name: water.name, status: "stale", baseId: water.target, currentId: water.target, proposedId, conflicts: [] },
+  ]);
+  const body = recipe("water", "3 g", [water.target]);
+  const target = versionId(body);
+  const local = await commitVersions(db, home, {
+    versions: [{ body }],
+    moves: [{ name: water.name, target, expected: water.target }],
+  });
+  expect(local.ok).toBe(true);
+  const before = await listRefs(db, home);
+  expect(await preview(db, owner, id, [changed])).toMatchObject([
+    {
+      status: "stale",
+      baseId: water.target,
+      currentId: target,
+      proposedId,
+      conflicts: [{ class: "edit-edit", field: "qty", base: "2 g", ours: "3 g", theirs: "4 g" }],
+    },
+  ]);
+  expect(await listRefs(db, home)).toEqual(before);
+  expect(await getVersion(db, home, proposedId)).toBeUndefined();
+});
+
+test("returned paths, hashes and Locks cannot enlarge or replace the saved selection", async () => {
+  const { db, home, cook, records } = await members();
+  const secret = recipe("water", "10 g");
+  const target = versionId(secret);
+  const stored = await commitVersions(db, home, {
+    versions: [{ body: secret }],
+    moves: [{ name: "private", target, expected: null }],
+  });
+  expect(stored.ok).toBe(true);
+  const { id, files } = (await createMirrorRecord(db, cook, [water, drink]))!;
+  const before = await records();
+  const file = files[0]!;
+  const outside = { ...file, path: "recipes/recipe-other.json" };
+  const swapped = { ...file, contents: file.contents.replace(drink.target, target) };
+  const lock = { ...file, contents: file.contents.replace(water.target, target) };
+  await expect(previewMirrorRecord(db, cook, id, [outside])).rejects.toThrow("Unknown mirror path");
+  await expect(previewMirrorRecord(db, cook, id, [swapped])).rejects.toThrow("Version id");
+  await expect(previewMirrorRecord(db, cook, id, [lock])).rejects.toThrow("locked to unknown Version");
+  expect(await records()).toEqual(before);
+});
+
+test("knowing the record id gives neither departed members nor another household access, even with identical heads", async () => {
+  const { db, home, other, cook, owner, neighbor, records } = await members();
+  const copy = await commitVersions(db, other, {
+    versions: [{ body: previous }, { body: child }],
+    moves: [
+      { ...water, expected: null, target: old.target },
+      { ...water, expected: old.target },
+    ],
+  });
+  expect(copy.ok).toBe(true);
+  const { id, files } = (await createMirrorRecord(db, cook, [water]))!;
+  await db.delete(schema.member).where(eq(schema.member.userId, cook.userId));
+  for (const actor of [cook, { userId: neighbor.userId, householdId: home }]) {
+    expect(await createMirrorRecord(db, actor, [water])).toBeUndefined();
+    expect(await previewMirrorRecord(db, actor, id, files)).toBeUndefined();
+    expect(await removeMirrorRecord(db, actor, id)).toBe(false);
+  }
+  expect(await previewMirrorRecord(db, neighbor, id, files)).toBeUndefined();
+  expect(await removeMirrorRecord(db, neighbor, id)).toBe(false);
+  expect(await previewMirrorRecord(db, owner, "invalid", files)).toBeUndefined();
+  expect(await removeMirrorRecord(db, owner, "invalid")).toBe(false);
+  expect(await records(other)).toEqual([]);
+  expect(await records()).toHaveLength(1);
+  expect(await previewMirrorRecord(db, owner, id, files)).toMatchObject([{ status: "unchanged" }]);
+  expect(await removeMirrorRecord(db, owner, id)).toBe(true);
+});
+
+test("forced tenant isolation and column grants protect saved selections and prevent record id reuse", async () => {
+  const { db, home, other, cook, migrator, records } = await members();
+  const { id } = (await createMirrorRecord(db, cook, [water]))!;
+  expect(await db.select().from(schema.mirrorExports)).toEqual([]);
+  expect((await migrator.query("select * from mirror_exports")).rows).toEqual([]);
+  const refs = JSON.stringify([{ ...water, seq: 4 }]);
+  const denied = { cause: { code: "42501" } };
+  await expect(
+    withNamespace(db, other, (tx) =>
+      tx.execute(sql`insert into mirror_exports(namespace_id, refs) values (${home}, ${refs})`),
+    ),
+  ).rejects.toMatchObject(denied);
+  await expect(
+    withNamespace(db, home, (tx) => tx.execute(sql`update mirror_exports set refs = ${refs}`)),
+  ).rejects.toMatchObject(denied);
+  expect(await removeMirrorRecord(db, cook, id)).toBe(true);
+  await expect(
+    withNamespace(db, home, (tx) =>
+      tx.execute(sql`insert into mirror_exports(namespace_id, id, refs) values (${home}, ${id}, ${refs})`),
+    ),
+  ).rejects.toMatchObject(denied);
+  expect(await records()).toEqual([]);
+});
+
+test("nested review and removal restore the calling household, even when membership fails", async () => {
+  const { db, home, other, cook, neighbor } = await members();
+  await withNamespace(db, other, async (tx) => {
+    const visible = () => tx.select({ id: schema.household.namespaceId }).from(schema.household);
+    const { id, files } = (await createMirrorRecord(tx, cook, [water]))!;
+    expect(await visible()).toEqual([{ id: other }]);
+    expect(await tx.select().from(schema.mirrorExports)).toEqual([]);
+    const former = { userId: neighbor.userId, householdId: home };
+    expect(await previewMirrorRecord(tx, former, id, files)).toBeUndefined();
+    expect(await visible()).toEqual([{ id: other }]);
+    expect(await previewMirrorRecord(tx, cook, id, files)).toMatchObject([{ status: "unchanged" }]);
+    expect(await visible()).toEqual([{ id: other }]);
+    expect(await removeMirrorRecord(tx, cook, id)).toBe(true);
+    expect(await visible()).toEqual([{ id: other }]);
+  });
 });

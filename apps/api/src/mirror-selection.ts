@@ -1,11 +1,12 @@
-import { schema, withNamespace } from "@honestonions/db";
+import { schema, type Transaction, withNamespace } from "@honestonions/db";
 import { Ref, Version } from "@honestonions/recipe-schema";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import { z } from "zod";
 import { dependenciesOf } from "./commit.ts";
 import { type MirrorPreview, type MirrorSnapshot, previewMirrorExport } from "./mirror-preview.ts";
 import { exportMirror, type MirrorFile } from "./mirror.ts";
-import { listRefs } from "./objects.ts";
+import { listRefs, StoredRef } from "./objects.ts";
 
 /** Read the selected refs together, then follow only immutable local parents and Locks. */
 async function readSnapshot(
@@ -51,6 +52,12 @@ async function readSnapshot(
   });
 }
 
+const Selection = Ref.array().min(1);
+
+function copyFiles(files: readonly MirrorFile[]) {
+  return files.map(({ path, contents }) => ({ path, contents }));
+}
+
 /** Local selection metadata. The files are editable, the exported heads and counters are fixed. */
 class HouseholdMirror {
   readonly #householdId: string;
@@ -67,7 +74,7 @@ class HouseholdMirror {
   /** Review a subset in the currently authorized household. Never write a Version or move a ref. */
   async preview(db: NodePgDatabase, householdId: string, files: readonly MirrorFile[]): Promise<MirrorPreview[]> {
     if (householdId !== this.#householdId) throw new Error("Mirror belongs to another household");
-    const incoming = files.map(({ path, contents }) => ({ path, contents }));
+    const incoming = copyFiles(files);
     const snapshot = await readSnapshot(db, householdId, this.refs);
     return previewMirrorExport(incoming, snapshot);
   }
@@ -83,14 +90,20 @@ export async function exportHouseholdMirror(
   householdId: string,
   selection: readonly Ref[],
 ): Promise<HouseholdMirror> {
-  const expected = Ref.array().min(1).parse(selection);
+  return exportSelection(db, householdId, Selection.parse(selection));
+}
+
+function checkNames(expected: readonly Ref[]) {
   const names = new Set<string>();
   for (const { name } of expected) {
     if (name.startsWith("draft/")) throw new Error("Cannot mirror a draft ref");
     if (names.has(name)) throw new Error("Duplicate mirror ref");
     names.add(name);
   }
+}
 
+async function exportSelection(db: NodePgDatabase, householdId: string, expected: readonly Ref[]) {
+  checkNames(expected);
   const heads = await listRefs(db, householdId, expected);
   if (heads.length !== expected.length) throw new Error("Missing or stale mirror selection");
 
@@ -107,4 +120,84 @@ export async function exportHouseholdMirror(
     heads.map(({ ref }) => ref),
     exportMirror(selected, objects),
   );
+}
+
+/** Pass the signed-in user and the household for which the action was requested. */
+interface Actor {
+  readonly userId: string;
+  readonly householdId: string;
+}
+
+// Keep membership through commit. A record id alone never authorizes access.
+async function withMirrorMember<T>(
+  db: NodePgDatabase,
+  { userId, householdId }: Actor,
+  work: (tx: Transaction, namespaceId: string) => Promise<T>,
+): Promise<T | undefined> {
+  if (!z.uuid().safeParse(householdId).success) return undefined;
+  return withNamespace(db, householdId, async (tx) => {
+    const { household, member } = schema;
+    const [held] = await tx
+      .select({ namespaceId: member.householdId })
+      .from(member)
+      .innerJoin(household, eq(household.namespaceId, member.householdId))
+      .where(and(eq(member.userId, userId), eq(member.householdId, householdId)))
+      .for("share");
+    if (!held) return undefined;
+    return work(tx, held.namespaceId);
+  });
+}
+
+const { mirrorExports } = schema;
+
+/** Explicitly export files and retain the exact heads for later household review. Returns undefined if membership has ended. */
+export async function createMirrorRecord(db: NodePgDatabase, actor: Actor, selection: readonly Ref[]) {
+  const expected = Selection.parse(selection);
+  return withMirrorMember(db, actor, async (tx, namespaceId) => {
+    const mirror = await exportSelection(tx, namespaceId, expected);
+    // The app can insert only these two columns. PostgreSQL always issues the id.
+    const { rows } = await tx.execute<{ id: string }>(sql`
+      insert into ${mirrorExports} (namespace_id, refs)
+      values (${namespaceId}, ${JSON.stringify(mirror.refs)}::jsonb)
+      returning id
+    `);
+    const saved = rows[0];
+    if (!saved) throw new Error("Mirror selection was not stored");
+    return { id: saved.id, files: mirror.files };
+  });
+}
+
+function recordKey(namespaceId: string, id: string) {
+  return and(eq(mirrorExports.namespaceId, namespaceId), eq(mirrorExports.id, id));
+}
+
+/** Reopen only the stored selection. Absent, foreign and inaccessible records all return undefined. */
+export async function previewMirrorRecord(
+  db: NodePgDatabase,
+  actor: Actor,
+  id: string,
+  files: readonly MirrorFile[],
+): Promise<MirrorPreview[] | undefined> {
+  if (!z.uuidv4().safeParse(id).success) return undefined;
+  const incoming = copyFiles(files);
+  return withMirrorMember(db, actor, async (tx, namespaceId) => {
+    const [record] = await tx
+      .select({ refs: mirrorExports.refs })
+      .from(mirrorExports)
+      .where(recordKey(namespaceId, id));
+    if (!record) return undefined;
+    const refs = StoredRef.array().min(1).parse(record.refs);
+    checkNames(refs);
+    return previewMirrorExport(incoming, await readSnapshot(tx, namespaceId, refs));
+  });
+}
+
+/** Forget just this export. Versions, refs and previously exported files stay intact. */
+export async function removeMirrorRecord(db: NodePgDatabase, actor: Actor, id: string): Promise<boolean> {
+  if (!z.uuidv4().safeParse(id).success) return false;
+  const removed = await withMirrorMember(db, actor, async (tx, namespaceId) => {
+    const result = await tx.delete(mirrorExports).where(recordKey(namespaceId, id));
+    return result.rowCount === 1;
+  });
+  return removed ?? false;
 }
