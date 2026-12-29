@@ -1,7 +1,8 @@
 import { type Interjection, parseQuantity } from "@honestonions/recipe-schema";
+import { additionTimes, interjectionOffsets } from "../core/index.ts";
 import { fmt } from "./fmt.ts";
-import { seconds, num } from "./duration.ts";
-import { ADDITION_COST, type Edge, type Enter, type Op, type Placed, cmpStr } from "./model.ts";
+import { seconds } from "./duration.ts";
+import { type Edge, type Enter, type Op, type Placed, cmpStr } from "./model.ts";
 
 /** Whether an expanded edge interjects.
  * @experimental
@@ -9,22 +10,6 @@ import { ADDITION_COST, type Edge, type Enter, type Op, type Placed, cmpStr } fr
 export const interjects = <E extends { readonly interject?: Interjection | undefined }>(
   e: E,
 ): e is E & { readonly interject: Interjection } => e.interject !== undefined;
-
-/** Seconds after an op's start at which the input enters, when the op takes `actual` seconds (`typical` as planned). */
-function pointsOf(interject: Interjection, typical: number, actual: number): number[] {
-  const clamp = (s: number) => Math.min(actual, Math.max(0, Math.round(s)));
-  if ("for" in interject) return [clamp(actual - seconds(interject.for))];
-  if ("every" in interject) {
-    const every = seconds(interject.every);
-    if (every <= 0) return [];
-    return Array.from({ length: Math.floor(typical / every) }, (_, i) => clamp((i + 1) * every));
-  }
-  const terms = parseQuantity(interject.at).terms;
-  const share = terms.every((t) => t.unit === "%");
-  const [term] = terms;
-  if (share && term) return [clamp((typical * (num(term.lo) + num(term.hi ?? term.lo))) / 200)];
-  return [clamp(seconds(interject.at))];
-}
 
 /** When an edge's food is first and last needed, in seconds after the consumer starts: both 0 unless it interjects.
  * @experimental
@@ -43,7 +28,7 @@ export function drawOffsets(edge: Edge, consumer: Op, actual: number): number[] 
     const at = edge.pipelined + Math.max(0, actual - consumer.dur);
     return [at];
   }
-  const points = (edge.enters ?? []).flatMap((e) => pointsOf(e.interject, consumer.dur, actual));
+  const points = (edge.enters ?? []).flatMap((e) => interjectionOffsets(e.interject, consumer.dur, actual));
   return points.length ? points : [0];
 }
 
@@ -52,16 +37,9 @@ export function drawOffsets(edge: Edge, consumer: Op, actual: number): number[] 
  */
 export function additionsOf(op: Op, start: number, end: number): Placed[] {
   return op.enters
-    .flatMap((e) =>
-      pointsOf(e.interject, op.dur, end - start).map((point) => {
-        const cost = e.interject.cost === undefined ? ADDITION_COST : seconds(e.interject.cost);
-        return { from: e.from, point, cost };
-      }),
-    )
+    .flatMap((e) => additionTimes(e.interject, op.dur, start, end).map((time) => ({ from: e.from, ...time })))
     .sort((a, b) => a.point - b.point || cmpStr(a.from, b.from))
-    .map(({ from, point, cost }, i): Placed => {
-      // An addition due at the very end still happens inside the step.
-      const at = Math.max(start, Math.min(start + point, end - cost));
+    .map(({ from, at, cost }, i): Placed => {
       return {
         path: `${op.x.path}+${i + 1}`,
         start: at,
@@ -81,7 +59,7 @@ export function additionsOf(op: Op, start: number, end: number): Placed[] {
  */
 export function additionIssues(path: string, dur: number, enters: readonly Enter[]): string[] {
   return enters.flatMap(({ from, interject }) => {
-    if ("every" in interject && !pointsOf(interject, dur, dur).length)
+    if ("every" in interject && !interjectionOffsets(interject, dur, dur).length)
       return [`${path}: ${from} is added every ${interject.every}, which never comes in a ${fmt(dur)} step`];
     const late =
       "for" in interject

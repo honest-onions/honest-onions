@@ -1392,20 +1392,37 @@ export function sourcesOf(x: XNode): string[] {
  * @experimental
  */
 export function nearestOps(exp: Expansion): (path: string) => readonly string[] {
+  return nearest(exp, (n) => n.node.kind === "op", sourcesOf);
+}
+
+/**
+ * The shares drawn through bound inputs or other pass-throughs. An op consumes the food,
+ * and ordering edges carry none. Keep separate portions even when they came from one op.
+ * @experimental
+ */
+export function nearestPortions(exp: Expansion): (path: string) => readonly string[] {
+  return nearest(
+    exp,
+    (n) => n.batch !== undefined,
+    (n) => (n.node.kind === "op" ? [] : n.inputs.map((e) => nodeOfRef(e.from))),
+  );
+}
+
+function nearest(exp: Expansion, matches: (n: XNode) => boolean, edges: (n: XNode) => string[]) {
   const byPath = new Map(exp.nodes.map((n) => [n.path, n]));
   const memo = new Map<string, readonly string[]>();
   const visit = (path: string, seen: Set<string>): readonly string[] => {
     const n = byPath.get(path);
-    if (n?.node.kind === "op") return [path];
+    if (n && matches(n)) return [path];
     const known = memo.get(path);
     if (known) return known;
     if (seen.has(path)) return [];
     seen.add(path);
-    const out = n ? [...new Set(sourcesOf(n).flatMap((p) => visit(p, seen)))] : [];
+    const out = n ? [...new Set(edges(n).flatMap((p) => visit(p, seen)))] : [];
     memo.set(path, out);
     return out;
   };
-  return (path) => visit(path, new Set());
+  return (path: string) => visit(path, new Set());
 }
 
 /** Rounds up to a whole number of steps (at least one); the same object when it is already whole. */

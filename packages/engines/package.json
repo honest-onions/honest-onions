@@ -25,6 +25,7 @@
     "src/core/rounds.ts",
     "src/core/scaling.ts",
     "src/core/storage.ts",
+    "src/core/timing.ts",
     "src/core/version.ts",
     "src/lint/index.ts",
     "src/lint/refactor.ts",

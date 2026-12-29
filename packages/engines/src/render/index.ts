@@ -1,4 +1,4 @@
-import { type PrintOptions, printRecipe, shoppingNotes, WRITTEN_MEASURE } from "./print.ts";
+import { type PrintOptions, batchShare, printRecipe, shoppingNotes, WRITTEN_MEASURE } from "./print.ts";
 import {
   type Implementation,
   type Node,
@@ -12,6 +12,7 @@ import {
   implementationId,
   ZERO,
   cmp,
+  convertQuantity,
   formatQuantity,
   quantityToBase,
   termToBase,
@@ -24,6 +25,7 @@ import {
   parseQuantity,
   parseRate,
   pluralizeNamed,
+  rat,
 } from "@honestonions/recipe-schema";
 import { buildMise, type MisePlan, type MiseTimeline } from "./mise.ts";
 import {
@@ -31,10 +33,13 @@ import {
   type Library,
   type XEdge,
   type XNode,
+  additionalDuration,
   allergens,
   dependents,
   displayAmount,
+  durationSpan,
   nodeOfRef,
+  refOf,
   pinLabel,
   productName,
   stepPlaceholderPattern,
@@ -206,7 +211,43 @@ function attentionText(a: NonNullable<Extract<Node, { kind: "op" }>["time"]>["at
   return how ? `${a.class}: ${how}` : a.class;
 }
 
-function timeText(node: Node, state: Readonly<Record<string, string>> = {}): string {
+/** Keep the written duration unit when it can express the extra time without rounding. */
+function stateDuration(table: Record<string, string>, picked: string, reached: XNode["reached"]): string {
+  // A canonical fraction can overflow when converted to seconds. Either row can be affected,
+  // even if subtraction would clamp a non-finite difference to zero.
+  const values: number[] = [];
+  let approx = false;
+  const read = (text: string) => {
+    const span = durationSpan(text);
+    if (span) {
+      approx ||= parseQuantity(text).terms.some((term) => term.approx);
+      values.push(span.min, span.typ);
+      if (span.max !== undefined) values.push(span.max);
+    }
+    return span;
+  };
+  const extra = reached && additionalDuration(table, reached, read(picked), read);
+  if (!extra) return qtyText(picked);
+  if (!values.every(Number.isSafeInteger)) return `${qtyText(picked)} total`;
+  const { min, max } = extra;
+  const written = parseQuantity(picked);
+  const seconds: Quantity = {
+    terms: [
+      {
+        unit: "s",
+        approx,
+        lo: rat(min),
+        ...(max === undefined ? { bound: ">=" } : max !== min ? { hi: rat(max) } : {}),
+      },
+    ],
+  };
+  const sameUnit = convertQuantity(seconds, written, []);
+  return displayQuantity(
+    sameUnit?.terms.every((t) => isKitchen(t.lo) && (!t.hi || isKitchen(t.hi))) ? sameUnit : seconds,
+  );
+}
+
+function timeText(node: Node, step?: XNode): string {
   if (node.kind !== "op" || !node.time) return "";
   const t = node.time;
   const att = attentionText(t.attention);
@@ -214,10 +255,11 @@ function timeText(node: Node, state: Readonly<Record<string, string>> = {}): str
   if (typeof t.duration === "string") d = qtyText(t.duration);
   else if (t.duration) {
     const by = t.duration["by"];
-    const picked = by !== undefined && state[by] !== undefined ? t.duration[state[by]] : undefined;
+    const state = by === undefined ? undefined : step?.state[by];
+    const picked = state === undefined ? undefined : t.duration[state];
     d =
       picked !== undefined
-        ? qtyText(picked)
+        ? stateDuration(t.duration, picked, step?.reached)
         : Object.entries(t.duration)
             .filter(([k]) => k !== "by" && k !== "per")
             .map(([k, v]) => `${k} ${qtyText(v)}`)
@@ -515,7 +557,7 @@ export function renderExpansion(exp: Expansion, lib: Library): string {
     if (n.node.kind !== "op" && n.node.kind !== "discard") continue;
     const name = lib.implementations.get(n.impl)?.name ?? n.impl;
     const where = n.path.includes("/") ? `[${name}] ` : "";
-    L.push(`  ${String(++i).padStart(2)}. ${where}${stepText(n, exp, lib)}${timeText(n.node, n.state)}`);
+    L.push(`  ${String(++i).padStart(2)}. ${where}${stepText(n, exp, lib)}${timeText(n.node, n)}`);
     const ins = n.inputs.map((e) => edgeText(e, exp, lib)).join(", ");
     if (ins) L.push(`      ← ${ins}`);
     for (const c of controlText(n.control)) L.push(`      ${c}`);
@@ -668,6 +710,22 @@ export function stepOption(exp: Expansion, path: string): string | undefined {
   return exp.decisions.findLast((d) => d.path === path)?.option;
 }
 
+/** Follow a single ingredient through whole preparation steps, stopping at mixtures and partial draws. */
+function preparedFrom(draw: XEdge, path: string, exp: Expansion): boolean {
+  const seen = new Set<string>();
+  let from = draw.from;
+  while (!seen.has(from)) {
+    if (from === path) return true;
+    seen.add(from);
+    const step = exp.nodes.find((x) => x.path === from);
+    if (step?.node.kind !== "op" || step.inputs.length !== 1) return false;
+    const [input] = step.inputs;
+    if (!input || input.asNeeded || input.interject || (input.qty && input.qty !== "remainder")) return false;
+    from = input.from;
+  }
+  return false;
+}
+
 /**
  * What one expanded step says, at the cook's params and choices: its words, with Product names and amounts.
  * @experimental
@@ -677,9 +735,33 @@ export function stepText(n: XNode, exp: Expansion, lib: Library): string {
   const impl = lib.implementations.get(n.impl)!;
   const prefix = n.path.slice(0, n.path.lastIndexOf("/") + 1);
   const op = n.node;
+  // A guard can skip this operation for the earlier portion, so there is no time
+  // already spent at this step. The withdrawal still precedes the same batch's remainder.
+  const first = n.inputs[0];
+  const continues =
+    n.reached !== undefined ||
+    (first?.qty === "remainder" &&
+      n.after.some((path) => {
+        const share = exp.nodes.find((x) => x.path === path);
+        return (
+          share?.batch &&
+          prefix === share.batch + "/" &&
+          share.inputs[0]?.from === first.from &&
+          batchShare(share, exp)?.earlier
+        );
+      }));
+  // State templates may already describe the remainder through a direct ingredient slot.
+  let continuation = continues ? "Continue with the rest." : "";
   const amountOf = (id: string, offset: number) => {
     const path = prefix + id;
-    const e = n.inputs.find((x) => nodeOfRef(x.from) === path || x.from.startsWith(`${path}/`));
+    let e = n.inputs.find((x) => nodeOfRef(x.from) === path || x.from.startsWith(`${path}/`));
+    // The copied template still names the first stage's ingredients. Only the remainder of
+    // the prepared batch is drawn now. A mixture gives no separate amount for each ingredient.
+    if (!e && continues && first?.qty === "remainder") {
+      if (op.in?.length !== 1) return undefined;
+      if (!op.in.some((item) => nodeOfRef(refOf(item)) === id) && !preparedFrom(first, path, exp)) return undefined;
+      e = first;
+    }
     const source = e?.qty ? nodeOfRef(e.from) : path;
     const src = exp.nodes.find((x) => x.path === source);
     if (e?.qty) {
@@ -691,6 +773,7 @@ export function stepText(n: XNode, exp: Expansion, lib: Library): string {
         op.in?.some((item) => typeof item === "object" && item.from === id && item.qty && parseRate(item.qty))
       )
         return undefined;
+      if (e.qty === "remainder") continuation = "";
       const { amount, suffix } = explicitAmount(lib, src, e.qty, e.asNeeded);
       return { amount: `${amount} of the`, suffix };
     }
@@ -699,16 +782,15 @@ export function stepText(n: XNode, exp: Expansion, lib: Library): string {
   const optionOf = (id: string) => stepOption(exp, prefix + id);
   const boundProductOf = (id: string) => exp.nodes.find((x) => x.path === prefix + id)?.product;
   const text = fillText(op.text, impl, lib, n.state, amountOf, optionOf, boundProductOf);
-  return [text, serviceText(op), placementText(op, n.placementSources)].filter(Boolean).join(" ");
+  return [continuation, text, serviceText(op), placementText(op, n.placementSources)].filter(Boolean).join(" ");
 }
 
 /** A use's share taken out of a split batch before the rest goes on to a later state: a step for the cook. */
 function splitShare(n: XNode, exp: Expansion): string | undefined {
-  if (!n.batch || n.node.kind !== "use" || !n.qty) return undefined;
-  const member = exp.batches.find((b) => b.path === n.batch)?.members.find((m) => m.path === n.path);
-  const top = exp.selections.find((s) => s.at === n.batch)?.state;
-  if (!member || !top || Object.entries(member.state).every(([k, v]) => top[k] === v)) return undefined;
-  return `Take out the share for ${n.path} (${displayQuantity(n.qty)}, measured ${n.node.measured} the transform) at ${Object.values(member.state).join(", ")}.`;
+  const share = batchShare(n, exp);
+  if (!share?.earlier || n.node.kind !== "use" || !n.qty) return undefined;
+  const when = share.atState(Object.values(share.member.state).join(", "));
+  return `Take out the share for ${n.path} (${displayQuantity(n.qty)}, measured ${n.node.measured} the transform)${when}.`;
 }
 
 function edgeText(e: XEdge, exp: Expansion, lib: Library): string {
@@ -864,7 +946,7 @@ export function renderPrint(exp: Expansion, lib: Library, options: PrintOptions 
         });
         return "Discard the unused " + sources.join(" and the unused ") + ". Keep any reserved portions.";
       }
-      const main = stepText(n, exp, lib) + timeText(n.node, n.state);
+      const main = stepText(n, exp, lib) + timeText(n.node, n);
       const details = [...controlText(n.control), endpointText(n.node), ...endpointWarnings(n.node)].filter(
         (line) => line !== undefined,
       );
