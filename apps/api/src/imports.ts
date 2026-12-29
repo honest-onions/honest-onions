@@ -110,6 +110,13 @@ function freeImportStem(stems: ReadonlySet<string>, productIds: ReadonlySet<stri
   return nextFree({ has: (candidate) => stems.has(candidate) || productIds.has(privateProductId(candidate)) }, base);
 }
 
+/** Allocate the final stem against the current library, including changes made during review. */
+export async function importStemAllocator(db: NodePgDatabase, namespaceId: string) {
+  const held = await heldBy(db, namespaceId);
+  const stems = await takenStemsOf(db, namespaceId, held.productSlugs);
+  return (title: string | undefined) => freeImportStem(new Set(stems), held.takenProductIds, idStemOf(title));
+}
+
 /** Whether the household already imported this page: one of its private sources names it. */
 async function heldUrl(db: NodePgDatabase, namespaceId: string, url: string): Promise<boolean> {
   const rows = await withNamespace(db, namespaceId, (tx) =>
@@ -183,7 +190,7 @@ async function wasStored(db: NodePgDatabase, namespaceId: string, bundle: Bundle
  * private source text, and the import row's new `imported` count and `recipes`. Returns the ref and title the
  * import added, so the import can list them.
  */
-async function storeBundle(
+export async function storeBundle(
   db: NodePgDatabase,
   namespaceId: string,
   bundle: Bundle,
@@ -344,15 +351,13 @@ async function runUrlImport(db: NodePgDatabase, fetchPage: FetchPage, payload: u
     return;
   }
 
-  const held = await heldBy(db, namespaceId);
-  const takenStems = await takenStemsOf(db, namespaceId, held.productSlugs);
-
+  const allocate = await importStemAllocator(db, namespaceId);
   let bundle: Bundle;
   try {
     const found = pageRecipe(await fetchPage(url));
     if (!found) throw new PageError("no recipe found on the page");
     const { recipe, source } = found;
-    const slug = freeImportStem(new Set(takenStems), held.takenProductIds, idStemOf(nameOf(recipe.name)));
+    const slug = allocate(nameOf(recipe.name));
     bundle = fromSchemaOrg(recipe, { ...source, retrieved: row.createdAt.toISOString().slice(0, 10), url, slug });
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);

@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { PageCapture, ReviewedLines, reviewedRecipe, reviewPages } from "../../api/src/page-draft.ts";
 import { PageReview, type PageReviewProps, type PageReviewSource } from "../src/ui/page-review.tsx";
 
 afterEach(() => {
@@ -371,4 +372,28 @@ test("reviewed single-line values and submitted values agree", async () => {
   expect(input.value).toBe("blue flakes");
   await user.click(button("Accept"));
   expect(onSave.mock.calls[0]?.[0]).toEqual([{ pageId: "blue", line: 1, text: "blue flakes", amount: "20 g" }]);
+});
+
+test("the private capture and review form agree on page addresses and the corrected ingredient", async () => {
+  const capture = PageCapture.parse({
+    kind: "pdf",
+    retrieved: "2026-12-20",
+    pages: [
+      { page: 7, header: "Seed Mix", ingredients: [{ text: "Salt", quantity: "absent" }], steps: [] },
+      { page: 9, header: "Seed Mix", ingredients: [{ text: "? g seeds", quantity: "unreadable" }], steps: ["Toss."] },
+    ],
+  });
+  const { user, edit, onSave } = setup(reviewPages(capture));
+  expect(button("Accept").disabled).toBe(true);
+  await user.selectOptions(picker(), "9");
+  expect(sourceLines().getByText("? g seeds")).toBeTruthy();
+  await edit(box("Text on page 9, line 1"), "seeds");
+  await edit(amount("9"), "1/2 [cup_us]");
+  await user.click(button("Accept"));
+  const lines = ReviewedLines.parse(onSave.mock.calls[0]?.[0]);
+  expect(reviewedRecipe(capture, lines)).toEqual({
+    title: "Seed Mix",
+    ingredients: ["Salt", "1/2 [cup_us] seeds"],
+    steps: ["Toss."],
+  });
 });
