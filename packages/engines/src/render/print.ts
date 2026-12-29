@@ -23,7 +23,9 @@ import { recipeIngredients } from "../scale/index.ts";
 const COOL = "t-gwx9redp23e";
 const MEASURE = "t-9sqbm73e6sm";
 
-/** Common fixed measures in the author's instructions, independent of scaled ingredient amounts. */
+/** Common fixed measures in the author's instructions, independent of scaled ingredient amounts.
+ * @experimental
+ */
 export const WRITTEN_MEASURE = /\b\d+\s+(?:tablespoons?|teaspoons?|cups?|squares?|sticks?|pieces?|inches)\b/i;
 
 /**

@@ -38,20 +38,26 @@ describe("service requirements", () => {
     expect(steps[line + 1]?.trim()).toBe("← spoon_on, soda/charge (20 tbsp)");
   });
 
-  it("keeps limits and equivalent amounts when the prose mentions a per-serving measure", () => {
+  it.each([true, false])("keeps qualifiers on a per-serving draw (as needed %s)", (needed) => {
     const oil = localReferenceId("p", "oil");
     const recipe = Implementation.parse({
       id: "finish",
       produces: [{ port: "out", product: oil }],
       params: { servings: { kind: "scale", default: "2 {serving}" } },
       nodes: [
-        { id: "oil", kind: "input", product: oil, qty: "2 [tsp_us]", equivalent: { qty: "9 g" } },
+        {
+          id: "oil",
+          kind: "input",
+          product: oil,
+          qty: "2 [tsp_us]",
+          ...(needed ? {} : { equivalent: { qty: "9 g" } }),
+        },
         {
           id: "pour",
           kind: "op",
           technique: localReferenceId("t", "pour"),
           text: "Add 1 teaspoon of {oil} to each bowl.",
-          in: [{ from: "oil", qty: "1 [tsp_us] per {serving}", as_needed: true }],
+          in: [{ from: "oil", qty: "1 [tsp_us] per {serving}", as_needed: needed }],
         },
       ],
       outputs: { out: { from: "pour" } },
@@ -70,8 +76,7 @@ describe("service requirements", () => {
       exp,
       library,
     );
-    expect(text).toContain("up to 2 tsp");
-    expect(text).toContain("9 g");
+    expect(text).toContain(needed ? "up to 2 tsp" : "9 g");
   });
 
   it("shows the cook at the outdoor grill and guests finishing their own dishes", () => {
