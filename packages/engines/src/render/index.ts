@@ -658,6 +658,8 @@ export function stepText(n: XNode, exp: Expansion, lib: Library): string {
     if (e?.qty) {
       // "5 tablespoons of {soda}" gives the per-serving amount. Keep the scaled total on the draw line.
       if (
+        !e.asNeeded &&
+        !src?.equivalent &&
         MEASURE_BEFORE_NAME.test(op.text.slice(0, offset)) &&
         op.in?.some((item) => typeof item === "object" && item.from === id && item.qty && parseRate(item.qty))
       )

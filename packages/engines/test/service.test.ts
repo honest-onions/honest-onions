@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Bundle, Implementation, localReferenceId, parseStrictJson } from "@honestonions/recipe-schema";
 import { buildLibrary, expand } from "../src/core/index.ts";
-import { renderExpansion, renderImplementation } from "../src/render/index.ts";
+import { renderExpansion, renderImplementation, stepText } from "../src/render/index.ts";
 
 const dir = join(import.meta.dirname, "../../../fixtures/recipes");
 const lib = buildLibrary(
@@ -36,6 +36,42 @@ describe("service requirements", () => {
     const line = steps.findIndex((step) => step.includes("At the table, dispense"));
     expect(steps[line]?.replace(/^\s*\d+\. /, "")).toBe(`${instruction} Place — table. [about 5 min; active]`);
     expect(steps[line + 1]?.trim()).toBe("← spoon_on, soda/charge (20 tbsp)");
+  });
+
+  it("keeps limits and equivalent amounts when the prose mentions a per-serving measure", () => {
+    const oil = localReferenceId("p", "oil");
+    const recipe = Implementation.parse({
+      id: "finish",
+      produces: [{ port: "out", product: oil }],
+      params: { servings: { kind: "scale", default: "2 {serving}" } },
+      nodes: [
+        { id: "oil", kind: "input", product: oil, qty: "2 [tsp_us]", equivalent: { qty: "9 g" } },
+        {
+          id: "pour",
+          kind: "op",
+          technique: localReferenceId("t", "pour"),
+          text: "Add 1 teaspoon of {oil} to each bowl.",
+          in: [{ from: "oil", qty: "1 [tsp_us] per {serving}", as_needed: true }],
+        },
+      ],
+      outputs: { out: { from: "pour" } },
+    });
+    const library = buildLibrary([
+      Bundle.parse({
+        format: "recipe-graph/1.0",
+        products: [{ id: oil, slug: "oil", name: "oil" }],
+        implementations: [recipe],
+      }),
+    ]);
+    const exp = expand(library, recipe.id);
+    expect(exp.issues).toEqual([]);
+    const text = stepText(
+      exp.nodes.find((n) => n.path === "pour")!,
+      exp,
+      library,
+    );
+    expect(text).toContain("up to 2 tsp");
+    expect(text).toContain("9 g");
   });
 
   it("shows the cook at the outdoor grill and guests finishing their own dishes", () => {
