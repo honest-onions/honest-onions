@@ -1,7 +1,7 @@
 import { schema, withNamespace } from "@honestonions/db";
-import { compareCodeUnits, diff, interfaceDiff, lockedParentUses } from "@honestonions/engines/core";
+import { compareCodeUnits, lineageBetween, interfaceDiff, lockedParentUses } from "@honestonions/engines/core";
 import { Version } from "@honestonions/recipe-schema";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { ForkLineage } from "./forks.ts";
 import { getVersion, listRefs } from "./objects.ts";
@@ -15,15 +15,13 @@ async function historyOf(db: NodePgDatabase, namespaceId: string) {
       .select({
         id: schema.objects.id,
         parents: sql<unknown>`${schema.objects.body} -> 'parents'`,
-        lineage: sql<unknown>`${schema.objects.body} -> 'lineage'`,
       })
       .from(schema.objects)
       .where(eq(schema.objects.namespaceId, namespaceId)),
   );
   const parents = new Map(rows.map((row) => [row.id, Version.shape.parents.parse(row.parents)]));
-  const records = new Map(rows.map((row) => [row.id, row.lineage]));
   const ancestors = (id: string) => new Set(closureOf(parents, [id]));
-  return { parents, records, ancestors };
+  return { parents, ancestors };
 }
 
 /**
@@ -32,7 +30,7 @@ async function historyOf(db: NodePgDatabase, namespaceId: string) {
  */
 export async function previewFork(db: NodePgDatabase, namespaceId: string, origin: ForkLineage) {
   const { fork, upstream } = origin;
-  const { parents, records, ancestors } = await historyOf(db, namespaceId);
+  const { parents, ancestors } = await historyOf(db, namespaceId);
   const ours = ancestors(fork.target);
   const theirs = ancestors(upstream.target);
   if (!ours.has(origin.base) || !theirs.has(origin.base)) return undefined;
@@ -61,13 +59,41 @@ export async function previewFork(db: NodePgDatabase, namespaceId: string, origi
   // Each Version records changes from its first parent only. A merge can discard
   // its second parent's refactors, and a later edit can undo a first-parent split.
   const before = ancestors(baseId);
-  const lineage = (head: string, version: Version) => {
+  const pathTo = (head: string) => {
     const path: string[] = [];
     for (let id: string | undefined = head; id !== undefined && !before.has(id); id = parents.get(id)?.[0])
       path.push(id);
-    const changes = path.reverse().flatMap((id) => Version.shape.lineage.parse(records.get(id) ?? undefined) ?? []);
-    return diff(base, version, changes).lineage;
+    return path.reverse();
   };
+  const localPath = pathTo(fork.target);
+  const incomingPath = pathTo(upstream.target);
+  const pathIds = new Set([...localPath, ...incomingPath]);
+  const rows = await withNamespace(db, namespaceId, (tx) =>
+    tx
+      .select({
+        id: schema.objects.id,
+        lineage: sql<unknown>`${schema.objects.body} -> 'lineage'`,
+        nodes: sql<string[]>`jsonb_path_query_array(${schema.objects.body}, '$.implementation.nodes[*].id')`,
+      })
+      .from(schema.objects)
+      .where(and(eq(schema.objects.namespaceId, namespaceId), inArray(schema.objects.id, [...pathIds]))),
+  );
+  const steps = new Map(
+    rows.map((row) => [
+      row.id,
+      {
+        records: Version.shape.lineage.parse(row.lineage ?? undefined) ?? [],
+        nodes: new Set(row.nodes),
+      },
+    ]),
+  );
+  if (steps.size !== pathIds.size) return undefined;
+  const lineage = (path: string[], version: Version) =>
+    lineageBetween(
+      base,
+      version,
+      path.map((id) => steps.get(id)).filter((step) => step !== undefined),
+    );
   const descendants: { newer: string; older: string }[] = [];
   for (const [at, left] of Object.entries(local.version.lock)) {
     const right = incoming.version.lock[at];
@@ -90,7 +116,7 @@ export async function previewFork(db: NodePgDatabase, namespaceId: string, origi
     base,
     local: local.version,
     upstream: incoming.version,
-    lineage: { ours: lineage(fork.target, local.version), theirs: lineage(upstream.target, incoming.version) },
+    lineage: { ours: lineage(localPath, local.version), theirs: lineage(incomingPath, incoming.version) },
     descendants,
     compatibility,
     uses,

@@ -486,7 +486,7 @@ describe("household recipe forks", () => {
     );
   });
 
-  test.each(["discarded", "undone", "kept"])(
+  test.each(["discarded", "undone", "reused", "kept"])(
     "only an effective first-parent split conflicts with an edit (split %s)",
     async (mode) => {
       const { save, fork, get } = await setup();
@@ -506,11 +506,21 @@ describe("household recipe forks", () => {
       expect((await save("toast", upstream)).status).toBe(201);
       if (mode === "discarded") expect((await fork("variation", id, "other")).status).toBe(201);
       expect((await save(mode === "discarded" ? "other" : "variation", split)).status).toBe(201);
-      const local =
+      let local =
         mode === "kept"
           ? split
           : version("retain original", "1 g", mode === "discarded" ? [id, versionId(split)] : [versionId(split)]);
       if (mode !== "kept") expect((await save("variation", local)).status).toBe(201);
+      if (mode === "reused") {
+        local = version("add a new input with the freed id", "1 g", [versionId(local)]);
+        local.implementation.nodes.push({
+          id: "extra",
+          kind: "input",
+          product: localReferenceId("p", "water"),
+          qty: "4 g",
+        });
+        expect((await save("variation", local)).status).toBe(201);
+      }
       const response = await get(
         previewPath({
           fork: "variation",
