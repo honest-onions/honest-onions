@@ -58,6 +58,7 @@ export type PrivatePageDraft = Readonly<{
   };
 }>;
 
+export type PageTranscription = z.infer<typeof ProviderResponse>;
 export type PageProvider = () => Promise<unknown>;
 
 /**
