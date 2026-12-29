@@ -667,18 +667,45 @@ The app uses [different sync rules](technical-design.md#adr-005-two-sync-models-
     - every step with a nonzero load lies inside one availability window. Passive steps may run outside the windows only if they are safe to leave, and their end needs the cook present unless their duration can stretch until the cook is back (*Equipment state › Unattended*);
     - **squeezing a hands-off step** (*Proposed*, driver 2026-12-21, #381): a lone step safe to leave that can't start where placement asks, because the cook is away, may be shortened to the least its range allows, keeping its end, when the cook is present at both new ends;
     - outputs are ready by their serve-by times.
-  - Among valid schedules it minimizes these **goals**:
-    - **Freshness** F = Σ (wait ÷ storage `max`) over edges between ops whose `max` is finite and nonzero (written or imputed, so food with no written limit is still pulled toward its use): the share of each intermediate's storage life spent waiting. Thirty minutes costs stock (7 d) almost nothing and whipped cream (2 h) a quarter. Food that *improves* with time (a stew, a cold-fermented dough) isn't a freshness case: it is a minimum duration or a required state in the recipe.
-    - **Span** S = T − the start of the first step with a nonzero load.
-    - **Overload** O: on a 5-minute grid, for each 20-minute window, the cook's load-time above 70% of the window (70% × 20 min = 14 min of full attention), summed over windows. It is soft because a no-wait chain (the carbonara's finish) may not fit under it.
-  - **Modes** compare goals in a fixed order (tolerance-lexicographic: a goal decides only when two schedules differ on it by more than the tolerance):
+  - **Schedule goals.** Among valid schedules, the scheduler prefers lower scores.
+    - **Freshness (F)** (*Settled*) is the sum of each wait divided by its freshness allowance.
+      Only finite, positive allowances count. The scheduler rounds the total to three decimal places.
+      - On each food edge the wait runs from the producer's finish to the consumer's last draw.
+        An ordering edge alone (`after`) counts to the consumer's start.
+        The wait until serving also counts for a final output.
+      - The usual allowance is the written or imputed storage `max` for the chosen condition.
+        A written limit governs both freshness and validity, even if it equals the default.
+        For food that improves with time, the recipe specifies a minimum duration or a required state.
+      - **Food in a hot pan.** A [shorter allowance](decision-log.md#schedule-goals) affects freshness and placement priority only.
+        The scheduler applies it when all these conditions hold.
+        - The imputed 2-hour limit remains the hard constraint. The scheduler does not extend it for storage.
+        - The producer uses a [Technique on the scheduler's list for hot food](../packages/engines/src/schedule/operations.ts), such as sautéing.
+          Draining, transferring and mixing do not qualify.
+        - The consumer takes food from that producer. Both use the same slot in the same recipe instance.
+          The slot permits only cooking vessels, such as pots, pans and pressure cookers.
+          This check needs no kitchen profile.
+      - The [scheduler](../packages/engines/src/schedule/model.ts) and [exact oracle](research/scheduler-oracle.md#hot-pan-freshness-and-storage) use 10 minutes for this allowance.
+        A 12-minute wait after sautéing in the same pan adds 1.2 to F.
+        With a written 2-hour limit it adds 0.1. Both waits are valid.
+        The cook can [chop herbs before sautéing or during a hands-off simmer](../packages/engines/test/schedule-hot-pan.test.ts).
+      - **Open** — The 10-minute value needs operator confirmation.
+      - **Immediate use.** If the source explicitly requires immediate use, the [conversion prompt](../packages/conversion/src/prompts.ts) requests an as-made `max` on the producing step.
+        It specifies the source's time limit or 90 seconds if the source gives none.
+        Heat, step order and advice to serve warm do not imply immediate use.
+    - **Span (S)** runs from the first work that needs the cook to the overall deadline.
+      The scheduler ignores steps that take no time. If no work needs the cook, span is zero.
+    - **Overload (O)** sums the work above 70% of the cook's capacity in each 20-minute window.
+      Windows start every 5 minutes. The target is 14 minutes of full attention per window.
+      Steps that must follow each other without delay can exceed this target.
+  - **Modes** compare the goals in order. The first difference that exceeds the tolerance decides which schedule wins.
 
-    | Mode | Order | For the cook |
-    |---|---|---|
-    | `jit` (Just in time; the default) | F → S | Each part is made right before it's used; busy at the end |
-    | `relaxed` | O → F → S | Breathing room in every 20 minutes; storable work moves earlier, into an earlier window if needed, with its storage `enter`/`exit` steps |
+    | Mode | Goal order | Effect |
+    | --- | --- | --- |
+    | Just in time (`jit`, default) | Freshness, then span | Keeps work close to use. The cook can be busy at the end. |
+    | Relaxed (`relaxed`) | Overload, freshness, then span | Can move work to an earlier window, including steps to store food and prepare it for use. |
 
-  - **Tolerance:** the larger of 10 minutes and 5% for the time-valued goals (S; O in minutes of full attention), and 5% for F. These are defaults to tune against the oracle ([#33](https://github.com/richard-berg/honest-onions/issues/33)).
+  - **Tolerance** defaults to 5% of the larger score for each goal.
+    For span and overload, the minimum tolerance is 10 minutes.
   - **No penalty for switching dishes.** Tracking several recipes is the app's job, not the cook's. Moving between stations (sink, counter, stove) or washing hands is real time, modeled as a transition between steps ([#27](https://github.com/richard-berg/honest-onions/issues/27)), not as a preference.
   - **Station transitions** (*Proposed*, driver 2026-12-22, [#349](https://github.com/richard-berg/honest-onions/issues/349); builds on *Settled* #24: real time, not a preference):
     - **Stations** are the places a cook stands: `stove`, `oven`, `counter`, `sink`. `reference-data/stations.json` (CC0) lists them and says which equipment types work at which (`burner`, `skillet`, `pot` → stove; `oven` → oven; `bowl`, `cutting-board`, `chef-knife` → counter; `colander` → sink). No schema change: a recipe never names a station.

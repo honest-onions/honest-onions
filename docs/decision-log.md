@@ -99,3 +99,18 @@ The scheduler implements these proposals except for size matching. They still ne
 The carbonara example requires the cook to empty a bowl and reuse the warmth from draining pasta.
 
 **Settled 2026-12-29.** [Issue 59](https://github.com/honest-onions/honest-onions/issues/59) introduced [checked reference IDs](spec/reference-ids.md) for equipment types and retained human lookup by slug or alias.
+
+## Schedule goals
+
+**Settled 2026-10-31.** The operator chose the [Cook's scheduling goals](domain-model.md#cook-an-execution-instance) in [issue 24](https://github.com/honest-onions/honest-onions/issues/24).
+The original freshness score measured waits against storage limits alone.
+[Issue 10](https://github.com/honest-onions/honest-onions/issues/10) set the default storage limits on 2026-11-01.
+
+**Settled 2026-12-24.** In the [scheduling trial](https://github.com/honest-onions/honest-onions/issues/565), sautéed aromatics waited four minutes in a hot cooker while the cook prepared herbs.
+That delay had the same cost as a four-minute wait for chopped herbs.
+The operator chose option 3 in [issue 569](https://github.com/honest-onions/honest-onions/issues/569).
+The [scheduler](https://github.com/honest-onions/honest-onions/issues/570) infers a shorter freshness allowance for food in a hot pan.
+[Conversion](https://github.com/honest-onions/honest-onions/issues/571) records a hard limit when the source requires immediate use, even for food such as drained pasta.
+The [exact oracle](https://github.com/honest-onions/honest-onions/issues/33) checks the scores and helps evaluate the comparison tolerances.
+
+**Open** — The proposal gave 10 minutes as an example. The recorded decision does not specify a duration.
