@@ -27,52 +27,158 @@ erDiagram
 ```
 
 ## Product (the "interface")
-- **What it is:** a kind of food in a specific state. Examples:
-  - `onion` (whole, raw)
-  - `onion, diced ¼"`
-  - `onion, sweated`
-  - `whipped cream, soft peaks`
-  - `chicken breast, dry-brined`
-- **[Product registry](decision-log.md#product-registry)** (*Settled*). Households share a global Product registry. A household can create a private Product for immediate use. It can later propose that Product for promotion to the global registry. Promotion requires an explicit action. Creating or promoting a Product does not publish any recipes. Each Implementation keeps its namespace and visibility.
-- **The contract between parent and child** (*Settled*: Products plus Implementations):
-  - A parent depends on a Product.
-  - An Implementation produces one.
-- **Fields:**
-  - name and aliases;
-  - base food (a link to USDA FoodData Central where one exists);
-  - state descriptors;
-  - **conversion facts:** density (g/ml), per-count weights with a size distribution (e.g. small, medium, large onion), and named units ("1 stick", "1 clove");
-  - storage per condition (shelf life in the fridge, freezer, or as made; see *Storage* below);
-  - allergens;
-  - a nutrition link.
-  - *Settled:* conversion facts live **on the Product**, seeded from USDA FDC portion data and editable by the community. Revised by the operator 2026-10-13: the Product holds the defaults for its bought form. Yield and evaporation can change density. See [State algebra](#state-algebra) for conversion precedence.
-  - *Settled by use* 2026-10-31 (#7; reviewed in R4b and #4; the expander and shopping list use it): written as `conversions: [{ "qty": "1 [cup_us]", "equals": "245 g" }]`. Expansion uses them only when a parent measures the Product *after* the transform; converted amounts are marked approximate.
-- **Buying is a pin, not an Implementation** (*Settled* by the operator 2026-10-11: pins and purchases are orthogonal). A Product can be bought, made, or both; each `use` pins one of:
-  - **a recipe:** `{ "implementation": "id" }`, optionally locked to a version: `"version": "sha-256:…"` (the library rejects a lock that doesn't match the recipe's content hash);
-  - **a purchase:** `{ "buy": {} }`, optionally naming a SKU: `{ "buy": { "sku": "…" } }`. The use becomes a shopping-list leaf in the parent's units, and it must be `measured: "after"`. A SKU registry is *Open* ([#106](https://github.com/richard-berg/honest-onions/issues/106)).
-  - Something that is neither, like "store-bought whipped cream with sugar the cook folds in", is just part of the parent recipe: an input, another input, and an op. It is not a pin. It becomes a sub-recipe only if an author extracts one.
-- **Nutrition estimates** (current implementation, [#108](https://github.com/richard-berg/honest-onions/issues/108)). The recipe view uses the selected expansion's ingredient amounts before purchase rounding. It shows known totals, per-serving amounts when the yield gives a serving count, and gaps for missing food matches, unreliable weights or missing nutrient values. A reported zero counts as data. Coverage refers only to the requested nutrients. If the expansion leaves surplus, discards a portion or includes a recipe with multiple outputs, the estimate covers all ingredients prepared. The view omits per-serving amounts because the expansion cannot allocate those ingredients reliably.
-  - The API accepts an optional `createApp` dependency, `nutrition`, keyed by household ID. Each entry supplies [reviewed Product and state links to FDC IDs, SR Legacy records by FDC ID, and nutrient ID, source unit and label triples](../apps/api/src/nutrition.ts). Use [`nutritionKey(product, state)`](../packages/engines/src/scale/nutrition.ts) for the link key. Without a state the key is the Product ID. Only exact IDs and source units match. The server ships without mappings and omits the estimate unless [configured at startup](../CONTRIBUTING.md#recipe-nutrition). See the [synthetic example](../apps/api/test/recipe-nutrition.test.ts).
-- **Allergens** (*Settled* by the operator 2026-10-11: tag what a recipe *has*, never what it lacks):
-  - A Product's `allergens` describe its **bought** form (buttermilk: dairy).
-  - A recipe's allergens are derived from the leaves of its expansion, so a made Product picks up whatever its chosen Implementation uses. Nothing is ever tagged `x-free`.
-  - **EU allergens too** (*Settled* by the operator 2026-11-01, #126): besides the existing ids, bought forms carry `mustard`, `celery`, and `sulfites` (wines, fortified wines, wine vinegars), and oats count as `gluten`. Where it varies by brand (sulfites in dried fruit, celery in bought stock), nothing is tagged yet. **The list is fixed** (*Proposed*, driver 2026-12-21, [#118](https://github.com/richard-berg/honest-onions/issues/118)): `beef`, `celery`, `crustacean`, `dairy`, `egg`, `fish`, `gluten`, `lupin`, `mollusk`, `mustard`, `peanut`, `pork`, `sesame`, `soy`, `sulfites`, `tree-nut`, `wheat`. It covers the EU's 14 and the US's 9 (`dairy` is milk, `soy` is soybeans), plus `beef` and `pork`, which the fixtures already tag. `wheat` and `gluten` stay separate: a wheat allergy and celiac disease avoid different grains. The library check reports any other id (`ALLERGENS` in `recipe-schema`).
-  - Much later, a client-side "dairy-free" picker is a filter that **excludes** recipes containing dairy ingredients. It doesn't select sub-recipes.
-- **Taxonomy (G13; [#58](https://github.com/richard-berg/honest-onions/issues/58)):**
-  - **Substitution is directional** (*Settled* by the operator 2026-10-11): a recipe that calls for buttermilk can use powder + water, but a recipe that calls for buttermilk powder can't use buttermilk. In the model this falls out of Implementations: buttermilk-from-powder makes buttermilk, never the reverse.
-  - **State, specialization, and FDC:** see *State algebra* below.
-- **Identity is a functional role plus a state and sensory spec, not a composition** (*Settled* 2026-10-11).
-  - **Evidence:** Peterson 2025 found that intermediates with the same name across recipes share about 5% of their ingredients (see [academic-prior-art](academic-prior-art.md)).
-  - So "batter" is not one Product, but "whipped cream, soft peaks" is: its role and its endpoint are well defined.
-  - *Settled* by the operator 2026-10-11 (pie cluster): `pie-dough` (raw, one piece per crust, ready to roll; counted in `{crust}`) and `pie-shell-baked` (baked through in its plate, ready for a filling that isn't baked again; counted in `{shell}`) are two Products. A crumb crust is unlikely to be reused, so it isn't a Product of its own.
-  - **Subtypes** (*Settled* by the operator 2026-10-13, stock cluster). A Product can name its parents by [checked Product ID](spec/reference-ids.md) in `is_a`. For example, [low-sodium and brown chicken stock](../fixtures/recipes/stock.json) both declare `"is_a": ["p-7n6wmbej565"]` for chicken stock. Brown and white chicken stock are distinct Products, like crunchy and creamy peanut butter.
-    - **Pin rule** (rote): a use of Product P may pin a recipe or a purchase of P or of any subtype of P, never the reverse. Whether a homemade stock will do where a source asks for low-sodium is the parent author's call, written as an explicit option.
-    - **Inheritance:** a subtype inherits its parents' conversion facts and storage unless it has its own, and carries the union of their allergens.
-    - **Subtype or state?** A *state* is what a parent asks one recipe to hit (whipped cream, soft or stiff). A *subtype* is a distinct thing you'd buy or make by a different recipe.
-    - **Progressive states** (*Settled* by the operator 2026-10-14): a state may declare `progressive: true` when its values are reached in order, each on the way to the next (pourable, soft, stiff). That is what lets one batch be split along the way (see *Shared batches*).
-    - **Don't over-condense** (operator): the goal isn't a minimal library of Products with variants packed into each recipe. Writing and refactoring tools may suggest wiring in an existing recipe that sounds similar; that is the author's choice.
-  - **Which intermediates become Products is the author's decision, not the engine's.** The engine and lints can suggest an extraction; they never require one or merge Products.
-  - **Handling conditions that depend on composition** (*Settled* by the operator 2026-10-11): a pie dough's roll-out temperature depends on its gluten and fat. It can sit on the sub-recipe (its output condition), leaving one Product state ("ready to roll") across doughs, or on the parent's own step, since the parent chose the dough. Both are valid; the author decides.
+
+A **Product** describes a kind of food in a specific state.
+A parent recipe asks for a Product. An [Implementation](#implementation-a-recipe) is a recipe that makes it.
+For example, a parent can ask for whole raw onion, ¼-inch diced onion, sweated onion or dry-brined chicken breast.
+
+The food's role, state and sensory properties [define its identity](decision-log.md#product-identity-and-pins).
+Recipes with different ingredients can produce the same Product.
+“Batter” alone gives too little information to identify a Product.
+“Whipped cream, soft peaks” gives both the role and the endpoint.
+
+The author decides which intermediate foods become Products.
+Authoring tools can suggest an existing recipe. The engine and linter can suggest extracting a sub-recipe.
+These tools never require extraction or reuse, and they never merge Products.
+
+The [pie recipes](../fixtures/recipes/pie-dough.json) distinguish raw dough from a baked shell.
+
+- `pie-dough` is raw dough ready to roll. One piece makes one crust. The unit is `{crust}`.
+- `pie-shell-baked` is a fully baked shell in its plate, ready for a filling that needs no further baking.
+  The unit is `{shell}`. Crumb crust recipes make this same Product.
+
+The temperature for rolling dough depends on its gluten and fat.
+The author can specify that temperature on the sub-recipe's output or on the parent's rolling step.
+
+### Product registry and conversion facts
+
+Households share a [global Product registry](decision-log.md#product-registry).
+A household can create a private Product, use it immediately and propose it for promotion.
+Promotion to the global registry requires explicit action.
+Neither creation nor promotion publishes recipes. Each Implementation keeps its namespace and visibility.
+
+A [Product record](spec/recipe-graph-1.md#13-products) has a [checked ID](spec/reference-ids.md), a slug and a name.
+It can include aliases, a base Product, state descriptors, conversion facts, allergens and storage limits.
+Storage limits specify how long the food keeps as made, in the fridge or in the freezer.
+Where available, a separate nutrition link connects the base food to USDA FoodData Central (FDC).
+
+The Product gives default conversions for the bought form.
+FDC portion data supplies initial facts. The community can edit them.
+Facts describe density in grams per milliliter, weight per item and named units such as `{stick}` or `{clove}`.
+For onions, the weight per item can follow a distribution across small, medium and large sizes.
+
+A conversion equates two amounts, as in `"conversions": [{ "qty": "1 [cup_us]", "equals": "245 g" }]`.
+Yield and evaporation can change density. See [which conversion takes precedence](#state-specific-conversions).
+Expansion uses these facts only when the parent measures the Product after preparation.
+It marks converted amounts as approximate.
+
+### States and subtypes
+
+One recipe can reach different [states](#state-algebra), such as soft or stiff peaks.
+A dimension can specify `progressive: true` if the food reaches each value on the way to the next.
+For example, cream goes from pourable to soft peaks to stiff peaks.
+The cook can take a portion from a [shared batch](#quantities-units-and-scaling) at each stage.
+
+A **subtype** is a more specific Product. You buy it separately or make it with a different recipe.
+Brown and white chicken stock are distinct Products. So are crunchy and creamy peanut butter.
+A subtype lists its parent Product IDs in `is_a`.
+For example, [low-sodium and brown chicken stock](../fixtures/recipes/stock.json) both specify `"is_a": ["p-7n6wmbej565"]` for chicken stock.
+A subtype inherits conversion facts and storage limits unless it supplies its own.
+Its allergens include those of all its parents.
+
+### Pins and purchases
+
+A cook can buy a Product, make it or have both options.
+Each `use` [pins exactly one way](spec/recipe-graph-1.md#81-pins) to get the requested Product or a subtype.
+
+- A recipe pin such as `{ "implementation": "id" }` selects an Implementation.
+  It can include `"version": "sha-256:…"`. The library rejects a value that differs from the recipe's content hash.
+- A purchase pin such as `{ "buy": {} }` requires `measured: "after"`.
+  The purchase becomes a shopping-list leaf in the parent's units. It has no Implementation.
+  The pin can name a stock-keeping unit (SKU), as in `{ "buy": { "sku": "…" } }`.
+
+Substitution works in one direction.
+Low-sodium stock can satisfy a request for stock. Ordinary stock cannot satisfy a request for low-sodium stock.
+The parent author can explicitly offer homemade stock as a separate option.
+A recipe that makes buttermilk from powder and water cannot supply a request for powder.
+
+Suppose the cook folds sugar into bought whipped cream.
+The parent recipe has two inputs and a folding operation.
+The combination has no pin of its own. It becomes a sub-recipe only if the author extracts it.
+
+### Package scans and pantry balances
+
+Households share a [SKU registry](decision-log.md#package-scans) and can add private overrides.
+A SKU identifies one package within the shared registry or one household.
+Each package specifies one Product and one exact positive quantity.
+A change of barcode preserves the SKU. A different size or Product requires a different SKU.
+Barcodes are exact aliases. For example, `001` and `1` differ.
+One package can have several barcodes. One barcode can match several packages.
+
+The [server lookup](../apps/api/sku-registry.md) runs in memory. It has no API route or persistent store.
+Each shared Product needs a reviewed link to a household Product, even when the IDs match.
+The household Product must be the requested Product or a subtype.
+A private override takes precedence only for that household and its specified codes.
+A stale or incompatible override blocks the match until the household corrects or removes it.
+
+Every scan requires the shopper to confirm the barcode and package explicitly, even for a single match.
+The lookup checks the current options again on confirmation. A changed result requires a new review.
+A confirmed package can suggest an amount only for its own household Product.
+The shopper decides how much is usable.
+Only an explicit save records a [household pantry balance](../apps/web/src/ui/pantry-form.tsx) for that Product.
+The shopper chooses which balances to apply to [purchases](#source-measurements-cook-rounding-and-purchases).
+Shopping leaves saved balances unchanged.
+
+Confirmation alone never saves an override, changes stock or matches a grocery item.
+The lookup treats `buy.sku` as opaque and leaves recipe pins, locks and Version hashes unchanged.
+External catalogs stay separate from household data and CC0 reference data.
+The lookup accepts reviewed barcode links to existing shared SKUs. It imports no catalog records.
+A catalog match keeps its attribution even if the household corrects the result or cannot resolve the scan.
+
+**Open** — Who assigns, reviews, edits and retires shared SKUs?
+Live access to Open Food Facts still needs a [license review](legal-posture.md#6-open-food-facts-next-to-cc0-data) and approval.
+
+### Nutrition estimates
+
+The recipe view uses ingredient amounts from the selected expansion before purchase rounding.
+It shows known totals and, when the yield gives a serving count, amounts per serving.
+A reported zero counts as data. Coverage applies only to the requested nutrients.
+The view identifies missing food matches, unreliable weights and missing nutrient values.
+
+An expansion can leave surplus, discard a portion or include a recipe with multiple outputs.
+In these cases, the totals cover all ingredients prepared.
+The view omits amounts per serving because it cannot reliably allocate those ingredients.
+
+The server ships without mappings. Estimates require [startup configuration](../CONTRIBUTING.md#recipe-nutrition).
+The optional `nutrition` argument to `createApp` supplies [data for each household ID](../apps/api/src/nutrition.ts).
+
+- Reviewed links from Products and states to FDC IDs use [`nutritionKey(product, state)`](../packages/engines/src/scale/nutrition.ts).
+  Without a state, the key is the Product ID.
+- Each FDC ID identifies a USDA SR Legacy food record.
+- Each requested nutrient has an ID, a source unit and a label.
+
+IDs and source units must match exactly. See the [synthetic example](../apps/api/test/recipe-nutrition.test.ts).
+
+### Allergens
+
+A Product's `allergens` describe its bought form. For example, bought buttermilk carries `dairy`.
+For a made Product, the engine takes allergens from the leaves of the selected recipe expansion.
+Tags record only what the food contains. Never tag a food as `x-free`.
+
+Bought foods carry `mustard` and `celery` where applicable.
+Wines, fortified wines and wine vinegars carry `sulfites`. Oats carry `gluten`.
+The data omits tags that vary by brand, such as sulfites in dried fruit or celery in bought stock.
+
+The library reports any ID outside the [allergen list](../packages/recipe-schema/src/allergens.ts).
+It contains `beef`, `celery`, `crustacean`, `dairy`, `egg`, `fish`, `gluten`, `lupin`, `mollusk`, `mustard`, `peanut`, `pork`, `sesame`, `soy`, `sulfites`, `tree-nut` and `wheat`.
+These IDs cover the EU's 14 allergens and the US's 9, plus beef and pork.
+The ID `dairy` means milk and `soy` means soybeans.
+Separate IDs for `wheat` and `gluten` distinguish wheat allergy from celiac disease.
+
+The planned client-side “dairy-free” filter excludes recipes with dairy ingredients.
+It leaves sub-recipe selections unchanged.
+
+**Open** — The [proposal for a fixed allergen list](decision-log.md#nutrition-and-allergens) needs operator approval.
 
 ### State algebra
 

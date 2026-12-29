@@ -141,3 +141,36 @@ The [versioning decision](technical-design.md#adr-003-versioning-content-address
 
 **Settled 2026-12-25.** The operator chose the update rules for [floating dependencies](domain-model.md#floating-dependencies) in [issue 45](https://github.com/honest-onions/honest-onions/issues/45).
 Authors can follow several forks while keeping control over which upstream can supply automatic updates.
+
+## Product identity and pins
+
+**Settled 2026-10-11.** The operator chose [Products](domain-model.md#product-the-interface) as the contract between recipes.
+The [taxonomy work](https://github.com/honest-onions/honest-onions/issues/58) (G13) covers identity by role, state and sensory properties.
+[Cole Peterson's 2025 analysis](academic-prior-art.md#recipe-dsls-and-ontologies) found about 5% ingredient overlap between intermediates with the same name.
+In the [pie examples](../fixtures/recipes/pie-dough.json), crumb crusts had little prospect of separate reuse.
+The operator kept them as ways to make a baked shell and left dough temperature to the author.
+The operator also chose one-way substitution and separate [recipe and purchase pins](domain-model.md#pins-and-purchases).
+
+**Settled 2026-10-13.** The [stock review](../fixtures/recipes/stock.json) established the subtype and inheritance rules.
+The operator clarified that Product conversions supply defaults for the bought form because yield and evaporation can change density.
+On 2026-10-14 the operator approved progressive states so that one batch can supply several endpoints.
+
+**Settled by use 2026-10-31.** The [composition review](roadmap.md#done-so-far) (R4b) and [issue 4](https://github.com/honest-onions/honest-onions/issues/4) examined the conversion notation.
+Expansion and shopping use the [conversion facts](domain-model.md#product-registry-and-conversion-facts) from [issue 7](https://github.com/honest-onions/honest-onions/issues/7).
+
+## Package scans
+
+**Settled.** The [pantry work](https://github.com/honest-onions/honest-onions/issues/106) left SKU identity open until the [barcode comparison](https://github.com/honest-onions/honest-onions/issues/647).
+The operator chose a shared SKU registry with private household overrides and explicit shopper confirmation on every scan.
+[Pull request 913](https://github.com/honest-onions/honest-onions/pull/913) implements [package lookup](domain-model.md#package-scans-and-pantry-balances) in memory.
+The [food data decision](technical-design.md#adr-011-nutrition-and-food-data-settled-2026-10-11) keeps external catalogs separate.
+
+## Nutrition and allergens
+
+[Issue 108](https://github.com/honest-onions/honest-onions/issues/108) covers [recipe nutrition estimates](domain-model.md#nutrition-estimates).
+
+**Settled 2026-10-11.** The operator chose to tag [allergens](domain-model.md#allergens) present in a food.
+On 2026-11-01 the operator added EU allergen tags in [issue 126](https://github.com/honest-onions/honest-onions/issues/126).
+
+**Open** — On 2026-12-21 the driver proposed a fixed list in [issue 118](https://github.com/honest-onions/honest-onions/issues/118).
+The proposal includes `beef` and `pork` because the fixtures already use them.
