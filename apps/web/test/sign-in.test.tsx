@@ -186,6 +186,14 @@ describe("signing out", () => {
 describe("inviting a cook", () => {
   const home = (role: "owner" | "cook"): FakeApi => ({
     ...signedIn,
+    "GET /api/v1/household/timing-consent": () =>
+      json({
+        accountId: "u1",
+        householdId: "h1",
+        binding: "a".repeat(64),
+        household: { enabled: false, revision: "00000000-0000-4000-8000-000000000001" },
+        personal: null,
+      }),
     "GET /api/v1/household": () =>
       json({
         id: "h1",

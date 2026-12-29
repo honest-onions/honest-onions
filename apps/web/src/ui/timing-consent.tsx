@@ -1,8 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { flushSync } from "react-dom";
-import { privateCall, type Schemas } from "../api/client.ts";
+import { accessLost, privateCall, type Schemas } from "../api/client.ts";
 import { useApi } from "../api/context.ts";
-import { useTiming } from "../api/timing.ts";
+import type { useTiming } from "../api/timing.ts";
 import { useWrite } from "./useWrite.ts";
 
 const changed = "Your settings or sign-in changed. Reload to check your account and choices.";
@@ -15,28 +14,18 @@ function failure(status: number) {
   return uncertain;
 }
 
-/** Another tab may sign in while this one is hidden. Remove the personal
- * choice immediately and recheck the original identity before displaying it. */
-export function TimingConsent({ home }: { home: Schemas["Household"] }) {
-  const [visible, setVisible] = useState(!document.hidden);
-  useLayoutEffect(() => {
-    function changed() {
-      flushSync(() => {
-        setVisible(!document.hidden);
-      });
-    }
-    document.addEventListener("visibilitychange", changed);
-    return () => {
-      document.removeEventListener("visibilitychange", changed);
-    };
-  }, []);
-  return visible ? <Choices home={home} /> : null;
-}
-
 /** Only this account's own choice is available, even to the household owner. */
-function Choices({ home }: { home: Schemas["Household"] }) {
+export function TimingConsent({
+  home,
+  timing,
+  onAccessLost,
+}: {
+  home: Schemas["Household"];
+  timing: ReturnType<typeof useTiming>;
+  onAccessLost: (message: string) => void;
+}) {
   const api = useApi();
-  const { choice, read, account } = useTiming(home);
+  const { choice, read, account } = timing;
   const [saved, setSaved] = useState<Schemas["TimingConsent"]>();
   const { saving, message, write } = useWrite();
   const pending = useRef<AbortController | null>(null);
@@ -47,6 +36,12 @@ function Choices({ home }: { home: Schemas["Household"] }) {
   if (choice.state === "failed" && choice.status === 401) return <p role="status">{failure(401)}</p>;
   if (choice.state !== "ready")
     return <p role="status">Private step timing is unavailable. Reload to check your account and choices.</p>;
+
+  function refused(status: number) {
+    const reason = failure(status);
+    if (!accessLost(status)) return reason;
+    onAccessLost(reason);
+  }
 
   const { binding, household, personal } = saved ?? choice.data;
   function change(scope: "household" | "personal") {
@@ -61,13 +56,13 @@ function Choices({ home }: { home: Schemas["Household"] }) {
         body: { binding, scope, enabled, expected: setting.revision },
       });
       request.signal.throwIfAborted();
-      if (!data) return failure(response.status);
+      if (!data) return refused(response.status);
 
       // Household permission can create or clear the separate personal choice.
       // Do not infer either setting, or show another session's reply.
       const refreshed = await read(request.signal, home);
       request.signal.throwIfAborted();
-      if (refreshed.state !== "ready") return refreshed.state === "failed" ? failure(refreshed.status) : uncertain;
+      if (refreshed.state !== "ready") return refreshed.state === "failed" ? refused(refreshed.status) : uncertain;
       const updated = refreshed.data[scope];
       if (updated?.revision !== data.revision || updated.enabled !== enabled) return changed;
       setSaved(refreshed.data);

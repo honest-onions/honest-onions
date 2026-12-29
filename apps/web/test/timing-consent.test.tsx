@@ -262,16 +262,17 @@ test("a restored Cook discards pending consent and takes a fresh choice only for
   expect(events).toEqual([{ ...start, timing: { binding, expected: null } }]);
 });
 
+function visibility(hidden: boolean) {
+  Object.defineProperty(document, "hidden", { configurable: true, value: hidden });
+  act(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+}
+
 test("a hidden Members tab removes personal choices and checks the same account before restoring them", async () => {
   let current = optedIn;
   const { settings } = setup("/members", { [get]: () => json(current) });
   await button(leave);
-  function visibility(hidden: boolean) {
-    Object.defineProperty(document, "hidden", { configurable: true, value: hidden });
-    act(() => {
-      document.dispatchEvent(new Event("visibilitychange"));
-    });
-  }
   try {
     visibility(true);
     expect(screen.queryByRole("button", { name: leave })).toBeNull();
@@ -342,6 +343,124 @@ test("a late event rejection cannot disable a fresh visit or replace its choice"
 
 const invite = "POST /api/v1/household/invites";
 const createInvite = "Create invite link";
+
+test("an invite that arrives before the first account check stays private if membership is denied", async () => {
+  const read = Promise.withResolvers<Response>();
+  const link = Promise.withResolvers<Response>();
+  const { requests } = setup("/members", { [get]: () => read.promise, [invite]: () => link.promise });
+  await screen.findByText(/checking timing/i);
+  await click(createInvite);
+  await act(async () => {
+    link.resolve(json({ token: "early-invite" }, 201));
+    await link.promise;
+  });
+  expect(screen.queryByLabelText("Invite link")).toBeNull();
+  expect(await button(createInvite)).toHaveProperty("disabled", true);
+  await act(async () => {
+    read.resolve(interrupted(404));
+    await read.promise;
+  });
+  await screen.findByText(/timing is unavailable/i);
+  expect(screen.queryByLabelText("Invite link")).toBeNull();
+  expect(screen.queryByRole("button", { name: createInvite })).toBeNull();
+  expect(requests.filter((key) => key === invite)).toHaveLength(1);
+});
+
+test.each([401, 403, 404, 409])("a timing denial (%i) clears the owner's existing invite", async (status) => {
+  const { requests } = setup("/members", {
+    [invite]: () => json({ token: "old-invite" }, 201),
+    [put]: () => interrupted(status),
+  });
+  await click(createInvite);
+  await screen.findByLabelText("Invite link");
+  await click(permit);
+  await screen.findByRole("alert");
+  expect(screen.queryByLabelText("Invite link")).toBeNull();
+  expect(screen.queryByRole("button", { name: createInvite })).toBeNull();
+  expect(requests.filter((key) => key === invite)).toHaveLength(1);
+});
+
+test("an account change during verification aborts a pending invite and ignores a late success", async () => {
+  const late = Promise.withResolvers<Response>();
+  let reads = 0;
+  let signal: AbortSignal | undefined;
+  const { requests } = setup("/members", {
+    [get]: () => json(++reads === 1 ? off : { ...allowed, accountId: "other" }),
+    [invite]: (request) => {
+      signal = request.signal;
+      return late.promise;
+    },
+  });
+  await button(permit);
+  await click(createInvite);
+  await click(permit);
+  await screen.findByRole("alert");
+  expect(signal?.aborted).toBe(true);
+  await act(async () => {
+    late.resolve(json({ token: "late-invite" }, 201));
+    await late.promise;
+  });
+  expect(screen.queryByLabelText("Invite link")).toBeNull();
+  expect(screen.queryByRole("button", { name: createInvite })).toBeNull();
+  expect(requests.filter((key) => key === invite)).toHaveLength(1);
+});
+
+test("hiding Members drops the owner's link and cancels a pending replacement before rechecking access", async () => {
+  const late = Promise.withResolvers<Response>();
+  let reads = 0;
+  const invitations: Request[] = [];
+  const { settings } = setup("/members", {
+    [get]: () => json(++reads === 1 ? off : { ...off, binding: "b".repeat(64) }),
+    [invite]: (request) => {
+      invitations.push(request);
+      return invitations.length === 1 ? json({ token: "first-invite" }, 201) : late.promise;
+    },
+  });
+  await button(permit);
+  await click(createInvite);
+  await screen.findByLabelText("Invite link");
+  await click(createInvite);
+  try {
+    visibility(true);
+    expect(screen.queryByLabelText("Invite link")).toBeNull();
+    expect(invitations[1]?.signal.aborted).toBe(true);
+    visibility(false);
+    await screen.findByText(/timing is unavailable/i);
+    await act(async () => {
+      late.resolve(json({ token: "late-invite" }, 201));
+      await late.promise;
+    });
+    expect(screen.queryByLabelText("Invite link")).toBeNull();
+    expect(screen.queryByRole("button", { name: createInvite })).toBeNull();
+    expect(invitations).toHaveLength(2);
+    expect(settings).toEqual([]);
+  } finally {
+    Reflect.deleteProperty(document, "hidden");
+  }
+});
+
+test("a late invite cannot replace one the owner requested after returning to Members", async () => {
+  const first = Promise.withResolvers<Response>();
+  let attempts = 0;
+  const { router } = setup("/members", {
+    [invite]: () => (++attempts === 1 ? first.promise : json({ token: "fresh" }, 201)),
+  });
+  await button(permit);
+  await click(createInvite);
+  await act(() => router.navigate("/members?again"));
+  await button(permit);
+  expect(attempts).toBe(1);
+  await click(createInvite);
+  await screen.findByLabelText("Invite link");
+  await act(async () => {
+    first.resolve(json({ token: "stale" }, 201));
+    await first.promise;
+  });
+  expect(screen.getByLabelText<HTMLInputElement>("Invite link").value).toBe(
+    `${globalThis.location.origin}/invite#fresh`,
+  );
+  expect(attempts).toBe(2);
+});
 
 /** Headers arrived, but the connection closed while reading the problem. */
 function interrupted(status: number) {
