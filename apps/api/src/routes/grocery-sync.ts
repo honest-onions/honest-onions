@@ -2,14 +2,13 @@
 // pinned recipe sources belong to the server and never cross this boundary.
 import { createRoute, type OpenAPIHono } from "@hono/zod-openapi";
 import { schema } from "@honestonions/db";
-import { withHouseholdSync } from "@honestonions/household-sync";
 import { groceryExchangeSchemas } from "@honestonions/household-sync/grocery";
 import { and, eq, gt } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { AppEnv } from "../context.ts";
 import { decodeGrocery, editGrocery } from "../groceries.ts";
 import { problem, problemResponses } from "../problems.ts";
-import { membershipOf } from "./household.ts";
+import { withMemberSync } from "./household.ts";
 
 const wire = groceryExchangeSchemas();
 const request = wire.request.openapi("GrocerySyncRequest");
@@ -35,8 +34,6 @@ const syncGrocery = createRoute({
 });
 
 // Throw through the transaction so a refused exchange commits nothing.
-class MembershipChanged extends Error {}
-
 class InvalidBatch extends Error {
   readonly pointer: string;
   constructor(field: string) {
@@ -50,22 +47,11 @@ export function registerGrocerySync(app: OpenAPIHono<AppEnv>, db: NodePgDatabase
     const user = c.var.ctx.user;
     if (!user) return problem(c, "unauthorized");
     const body = c.req.valid("json");
-    const membership = await membershipOf(db, user.id);
-    if (user.id !== body.account || membership?.householdId !== body.household) return problem(c, "not-found");
+    if (user.id !== body.account) return problem(c, "not-found");
 
-    const { householdId } = membership;
+    const householdId = body.household;
     try {
-      const result = await withHouseholdSync(db, householdId, async (tx, locked) => {
-        // Membership could have changed while the request waited for the clock.
-        // Keep this account in the selected household through the entire exchange.
-        const { member } = schema;
-        const [held] = await tx
-          .select({ userId: member.userId })
-          .from(member)
-          .where(and(eq(member.userId, user.id), eq(member.householdId, householdId)))
-          .for("share");
-        if (!held) throw new MembershipChanged();
-
+      const result = await withMemberSync(db, user.id, householdId, async (tx, locked) => {
         if (body.cursor > locked.cursor) throw new InvalidBatch("cursor");
         for (const [i, op] of body.ops.entries()) {
           if (op.type === "delete") await locked.apply(op);
@@ -95,9 +81,8 @@ export function registerGrocerySync(app: OpenAPIHono<AppEnv>, db: NodePgDatabase
           }),
         };
       });
-      return c.json(result, 200);
+      return result ? c.json(result, 200) : problem(c, "not-found");
     } catch (error) {
-      if (error instanceof MembershipChanged) return problem(c, "not-found");
       if (!(error instanceof InvalidBatch)) throw error;
       return problem(c, "validation-failed", { errors: [{ pointer: error.pointer, code: "custom" }] });
     }

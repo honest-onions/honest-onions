@@ -1,9 +1,10 @@
 // A household and its invites, as the caller sees them. The caller's `member` row names its household, the
 // way `session` names its user, and every household read runs inside `withNamespace`.
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
-import { schema, withNamespace } from "@honestonions/db";
+import { schema, withNamespace, type Transaction } from "@honestonions/db";
+import { withHouseholdSync, type LockedClock } from "@honestonions/household-sync";
 import { EquipmentSnapshot, EquipmentType } from "@honestonions/recipe-schema";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { createInvite } from "../auth.ts";
 import type { AppEnv } from "../context.ts";
@@ -112,6 +113,35 @@ export async function membershipOf(db: NodePgDatabase, userId: string) {
     .where(eq(schema.member.userId, userId))
     .limit(1);
   return membership;
+}
+
+class MembershipChanged extends Error {}
+
+/** Bind a request to the household it was prepared for. Return undefined if membership changed. */
+export async function withMemberSync<T>(
+  db: NodePgDatabase,
+  userId: string,
+  householdId: string,
+  work: (tx: Transaction, locked: LockedClock) => Promise<T>,
+) {
+  if ((await membershipOf(db, userId))?.householdId !== householdId) return undefined;
+  try {
+    return await withHouseholdSync(db, householdId, async (tx, locked) => {
+      // Membership could have changed while the request waited for the clock.
+      // Retain the current membership through commit or roll the entire transaction back.
+      const { member } = schema;
+      const [held] = await tx
+        .select({ userId: member.userId })
+        .from(member)
+        .where(and(eq(member.userId, userId), eq(member.householdId, householdId)))
+        .for("share");
+      if (!held) throw new MembershipChanged();
+      return work(tx, locked);
+    });
+  } catch (error) {
+    if (error instanceof MembershipChanged) return undefined;
+    throw error;
+  }
 }
 
 /** Register the household routes. */

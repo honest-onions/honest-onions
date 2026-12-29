@@ -313,3 +313,161 @@ test("the last checked balance ends the run, even with new purchases of the same
   expect(amount("butter").value).toBe("");
   expect(requests.filter((request) => request === preview)).toHaveLength(1);
 });
+
+const loadPantry = "GET /api/v1/household/pantry";
+const savePantry = "PATCH /api/v1/household/pantry";
+const loadButton = () => screen.getByRole("button", { name: "Load household pantry" });
+const saveButton = () => screen.getByRole("button", { name: "Save household pantry" });
+const savedButter = { id: butter.id, product: butter.product, qty: "1/3 {stick}", revision: 3 };
+const savedFlour = { id: flour.id, product: flour.product, qty: "1/2 kg", revision: 4 };
+
+test("load and save are explicit, and only edited nonblank amounts are shared at their last loaded revisions", async () => {
+  const writes: unknown[] = [];
+  const reads: string[] = [];
+  const previews: unknown[] = [];
+  let current = savedButter;
+  const { user, requests } = renderAt("/grocery", {
+    "GET /api/v1/grocery": () => json({ household: "home", items: [butter, flour] }),
+    [loadPantry]: (request) => {
+      reads.push(new URL(request.url).search);
+      return json({ stock: [savedFlour, current] });
+    },
+    [preview]: async (request) => {
+      previews.push(await request.json());
+      return json({ items: [{ id: "b", totals: ["1 stick"], used: [], surplus: [], unquantified: [] }] });
+    },
+    [savePantry]: async (request) => {
+      writes.push([new URL(request.url).search, await request.json()]);
+      current = { ...current, revision: current.revision + 5, qty: writes.length === 1 ? "2/3 {stick}" : "0 g" };
+      return json({ stock: [current] });
+    },
+  });
+  await user.click(await check());
+  expect(requests).toEqual(["GET /api/v1/me", "GET /api/v1/grocery"]);
+  expect(screen.queryByRole("button", { name: "Save household pantry" })).toBeNull();
+  expect(amount("butter").value).toBe("");
+  await user.click(loadButton());
+  await screen.findByText("Household pantry loaded.");
+  expect(reads).toEqual(["?household=home"]);
+  expect(amount("butter").value).toBe("1/3 {stick}");
+  expect(amount("flour").value).toBe("1/2 kg");
+  expect(writes).toEqual([]);
+  expect(previews).toEqual([]);
+  await user.clear(amount("flour"));
+  await user.click(submit());
+  await screen.findByText("Buy 1 stick");
+  expect(previews).toEqual([{ household: "home", stock: [{ id: "b", qty: savedButter.qty }] }]);
+  expect(writes).toEqual([]);
+
+  fireEvent.change(amount("butter"), { target: { value: " 2/3 {stick} " } });
+  await user.click(saveButton());
+  await screen.findByText("Changes saved to the household pantry.");
+  expect(writes).toEqual([["?household=home", { stock: [{ ...savedButter, qty: "2/3 {stick}" }] }]]);
+  fireEvent.change(amount("butter"), { target: { value: "0 g" } });
+  await user.click(saveButton());
+  await screen.findByText("Changes saved to the household pantry.");
+  expect(writes[1]).toEqual(["?household=home", { stock: [{ ...savedButter, qty: "0 g", revision: 8 }] }]);
+  await user.click(await check());
+  await user.click(await check());
+  expect(amount("butter").value).toBe("");
+  await user.click(loadButton());
+  await screen.findByText("Household pantry loaded.");
+  expect(amount("butter").value).toBe("0 g");
+  expect(amount("flour").value).toBe("1/2 kg");
+});
+
+test("load and save failures preserve drafts, and a conflict requires a fresh load", async () => {
+  let loads = 0;
+  let saves = 0;
+  const { user } = renderAt("/grocery", {
+    "GET /api/v1/grocery": () => json({ household: "home", items: [butter] }),
+    [loadPantry]: () => {
+      if (++loads === 1) return json({ status: 500 }, 500);
+      return json({ stock: [{ ...savedButter, qty: loads === 2 ? null : "1 {stick}" }] });
+    },
+    [savePantry]: () => {
+      if (++saves === 1) throw new Error("offline");
+      return json({ status: 409 }, 409);
+    },
+  });
+  await user.click(await check());
+  fireEvent.change(amount("butter"), { target: { value: "1 g" } });
+  await user.click(loadButton());
+  expect((await screen.findByRole("alert")).textContent).toMatch(/Couldn't load/);
+  expect(amount("butter").value).toBe("1 g");
+  await user.click(loadButton());
+  await screen.findByText("Household pantry loaded.");
+  expect(amount("butter").value).toBe("");
+  fireEvent.change(amount("butter"), { target: { value: "1-2 g" } });
+  await user.click(saveButton());
+  expect((await screen.findByRole("alert")).textContent).toMatch(/exact amount/);
+  expect(saves).toBe(0);
+  fireEvent.change(amount("butter"), { target: { value: "1/2 {stick}" } });
+  await user.click(saveButton());
+  expect((await screen.findByRole("alert")).textContent).toMatch(/Couldn't confirm/);
+  expect(amount("butter").value).toBe("1/2 {stick}");
+  await user.click(saveButton());
+  expect((await screen.findByRole("alert")).textContent).toMatch(/Nothing was saved/);
+  expect(amount("butter").value).toBe("1/2 {stick}");
+  expect(screen.queryByRole("button", { name: "Save household pantry" })).toBeNull();
+  await user.click(loadButton());
+  await screen.findByText("Household pantry loaded.");
+  expect(amount("butter").value).toBe("1 {stick}");
+});
+
+test("a late load cannot fill a replacement item or cross a household switch with reused grocery IDs", async () => {
+  const pending = Promise.withResolvers<Response>();
+  let household = "first";
+  let item = butter;
+  let loads = 0;
+  const { user, requests } = renderAt("/grocery", {
+    "GET /api/v1/grocery": () => json({ household, items: [item] }),
+    [loadPantry]: () => (++loads === 1 ? pending.promise : json({ stock: [{ ...savedButter, id: item.id }] })),
+  });
+  await user.click(await check());
+  await user.click(loadButton());
+  expect(amount("butter").disabled).toBe(true);
+  item = { ...butter, id: "replacement" };
+  fireEvent(window, new Event("focus"));
+  await screen.findByRole("alert");
+  pending.resolve(json({ stock: [{ ...savedButter, id: item.id }] }));
+  await user.type(amount("butter"), "1 g");
+  expect(amount("butter").value).toBe("1 g");
+  expect(screen.queryByRole("button", { name: "Save household pantry" })).toBeNull();
+  await user.click(loadButton());
+  await screen.findByText("Household pantry loaded.");
+  expect(amount("butter").value).toBe(savedButter.qty);
+
+  household = "second";
+  fireEvent(window, new Event("focus"));
+  await waitFor(() => {
+    expect(screen.queryByLabelText("butter on hand")).toBeNull();
+  });
+  await user.click(await check());
+  expect(amount("butter").value).toBe("");
+  expect(screen.queryByRole("button", { name: "Save household pantry" })).toBeNull();
+  expect(requests.filter((request) => request === savePantry)).toEqual([]);
+});
+
+test("the batch limit counts changed balances when saving a large pantry", async () => {
+  const unchanged = Array.from({ length: 256 }, (_, i) => ({ ...product(`flour ${i}`, "1 kg"), id: String(i) }));
+  const writes: unknown[] = [];
+  const { user } = renderAt("/grocery", {
+    "GET /api/v1/grocery": () => json({ household: "home", items: [butter, ...unchanged] }),
+    [loadPantry]: () =>
+      json({
+        stock: [savedButter, ...unchanged.map(({ id, product }) => ({ id, product, qty: "125 g", revision: 1 }))],
+      }),
+    [savePantry]: async (request) => {
+      writes.push(await request.json());
+      return json({ stock: [{ ...savedButter, qty: "30 g", revision: 5 }] });
+    },
+  });
+  await user.click(await check());
+  await user.click(loadButton());
+  await screen.findByText("Household pantry loaded.");
+  fireEvent.change(amount("butter"), { target: { value: "30 g" } });
+  await user.click(saveButton());
+  await screen.findByText("Changes saved to the household pantry.");
+  expect(writes).toEqual([{ stock: [{ ...savedButter, qty: "30 g" }] }]);
+});

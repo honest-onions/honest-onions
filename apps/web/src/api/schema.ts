@@ -593,6 +593,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/household/pantry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Load household balances for unchecked grocery Products
+         * @description A null quantity means no balance has been recorded. Loading never changes the shopping list.
+         */
+        get: operations["loadPantry"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Save current usable stock for selected Products
+         * @description Send only changed items, once per Product. Zero records none on hand. A stale revision refuses the entire save with 409.
+         */
+        patch: operations["savePantry"];
+        trace?: never;
+    };
     "/api/v1/imports": {
         parameters: {
             query?: never;
@@ -1514,6 +1538,8 @@ export interface components {
         };
         /** @description A household's grocery list, in the order items were added. */
         GroceryList: {
+            /** Format: uuid */
+            household: string;
             items: components["schemas"]["GroceryItem"][];
         };
         /** @description One line of a household's grocery list, with its amounts as computed. */
@@ -1637,6 +1663,20 @@ export interface components {
                 /** @enum {string} */
                 type: "delete";
             })[];
+        };
+        HouseholdPantry: {
+            stock: {
+                product: string;
+                /** @description Usable stock as an exact canonical quantity, such as 250 g. */
+                qty: string | null;
+                /**
+                 * Format: uuid
+                 * @description Current unchecked grocery item for this Product.
+                 */
+                id: string;
+                /** @description Revision loaded with this item and its balance. Changes to either invalidate the revision. */
+                revision: number;
+            }[];
         };
         /** @description A queued import's id. */
         CreatedImport: {
@@ -2916,6 +2956,11 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    /**
+                     * Format: uuid
+                     * @description If present, must still be the caller's household.
+                     */
+                    household?: string;
                     stock: {
                         /**
                          * Format: uuid
@@ -3178,6 +3223,105 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GroceryChanges"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    loadPantry: {
+        parameters: {
+            query: {
+                /** @description Household on the displayed grocery list. */
+                household: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current balances. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HouseholdPantry"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    savePantry: {
+        parameters: {
+            query: {
+                /** @description Household on the displayed grocery list. */
+                household: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    stock: {
+                        product: string;
+                        /** @description Usable stock as an exact canonical quantity, such as 250 g. */
+                        qty: string;
+                        /**
+                         * Format: uuid
+                         * @description Current unchecked grocery item for this Product.
+                         */
+                        id: string;
+                        /** @description Revision loaded with this item and its balance. Changes to either invalidate the revision. */
+                        revision: number;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description Saved balances and new revisions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HouseholdPantry"];
                 };
             };
             /** @description Client error */

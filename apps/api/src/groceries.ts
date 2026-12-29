@@ -56,7 +56,7 @@ export function decodeGrocery({ id, fields }: { id: string; fields: Fields }) {
 export async function groceries(tx: Transaction, namespaceId: string, ids?: string[]) {
   const rows = schema.householdSyncRows;
   const items = await tx
-    .select({ id: rows.rowId, fields: rows.fields })
+    .select({ id: rows.rowId, fields: rows.fields, seq: rows.seq })
     .from(rows)
     .where(
       and(
@@ -67,7 +67,7 @@ export async function groceries(tx: Transaction, namespaceId: string, ids?: stri
       ),
     )
     .orderBy(rows.createdAt, rows.rowId);
-  return items.map(decodeGrocery);
+  return items.map((item) => ({ ...decodeGrocery(item), seq: item.seq }));
 }
 
 type GroceryPut = Extract<Op, { type: "put" }> & { readonly kind: typeof kind };
