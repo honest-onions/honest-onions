@@ -55,10 +55,12 @@ function RefreshWarning({ earlier, refresh }: { earlier: boolean; refresh: () =>
 
 /** The list itself: every item, the box for a new one, and the button that clears what's bought. */
 function Items({
+  household,
   items,
   onSaved,
   retry,
 }: {
+  household: string;
   items: readonly Item[];
   onSaved: () => Promise<void>;
   retry: (() => Promise<void>) | undefined;
@@ -111,7 +113,7 @@ function Items({
   return (
     <>
       {retry && <RefreshWarning earlier={saving || message !== undefined} refresh={retry} />}
-      <PantryPreview items={sorted}>
+      <PantryPreview household={household} items={sorted}>
         {(purchases) => (
           <section aria-label="Items">
             {sorted.length === 0 ? (
@@ -239,7 +241,13 @@ export function GroceryPage() {
     <Page title="Grocery list">
       <Loaded load={refreshed ?? first} failure={failureOf}>
         {(loaded) => (
-          <Items items={loaded.items} onSaved={() => refresh("saved")} retry={stale ? refresh : undefined} />
+          <Items
+            key={loaded.household}
+            household={loaded.household}
+            items={loaded.items}
+            onSaved={() => refresh("saved")}
+            retry={stale ? refresh : undefined}
+          />
         )}
       </Loaded>
     </Page>

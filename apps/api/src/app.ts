@@ -18,6 +18,7 @@ import { registerHousehold } from "./routes/household.ts";
 import { registerImports } from "./routes/imports.ts";
 import { registerLibrary } from "./routes/library.ts";
 import { registerMe } from "./routes/me.ts";
+import { registerPantry } from "./routes/pantry.ts";
 import { registerSync } from "./routes/sync.ts";
 import { serveWeb } from "./web.ts";
 
@@ -91,6 +92,7 @@ export function createApp(deps: AppDeps): OpenAPIHono<AppEnv> {
       registerCooks(app, deps.db);
       registerGrocery(app, deps.db);
       registerGrocerySync(app, deps.db);
+      registerPantry(app, deps.db);
       registerImports(app, deps.db, deps.localPageExtractor);
       registerConversions(app, deps.db, deps.conversionModel);
       registerDrafts(app, deps.db);

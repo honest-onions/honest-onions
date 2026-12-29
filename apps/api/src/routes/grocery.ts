@@ -5,15 +5,8 @@ import { randomUUID } from "node:crypto";
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import { schema, withNamespace } from "@honestonions/db";
 import { type Expansion, type Library, expand, productName } from "@honestonions/engines/core";
-import { shoppingList, shoppingListForCooks, usablePantryQuantity } from "@honestonions/engines/scale";
-import {
-  ProductId,
-  Ref,
-  type Quantity,
-  displayQuantity,
-  isCanonicalQuantity,
-  parseQuantity,
-} from "@honestonions/recipe-schema";
+import { shoppingList, shoppingListForCooks } from "@honestonions/engines/scale";
+import { ProductId, Ref, type Quantity, displayQuantity, parseQuantity } from "@honestonions/recipe-schema";
 import { withHouseholdSync } from "@honestonions/household-sync";
 import { and, eq } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
@@ -26,6 +19,7 @@ import { problem, problemResponses, toValidationErrors } from "../problems.ts";
 import { loadRecipe } from "../recipes.ts";
 import { householdOf, invalidField, jsonOf } from "../request.ts";
 import { paramFits, unusableRecipeIssues } from "./library.ts";
+import { StockQuantity } from "./pantry.ts";
 
 export const GroceryItemSchema = z
   .object({
@@ -42,7 +36,7 @@ export const GroceryItemSchema = z
   .openapi("GroceryItem", { description: "One line of a household's grocery list, with its amounts as computed." });
 
 export const GroceryListSchema = z
-  .object({ items: z.array(GroceryItemSchema) })
+  .object({ household: z.uuid(), items: z.array(GroceryItemSchema) })
   .openapi("GroceryList", { description: "A household's grocery list, in the order items were added." });
 
 export const NewGroceryItemSchema = z
@@ -151,14 +145,12 @@ export const addCookToGroceryList = createRoute({
 });
 
 const StockSchema = z.strictObject({
+  household: z.uuid().optional().openapi({ description: "If present, must still be the caller's household." }),
   stock: z
     .array(
       z.strictObject({
         id: z.uuid().openapi({ description: "Unchecked grocery item for a Product, once per list." }),
-        qty: z
-          .string()
-          .max(256)
-          .openapi({ description: "Usable stock as an exact canonical quantity, such as 250 g." }),
+        qty: StockQuantity,
       }),
     )
     .min(1)
@@ -328,7 +320,7 @@ export function registerGrocery(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
         recipes: [...new Set(row.source.map((source) => source.ref))],
       });
     }
-    return c.json({ items });
+    return c.json({ household: householdId, items });
   });
 
   app.post("/api/v1/grocery/preview", async (c) => {
@@ -338,13 +330,12 @@ export function registerGrocery(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
     if (json instanceof Response) return json;
     const parsed = StockSchema.safeParse(json.body);
     if (!parsed.success) return problem(c, "validation-failed", { errors: toValidationErrors("json", parsed.error) });
+    if (parsed.data.household !== undefined && parsed.data.household !== householdId) return problem(c, "not-found");
     const stock = new Map<string, Quantity>();
     for (const [index, entry] of parsed.data.stock.entries()) {
       const id = entry.id.toLowerCase();
       if (stock.has(id)) return invalidField(c, `stock/${String(index)}/id`);
-      const qty = isCanonicalQuantity(entry.qty) ? parseQuantity(entry.qty) : undefined;
-      if (!qty || !usablePantryQuantity(qty)) return invalidField(c, `stock/${String(index)}/qty`);
-      stock.set(id, qty);
+      stock.set(id, parseQuantity(entry.qty));
     }
     const rows = await withNamespace(db, householdId, (tx) => groceries(tx, householdId, [...stock.keys()]));
     const byId = new Map(rows.map((row) => [row.id, row]));

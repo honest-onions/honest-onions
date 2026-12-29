@@ -128,6 +128,16 @@ The cursor advances to the last returned sequence. Other kinds can leave gaps. A
 
 The [mobile adapter](../../apps/mobile/README.md#opting-into-the-grocery-api) accepts an authorized transport. It sends the largest ordered batch that fits both limits. Each verified reply commits its rows, cursor and remaining queue together before the next request. A lost reply leaves the unacknowledged batch at the front of the queue for retry with its original IDs. New edits wait for the next sync. A refused batch stops the exchange and stays on the device.
 
+## Online household pantry (#106)
+
+On the grocery page, **Check pantry** still starts with empty fields. **Load household pantry** replaces the entries with the last saved usable amounts for the current unchecked Products. Review the amounts before using **Preview purchases**. A preview, a purchase and a new grocery item all leave stored balances unchanged. A replacement item starts blank until someone explicitly loads the pantry again.
+
+After loading, **Save household pantry** shares changed amounts with other members. Enter an exact quantity such as `1/3 [cup_us]` or `0 g` for none. A blank leaves the saved amount alone. The household decides what is usable. Saving makes no reservations and sets no expiry.
+
+The [online API](../../apps/api/src/routes/pantry.ts) takes the `household` from the displayed grocery list as a query parameter on `GET` and `PATCH /api/v1/household/pantry`. It checks membership again after locking the household clock. Each `pantry` row holds a Product ID and the canonical quantity text. The mobile grocery exchange skips these rows.
+
+The load returns each unchecked grocery item's ID, Product ID, quantity (null if unknown) and revision. The revision is the latest sequence of the grocery item and the Product's balance. Send up to 256 changed entries in `stock` with those same IDs and revisions. A stale revision returns 409. A missing, checked or mismatched item returns 404. Either failure leaves the entire batch unchanged. After an interrupted save, load again to check what was recorded.
+
 ## Before shipping offline support
 
 Revisit how to present stale overwrites, deletions and duplicate adds. Decide how long to retain operation IDs and delete markers and how to handle older clients. Add a way to notify devices of changes and let people review rejected batches.
