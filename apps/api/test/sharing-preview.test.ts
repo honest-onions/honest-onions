@@ -58,6 +58,7 @@ describe("household sharing preview", () => {
       expect(sharingPreview(selected, source)).toEqual({
         withheld: [],
         review: [{ at: [], reason: "maturity-policy-unresolved" }],
+        maturity: [{ at: [], declared: maturity, meetsL2: true, meetsL3: maturity === "L3" }],
       });
     }
   });
@@ -202,10 +203,9 @@ describe("household sharing preview", () => {
   });
 });
 
-it("withholds even an unselected private option and never reads its contents", () => {
+function withChoice(leaf: Version): Version {
   const base = recipe("root");
-  const leaf = recipe("hidden");
-  const root = Version.parse({
+  return Version.parse({
     ...base,
     lock: { "component:other": versionId(leaf) },
     implementation: {
@@ -221,7 +221,7 @@ it("withholds even an unselected private option and never reads its contents", (
               product: localReferenceId("p", "result"),
               qty: "1 g",
               measured: "after",
-              select: { implementation: "hidden" },
+              select: { implementation: leaf.implementation.id },
             },
           },
           provenance: { status: "original", spans: [secret] },
@@ -229,6 +229,11 @@ it("withholds even an unselected private option and never reads its contents", (
       ],
     },
   });
+}
+
+it("withholds even an unselected private option and never reads its contents", () => {
+  const leaf = recipe("hidden");
+  const root = withChoice(leaf);
   let accessed = false;
   const report = sharingPreview(root, {
     ...source,
@@ -242,6 +247,7 @@ it("withholds even an unselected private option and never reads its contents", (
   });
   expect(accessed).toBe(false);
   expect(report.withheld).toContainEqual({ at: ["node", 0, "option", 1, "child"], reason: "private-child" });
+  expect(report.maturity).toEqual([{ at: [], declared: "L3", meetsL2: true, meetsL3: true }]);
   expect(JSON.stringify(report)).not.toContain(secret);
 });
 
@@ -369,6 +375,10 @@ describe("offline commons preview", () => {
     expect(result.sharing).toEqual({
       withheld: [],
       review: [{ at: [], reason: "maturity-policy-unresolved" }],
+      maturity: [
+        { at: [], declared: "L3", meetsL2: true, meetsL3: true },
+        { at: ["node", 0, "child"], declared: "L3", meetsL2: true, meetsL3: true },
+      ],
     });
     expect(result.status).toBe("preview");
     if (result.status !== "preview") throw new Error("Missing sample page");
@@ -376,9 +386,87 @@ describe("offline commons preview", () => {
     expect(html).toContain("<p>By Ada Cook</p>");
     expect(html).toContain("<li>½ cup milk</li>");
     expect(html).toContain('"recipeIngredient":["½ cup milk"]');
-    for (const withheld of [secret, versionId(selected), versionId(leaf), "maturity-policy-unresolved"]) {
+    for (const withheld of [secret, versionId(selected), versionId(leaf), "maturity-policy-unresolved", "L3"]) {
       expect(html).not.toContain(withheld);
     }
+  });
+
+  it.each(["L0", "L1", undefined] as const)("withholds a selection with maturity %s under both proposals", (level) => {
+    const root = recipe("root");
+    if (level === undefined) delete root.implementation.maturity;
+    else root.implementation.maturity = level;
+    if (level === "L0") root.implementation.raw_ingredients = [secret];
+    const result = previewCommons(root, source, { ...sample, version: versionId(root) });
+    expect(result.status).toBe("withheld");
+    expect(result).not.toHaveProperty("page");
+    expect(result.sharing.withheld).toEqual([
+      { at: [], reason: level === undefined ? "unclassified-maturity" : "below-l2" },
+    ]);
+    const meets = level === undefined ? null : false;
+    expect(result.sharing.maturity).toEqual([{ at: [], declared: level ?? null, meetsL2: meets, meetsL3: meets }]);
+  });
+
+  it.each(["L1", "L2"] as const)("compares a locked %s option even when it is not the default", (level) => {
+    const child = recipe("base");
+    child.implementation.maturity = level;
+    const root = withChoice(child);
+    const result = previewCommons(
+      root,
+      { ...source, resolve: () => ({ visibility: "shared", version: child }) },
+      { ...sample, version: versionId(root) },
+    );
+    const at = ["node", 0, "option", 1, "child"];
+    expect(result.status).toBe(level === "L1" ? "withheld" : "preview");
+    expect(result.sharing).toEqual({
+      withheld: level === "L1" ? [{ at, reason: "below-l2" }] : [],
+      review: [{ at: [], reason: "maturity-policy-unresolved" }],
+      maturity: [
+        { at: [], declared: "L3", meetsL2: true, meetsL3: true },
+        { at, declared: level, meetsL2: level === "L2", meetsL3: false },
+      ],
+    });
+  });
+
+  it("cannot reuse one node review for two steps with the same id", () => {
+    const child = recipe("base");
+    const first = child.implementation.nodes[0];
+    if (first?.kind !== "op") throw new Error("Expected a step");
+    child.implementation.nodes.push({ ...first, text: "Different prose." });
+    const root = recipe("root", child);
+    const result = previewCommons(
+      root,
+      { ...source, resolve: () => ({ visibility: "shared", version: child }) },
+      { ...sample, version: versionId(root) },
+    );
+    expect(result.status).toBe("withheld");
+    expect(result.sharing.withheld).toEqual([{ at: ["node", 0, "child"], reason: "invalid-recipe-graph" }]);
+    expect(JSON.stringify(result)).not.toContain(secret);
+  });
+
+  it("preserves the review of a later step while resolving an earlier pin", () => {
+    const root = recipe("root", leaf);
+    root.implementation.nodes.push({ ...leaf.implementation.nodes[0]!, id: "finish" });
+    const pending = { ...confirmed };
+    pending.prose = "verbatim";
+    const nodes = new Map([
+      ["component", confirmed],
+      ["finish", pending],
+    ]);
+    const result = previewCommons(
+      root,
+      {
+        review: (id) => ({ ...reviewed(id), nodes }),
+        resolve: () => {
+          pending.prose = "reviewed-original";
+          return { visibility: "shared", version: leaf };
+        },
+      },
+      { ...sample, version: versionId(root) },
+    );
+    expect(pending.prose).toBe("reviewed-original");
+    expect(result.status).toBe("withheld");
+    expect(result.sharing.withheld).toEqual([{ at: ["node", 1], reason: "verbatim-prose" }]);
+    expect(result).not.toHaveProperty("page");
   });
 
   it("keeps the approved title and steps if a review callback edits the sample", async () => {

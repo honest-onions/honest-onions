@@ -1,5 +1,5 @@
-import { compareCodeUnits, lockIssues, usesIn } from "@honestonions/engines/core";
-import { type Version, versionId } from "@honestonions/recipe-schema";
+import { compareCodeUnits, graphIssues, lockIssues, usesIn } from "@honestonions/engines/core";
+import { type MaturityLevel, type Version, versionId } from "@honestonions/recipe-schema";
 
 export interface ContentReview {
   readonly provenance?: "confirmed" | "incomplete";
@@ -42,10 +42,13 @@ type Reason =
   | "private-child"
   | "unchecked-lock"
   | "invalid-lock"
+  | "invalid-recipe-graph"
   | "unknown-media-inventory"
   | "missing-media-rights"
   | "missing-media-attribution"
   | "review-unavailable"
+  | "below-l2"
+  | "unclassified-maturity"
   | "maturity-policy-unresolved";
 
 export interface SharingFinding {
@@ -53,9 +56,18 @@ export interface SharingFinding {
   readonly reason: Reason;
 }
 
+/** Compare the declared level alone. Null means the Version is unclassified. */
+export interface MaturityComparison {
+  readonly at: Location;
+  readonly declared: MaturityLevel | null;
+  readonly meetsL2: boolean | null;
+  readonly meetsL3: boolean | null;
+}
+
 export interface SharingPreview {
   readonly withheld: readonly SharingFinding[];
   readonly review: readonly SharingFinding[];
+  readonly maturity: readonly MaturityComparison[];
 }
 
 type Provenance = Version["implementation"]["provenance"];
@@ -63,6 +75,7 @@ type Provenance = Version["implementation"]["provenance"];
 /** Reviews a selected Version and its exact locked children without producing publish permission. */
 export function sharingPreview(selected: Version, source: ReviewSource): SharingPreview {
   const withheld: SharingFinding[] = [];
+  const maturity: MaturityComparison[] = [];
   // Bound repeated paths through a shared recipe DAG. An incomplete preview
   // withholds the whole selection instead of implying the rest was reviewed.
   let remaining = 1000;
@@ -105,10 +118,30 @@ export function sharingPreview(selected: Version, source: ReviewSource): Sharing
     const active = new Set(ancestors);
     active.add(id);
     const impl = version.implementation;
+    // Both proposals require at least L2. Keep their disagreement visible to the household.
+    const declared = impl.maturity ?? null;
+    const meetsL2 = declared === null ? null : declared === "L2" || declared === "L3";
+    const meetsL3 = declared === null ? null : declared === "L3";
+    maturity.push({ at, declared, meetsL2, meetsL3 });
+    if (meetsL2 === null) withhold(at, "unclassified-maturity");
+    else if (!meetsL2) withhold(at, "below-l2");
+
+    // A node id must identify a single reviewed step. Graph diagnostics may contain prose.
+    if (graphIssues(impl).length > 0) withhold(at, "invalid-recipe-graph");
+
     let evidence: VersionReview | undefined;
     try {
       const candidate = source.review(id);
-      if (candidate?.version === id) evidence = candidate;
+      if (candidate?.version === id) {
+        // Later child lookups can mutate the caller's review, including nested decisions.
+        const { nodes, content, media } = candidate;
+        evidence = structuredClone({
+          version: id,
+          ...(nodes === undefined ? {} : { nodes: new Map(nodes) }),
+          ...(content === undefined ? {} : { content }),
+          ...(media === undefined ? {} : { media }),
+        });
+      }
     } catch {
       // Resolver diagnostics may contain private source material.
     }
@@ -239,5 +272,5 @@ export function sharingPreview(selected: Version, source: ReviewSource): Sharing
   } catch {
     withhold([], "review-unavailable");
   }
-  return { withheld, review };
+  return { withheld, review, maturity };
 }

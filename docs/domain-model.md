@@ -603,6 +603,10 @@ The app uses [different sync rules](technical-design.md#adr-005-two-sync-models-
 
 `Implementation.maturity` may record one of these levels; recipes without it remain unclassified (*Settled* by the operator 2026-10-31, #6). An L0 import stores `raw_ingredients` as unparsed strings and its ordered steps as a chain of generic `op` nodes. L0 can be displayed, but expansion (including scaling and shopping-list generation) is refused until ingredients are structured at L1 (*Settled* by the operator 2026-10-31, #6; `raw.json`).
 
+**Offline commons preview** (*Experimental*, #113). The publication threshold remains open. The [household report](../apps/api/src/sharing-preview.ts) compares the L2 minimum in the [product requirements](product-requirements.md#content-scraping-and-legal) with L3 in the table above. It checks the declared level of the selected Version and each accessible locked child, including non-default options. Private children stay unread. A missing level leaves both comparisons unknown.
+
+The [preview](../apps/api/src/commons-preview.ts) withholds the sample for L0, L1, unclassified Versions, invalid recipe graphs or incomplete reviews. A reviewed L2 Version can show where the proposals differ. Only separately approved synthetic data reaches the sample page. The preview records no consent, grants no rights and publishes nothing. The [SSR framework](technical-design.md#adr-010-public-commons-web-ssr-proposed-later-phase) remains open.
+
 **Lint examples:**
 - "4 cups onions, chopped" is a hidden sub-recipe → extract a `use` of `onion, chopped`.
 - "Chicken breasts, dry-brined overnight" → extract it, and note the 12–24 h make-ahead window that moves the start of the Cook.
