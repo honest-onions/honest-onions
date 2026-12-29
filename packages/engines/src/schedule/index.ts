@@ -226,9 +226,16 @@ export function validateTimeline(
   const cleaned = addCleanings(keptAhead(prepared.ops, storedBy(timeline)), opts, stateful);
   const kept = heldCleanings(cleaned, timeline);
   const issues: string[] = [];
-  // Making a sub-recipe whole ahead can legitimately remove a cleaning (#388). Only replay
-  // the choice when a cleaning is absent. Check all other constraints at the supplied times.
-  if (kept.size !== cleaned.size) {
+  // Making a sub-recipe whole ahead can add or remove a cleaning (#388). Storage flags
+  // alone cannot reconstruct that grouping. Replay only to find the expected cleanings,
+  // checking every other constraint at the supplied times.
+  if (
+    opts.equipment &&
+    (kept.size !== cleaned.size ||
+      [...prepared.ops.values()].some(
+        (op) => op.ahead !== undefined || storageFor(op.x, lib)?.some((entry) => entry.condition),
+      ))
+  ) {
     const held = new Set(timeline.tasks.map((t) => t.node));
     for (const [node, op] of choosePlacement(prepared, lib, opts).ops)
       if (op.cleaning && !held.has(node)) issues.push(`${node}: missing cleaning step`);
