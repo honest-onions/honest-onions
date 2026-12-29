@@ -37,6 +37,7 @@ import {
   nodeOfRef,
   pinLabel,
   productName,
+  stepPlaceholderPattern,
   topoOrder,
   upstream,
   withDefaultSteps,
@@ -112,6 +113,11 @@ function amountWithPath(amount: string, path: string): string {
   return joinAmount(amount, path, segment.split(/[_.-]/));
 }
 
+/** A name such as "constructor" is a state only when the recipe declares it. */
+function placeholderState(state: Readonly<Record<string, string>>, key: string): string | undefined {
+  return Object.hasOwn(state, key) ? state[key] : undefined;
+}
+
 /**
  * Fills "{id}" placeholders with Product names (inputs, uses, choices) or state values.
  * Open inputs use the Product bound by this recipe instance when supplied.
@@ -127,8 +133,9 @@ export function fillText(
   boundProductOf?: (id: string) => string | undefined,
 ): string {
   const byId = new Map(impl.nodes.map((n) => [n.id, n]));
-  return text.replace(/\{([a-z0-9_-]+)\}/g, (whole, id: string, offset: number) => {
-    if (state[id] !== undefined) return state[id];
+  return text.replace(stepPlaceholderPattern(), (whole, id: string, offset: number) => {
+    const value = placeholderState(state, id);
+    if (value !== undefined) return value;
     const n = byId.get(id);
     if (!n) return whole;
     const shown = amountOf(id, offset);
@@ -865,7 +872,10 @@ export function renderPrint(exp: Expansion, lib: Library, options: PrintOptions 
       return [
         main,
         ...details.map((line) =>
-          line.replace(/\{([a-z0-9_-]+)\}/g, (whole: string, key: string) => n.state[key] ?? whole),
+          line.replace(
+            stepPlaceholderPattern(),
+            (whole: string, key: string) => placeholderState(n.state, key) ?? whole,
+          ),
         ),
       ].join("\n   ");
     },

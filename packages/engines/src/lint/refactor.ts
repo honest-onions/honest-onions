@@ -225,9 +225,8 @@ function inlineSplit(
   };
   try {
     const patch = inlineWithLineage(impl, n.id, lib);
-    // Inlining rewrites edges but leaves {id} placeholders in step text unchanged.
-    // An old reference can disappear or silently start naming a different ingredient.
-    // Parent state values take precedence over ingredient names in fillText.
+    // Keep the automatic preview conservative: leave any template edits or
+    // interactions with parent state for an explicit inline by the author.
     for (const [key, param] of Object.entries(impl.params)) {
       if (param.kind === "state" && mix.text.includes("{" + key + "}")) return hint;
     }

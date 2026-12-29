@@ -1,4 +1,12 @@
-import { expand, buildLibrary, graphIssues, upstream, type Expansion, type Library } from "@honestonions/engines/core";
+import {
+  expand,
+  buildLibrary,
+  graphIssues,
+  stepPlaceholderPattern,
+  upstream,
+  type Expansion,
+  type Library,
+} from "@honestonions/engines/core";
 import { formatSuggestion, lintImplementation } from "@honestonions/engines/lint";
 import {
   Bundle,
@@ -109,7 +117,8 @@ function omissionProblems(impl: Implementation, without: Expansion, withAll: Exp
         `${at}: only optional steps wait for it: mark it "optional": true too, or, if a required step needs it, list it in that step's "after"`,
       ];
     }
-    const named = node.kind === "op" ? [...node.text.matchAll(/\{([a-z0-9_-]+)\}/g)].flatMap(([, id]) => id ?? []) : [];
+    const named =
+      node.kind === "op" ? [...node.text.matchAll(stepPlaceholderPattern())].flatMap(([, id]) => id ?? []) : [];
     const missing = named.filter((id) => optional.has(id));
     if (missing.length > 0) {
       return [`${at}: its text names {${missing.join("}, {")}}, which may be left out: reword it without that`];
