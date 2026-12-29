@@ -143,7 +143,16 @@ class Objectives(unittest.TestCase):
     def test_comparison_checks_rounding_grouping_and_duration_adjustments(self):
         script = Path(__file__).with_name("boundaries.mjs")
         rows = json.loads(subprocess.check_output(["node", script, sys.executable]))
-        for row, goal, exact, engine in [(rows[0], "O", 191, 190), (rows[1], "F", .503, .502)]:
+        for row, goal, score in [(rows[0], "O", 191), (rows[1], "F", .503)]:
+            with self.subTest(goal=goal):
+                self.assertEqual(row["oracle"]["status"], "optimal")
+                self.assertEqual(row["oracle"]["goals"][goal], score)
+                self.assertEqual(row["heuristic"]["goals"][goal], score)
+                self.assertEqual(row["engineGoals"][goal], score)
+                self.assertNotIn("scoreMismatch", row)
+                self.assertEqual(row["gap"], {"F": 0, "S": 0, "O": 0})
+                self.assertEqual(row["comparison"], 0)
+        for row, goal, exact, engine in [(rows[6], "O", 192, 191), (rows[7], "F", .251, .503)]:
             with self.subTest(goal=goal):
                 self.assertEqual(row["oracle"]["status"], "optimal")
                 self.assertEqual(row["oracle"]["goals"][goal], exact)
@@ -152,7 +161,7 @@ class Objectives(unittest.TestCase):
                 self.assertEqual(row["engineGoals"][goal], engine)
         self.assertEqual(rows[2]["heuristic"]["status"], "unavailable")
         self.assertIn("unavailable forced waits", rows[2]["oracle"]["unsupported"])
-        for row in rows[:3]:
+        for row in [rows[2], rows[6], rows[7]]:
             self.assertNotIn("gap", row)
             self.assertNotIn("comparison", row)
         self.assertEqual(rows[5]["oracle"]["status"], "optimal")

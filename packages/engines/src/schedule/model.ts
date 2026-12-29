@@ -145,8 +145,10 @@ export const GRID = 300;
 /** @experimental */
 export const WINDOW = 1200;
 
-/** @experimental */
-export const CEILING = 0.7;
+/** The cook's 70% allowance per window, in percent-seconds.
+ * @experimental
+ */
+export const WINDOW_ALLOWANCE = 70 * WINDOW;
 
 /** @experimental */
 export const ADDITION_COST = 15;
