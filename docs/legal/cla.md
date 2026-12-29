@@ -1,6 +1,6 @@
 # Individual Contributor License Agreement
 
-**Status: Text approved by the operator 2026-12-22, not yet in force** ([#77](https://github.com/richard-berg/honest-onions/issues/77)). We are not asking anyone to sign yet. No lawyer has reviewed it.
+The individual CLA is active ([#77](https://github.com/honest-onions/honest-onions/issues/77)). Read the [signing copy](https://gist.github.com/richard-berg/def5fa0d0118627659eaeba8c3771700) and follow the [pull request instructions](../../CONTRIBUTING.md#signing-the-individual-cla). No lawyer has reviewed this agreement.
 
 This agreement covers code, documentation, and other material you contribute to Honest Onions. Recipes and reference data that you publish or submit through the service are covered by the [data contributor terms](data-contributor-terms.md) instead.
 
