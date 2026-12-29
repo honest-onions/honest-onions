@@ -4,6 +4,7 @@ import { Link, useSearchParams } from "react-router";
 import type { Schemas } from "../api/client.ts";
 import { useApi } from "../api/context.ts";
 import { useLoad } from "../api/useLoad.ts";
+import { BatchVisit, CookBatches } from "../ui/cook-batches.tsx";
 import { Loaded } from "../ui/loaded.tsx";
 import { Page } from "../ui/page.tsx";
 import { localDay, ServeTime } from "../ui/serve-time.tsx";
@@ -48,7 +49,7 @@ function MealGroceries({ id, title }: { id: string; title: string }) {
     }
   }
   return (
-    <>
+    <CookBatches id={id} title={title} disabled={status === "adding"}>
       <button
         type="button"
         aria-label={`Add to grocery list for ${title}`}
@@ -63,7 +64,7 @@ function MealGroceries({ id, title }: { id: string; title: string }) {
       {status === "empty" ? <p role="status">No groceries needed for this meal.</p> : null}
       {status === "failed" ? <p role="alert">Couldn't add to your grocery list. Try again.</p> : null}
       {status === "unavailable" ? <p role="alert">This meal has no usable shopping list.</p> : null}
-    </>
+    </CookBatches>
   );
 }
 
@@ -83,7 +84,11 @@ function AgendaResults({ from, until, onSaved }: AgendaProps) {
 
   return (
     <Loaded load={agenda} failure={failureOf}>
-      {({ cooks }) => <Meals initial={cooks} from={from} until={until} onSaved={onSaved} />}
+      {({ cooks }) => (
+        <BatchVisit>
+          <Meals initial={cooks} from={from} until={until} onSaved={onSaved} />
+        </BatchVisit>
+      )}
     </Loaded>
   );
 }

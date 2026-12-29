@@ -146,6 +146,43 @@ pre {
   max-width: 100%;
 }
 
+/* Keep each item, its fill limit and its removal control together on narrow screens. */
+.cook-batches fieldset {
+  min-width: 0;
+  margin: 0 0 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.cook-batches > fieldset {
+  padding: 0;
+  border: 0;
+}
+
+.cook-batches legend {
+  font-weight: 600;
+}
+
+.cook-batches select {
+  display: block;
+  width: 100%;
+  margin-top: 0.25rem;
+}
+
+.batch-item {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: end;
+  padding: 0.75rem 0;
+  border-top: 1px solid GrayText;
+}
+
+.batch-item label {
+  flex: 1 1 12rem;
+  min-width: 0;
+  margin: 0;
+}
+
 /* Focus mode, cooked from a phone: the current step reads large, and Next takes the width and a knuckle. */
 .cook-now {
   font-size: 1.5rem;
