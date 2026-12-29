@@ -40,7 +40,7 @@ export interface Suggestion {
 type Finding = Omit<Suggestion, "rule" | "severity">;
 
 /**
- * A deterministic rule over one Implementation, with the library for Product facts (the future plugin interface, #38).
+ * Each rule checks one Implementation deterministically. The library supplies Product facts.
  * @experimental
  */
 export interface Rule {
@@ -246,7 +246,10 @@ const unconsumedPort: Rule = {
   },
 };
 
-/** An op's output drawn only by measured amounts: where does the rest go? (Inputs with a stated total are #38's split arithmetic.) */
+/**
+ * Warn when an op's output has only measured draws and nothing takes the rest.
+ * The split rules check stated totals on inputs and uses separately.
+ */
 const unconsumedRest: Rule = {
   id: "unconsumed-rest",
   severity: "warning",
