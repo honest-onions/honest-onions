@@ -5,7 +5,7 @@ import { commitVersions } from "../src/commit.ts";
 import { createHousehold } from "../src/household.ts";
 import { previewMirrorExport } from "../src/mirror-preview.ts";
 import { exportHouseholdMirror } from "../src/mirror-selection.ts";
-import { getRef, listRefs } from "../src/objects.ts";
+import { getRef, getVersion, listRefs } from "../src/objects.ts";
 
 let server: TestServer;
 beforeAll(async () => {
@@ -76,21 +76,53 @@ test("selected library heads round trip locally with their ref counters and only
     refs: result.refs.map((exported) => ({ exported, current: exported })),
     objects: [previous, child, parent].map((version) => ({ id: versionId(version), version })),
   };
-  expect(previewMirrorExport(result.files, snapshot)).toMatchObject([
+  const unchanged = await result.preview(db, home, result.files);
+  expect(unchanged).toEqual(previewMirrorExport(result.files, snapshot));
+  expect(unchanged).toMatchObject([
     { name: drink.name, status: "unchanged", proposedId: drink.target },
     { name: water.name, status: "unchanged", proposedId: water.target },
   ]);
   const edit = result.files[1]!;
   const contents = edit.contents.replace('"2 g"', '"4 g"');
-  expect(previewMirrorExport([{ ...edit, contents }], snapshot)).toMatchObject([
-    { name: water.name, status: "proposed", baseId: water.target },
-  ]);
+  const edits = [{ ...edit, contents }];
+  const pending = result.preview(db, home, edits);
+  edits[0]!.contents = edit.contents;
+  const changes = await pending;
+  expect(changes).toEqual(previewMirrorExport([{ ...edit, contents }], snapshot));
+  const proposedId = versionId(recipe("water", "4 g", [water.target]));
+  expect(changes).toMatchObject([{ name: water.name, status: "proposed", baseId: water.target, proposedId }]);
+  expect(await getVersion(db, home, proposedId)).toBeUndefined();
   expect(await listRefs(db, home)).toEqual(before);
+});
+
+test("review follows both merge parents and their old Locks without exporting the former child", async () => {
+  const { db, home } = await setup();
+  const left = recipe("drink", "3 g", [drink.target]);
+  const right = recipe("drink", "4 g", [drink.target]);
+  const merged = recipe("drink", "5 g", [versionId(left), versionId(right)]);
+  const ref = { name: drink.name, target: versionId(merged) };
+  const moved = await commitVersions(db, home, {
+    versions: [left, right, merged].map((body) => ({ body })),
+    moves: [{ ...ref, expected: drink.target }],
+  });
+  expect(moved.ok).toBe(true);
+
+  const result = await exportHouseholdMirror(db, home, [ref]);
+  expect(result.files.map(({ contents }) => parseStrictJson(contents))).toEqual([{ ...merged, versionId: ref.target }]);
+  expect(await result.preview(db, home, result.files)).toMatchObject([
+    { name: ref.name, status: "unchanged", proposedId: ref.target },
+  ]);
+  const swapped = { ...merged, versionId: ref.target, parents: merged.parents.toReversed() };
+  await expect(result.preview(db, home, [{ ...result.files[0]!, contents: JSON.stringify(swapped) }])).rejects.toThrow(
+    /parent claims changed/,
+  );
+  expect(await getRef(db, home, ref.name)).toEqual({ ...ref, seq: 2 });
 });
 
 test("a competing local edit leaves the current ref untouched and the conflict available for review", async () => {
   const { db, home } = await setup();
-  const { refs, files } = await exportHouseholdMirror(db, home, [water]);
+  const result = await exportHouseholdMirror(db, home, [water]);
+  const { refs, files } = result;
   const local = recipe("water", "3 g", [water.target]);
   const target = versionId(local);
   const moved = await commitVersions(db, home, {
@@ -106,6 +138,7 @@ test("a competing local edit leaves the current ref untouched and the conflict a
     refs: [{ exported: refs[0]!, current: current! }],
     objects: [previous, child, local].map((version) => ({ id: versionId(version), version })),
   });
+  expect(await result.preview(db, home, edits)).toEqual(preview);
   expect(preview).toMatchObject([
     {
       status: "stale",
@@ -115,6 +148,66 @@ test("a competing local edit leaves the current ref untouched and the conflict a
     },
   ]);
   expect(await getRef(db, home, water.name)).toEqual(current);
+});
+
+test("keeps the original ref and counter even when the caller edits its selection and the head returns", async () => {
+  const { db, home } = await setup();
+  const selected = { ...water };
+  const exporting = exportHouseholdMirror(db, home, [selected]);
+  selected.name = old.name;
+  const result = await exporting;
+  expect(result.refs).toEqual([{ ...water, seq: 2 }]);
+  expect(Reflect.set(result.refs[0]!, "seq", 4)).toBe(false);
+  expect(Reflect.set(result.refs, 0, old)).toBe(false);
+  expect(Reflect.set(result, "refs", [old])).toBe(false);
+
+  const moved = await commitVersions(db, home, {
+    moves: [
+      { name: water.name, expected: water.target, target: old.target },
+      { ...water, expected: old.target },
+    ],
+  });
+  expect(moved.ok).toBe(true);
+  const edits = result.files.map(({ path, contents }) => ({ path, contents: contents.replace('"2 g"', '"4 g"') }));
+  expect(await result.preview(db, home, edits)).toMatchObject([
+    { name: water.name, status: "stale", currentId: water.target, conflicts: [] },
+  ]);
+  expect(await getRef(db, home, water.name)).toEqual({ ...water, seq: 4 });
+});
+
+test("an export belongs to its household even if another has identical refs and Versions", async () => {
+  const { db, home } = await setup();
+  const other = await createHousehold(db, "Other");
+  const copy = await commitVersions(db, other, {
+    versions: [{ body: previous }, { body: child }],
+    moves: [
+      { ...water, expected: null, target: old.target },
+      { ...water, expected: old.target },
+    ],
+  });
+  expect(copy.ok).toBe(true);
+  const result = await exportHouseholdMirror(db, home, [water]);
+  expect(await getRef(db, other, water.name)).toEqual(result.refs[0]);
+  await expect(result.preview(db, other, result.files)).rejects.toThrow("household");
+});
+
+test("incoming paths and Locks cannot add unrelated household Versions to the selection", async () => {
+  const { db, home } = await setup();
+  const secret = recipe("water", "10 g");
+  const privateRef = { name: "private", target: versionId(secret) };
+  const stored = await commitVersions(db, home, {
+    versions: [{ body: secret }],
+    moves: [{ ...privateRef, expected: null }],
+  });
+  expect(stored.ok).toBe(true);
+  const before = await listRefs(db, home);
+  const result = await exportHouseholdMirror(db, home, [drink, water]);
+  const parentFile = result.files[0]!;
+  const changed = { ...parentFile, contents: parentFile.contents.replace(water.target, privateRef.target) };
+  await expect(result.preview(db, home, [changed])).rejects.toThrow(/locked to unknown Version/);
+  const outside = { ...parentFile, path: "recipes/recipe-other.json" };
+  await expect(result.preview(db, home, [...result.files, outside])).rejects.toThrow(/Unknown mirror path/);
+  expect(await listRefs(db, home)).toEqual(before);
 });
 
 test("selection never follows a Lock automatically or substitutes a different Version", async () => {

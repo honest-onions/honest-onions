@@ -186,6 +186,12 @@ Only templates are in scope now. A later, optional language model pass outside t
   - A **golden history** (*Proposed*, #48; `fixtures/history/`) is `{ description, format, provenance?, products, versions }`: Versions under names the conformance cases use. Every parent and Lock entry is another Version of the same file.
 - The **[interface diff](#interface-diff)** compares the outputs, scaling behavior, and required inputs of two resolved Versions. It classifies the change as **compatible** or **breaking**. It never selects an upstream.
 
+### Local mirror review (ADR-003, #115)
+
+[The local export](../apps/api/src/mirror-selection.ts) takes explicitly selected library refs from one authorized household. Select one head per Implementation, including each exact Version its Lock needs. Each file contains the selected Version, its hash and its ordered parent hashes. Keep the original ref names and counters with the export in memory.
+
+The export's `preview` method checks returned files against those refs and the household's current heads. It follows their parents and Locks locally. An omitted file proposes no deletion. A ref move makes an edit stale even if the ref returned to its old target. The preview reports stale edits and any three-way merge conflicts for review. This local check never contacts a remote, saves a Version or moves a ref.
+
 ### Floating dependencies (*Settled* by the operator 2026-12-25, [#45](https://github.com/richard-berg/honest-onions/issues/45))
 
 Recipe dependencies are **pinned by default**. The parent author can opt an individual dependency into floating and list trusted upstreams in order of preference. The first entry is the **preferred upstream**. This order applies only to that dependency and never ranks cooks globally.
