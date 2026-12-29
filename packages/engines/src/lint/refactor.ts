@@ -192,6 +192,10 @@ function inlineSplit(
     const patch = inlineWithLineage(impl, n.id, lib);
     // Inlining rewrites edges but leaves {id} placeholders in step text unchanged.
     // An old reference can disappear or silently start naming a different ingredient.
+    // Parent state values take precedence over ingredient names in fillText.
+    for (const [key, param] of Object.entries(impl.params ?? {})) {
+      if (param.kind === "state" && mix.text.includes("{" + key + "}")) return hint;
+    }
     for (const record of patch.lineage) {
       if (record.kind !== "inline") continue;
       const changed = [...record.from, ...record.to];

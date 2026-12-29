@@ -415,6 +415,7 @@ describe("opt-in refactor suggestions", () => {
     for (const unsafe of [
       impl([use, op("last", ["mix"], { text: "Add {mix}." })]),
       impl([{ ...water, id: "powder" }, use, op("last", ["mix", "powder"])]),
+      Implementation.parse({ ...i, params: { powder: { kind: "state", default: "fine" } } }),
     ]) {
       const [written] = refactorSuggestions(unsafe, library, lexicon);
       expect(written).toMatchObject({ rule: "refactor-inline-split" });
