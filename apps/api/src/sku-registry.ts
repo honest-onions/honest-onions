@@ -44,7 +44,7 @@ const catalog = z.strictObject({
   links: z.array(z.strictObject({ barcode: identifier, sku: identifier })),
 });
 
-const householdView = z.strictObject({
+export const HouseholdSkus = z.strictObject({
   links: z.array(z.strictObject({ householdId: identifier, sharedProduct: ProductId, product: ProductId })),
   overrides: z.array(pack.extend({ householdId: identifier, barcodes: z.array(identifier).min(1) })),
 });
@@ -58,7 +58,7 @@ const confirmation = z.strictObject({
 
 export type SharedSku = z.infer<typeof pack>;
 export type LinkedBarcodes = z.infer<typeof catalog>;
-export type HouseholdSkus = z.infer<typeof householdView>;
+export type HouseholdSkus = z.infer<typeof HouseholdSkus>;
 export type BarcodeScan = z.infer<typeof scan>;
 export type PackageConfirmation = z.infer<typeof confirmation>;
 
@@ -80,26 +80,27 @@ function indexAliases(aliases: Map<string, Set<string>>, barcode: string, sku: s
   aliases.set(barcode, ids);
 }
 
-function householdIndex(householdId: string, view: HouseholdSkus) {
-  const parsed = householdView.safeParse(view);
-  if (!parsed.success || !identifier.safeParse(householdId).success) invalid();
+/** Validate the entire private snapshot before using or persisting any of its rows. */
+export function indexHouseholdSkus(householdId: string, view: unknown) {
+  const parsed = HouseholdSkus.safeParse(view);
+  if (!parsed.success || !identifier.safeParse(householdId).success) return undefined;
   const links = new Map<string, string>();
   for (const row of parsed.data.links) {
-    if (row.householdId !== householdId || links.has(row.sharedProduct)) invalid();
+    if (row.householdId !== householdId || links.has(row.sharedProduct)) return undefined;
     links.set(row.sharedProduct, row.product);
   }
 
   const overrides = new Map<string, Candidate>();
   const skus = new Set<string>();
   for (const { householdId: owner, barcodes, sku, product, quantity } of parsed.data.overrides) {
-    if (owner !== householdId || skus.has(sku)) invalid();
+    if (owner !== householdId || skus.has(sku)) return undefined;
     skus.add(sku);
     for (const barcode of barcodes) {
-      if (overrides.has(barcode)) invalid();
+      if (overrides.has(barcode)) return undefined;
       overrides.set(barcode, { scope: "household", sku, product, quantity });
     }
   }
-  return { links, overrides };
+  return { snapshot: parsed.data, links, overrides };
 }
 
 /** Index independently authored shared packages and optional linked evidence once per snapshot. */
@@ -108,10 +109,12 @@ export function buildSkuRegistry(entries: readonly SharedSku[], evidence?: Linke
   const linked = catalog.optional().safeParse(evidence);
   if (!shared.success || !linked.success) invalid();
 
+  const products = new Set<string>();
   const packages = new Map<string, SharedSku>();
   const aliases = new Map<string, Set<string>>();
   for (const row of shared.data) {
     if (packages.has(row.sku)) invalid();
+    products.add(row.product);
     packages.set(row.sku, row);
     for (const barcode of row.barcodes) indexAliases(aliases, barcode, row.sku);
   }
@@ -126,7 +129,7 @@ export function buildSkuRegistry(entries: readonly SharedSku[], evidence?: Linke
     input: BarcodeScan,
     decision?: PackageConfirmation,
   ): BarcodeResult {
-    const { links, overrides } = householdIndex(householdId, view);
+    const { links, overrides } = indexHouseholdSkus(householdId, view) ?? invalid();
     const parsed = scan.safeParse(input);
     if (!parsed.success) return { status: "invalid-scan" };
     const { barcode, requestedProduct } = parsed.data;
@@ -167,5 +170,5 @@ export function buildSkuRegistry(entries: readonly SharedSku[], evidence?: Linke
     return { status: "confirmed", householdId, scan: parsed.data, pack: selected, ...credit };
   }
 
-  return { lookup };
+  return { lookup, hasProduct: (id: string) => products.has(id) };
 }

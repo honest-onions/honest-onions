@@ -1,9 +1,10 @@
-import { schema, type Transaction, withNamespace } from "@honestonions/db";
+import { schema, withNamespace } from "@honestonions/db";
 import { Ref, Version } from "@honestonions/recipe-schema";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
 import { dependenciesOf } from "./commit.ts";
+import { type HouseholdActor, withHouseholdMember } from "./household-member.ts";
 import { type MirrorPreview, type MirrorSnapshot, previewMirrorExport } from "./mirror-preview.ts";
 import { exportMirror, type MirrorFile } from "./mirror.ts";
 import { listRefs, StoredRef } from "./objects.ts";
@@ -122,38 +123,12 @@ async function exportSelection(db: NodePgDatabase, householdId: string, expected
   );
 }
 
-/** Pass the signed-in user and the household for which the action was requested. */
-interface Actor {
-  readonly userId: string;
-  readonly householdId: string;
-}
-
-// Keep membership through commit. A record id alone never authorizes access.
-async function withMirrorMember<T>(
-  db: NodePgDatabase,
-  { userId, householdId }: Actor,
-  work: (tx: Transaction, namespaceId: string) => Promise<T>,
-): Promise<T | undefined> {
-  if (!z.uuid().safeParse(householdId).success) return undefined;
-  return withNamespace(db, householdId, async (tx) => {
-    const { household, member } = schema;
-    const [held] = await tx
-      .select({ namespaceId: member.householdId })
-      .from(member)
-      .innerJoin(household, eq(household.namespaceId, member.householdId))
-      .where(and(eq(member.userId, userId), eq(member.householdId, householdId)))
-      .for("share");
-    if (!held) return undefined;
-    return work(tx, held.namespaceId);
-  });
-}
-
 const { mirrorExports } = schema;
 
 /** Explicitly export files and retain the exact heads for later household review. Returns undefined if membership has ended. */
-export async function createMirrorRecord(db: NodePgDatabase, actor: Actor, selection: readonly Ref[]) {
+export async function createMirrorRecord(db: NodePgDatabase, actor: HouseholdActor, selection: readonly Ref[]) {
   const expected = Selection.parse(selection);
-  return withMirrorMember(db, actor, async (tx, namespaceId) => {
+  return withHouseholdMember(db, actor, async (tx, namespaceId) => {
     const mirror = await exportSelection(tx, namespaceId, expected);
     // The app can insert only these two columns. PostgreSQL always issues the id.
     const { rows } = await tx.execute<{ id: string }>(sql`
@@ -174,13 +149,13 @@ function recordKey(namespaceId: string, id: string) {
 /** Reopen only the stored selection. Absent, foreign and inaccessible records all return undefined. */
 export async function previewMirrorRecord(
   db: NodePgDatabase,
-  actor: Actor,
+  actor: HouseholdActor,
   id: string,
   files: readonly MirrorFile[],
 ): Promise<MirrorPreview[] | undefined> {
   if (!z.uuidv4().safeParse(id).success) return undefined;
   const incoming = copyFiles(files);
-  return withMirrorMember(db, actor, async (tx, namespaceId) => {
+  return withHouseholdMember(db, actor, async (tx, namespaceId) => {
     const [record] = await tx
       .select({ refs: mirrorExports.refs })
       .from(mirrorExports)
@@ -193,9 +168,9 @@ export async function previewMirrorRecord(
 }
 
 /** Forget just this export. Versions, refs and previously exported files stay intact. */
-export async function removeMirrorRecord(db: NodePgDatabase, actor: Actor, id: string): Promise<boolean> {
+export async function removeMirrorRecord(db: NodePgDatabase, actor: HouseholdActor, id: string): Promise<boolean> {
   if (!z.uuidv4().safeParse(id).success) return false;
-  const removed = await withMirrorMember(db, actor, async (tx, namespaceId) => {
+  const removed = await withHouseholdMember(db, actor, async (tx, namespaceId) => {
     const result = await tx.delete(mirrorExports).where(recordKey(namespaceId, id));
     return result.rowCount === 1;
   });

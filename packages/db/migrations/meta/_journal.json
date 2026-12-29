@@ -183,6 +183,20 @@
       "when": 1798581052395,
       "tag": "0025_protect_mirror_exports",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798581851825,
+      "tag": "0026_household_skus",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1798581854405,
+      "tag": "0027_protect_household_skus",
+      "breakpoints": true
     }
   ]
 }
