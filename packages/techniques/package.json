@@ -5,6 +5,12 @@
   "description": "The Technique lexicon: cooking verbs and their scheduling defaults (CC BY 4.0).",
   "license": "CC-BY-4.0",
   "type": "module",
+  "files": [
+    "THIRD_PARTY.md",
+    "src/index.ts",
+    "src/schema.ts",
+    "techniques.json"
+  ],
   "exports": {
     ".": "./src/index.ts",
     "./techniques.json": "./techniques.json"
