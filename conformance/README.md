@@ -40,6 +40,7 @@ Each row quotes the spec and names the data that pins it. `packages/engines/test
 | 6 | The vessel MUST be a slot in this op's `uses` | `reader/reject-placement-vessel.json` |
 | 6 | The target MUST name an earlier placement in this list | `reader/reject-placement-target.json`, `reader/accept-placements.json` |
 | 6 | A Reader MUST reject invalid references | `reader/reject-placement-input.json`, `reader/reject-placement-slot.json`, `reader/reject-placement-target.json`, `reader/reject-placement-vessel.json` |
+| 6 | A Reader MUST reject `role` on a `food` or `appliance` op | `reader/reject-food-role.json`, `reader/reject-appliance-role.json`, `reader/accept-service.json` |
 | 7 | A `step` MUST be comparable with its `default` | `reader/reject-step-not-comparable.json` |
 | 7 | an Engine MUST NOT switch recipes because of it | `engines/applies-does-not-switch.json` |
 | 8 | a Reader that holds the recipe MUST reject a mismatch | `reader/reject-pin-version-mismatch.json` |

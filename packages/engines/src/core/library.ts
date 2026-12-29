@@ -90,17 +90,23 @@ export function lineage(lib: Products, id: string): string[] {
 export const isA = (lib: Products, sub: string, sup: string) => lineage(lib, sub).includes(sup);
 
 /**
- * Conversion facts nearest Product first, with matching state facts before each Product’s defaults.
+ * Output conversions, then the nearest Product first, with matching state facts before each Product’s defaults.
  * @experimental
  */
-export function conversionsOf(lib: Products, id: string, state?: Readonly<Record<string, string>>) {
-  return lineage(lib, id).flatMap((p) => {
+export function conversionsOf(
+  lib: Products,
+  id: string,
+  state?: Readonly<Record<string, string>>,
+  output: readonly Conversion[] = [],
+) {
+  const factsByProduct = lineage(lib, id).flatMap((p) => {
     const defaults = lib.products.get(p)?.conversions ?? [];
     const facts = state && lib.stateConversions?.get(p);
     if (!facts) return defaults;
     const matches = facts.filter((fact) => Object.entries(fact.state).every(([key, value]) => state[key] === value));
     return [...matches, ...defaults];
   });
+  return output.length ? [...output, ...factsByProduct] : factsByProduct;
 }
 
 /**

@@ -111,6 +111,8 @@ export interface Goals {
 export interface Timeline {
   readonly mode: Mode;
   readonly tasks: readonly Task[];
+  /** Storage tasks were appended to the placement without changing its dependencies. */
+  readonly appendedStorage?: true;
   readonly goals: Goals;
   readonly issues: readonly string[];
   /** The content id of the Technique lexicon the schedule took its defaults from, when it had one. */
@@ -298,7 +300,9 @@ export interface Op {
   stored?: true;
   /** The scheduler adds this step to clean equipment before reuse. */
   readonly cleaning?: true;
-  /** The first equipment slot with a known station determines where the step takes place. */
+  /** Task an appended storage step follows when moved, or null for serving. */
+  readonly appendedTo?: string | null;
+  /** The station where this step takes place, when one can be determined. */
   readonly station?: string | undefined;
   /**
    * The Technique keeps the cook at this station. Overlapping steps that need the cook must share this station.

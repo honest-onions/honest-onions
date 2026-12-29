@@ -1,0 +1,116 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { Bundle, Implementation, localReferenceId, parseStrictJson } from "@honestonions/recipe-schema";
+import { buildLibrary, expand } from "../src/core/index.ts";
+import { renderExpansion, renderImplementation, stepText } from "../src/render/index.ts";
+
+const dir = join(import.meta.dirname, "../../../fixtures/recipes");
+const lib = buildLibrary(
+  readdirSync(dir)
+    .filter((f) => f.endsWith(".json"))
+    .map((f) => Bundle.parse(parseStrictJson(readFileSync(join(dir, f), "utf8")))),
+);
+
+describe("service requirements", () => {
+  it("keeps the guava pour at the table with no assigned role", () => {
+    const impl = lib.implementations.get("guava-alinea")!;
+    const pour = impl.nodes.find((n) => n.id === "pour")!;
+    expect(pour).toMatchObject({
+      kind: "op",
+      place: "table",
+      in: ["spoon_on", { from: "soda", qty: "5 [tbs_us] per {serving}" }],
+      uses: ["siphon", "bowls"],
+      time: { attention: "active", duration: "~5 min" },
+      storage: [{ max: "0 s" }],
+    });
+    expect(pour).not.toHaveProperty("role");
+    const exp = expand(lib, impl.id, { params: { servings: "4 {serving}" } });
+    expect(exp.issues).toEqual([]);
+    const instruction = "At the table, dispense about 5 tablespoons of guava soda into each bowl.";
+    const card = renderImplementation(impl, lib);
+    expect(card).toContain(instruction);
+    expect(card).toContain("Place — table.");
+    expect(card).not.toContain("Role —");
+    const steps = renderExpansion(exp, lib).split("\n");
+    const line = steps.findIndex((step) => step.includes("At the table, dispense"));
+    expect(steps[line]?.replace(/^\s*\d+\. /, "")).toBe(`${instruction} Place — table. [about 5 min; active]`);
+    expect(steps[line + 1]?.trim()).toBe("← spoon_on, soda/charge (20 tbsp)");
+  });
+
+  it.each([true, false])("keeps qualifiers on a per-serving draw (as needed %s)", (needed) => {
+    const oil = localReferenceId("p", "oil");
+    const recipe = Implementation.parse({
+      id: "finish",
+      produces: [{ port: "out", product: oil }],
+      params: { servings: { kind: "scale", default: "2 {serving}" } },
+      nodes: [
+        {
+          id: "oil",
+          kind: "input",
+          product: oil,
+          qty: "2 [tsp_us]",
+          ...(needed ? {} : { equivalent: { qty: "9 g" } }),
+        },
+        {
+          id: "pour",
+          kind: "op",
+          technique: localReferenceId("t", "pour"),
+          text: "Add 1 teaspoon of {oil} to each bowl.",
+          in: [{ from: "oil", qty: "1 [tsp_us] per {serving}", as_needed: needed }],
+        },
+      ],
+      outputs: { out: { from: "pour" } },
+    });
+    const library = buildLibrary([
+      Bundle.parse({
+        format: "recipe-graph/1.0",
+        products: [{ id: oil, slug: "oil", name: "oil" }],
+        implementations: [recipe],
+      }),
+    ]);
+    const exp = expand(library, recipe.id);
+    expect(exp.issues).toEqual([]);
+    const text = stepText(
+      exp.nodes.find((n) => n.path === "pour")!,
+      exp,
+      library,
+    );
+    expect(text).toContain(needed ? "up to 2 tsp" : "9 g");
+  });
+
+  it("shows the cook at the outdoor grill and guests finishing their own dishes", () => {
+    const impl = Implementation.parse({
+      id: "grilled",
+      produces: [{ port: "out", product: localReferenceId("p", "grilled") }],
+      params: {},
+      nodes: [
+        {
+          id: "grill",
+          kind: "op",
+          technique: localReferenceId("t", "grill"),
+          text: "Grill.",
+          place: "outdoor-grill",
+          role: "cook",
+        },
+        {
+          id: "finish",
+          kind: "op",
+          technique: localReferenceId("t", "season"),
+          text: "Season your own portion.",
+          in: ["grill"],
+          actor: "cook",
+          role: "guest",
+        },
+      ],
+      outputs: { out: { from: "finish" } },
+    });
+    const custom = { ...lib, implementations: new Map(lib.implementations).set(impl.id, impl) };
+    const exp = expand(custom, impl.id);
+    expect(exp.issues).toEqual([]);
+    for (const text of [renderImplementation(impl, custom), renderExpansion(exp, custom)]) {
+      expect(text).toContain("Place — outdoor grill. Role — cook.");
+      expect(text).toContain("Role — guest.");
+    }
+  });
+});

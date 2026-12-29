@@ -5,6 +5,7 @@ import { z } from "zod";
 import { createApp } from "../src/app.ts";
 import { createAuth, createInvite } from "../src/auth.ts";
 import { createHousehold } from "../src/household.ts";
+import { SyncFetchBodySchema } from "../src/routes/sync.ts";
 import { closureOf, SYNC_BATCH } from "../src/sync.ts";
 
 const ORIGIN = "http://localhost";
@@ -18,7 +19,12 @@ afterAll(async () => {
 });
 
 /** A Version, distinct by `message`, and its content id. */
-function version(message: string, parents: string[] = [], lock: Record<string, string> = {}) {
+function version(
+  message: string,
+  parents: string[] = [],
+  lock: Record<string, string> = {},
+  implementation: Partial<Version["implementation"]> = {},
+) {
   const body = Version.parse({
     format: FORMAT,
     implementation: {
@@ -27,6 +33,7 @@ function version(message: string, parents: string[] = [], lock: Record<string, s
       produces: [{ port: "out", product: localReferenceId("p", "p") }],
       nodes: [{ id: "water", kind: "input", product: localReferenceId("p", "water"), qty: "1 g" }],
       outputs: { out: { from: "water" } },
+      ...implementation,
     },
     parents,
     lock,
@@ -96,6 +103,16 @@ test("closureOf lists dependencies first, once each, and stops at what's skipped
   expect(closureOf(graph, ["gone"])).toEqual([]);
 });
 
+test("a client can fetch past 10,000 saves by listing only the tip of a stored chain", () => {
+  const ids = Array.from({ length: 10_000 + SYNC_BATCH + 1 }, (_, i) => "sha-256:" + i.toString(16).padStart(64, "0"));
+  const graph = new Map(ids.map((id, i) => [id, ids.slice(Math.max(i - 1, 0), i)]));
+  // After 101 full batches, sending every received id fails before the last save arrives.
+  const stored = ids.slice(0, -1);
+  expect(SyncFetchBodySchema.safeParse({ have: stored }).success).toBe(false);
+  const { have } = SyncFetchBodySchema.parse({ have: stored.slice(-1) });
+  expect(closureOf(graph, ids.slice(-1), new Set(closureOf(graph, have)))).toEqual(ids.slice(-1));
+});
+
 describe("sync push", () => {
   test("stores objects in any order and creates, moves, and refuses refs", async () => {
     const { push, fetched } = await setup();
@@ -146,6 +163,21 @@ describe("sync push", () => {
     expect(await fetched({ want: [one.id], have: [] })).toEqual({ refs: [], objects: [], more: false });
   });
 
+  test("a Lock entry no use pins rejects the whole batch even when the child is in it", async () => {
+    const { post, fetched } = await setup();
+    const child = version("child");
+    const bad = version("two", [], { use: child.id });
+    const res = await post("push", {
+      objects: [bad, child],
+      refs: [{ name: "soup", expected: null, target: bad.id }],
+    });
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({
+      errors: [{ pointer: "/body/objects/0/body/lock/use", code: "custom" }],
+    });
+    expect(await fetched({ want: [bad.id, child.id], have: [] })).toEqual({ refs: [], objects: [], more: false });
+  });
+
   test("a dependency the household already holds is enough", async () => {
     const { push, fetched } = await setup();
     const one = version("one");
@@ -169,10 +201,27 @@ describe("sync push", () => {
 describe("sync fetch", () => {
   test("returns only what `have` doesn't reach, through parents and the Lock, with verifiable bodies", async () => {
     const { push, fetched } = await setup();
-    const child = version("child");
+    const child = version("child", [], {}, { id: "stock" });
     const one = version("one");
-    const two = version("two", [one.id], { use: child.id });
-    await push([child, one, two], [{ name: "soup", expected: null, target: two.id }]);
+    const two = version(
+      "two",
+      [one.id],
+      { use: child.id },
+      {
+        nodes: [
+          {
+            id: "use",
+            kind: "use",
+            product: localReferenceId("p", "p"),
+            qty: "1 g",
+            measured: "after",
+            select: { implementation: "stock" },
+          },
+        ],
+        outputs: { out: { from: "use" } },
+      },
+    );
+    await push([two, one, child], [{ name: "soup", expected: null, target: two.id }]);
 
     const all = await fetched({ have: [] });
     expect(ids(all)).toEqual([one.id, child.id, two.id]);
@@ -192,7 +241,7 @@ describe("sync fetch", () => {
     const first = await fetched({ have: [] });
     expect(first.more).toBe(true);
     expect(ids(first)).toEqual(chain.slice(0, SYNC_BATCH).map((object) => object.id));
-    const second = await fetched({ have: ids(first) });
+    const second = await fetched({ have: ids(first).slice(-1) });
     expect(second).toMatchObject({ more: false });
     expect(ids(second)).toEqual([chain.at(-1)?.id]);
   });

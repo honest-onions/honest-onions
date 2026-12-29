@@ -210,6 +210,8 @@ const byName = new Map(packages.map((p) => [p.name, p]));
 function forbiddenTarget(from: string, name: string): boolean {
   const target = byName.get(name);
   if (!target) return name.startsWith("@honestonions/");
+  // Keep the CC BY lexicon separate from MIT packages, including through CC0 data.
+  if ((from === "MIT" || from === "CC0-1.0") && target.license === "CC-BY-4.0") return true;
   return COPYLEFT.has(target.license) && !(from === "MPL-2.0" && target.license === "MPL-2.0");
 }
 
@@ -286,6 +288,16 @@ describe("license tiers (ADR-008, ADR-016)", () => {
     expect(forbiddenTarget("MPL-2.0", "@honestonions/unknown")).toBe(true);
   });
 
+  test("the MIT packages cannot import the CC BY lexicon or depend on it", () => {
+    const schema = byName.get("@honestonions/recipe-schema");
+    if (!schema) throw new Error("Missing schema package");
+    const file = "packages/recipe-schema/src/index.ts";
+    expect(forbiddenTarget(schema.license, "@honestonions/techniques")).toBe(true);
+    expect(forbiddenImport(schema, file, "@honestonions/techniques/techniques.json")).toBe(true);
+    expect(forbiddenTarget("CC0-1.0", "@honestonions/techniques")).toBe(true);
+    expect(forbiddenTarget("MPL-2.0", "@honestonions/techniques")).toBe(false);
+  });
+
   test("every workspace package declares a license this test knows", () => {
     for (const p of packages) expect([...COPYLEFT, ...PERMISSIVE], p.name).toContain(p.license);
   });
@@ -296,9 +308,24 @@ const PURE_SOURCES = [...tsFiles("packages/engines/src"), ...tsFiles("packages/r
   (f) => f !== "packages/engines/src/cli.ts",
 );
 
+function importsData(file: string, spec: string): boolean {
+  const path = resolveFrom(file, spec);
+  return path.includes("reference-data") || /^(?:@honestonions|packages)\/techniques(?:[/?#]|$)/.test(path);
+}
+
 describe("reference data reaches engines only as arguments (ADR-004)", () => {
+  test("both data packages stay outside pure code, including subpaths and relative imports", () => {
+    const file = "packages/engines/src/core/example.ts";
+    for (const name of ["reference-data", "techniques"]) {
+      expect(importsData(file, "@honestonions/" + name)).toBe(true);
+      expect(importsData(file, "@honestonions/" + name + "/data.json")).toBe(true);
+      expect(importsData(file, "../../../" + name + "/src/index.ts")).toBe(true);
+    }
+    expect(importsData(file, "./techniques.ts")).toBe(false);
+  });
+
   test.each(PURE_SOURCES)("%s doesn't import reference data", (file) => {
-    const specs = importsOf(readFileSync(file, "utf8")).filter((s) => resolveFrom(file, s).includes("reference-data"));
+    const specs = importsOf(readFileSync(file, "utf8")).filter((s) => importsData(file, s));
     expect(specs).toEqual([]);
   });
 });
