@@ -356,7 +356,6 @@ function storageChoices(
   const fits = covering
     .filter((s) => s.steps <= firstWait)
     .sort((a, b) => a.max - b.max || cmpStr(a.condition, b.condition));
-  // Validation already reports a wait beyond every limit.
   if (covering.length && !fits.length) {
     const min = Math.min(...covering.map((s) => s.steps));
     return {
@@ -364,13 +363,18 @@ function storageChoices(
       problem: `${op.x.path}: storage steps need at least ${fmt(min)}, but only ${fmt(firstWait)} are available before ${before ?? "serving"}`,
     };
   }
-  return { fits, asMade };
+  return { fits, asMade, uncovered: !covering.length };
 }
 
 /** Recheck storage against the supplied times and original food draws.
  * @experimental
  */
-export function storageTimingIssues(ops: Map<string, Op>, tasks: readonly Task[], lib: Library): string[] {
+export function storageTimingIssues(
+  ops: Map<string, Op>,
+  placedOps: ReadonlyMap<string, Op>,
+  tasks: readonly Task[],
+  lib: Library,
+): string[] {
   const at = new Map(tasks.map((t) => [t.node, t]));
   return tasks.flatMap((t) => {
     const op = ops.get(t.node);
@@ -379,9 +383,13 @@ export function storageTimingIssues(ops: Map<string, Op>, tasks: readonly Task[]
     if (t.stored !== undefined && !storage?.some((s) => s.condition === t.stored))
       return [`${op.x.path}: ${t.stored} is not a listed storage condition`];
     if (!storage) return [];
-    const { problem, fits, asMade } = storageChoices(op, ops, at, storage);
+    const { problem, fits, asMade, uncovered } = storageChoices(op, ops, at, storage);
     if (problem) return [problem];
-    if (!fits.length) return [];
+    if (!fits.length) {
+      // Ordinary validation checks the full wait unless placed storage steps split the edge.
+      const step = placedOps.get(`${t.node}:enter`) ?? placedOps.get(`${t.node}:exit`);
+      if (!uncovered || !step || step.appendedTo !== undefined) return [];
+    }
     // A new wait cannot assume storage happened or switch to a longer-lived condition.
     if (t.stored !== undefined)
       return fits.some((s) => s.condition === t.stored) ? [] : [`${op.x.path}: ${t.stored} cannot cover this wait`];

@@ -388,7 +388,7 @@ export function replan(
       ];
     })
     .sort((a, b) => a.start - b.start || a.end - b.end || cmpStr(a.node, b.node));
-  issues.push(...storageTimingIssues(kept, tasks, lib));
+  issues.push(...storageTimingIssues(kept, ops, tasks, lib));
   return {
     mode: timeline.mode,
     ...(timeline.appendedStorage ? { appendedStorage: true as const } : {}),

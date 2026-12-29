@@ -252,15 +252,19 @@ describe("schedule: a stored output's enter and exit steps are tasks (#372)", ()
     expect(tl.tasks.map((t) => t.node)).toEqual(["make", "finish"]);
   });
 
-  it("places both steps inside a short wait and preserves them on replan (#141)", () => {
-    const time = { attention: "active", duration: "5 min" };
-    const quick = { ...steps, enter: { ...steps.enter, time }, exit: { ...steps.exit, time } };
+  const time = { attention: "active", duration: "5 min" };
+  const quick = { ...steps, max: "2 h", enter: { ...steps.enter, time }, exit: { ...steps.exit, time } };
+  const shortWait = () => {
     const { exp, lib } = build([quick], H);
     const available: Window[] = [
       [-H - 900, -H],
       [-900, 0],
     ];
-    const tl = schedule(exp, lib, { available });
+    return { exp, lib, available, tl: schedule(exp, lib, { available }) };
+  };
+
+  it("places both steps inside a short wait and preserves them on replan (#141)", () => {
+    const { exp, lib, available, tl } = shortWait();
     expect(tl.issues).toEqual([]);
     expect(make(tl).stored).toBe("fridge");
     expect(tl.tasks.find((t) => t.node === "make:enter")?.start).toBe(make(tl).end);
@@ -269,6 +273,22 @@ describe("schedule: a stored output's enter and exit steps are tasks (#372)", ()
     const next = replan(exp, lib, tl, { now: -3 * H, done: [], running: [] }, { available });
     expect(next.tasks).toEqual(tl.tasks);
     expect(next.issues).toEqual([]);
+  });
+
+  it("counts both placed storage steps toward the full wait on replan (#141)", () => {
+    const { exp, lib, tl } = shortWait();
+    expect(tl.appendedStorage).toBeUndefined();
+    const done = [
+      { node: "make", start: -8700, end: -8100 },
+      { node: "make:enter", start: -8100, end: -7800 },
+    ];
+    const next = replan(exp, lib, tl, { now: -7800, done, running: [] });
+    // Only 1 h 55 min between storage steps, but 2 h 5 min from make to finish.
+    expect(next.tasks.find((t) => t.node === "make:exit")?.start).toBe(-900);
+    expect(next.tasks.find((t) => t.node === "finish")?.start).toBe(-600);
+    expect(next.goals.F).toBeGreaterThan(1);
+    expect(next.issues).toEqual(["make: fridge cannot cover this wait"]);
+    expect(validateTimeline(exp, lib, next)).toEqual(next.issues);
   });
 
   it.each([

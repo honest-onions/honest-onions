@@ -263,7 +263,7 @@ export function validateTimeline(
   return [
     ...issues,
     ...validate(ops, placedOf(ops, timeline, stateful, pools), forced, stateful, windows, occupancy),
-    ...storageTimingIssues(kept, timeline.tasks, lib),
+    ...storageTimingIssues(kept, ops, timeline.tasks, lib),
   ];
 }
 
