@@ -1,0 +1,194 @@
+"""Check feasibility of a single hon schedule --export-problem JSON document."""
+
+import json
+import sys
+from collections import defaultdict
+
+from ortools.sat.python import cp_model
+
+
+def fixed(task):
+    return task["range"]["min"] == task["range"].get("max") == task["duration"]
+
+
+def unsupported(problem, lanes):
+    """Gate positive results on the subset whose hard constraints we model."""
+    reasons = set()
+    tasks = problem["tasks"]
+    if not tasks or problem["issues"] or problem["warnings"]:
+        reasons.add("empty or flagged export")
+    if not problem["forcedWaitsAvailable"]:
+        reasons.add("unavailable forced waits")
+    if problem["move"] and len({t["station"] for t in tasks if "station" in t}) > 1:
+        reasons.add("station moves")
+    vessel_slots = set()
+    for task in tasks:
+        if not fixed(task):
+            reasons.add("variable duration")
+        if task["additions"] and (
+            problem["windows"]
+            or any(a["at"] + a["cost"] > task["duration"] for a in task["additions"])
+        ):
+            reasons.add("additions with windows or beyond task end")
+        if task["heat"]:
+            reasons.add("equipment states and preheats")
+        if task.get("cleaning") or task.get("raw") or task.get("tethered"):
+            reasons.add("cleaning, washing or tethering")
+        if task.get("ahead") or any(
+            "enter" in entry or "exit" in entry for entry in task.get("storage", [])
+        ):
+            reasons.add("storage choices or transitions")
+        for edge in task["successors"]:
+            if edge.get("requires") or "pipelined" in edge:
+                reasons.add("required states or pipelines")
+            if "max" in edge and type(edge.get("allowedWait")) is not int:
+                reasons.add("unavailable forced waits")
+        for need in task["needs"]:
+            if len(need["lanes"]) != 1:
+                reasons.add("equipment choices")
+                continue
+            lane = lanes[need["lanes"][0]]
+            if lane["vessel"]:
+                if need["slot"] in vessel_slots:
+                    reasons.add("vessels held between steps")
+                vessel_slots.add(need["slot"])
+    return sorted(reasons)
+
+
+def output_loads(problem):
+    """Only fixed, mandatory, zero-hold outputs. Removing other work relaxes capacity."""
+    for task in problem["tasks"]:
+        deadline = task.get("deadline", {})
+        if deadline.get("max") != 0 or not fixed(task) or not task["load"]:
+            continue
+        if task.get("ahead") or task.get("cleaning"):
+            continue
+        if any(
+            entry.get("max") != 0 or "enter" in entry or "exit" in entry
+            for entry in task.get("storage", [])
+        ):
+            continue
+        yield {
+            "node": task["node"],
+            "start": deadline["at"] - task["duration"],
+            "end": deadline["at"],
+            "load": task["load"],
+        }
+
+
+def available(model, task, start, end, windows):
+    if not windows or not task["duration"]:
+        return
+    if task["safe"] and not task["load"]:
+        present = cp_model.Domain.from_intervals(windows)
+        model.add_linear_expression_in_domain(start, present)
+        model.add_linear_expression_in_domain(end, present)
+    else:
+        fits = [[a, b - task["duration"]] for a, b in windows if b - a >= task["duration"]]
+        model.add_linear_expression_in_domain(start, cp_model.Domain.from_intervals(fits))
+
+
+def full_model(model, problem, lanes):
+    tasks = problem["tasks"]
+    # Outside the fixed anchors, close any idle gap not crossed by a control
+    # offset. At most the sum of durations and absolute offsets need remain.
+    anchors = [0, *(t for window in problem["windows"] for t in window)]
+    anchors.extend(t["deadline"]["at"] for t in tasks if "deadline" in t)
+    span = sum(t["duration"] for t in tasks)
+    span += sum(abs(c["offset"]) for t in tasks for c in t["control"])
+    starts = {
+        t["node"]: model.new_int_var(min(anchors) - span, max(anchors) + span, t["node"])
+        for t in tasks
+    }
+    ends = {t["node"]: starts[t["node"]] + t["duration"] for t in tasks}
+    cook = []
+    equipment = defaultdict(list)
+    for task in tasks:
+        node = task["node"]
+        start, end = starts[node], ends[node]
+        interval = model.new_fixed_size_interval_var(start, task["duration"], node)
+        cook.append((interval, task["load"]))
+        for addition in task["additions"]:
+            extra = model.new_fixed_size_interval_var(
+                start + addition["at"], addition["cost"], addition["from"]
+            )
+            cook.append((extra, addition["load"]))
+        for need in task["needs"]:
+            equipment[need["lanes"][0]].append((interval, need["units"]))
+        available(model, task, start, end, problem["windows"])
+        if "deadline" in task:
+            deadline = task["deadline"]
+            model.add(end <= deadline["at"])
+            if "max" in deadline:
+                model.add(end >= deadline["at"] - deadline["max"])
+        elif not task["successors"]:
+            # placement.ts uses the latest serving time for every other sink.
+            model.add(end <= 0)
+        for edge in task["successors"]:
+            consumer = starts[edge["op"]]
+            model.add(consumer + edge["lag"]["first"] >= end)
+            if "allowedWait" in edge:
+                model.add(consumer + edge["lag"]["last"] - end <= edge["allowedWait"])
+        for control in task["control"]:
+            if control["kind"] == "start-when":
+                model.add(start == starts[control["op"]] + control["offset"])
+            elif control["kind"] == "finish-together":
+                model.add(end == ends[control["op"]])
+            else:
+                raise ValueError(f"unknown control on {node}")
+    intervals, loads = zip(*cook)
+    model.add_cumulative(intervals, loads, problem["cook"])
+    for lane, needs in equipment.items():
+        capacity = lanes[lane]["capacity"]
+        if capacity != "unlimited":
+            intervals, units = zip(*needs)
+            model.add_cumulative(intervals, units, capacity)
+    return starts, ends
+
+
+def solve(problem, seconds=10):
+    lanes = {lane["lane"]: lane for lane in problem["resources"]}
+    reasons = unsupported(problem, lanes)
+    result = {
+        "root": problem["root"],
+        "mode": problem["mode"],
+        "status": "inconclusive",
+        "unsupported": reasons,
+        "issues": problem["issues"],
+        "warnings": problem["warnings"],
+    }
+    model = cp_model.CpModel()
+    if reasons:
+        loads = list(output_loads(problem))
+        result["mandatoryOutputLoads"] = loads
+        if not loads:
+            return result
+        intervals = [
+            model.new_fixed_size_interval_var(t["start"], t["end"] - t["start"], t["node"])
+            for t in loads
+        ]
+        model.add_cumulative(intervals, [t["load"] for t in loads], problem["cook"])
+    else:
+        starts, ends = full_model(model, problem, lanes)
+
+    solver = cp_model.CpSolver()
+    solver.parameters.num_workers = 1
+    solver.parameters.max_time_in_seconds = seconds
+    status = solver.solve(model)
+    if status == cp_model.INFEASIBLE:
+        result["status"] = "infeasible"
+    elif status in (cp_model.FEASIBLE, cp_model.OPTIMAL):
+        # Satisfaction only. CP-SAT's OPTIMAL here says nothing about F, S or O.
+        if not reasons:
+            result["status"] = "feasible"
+            result["schedule"] = [
+                {"node": n, "start": solver.value(starts[n]), "end": solver.value(ends[n])}
+                for n in starts
+            ]
+    else:
+        result["solverStatus"] = solver.status_name(status)
+    return result
+
+
+if __name__ == "__main__":
+    print(json.dumps(solve(json.load(sys.stdin)), indent=2))
