@@ -98,3 +98,25 @@ test("rejects invalid equipment, consumables and excessive combined counts witho
   );
   await expect(loadKitchenProfile(db, household)).rejects.toThrow("invalid stored kitchen profile");
 });
+
+test.each([
+  ["NUL in a name", { ...snapshot, name: "test\u0000name" }],
+  ["NUL in an attribute key", { ...snapshot, items: [{ type: oven, attributes: { "a\u0000b": true } }] }],
+  ["a lone high surrogate in an item note", { ...snapshot, items: [{ type: oven, note: "test\ud800" }] }],
+  [
+    "a lone low surrogate in an attribute key",
+    { ...snapshot, items: [{ type: oven, attributes: { "\udfff": true } }] },
+  ],
+])("rejects %s on creation and replacement without changing the profile", async (_, invalid) => {
+  const { db } = await server.freshDatabase();
+  const household = await createHousehold(db, "mine");
+  const save = (expected: string | null) => saveKitchenProfile(db, household, { snapshot: invalid, expected });
+  expect(await save(null)).toEqual({ ok: false, reason: "invalid" });
+  expect(await loadKitchenProfile(db, household)).toBeUndefined();
+
+  const valid = { ...snapshot, name: "Cafe\u0301 🧅", items: [{ type: oven, attributes: { "🍞": true } }] };
+  const saved = await saveKitchenProfile(db, household, { snapshot: valid, expected: null });
+  if (!saved.ok) throw new Error("valid kitchen profile refused");
+  expect(await save(saved.revision)).toEqual({ ok: false, reason: "invalid" });
+  expect(await loadKitchenProfile(db, household)).toMatchObject({ snapshot: valid, revision: saved.revision });
+});

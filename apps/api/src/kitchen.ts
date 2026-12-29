@@ -4,6 +4,7 @@ import { EquipmentSnapshot } from "@honestonions/recipe-schema";
 import { and, eq, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
+import { containsInvalidJsonbText } from "./jsonb.ts";
 import { registry } from "./references.ts";
 
 // The scheduler allocates one lane per stateful item. Bound total work even across duplicate rows.
@@ -16,7 +17,7 @@ export function withinKitchenLimit(kitchen: ResolvedEquipment): boolean {
 
 function validatedProfile(input: unknown) {
   const parsed = EquipmentSnapshot.safeParse(input);
-  if (!parsed.success) return undefined;
+  if (!parsed.success || containsInvalidJsonbText(parsed.data)) return undefined;
   const kitchen = resolveEquipment(parsed.data, registry);
   if (kitchen.issues.length > 0 || !withinKitchenLimit(kitchen)) return undefined;
   return { snapshot: parsed.data, kitchen };
