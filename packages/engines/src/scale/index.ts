@@ -348,7 +348,7 @@ export function shoppingListForCooks(
   const optional: ShoppingList["optional"][number][] = [];
   const stock: StockEntry[] = pantry.map(({ product, qty }) => ({
     product,
-    usable: qty.terms.length > 0 && qty.terms.every(exactPoint),
+    usable: usablePantryQuantity(qty),
     terms: qty.terms.map((original) => ({ original, left: original.lo })),
   }));
 
@@ -425,6 +425,13 @@ function optionalInputs(exp: Expansion): ShoppingList["optional"] {
     }
   }
   return optional;
+}
+
+/** A stock balance can only be spent when every term represents an exact amount.
+ * @experimental
+ */
+export function usablePantryQuantity(qty: Quantity): boolean {
+  return qty.terms.length > 0 && qty.terms.every(exactPoint);
 }
 
 function exactPoint(t: Term): boolean {

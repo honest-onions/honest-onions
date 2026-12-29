@@ -428,6 +428,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/grocery/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check the shopping list against stock on hand
+         * @description Preview the selected items after applying the supplied balances once across all their recipes. Nothing is saved.
+         */
+        post: operations["previewGrocery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/grocery/from-recipe": {
         parameters: {
             query?: never;
@@ -1183,6 +1203,19 @@ export interface components {
             unquantified: string[];
             /** @description The ref of each recipe that added it, once. */
             recipes: string[];
+        };
+        GroceryPreview: {
+            items: {
+                id: string;
+                /** @description One purchase amount per measure, as `shoppingList()` gives. */
+                totals: string[];
+                /** @description The texts of amounts with no quantity, such as 'to taste'. */
+                unquantified: string[];
+                /** @description Stock applied, in the measures of the ingredients. */
+                used: string[];
+                /** @description Extra amounts from rounding up to packages. */
+                surplus: string[];
+            }[];
         };
         /** @description An added item's id. */
         CreatedGroceryItem: {
@@ -2329,6 +2362,58 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CreatedGroceryItem"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    previewGrocery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    stock: {
+                        /**
+                         * Format: uuid
+                         * @description Unchecked grocery item for a Product, once per list.
+                         */
+                        id: string;
+                        /** @description Usable stock as an exact canonical quantity, such as 250 g. */
+                        qty: string;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description Purchases after stock deductions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroceryPreview"];
                 };
             };
             /** @description Client error */

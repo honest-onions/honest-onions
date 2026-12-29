@@ -4,9 +4,16 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import { schema, withNamespace } from "@honestonions/db";
 import { type Expansion, type Library, expand, productName } from "@honestonions/engines/core";
-import { shoppingList } from "@honestonions/engines/scale";
-import { ProductId, Ref } from "@honestonions/recipe-schema";
-import { and, asc, eq, ne, sql } from "drizzle-orm";
+import { shoppingList, shoppingListForCooks, usablePantryQuantity } from "@honestonions/engines/scale";
+import {
+  ProductId,
+  Ref,
+  type Quantity,
+  displayQuantity,
+  isCanonicalQuantity,
+  parseQuantity,
+} from "@honestonions/recipe-schema";
+import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { Context } from "hono";
 import type { AppEnv } from "../context.ts";
@@ -139,6 +146,49 @@ export const addCookToGroceryList = createRoute({
   },
 });
 
+const StockSchema = z.strictObject({
+  stock: z
+    .array(
+      z.strictObject({
+        id: z.uuid().openapi({ description: "Unchecked grocery item for a Product, once per list." }),
+        qty: z
+          .string()
+          .max(256)
+          .openapi({ description: "Usable stock as an exact canonical quantity, such as 250 g." }),
+      }),
+    )
+    .min(1)
+    .max(256),
+});
+const PreviewSchema = z
+  .object({
+    items: z.array(
+      GroceryItemSchema.pick({ id: true, totals: true, unquantified: true }).extend({
+        used: z.array(z.string()).openapi({ description: "Stock applied, in the measures of the ingredients." }),
+        surplus: z.array(z.string()).openapi({ description: "Extra amounts from rounding up to packages." }),
+      }),
+    ),
+  })
+  .openapi("GroceryPreview");
+
+const previewGrocery = createRoute({
+  method: "post",
+  path: "/api/v1/grocery/preview",
+  operationId: "previewGrocery",
+  tags: ["grocery"],
+  summary: "Check the shopping list against stock on hand",
+  description:
+    "Preview the selected items after applying the supplied balances once across all their recipes. Nothing is saved.",
+  request: { body: { required: true, content: { "application/json": { schema: StockSchema } } } },
+  responses: {
+    200: {
+      description: "Purchases after stock deductions.",
+      content: { "application/json": { schema: PreviewSchema } },
+    },
+    ...problemResponses,
+  },
+});
+
 export const checkGroceryItem = createRoute({
   method: "patch",
   path: "/api/v1/grocery/{id}",
@@ -207,10 +257,11 @@ async function amountsOf(
   product: string | null,
   sources: readonly schema.GrocerySource[],
   expanded: Map<string, ExpandedSource>,
-): Promise<{ totals: string[]; unquantified: string[] }> {
-  if (product === null) return { totals: [], unquantified: [] };
+  stock?: Quantity,
+) {
+  if (product === null) return undefined;
 
-  const nodes: Expansion["nodes"][number][] = [];
+  const cooks = [];
   let first: ExpandedSource | undefined;
   for (const source of sources) {
     const key = sourceKey(source);
@@ -226,22 +277,33 @@ async function amountsOf(
       expanded.set(key, held);
     }
     first ??= held;
-    nodes.push(...held.expansion.nodes);
+    cooks.push({ cook: String(cooks.length), exp: held.expansion });
   }
-  if (first === undefined) return { totals: [], unquantified: [] };
-
-  const line = shoppingList({ ...first.expansion, nodes, dropped: [] }, first.library).lines.find(
-    (found) => found.product === product,
+  if (first === undefined) return undefined;
+  // The unchecked row already combines all sources for this Product. Deduct once before rounding.
+  const { list, balances } = shoppingListForCooks(
+    cooks,
+    first.library,
+    stock === undefined ? [] : [{ product, qty: stock }],
   );
+  const line = list.lines.find((found) => found.product === product);
+  const balance = balances.find((found) => found.product === product);
+  if (!line || !balance) return undefined;
   return {
-    totals: line === undefined ? [] : [...line.totals],
-    unquantified: line === undefined ? [] : line.unquantified.map((part) => part.text),
+    totals: [...line.totals],
+    unquantified: line.unquantified.map((part) => part.text),
+    used: balance.measures.flatMap(({ used }) => (used.lo.n > 0n ? [displayQuantity({ terms: [used] })] : [])),
+    surplus: balance.purchases.flatMap(({ packageSurplus, surplus }) => {
+      if (packageSurplus) return [packageSurplus];
+      return (surplus.hi ?? surplus.lo).n > 0n ? [displayQuantity({ terms: [surplus] })] : [];
+    }),
   };
 }
 
 /** Register the grocery routes. */
 export function registerGrocery(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): void {
   app.openAPIRegistry.registerPath(getGroceryList);
+  app.openAPIRegistry.registerPath(previewGrocery);
   app.openAPIRegistry.registerPath(addGroceryItem);
   app.openAPIRegistry.registerPath(addRecipeToGroceryList);
   app.openAPIRegistry.registerPath(addCookToGroceryList);
@@ -277,10 +339,48 @@ export function registerGrocery(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
         product: row.product,
         text: row.text,
         checked: row.checked,
-        totals: amounts.totals,
-        unquantified: amounts.unquantified,
+        totals: amounts?.totals ?? [],
+        unquantified: amounts?.unquantified ?? [],
         recipes: [...new Set(row.source.map((source) => source.ref))],
       });
+    }
+    return c.json({ items });
+  });
+
+  app.post("/api/v1/grocery/preview", async (c) => {
+    const householdId = await householdOf(c, db);
+    if (typeof householdId !== "string") return householdId;
+    const json = await jsonOf(c);
+    if (json instanceof Response) return json;
+    const parsed = StockSchema.safeParse(json.body);
+    if (!parsed.success) return problem(c, "validation-failed", { errors: toValidationErrors("json", parsed.error) });
+    const stock = new Map<string, Quantity>();
+    for (const [index, entry] of parsed.data.stock.entries()) {
+      const id = entry.id.toLowerCase();
+      if (stock.has(id)) return invalidField(c, `stock/${String(index)}/id`);
+      const qty = isCanonicalQuantity(entry.qty) ? parseQuantity(entry.qty) : undefined;
+      if (!qty || !usablePantryQuantity(qty)) return invalidField(c, `stock/${String(index)}/qty`);
+      stock.set(id, qty);
+    }
+    const g = schema.groceryItems;
+    const rows = await withNamespace(db, householdId, (tx) =>
+      tx
+        .select({ id: g.id, product: g.product, source: g.source })
+        .from(g)
+        .where(and(eq(g.namespaceId, householdId), eq(g.checked, false), inArray(g.id, [...stock.keys()]))),
+    );
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    const expanded = new Map<string, ExpandedSource>();
+    const seen = new Set<string>();
+    const items = [];
+    for (const [id, qty] of stock) {
+      const row = byId.get(id);
+      if (!row?.product) return problem(c, "not-found");
+      if (seen.has(row.product)) return invalidField(c, "stock");
+      seen.add(row.product);
+      const amounts = await amountsOf(db, householdId, row.product, row.source, expanded, qty);
+      if (!amounts) return problem(c, "not-found");
+      items.push({ id, ...amounts });
     }
     return c.json({ items });
   });
