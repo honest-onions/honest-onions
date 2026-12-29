@@ -75,6 +75,7 @@ test.each(["HTTP error", "network error"])(
     expectAbsent("Initial");
     expect(button("Save").disabled).toBe(false);
 
+    await user.click(await screen.findByRole("button", { name: "Advanced amount for bread" }));
     const amount = screen.getByRole("textbox", { name: "Amount of bread" });
     await user.clear(amount);
     await user.type(amount, "lots");

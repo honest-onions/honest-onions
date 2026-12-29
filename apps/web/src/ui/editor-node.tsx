@@ -3,6 +3,7 @@ import type { Node } from "@honestonions/recipe-schema";
 import type { Schemas } from "../api/client.ts";
 import type { Review } from "../pages/edit.tsx";
 import { actionOf, amountOf, labelOf, productOf, type Finding } from "./draft.ts";
+import { EditorAmount } from "./editor-amount.tsx";
 
 type Match = Schemas["ProductMatch"];
 
@@ -20,7 +21,7 @@ export function EditorNode(props: {
   readonly inlineDisabled: boolean;
   readonly onToggle: (id: string) => void;
   readonly onCommitStep: (node: Node, text: string) => void;
-  readonly onCommitAmount: (node: Node, qty: string) => void;
+  readonly onCommitAmount: (node: Node, qty: string | undefined) => void;
   readonly onSearch: (id: string, q: string) => Promise<void>;
   readonly onPick: (node: Node, product: string) => void;
   readonly onConnect: (from: string, to: string) => void;
@@ -83,19 +84,17 @@ export function EditorNode(props: {
         <>
           <p className="editor-product">{labelOf(node, props.names)}</p>
           {amount === undefined ? null : (
-            <label>
-              {`Amount of ${node.id}`}
-              <input
-                key={settled}
-                type="text"
-                defaultValue={amount}
-                onBlur={(event) => {
-                  props.onCommitAmount(node, event.currentTarget.value);
-                }}
-              />
-            </label>
+            <EditorAmount
+              key={settled}
+              id={node.id}
+              product={product}
+              amount={amount}
+              bad={bad}
+              onCommit={(qty) => {
+                props.onCommitAmount(node, qty);
+              }}
+            />
           )}
-          {bad ? <p role="alert">That isn't a quantity we understand.</p> : null}
           <label>
             {`Search products for ${node.id}`}
             <input

@@ -39,7 +39,8 @@ import {
 import { and, eq } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { Context } from "hono";
-import type { AppEnv } from "../context.ts";
+import type { AppDeps, AppEnv } from "../context.ts";
+import { prepareNutrition, RecipeNutrition } from "../nutrition.ts";
 import { type CommitResult, commitVersions, containsNul } from "../commit.ts";
 import { getRef, getVersion, listRefs } from "../objects.ts";
 import { problem, problemResponses, toValidationErrors } from "../problems.ts";
@@ -144,6 +145,7 @@ export const RecipeViewSchema = z
       .string()
       .nullable()
       .openapi({ description: "The expansion at the chosen params and choices; null for an L0 recipe." }),
+    nutrition: RecipeNutrition.optional(),
     optionalShopping: z.array(z.object({ path: z.string(), name: z.string() })).optional(),
     shopping: z.array(
       z.object({
@@ -552,7 +554,11 @@ function graphOf(
 }
 
 /** Register the library routes. */
-export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): void {
+export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, nutrition?: AppDeps["nutrition"]): void {
+  const estimates = new Map<string, ReturnType<typeof prepareNutrition>>();
+  for (const [household, reviewed] of nutrition ?? []) {
+    if (reviewed.products.size && reviewed.nutrients.length) estimates.set(household, prepareNutrition(reviewed));
+  }
   app.openAPIRegistry.registerPath(listLibrary);
   app.openAPIRegistry.registerPath(getRecipe);
   app.openAPIRegistry.registerPath(getObject);
@@ -744,6 +750,7 @@ export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
           }
         : {}),
       expanded: renderExpansion(expansion, loaded.library),
+      nutrition: estimates.get(householdId)?.(expansion, loaded.library, loaded.issues),
       shopping,
       issues: [...loaded.issues, ...expansion.issues],
       graph: graphOf(expansion, loaded.library),

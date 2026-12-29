@@ -20,6 +20,17 @@
  * Active work must fit inside a window when the cook is present.
  * Only work safe to leave unattended can span a gap between windows.
  *
+ * Service bindings apply to selected operations only. The Cook maps a place
+ * to a station and may name a performer by expanded path. A required role
+ * needs a named person who has that role. Missing bindings are issues.
+ * Supply the same options when replanning or validating the result.
+ *
+ * Handoffs retain one cook lane and the usual station moves. A move reserves
+ * walking time where the station rules allow it. It does not track who carries
+ * a particular item. Choosing people, finding parallel work and tracking
+ * equipment in transit remain follow-ups. A named person's availability
+ * is checked against placement, without searching their individual calendar.
+ *
  * Each run gives priority to short storage limits, long dependency chains or long equipment holds.
  * The node path breaks ties. Relaxed mode also looks for spare capacity.
  * The fewest hard violations win. The mode's goals break remaining ties.
@@ -62,8 +73,7 @@ import {
 } from "./storage-plan.ts";
 import { pollTimes, addCleanings, storageFor } from "./operations.ts";
 import { buildGroups, place, preheats, movesFor, washesFor } from "./placement.ts";
-import { occupancyOf, type People } from "./people.ts";
-import { windowsOf } from "./availability.ts";
+import { assignmentOf, occupancyOf, type People } from "./people.ts";
 import { heldCleanings, storedBy, placedOf, measure, validate, vesselProblems } from "./validation.ts";
 
 export { stationOf, type StationData } from "./stations.ts";
@@ -198,6 +208,7 @@ export function schedule(exp: Expansion, lib: Library, opts: ScheduleOptions = {
       const checks = polls.get(p.path);
       return {
         node: p.path,
+        ...assignmentOf(own, p),
         start: p.start,
         end: p.end,
         load: p.load,
@@ -227,6 +238,7 @@ export function schedule(exp: Expansion, lib: Library, opts: ScheduleOptions = {
 
 /**
  * Checks a timeline (e.g. one shifted or edited by hand) against the hard constraints.
+ * A complete people map, when provided, supersedes the service-only roster.
  * @experimental
  */
 export function validateTimeline(
@@ -235,14 +247,26 @@ export function validateTimeline(
   timeline: Timeline,
   opts: ScheduleOptions & { readonly people?: People } = {},
 ): string[] {
-  const occupancy = opts.people === undefined ? undefined : occupancyOf(timeline, opts.people, windowsOf);
+  const occupancy = opts.people === undefined ? undefined : occupancyOf(timeline, opts.people);
   if (Array.isArray(occupancy)) return occupancy;
 
-  const prepared = prepareSchedule(exp, lib, { ...opts, mode: timeline.mode });
+  const bindings = opts.people ? { ...opts, service: { ...opts.service, people: opts.people } } : opts;
+  const prepared = prepareSchedule(exp, lib, { ...bindings, mode: timeline.mode });
   const { stateful, pools, windows } = prepared;
   const cleaned = addCleanings(keptAhead(prepared.ops, storedBy(timeline)), opts, stateful);
   const kept = heldCleanings(cleaned, timeline);
-  const issues: string[] = [];
+  const issues = [...prepared.serviceIssues];
+  for (const task of timeline.tasks) {
+    const { node, assignment } = task;
+    const expected = assignmentOf(prepared.ops.get(node), task).assignment;
+    // A new conflict is reported by validate. A cleared conflict leaves a stale label.
+    if (
+      assignment?.person !== expected?.person ||
+      assignment?.station !== expected?.station ||
+      (assignment?.unavailable && !expected?.unavailable)
+    )
+      issues.push(`${node}: service assignment differs from this Cook's bindings`);
+  }
   // Making a sub-recipe whole ahead can add or remove a cleaning (#388). Storage flags
   // alone cannot reconstruct that grouping. Replay only to find the expected cleanings,
   // checking every other constraint at the supplied times.

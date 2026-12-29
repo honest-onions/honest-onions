@@ -6,6 +6,7 @@ import { createApp } from "./app.ts";
 import { createAuth } from "./auth.ts";
 import { conversionFromEnv } from "./conversion-setup.ts";
 import { importTasks } from "./imports.ts";
+import { nutritionFromEnv } from "./nutrition-setup.ts";
 import { parsePort } from "./server.ts";
 
 const logger = {
@@ -32,11 +33,13 @@ const auth = createAuth({
 const webRoot = process.env["WEB_DIST"];
 // Without `LLM_CONVERSION_MODEL`, no conversion can be queued, so the app is built without one.
 const conversion = conversionFromEnv(process.env, { db, now: () => new Date() });
+const nutrition = await nutritionFromEnv(process.env);
 const app = createApp({
   logger,
   auth,
   db,
   ...(webRoot === undefined || webRoot === "" ? {} : { webRoot }),
+  ...(nutrition === undefined ? {} : { nutrition }),
   ...(conversion === undefined ? {} : { conversionModel: conversion.model }),
 });
 
