@@ -1,11 +1,9 @@
 import {
   type Implementation,
   type OpNode,
-  type Quantity,
   type StorageEntry,
   ONE,
   eq,
-  isCanonicalQuantity,
   isNamedUnit,
   parsePer,
   parseQuantity,
@@ -15,12 +13,15 @@ import {
   type Expansion,
   type Library,
   type XNode,
+  amountIn,
+  attentionIssues,
   canServe,
   nearestOps,
   nodeOfRef,
+  remainingDuration,
   slotTypes,
   sourcesOf,
-  storedOutput,
+  storageFor,
 } from "../core/index.ts";
 import { span, seconds, num } from "./duration.ts";
 import { personFor } from "./people.ts";
@@ -47,6 +48,8 @@ import {
 } from "./model.ts";
 import { interjects, lagOf, additionIssues } from "./interjections.ts";
 import { inRounds, shortage } from "./rounds.ts";
+
+export { storageFor };
 
 /** A required state as "key value" pairs, for messages ("temp 65-70 [degF]"). */
 const statesOf = (state: Readonly<Record<string, string | readonly string[]>>): string[] =>
@@ -94,7 +97,7 @@ export function storageWork(
 
 /**
  * A step's share of the cook and any checks. An intermittent step uses its own polling details or its
- * Technique's defaults. With a lexicon but no polling details, reserve the whole cook and say so.
+ * Technique's defaults. With a lexicon but missing or invalid polling details, reserve the whole cook and say so.
  */
 function cookLoad(
   path: string,
@@ -106,6 +109,11 @@ function cookLoad(
 ): { readonly load: number; readonly poll?: Poll } {
   if (cls === "active") return { load: 100 };
   if (cls === "passive" || !lexicon || dur <= 0) return { load: 0 };
+  const problems = attentionIssues(node.time);
+  if (problems.length) {
+    for (const problem of problems) issues.push(`${path}: ${problem}; taking all of the cook`);
+    return { load: 100 };
+  }
   const attention = node.time?.attention;
   const said = typeof attention === "object" ? attention : undefined;
   const fallback = lexicon.techniques.get(node.technique)?.polling;
@@ -616,12 +624,20 @@ export function addCleanings(
         control: [],
         action: { kind: "clean", target: lane },
       };
-      ops.set(path, clean);
-      for (const p of last) must(ops, p).succs.push({ op: path, max: undefined });
-      for (const p of first) must(ops, p).preds.push({ op: path, max: undefined });
+      linkCleaning(ops, clean);
     }
   }
   return ops;
+}
+
+/** Link the cleaning to both uses of the item in a placement or a replay.
+ * @experimental
+ */
+export function linkCleaning(ops: Map<string, Op>, clean: Op) {
+  const path = clean.x.path;
+  ops.set(path, clean);
+  for (const prior of clean.preds) must(ops, prior.op).succs.push({ op: path, max: undefined });
+  for (const next of clean.succs) must(ops, next.op).preds.push({ op: path, max: undefined });
 }
 
 /** Whether an input ref names an output port that leaves its residue in a vessel ("pour_off.residue"). */
@@ -630,106 +646,6 @@ function residueOf(ops: ReadonlyMap<string, Op>, ref: string): boolean {
   const port = ref.slice(ref.indexOf(".") + 1);
   const out = node?.kind === "op" && ref.includes(".") ? node.out?.[port] : undefined;
   return typeof out === "object" && "vessel" in out;
-}
-
-/**
- * A step's duration, less the time already spent reaching `x.reached` (domain model › Shared batches): a split batch's
- * continuing step counts only the higher state's time minus the lower's, for its own amount, never below zero.
- */
-function remainingDuration(x: XNode, d: string | Record<string, string>, byPath: Map<string, XNode>, issues: string[]) {
-  const whole = durationOf(x, d, byPath, issues);
-  const by = typeof d === "string" ? undefined : d["by"];
-  const prior = by === undefined ? undefined : x.reached?.[by];
-  // A table with no row for the lower state says nothing about the time already spent.
-  if (!whole || typeof d === "string" || by === undefined || prior === undefined || d[prior] === undefined)
-    return whole;
-  const done = durationOf({ ...x, state: { ...x.state, [by]: prior } }, d, byPath, issues);
-  if (!done) return whole;
-  const typ = Math.max(0, whole.typ - done.typ);
-  return {
-    min: Math.min(typ, Math.max(0, whole.min - done.min)),
-    typ,
-    max: whole.max === undefined || done.max === undefined ? undefined : Math.max(typ, whole.max - done.max),
-  };
-}
-
-/** Seconds: typical (the middle of a range), min, and max (undefined when open-ended). */
-function durationOf(x: XNode, d: string | Record<string, string>, byPath: Map<string, XNode>, issues: string[]) {
-  if (typeof d === "string") return span(d);
-  const by = d["by"];
-  let text: string | undefined = d["batch"];
-  if (by !== undefined) {
-    const keys = Object.keys(d).filter((k) => k !== "by" && k !== "per" && k !== "batch" && k !== "overhead");
-    const pick = x.state[by];
-    text = pick !== undefined ? d[pick] : undefined;
-    if (text === undefined) {
-      issues.push(`${x.path}: no duration for ${by}=${pick ?? "(unset)"}; using ${keys[0]}`);
-      text = d[keys[0]!];
-    }
-  }
-  const base = text === undefined ? undefined : span(text);
-  const per = d["per"];
-  if (!base || per === undefined) return base;
-  const amount = amountIn(x, parseQuantity(per), byPath);
-  if (amount === undefined) {
-    issues.push(`${x.path}: no input to measure against ${per}; using one unit's time`);
-    return base;
-  }
-  // Batched ("per" capacity with a "batch" time): whole batches, each with any "overhead" (unloading, reheating
-  // the pan). Linear ("per" amount): proportional. Pipelining is applied after the ops are built.
-  const batched = d["batch"] !== undefined;
-  const k = batched ? Math.max(1, Math.ceil(amount - 1e-9)) : amount;
-  const extra = (batched && d["overhead"] !== undefined && span(d["overhead"])) || { min: 0, typ: 0, max: 0 };
-  return {
-    min: Math.round((base.min + extra.min) * k),
-    typ: Math.round((base.typ + extra.typ) * k),
-    max: base.max === undefined || extra.max === undefined ? undefined : Math.round((base.max + extra.max) * k),
-  };
-}
-
-/** The middle of a single-term quantity, in its measure's base unit. */
-function mid(q: Quantity | "remainder" | undefined): { readonly key: string; readonly v: number } | undefined {
-  const [term, ...rest] = q === undefined || q === "remainder" ? [] : q.terms;
-  const b = term && !rest.length ? termToBase(term) : undefined;
-  return b && { key: b.key, v: (num(b.lo) + num(b.hi ?? b.lo)) / 2 };
-}
-
-/**
- * How much an input draws, measured in `key`: its own amount, else its source's; else the declared yield
- * of the port it draws, or of the port that an earlier step's first input draws ("sear the salted cubes"
- * measures the trimmed cubes). Raw amounts further back don't count: they may be the pan's oil.
- */
-function drawnAmount(e: XNode["inputs"][number], key: string, byPath: Map<string, XNode>): number | undefined {
-  const source = byPath.get(nodeOfRef(e.from));
-  const own = mid(e.qty !== undefined && e.qty !== "remainder" ? e.qty : source?.qty);
-  if (own?.key === key) return own.v;
-  // An edge's own amount in another measure is a share nobody can convert here.
-  return e.qty === undefined || e.qty === "remainder" ? yieldOf(e.from, key, byPath) : undefined;
-}
-
-/** The declared yield behind a reference to a step, in `key`, scaled as the step is. */
-function yieldOf(ref: string, key: string, byPath: Map<string, XNode>): number | undefined {
-  const step = byPath.get(nodeOfRef(ref));
-  if (step?.node.kind !== "op") return undefined;
-  const port = ref.slice(step.path.length + 1);
-  if (port) {
-    const declared = step.node.out?.[port]?.["qty"];
-    const m = typeof declared === "string" && isCanonicalQuantity(declared) ? mid(parseQuantity(declared)) : undefined;
-    return m?.key === key ? m.v * num(step.factor) : undefined;
-  }
-  const [main] = step.inputs;
-  return main && (main.qty === undefined || main.qty === "remainder") ? yieldOf(main.from, key, byPath) : undefined;
-}
-
-/** How many `per` the op's first comparable input amounts to (middles of ranges). */
-function amountIn(x: XNode, per: Quantity, byPath: Map<string, XNode>): number | undefined {
-  const unit = mid(per);
-  if (!unit || unit.v === 0) return undefined;
-  for (const e of x.inputs) {
-    const v = drawnAmount(e, unit.key, byPath);
-    if (v !== undefined) return v / unit.v;
-  }
-  return undefined;
 }
 
 /** A per-item step's timing: its count, food time per item, and hands time per item. */
@@ -1052,13 +968,6 @@ function slotCount(count: unknown, impl: Implementation, x: XNode): number {
   );
   const value = param ? num(parseQuantity(param.default).terms[0]!.lo) * num(x.factor) : 1;
   return Math.max(1, Math.ceil(num(per.count) * value - 1e-9));
-}
-
-/** The producer's storage: its own, else its Implementation output's, else the Product's.
- * @experimental
- */
-export function storageFor(p: XNode, lib: Library): readonly StorageEntry[] | undefined {
-  return storedOutput(p, lib).storage;
 }
 
 /** Longest chain of typical durations before each op starts.

@@ -125,6 +125,8 @@ export interface Timeline {
   readonly tasks: readonly Task[];
   /** Storage tasks were appended to the placement without changing its dependencies. */
   readonly appendedStorage?: true;
+  /** Original placement when longer storage limits or whole sub-recipes change the inferred cleanings. */
+  readonly cleaningVariant?: "initial" | "kept" | "whole" | "kept-whole";
   readonly goals: Goals;
   readonly issues: readonly string[];
   /** The content id of the Technique lexicon the schedule took its defaults from, when it had one. */
@@ -149,9 +151,6 @@ export const WINDOW = 1200;
  * @experimental
  */
 export const WINDOW_ALLOWANCE = 70 * WINDOW;
-
-/** @experimental */
-export const ADDITION_COST = 15;
 
 /** @experimental */
 export const RELAXED_STEP = 60;
@@ -342,7 +341,7 @@ export interface Placed {
   readonly needs: readonly Need[];
   readonly heat: readonly Heat[];
   /** Work added after placement has no op to supply its action and range. */
-  readonly inferred?: TaskAction & {
+  readonly action?: TaskAction & {
     readonly kind: "preheat" | "move" | "wash" | "storage";
     readonly range: Task["range"];
   };

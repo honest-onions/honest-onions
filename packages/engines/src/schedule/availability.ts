@@ -24,6 +24,18 @@ export function headroom(placed: readonly Placed[], added: readonly Span[]): boo
 export const loadIn = (tasks: readonly Span[], a: number, b: number) =>
   tasks.reduce((s, t) => s + t.load * Math.max(0, Math.min(b, t.end) - Math.max(a, t.start)), 0);
 
+/** The exact availability diagnostics that can be replaced when this task changes owner.
+ * @experimental
+ */
+export function windowMessages(node: string) {
+  return {
+    active: `${node}: needs the cook, but runs outside the availability windows`,
+    unattended: `${node}: can't be left unattended, but runs while the cook is away`,
+    start: `${node}: starts while the cook is away`,
+    end: `${node}: ends while the cook is away, and can't stretch to a window`,
+  };
+}
+
 /**
  * The availability-window problem of one task, if any: at most one, in the order hands-on work, a step that can't be
  * left alone, its start, then its end. A task that takes no time isn't checked.
@@ -36,11 +48,11 @@ export function windowProblem(
   at: { readonly start: number; readonly end: number },
 ): string[] {
   if (!windows.length || at.end <= at.start || inside(windows, at.start, at.end)) return [];
-  const node = op.node;
-  if (op.load > 0) return [`${node}: needs the cook, but runs outside the availability windows`];
-  if (!op.safe) return [`${node}: can't be left unattended, but runs while the cook is away`];
-  if (!present(windows, at.start)) return [`${node}: starts while the cook is away`];
-  if (!present(windows, at.end)) return [`${node}: ends while the cook is away, and can't stretch to a window`];
+  const messages = windowMessages(op.node);
+  if (op.load > 0) return [messages.active];
+  if (!op.safe) return [messages.unattended];
+  if (!present(windows, at.start)) return [messages.start];
+  if (!present(windows, at.end)) return [messages.end];
   return [];
 }
 

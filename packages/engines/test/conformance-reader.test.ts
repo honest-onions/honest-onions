@@ -29,6 +29,10 @@ const REASONS: Readonly<Record<string, RegExp>> = {
   "placement-target": /is not an earlier placement/,
   "placement-input": /is not an input of this op/,
   "placement-slot": /does not use slot/,
+  "per-batch-quantity":
+    /per_batch needs one fixed count, mass, volume or length on a purchased input without a ratio_group/,
+  "per-batch-draw": /per_batch needs one whole draw/,
+  "per-batch-slot": /per_batch needs slot/,
   "control-not-op": /is not an op/,
   "step-not-comparable": /not comparable with/,
   "version-mismatch": /locked to sha-256:/,

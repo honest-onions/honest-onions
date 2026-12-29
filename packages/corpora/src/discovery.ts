@@ -21,6 +21,21 @@ export type DiscoveryDecision =
   | { readonly status: "postpone"; readonly reason: "budget-exhausted"; readonly retryAtMs: number }
   | { readonly status: "eligible"; readonly reason: "allowed-within-budget" };
 
+function discoveryTarget(url: string): URL | null {
+  // Require a literal HTTP(S) authority without userinfo, even an empty "@". URL.parse alone
+  // silently repairs missing slashes, backslashes and embedded tabs or newlines.
+  if (!/^https?:\/\/[^/?#@]+(?:[/?#]|$)/i.test(url) || /[\s\p{Cc}\\]/u.test(url)) return null;
+  return URL.parse(url);
+}
+
+/**
+ * In this experiment a host refusal covers case variants and a final DNS root dot.
+ * Permission still requires a policy for the exact URL.hostname.
+ */
+export function discoveryOptOutKey(hostname: string): string {
+  return hostname.toLowerCase().replace(/\.$/, "");
+}
+
 /**
  * Simulate candidates in order, starting with full budgets. Return one decision per input.
  * Open policy choices for ADR-007: this experiment keys by URL.hostname across schemes and ports,
@@ -30,6 +45,11 @@ export function simulateDiscovery(
   candidates: readonly DiscoveryCandidate[],
   hosts: ReadonlyMap<string, HostPolicy>,
 ): DiscoveryDecision[] {
+  const refused = new Set<string>();
+  for (const [host, policy] of hosts) {
+    if (policy.optedOut) refused.add(discoveryOptOutKey(host));
+  }
+
   const windows = new Map<string, { used: number; resetAtMs: number }>();
   let previousMs = 0;
   return candidates.map(({ url, atMs, robotsAllowed }): DiscoveryDecision => {
@@ -38,13 +58,11 @@ export function simulateDiscovery(
     }
     previousMs = atMs;
 
-    const target = URL.parse(url);
-    if (!target || (target.protocol !== "http:" && target.protocol !== "https:")) {
-      return { status: "skip", reason: "invalid-url" };
-    }
+    const target = discoveryTarget(url);
+    if (!target) return { status: "skip", reason: "invalid-url" };
     const host = target.hostname;
+    if (refused.has(discoveryOptOutKey(host))) return { status: "skip", reason: "opt-out" };
     const policy = hosts.get(host);
-    if (policy?.optedOut) return { status: "skip", reason: "opt-out" };
     if (robotsAllowed === false) return { status: "skip", reason: "robots-blocked" };
     if (policy?.optedOut === undefined) return { status: "postpone", reason: "unknown-opt-out" };
     if (robotsAllowed === undefined) return { status: "postpone", reason: "unknown-robots" };

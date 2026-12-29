@@ -1,6 +1,7 @@
 import {
   type Quantity,
   type Rational,
+  type StorageEntry,
   type Term,
   ONE,
   add,
@@ -17,6 +18,16 @@ import {
   toNumber,
 } from "@honestonions/recipe-schema";
 import { type Library, conversionsOf, lineage } from "./library.ts";
+import { imputedStorageMax } from "./storage.ts";
+
+/**
+ * Whether a quantity gives a single value, which may be approximate.
+ * @experimental
+ */
+export function isPointQuantity(q?: Quantity): q is { readonly terms: readonly [Term] } {
+  const t = q?.terms[0];
+  return !!t && q.terms.length === 1 && !t.bound && !t.hi;
+}
 
 /**
  * The count a Product's inputs round to ("1 {egg}"): its own, or the nearest ancestor's.
@@ -115,4 +126,45 @@ export function durationSpan(text: string): { min: number; typ: number; max: num
     }
   }
   return { min: Math.round(min), typ: Math.round(typ), max: max === undefined ? undefined : Math.round(max) };
+}
+
+/**
+ * One storage entry's limit in seconds, with the scheduler's default when no maximum was written.
+ * @experimental
+ */
+export function limitOfEntry(entry: StorageEntry | undefined) {
+  const max = entry?.max ?? imputedStorageMax(entry?.condition);
+  return { max: durationSpan(max)?.typ ?? 0, imputed: entry?.max === undefined };
+}
+
+/**
+ * Last draw that needs no named storage condition. Without an as-made entry only an immediate draw qualifies.
+ * @experimental
+ */
+export function directDrawUntil(end: number, asMade: StorageEntry | undefined): number {
+  return end + (asMade ? limitOfEntry(asMade).max : 0);
+}
+
+/**
+ * The extra time from a state already reached in a shared batch, if both rows are timed.
+ * Read both rows on the same basis (written rate for print, current amount for scheduling).
+ * @experimental
+ */
+export function additionalDuration(
+  table: Readonly<Record<string, string>>,
+  reached: Readonly<Record<string, string>> | undefined,
+  whole: ReturnType<typeof durationSpan>,
+  read = durationSpan,
+) {
+  const by = table["by"];
+  const prior = by === undefined ? undefined : reached?.[by];
+  if (!whole || prior === undefined || table[prior] === undefined) return undefined;
+  const done = read(table[prior]);
+  if (!done) return undefined;
+  const typ = Math.max(0, whole.typ - done.typ);
+  return {
+    min: Math.min(typ, Math.max(0, whole.min - done.min)),
+    typ,
+    max: whole.max === undefined || done.max === undefined ? undefined : Math.max(typ, whole.max - done.max),
+  };
 }

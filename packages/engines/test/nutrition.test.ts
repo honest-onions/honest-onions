@@ -2,7 +2,7 @@ import { productId, techniqueId } from "./references.ts";
 import { describe, expect, it } from "vitest";
 import { type Quantity, type Rational, Bundle, FORMAT, ZERO, parseQuantity, rat } from "@honestonions/recipe-schema";
 import { buildLibrary, expand } from "../src/core/index.ts";
-import { type NutritionFacts, nutrition, shoppingList } from "../src/scale/index.ts";
+import { type NutritionFacts, nutrition, nutritionKey, shoppingList } from "../src/scale/index.ts";
 
 function protein(amount: Rational): ReadonlyMap<string, Rational> {
   return new Map([["protein_g", amount]]);
@@ -378,6 +378,40 @@ describe("nutrition from Product conversion facts", () => {
     expect(result.gaps).toEqual([{ path: "part", product: productId("grain"), reason: "ambiguous-conversion" }]);
   });
 
+  const cup = "1 [cup_us]";
+  const weight = { qty: cup, equals: "100 g" };
+  const uncertain = { qty: cup, equals: "140-160 g" };
+
+  it.each([
+    [cup, weight, uncertain],
+    [cup, uncertain, weight],
+    ["1 {scoop}", weight, uncertain],
+    ["1 {scoop}", uncertain, weight],
+    [cup, weight, { qty: "0-160 g", equals: cup }],
+    ["1 {scoop}", weight, { qty: "100 g + 50 g", equals: cup }],
+  ] as const)("keeps %s unknown with competing defaults %j and %j", (qty, first, second) => {
+    const result = single("grain", [scoop(cup), first, second])(parseQuantity(qty));
+    expect(result.complete).toBe(false);
+    expect(result.totals.size).toBe(0);
+    expect(result.gaps).toEqual([{ path: "part", product: productId("grain"), reason: "unknown-portion" }]);
+  });
+
+  it("checks only applicable conversions at the winning priority", () => {
+    const qty = parseQuantity("1 {scoop}");
+    const otherWeight = { qty: "1 {portion}", equals: "<=120 g" };
+    const indirect = [scoop(cup), weight, otherWeight];
+    const competing = [...indirect, scoop("1 {portion}")];
+    expect(single("grain", indirect)(qty).totals.get("protein_g")).toEqual({ lo: rat(8), hi: rat(8), approx: true });
+    expect(single("grain", competing)(qty).gaps).toEqual([
+      { path: "part", product: productId("grain"), reason: "unknown-portion" },
+    ]);
+    expect(single("grain", [...competing, scoop("25 g")])(qty).totals.get("protein_g")).toEqual({
+      lo: rat(2),
+      hi: rat(2),
+      approx: true,
+    });
+  });
+
   it("detects conflicting upper bounds even when both lower bounds are zero", () => {
     const result = single("grain", [scoop("25 g"), scoop("50 g")])(parseQuantity("0-2 {scoop}"));
     expect(result.complete).toBe(false);
@@ -459,4 +493,167 @@ it.each(["discard", "multiple-outputs"] as const)("avoids assigning a %s portion
   expect(result.prepared).toBe(reason);
   expect(result.perServing).toBeUndefined();
   expect(result.totals.get("protein_g")).toEqual(exact(rat(8)));
+});
+
+describe("nutrition in the state measured", () => {
+  const rice = productId("rice");
+  const raw = { doneness: "raw" };
+  const cooked = { doneness: "cooked" };
+  const cup = "1 [cup_us]";
+  const bought: NutritionFacts = new Map([[rice, protein(rat(8))]]);
+  const reviewed = new Map(bought);
+  reviewed.set(nutritionKey(rice, raw), protein(rat(7, 2)));
+  reviewed.set(nutritionKey(rice, cooked), protein(rat(5, 3)));
+
+  function recipe(
+    nodes: { id: string; kind: string; [key: string]: unknown }[],
+    cookedFact = { qty: cup, equals: "150 g" },
+    defaultFact = { qty: cup, equals: "100 g" },
+  ) {
+    const library = buildLibrary(
+      [
+        Bundle.parse({
+          format: FORMAT,
+          products: [
+            {
+              id: rice,
+              slug: "rice",
+              name: "Rice",
+              state: { doneness: { values: ["raw", "cooked"] }, method: { values: ["steamed"] } },
+              conversions: [defaultFact, scoop(cup)],
+            },
+            { id: productId("dish"), slug: "dish", name: "Dish" },
+          ],
+          implementations: [
+            {
+              id: "make-dish",
+              produces: [{ port: "out", product: productId("dish") }],
+              params: { doneness: { kind: "state", default: "cooked" } },
+              nodes: [
+                ...nodes,
+                { id: "mix", kind: "op", technique: techniqueId("mix"), text: "Mix.", in: nodes.map((n) => n.id) },
+              ],
+              outputs: { out: { from: "mix" } },
+            },
+          ],
+        }),
+      ],
+      new Map([[rice, [{ state: cooked, ...cookedFact }]]]),
+    );
+    const exp = expand(library, "make-dish");
+    expect(library.issues).toEqual([]);
+    expect(exp.issues).toEqual([]);
+    return (table: NutritionFacts) => nutrition(exp, library, table);
+  }
+
+  it("does not count 100 g each of raw and cooked rice as two bought-form portions", () => {
+    const estimate = recipe([
+      { id: "raw", kind: "input", product: rice, qty: "100 g", state: raw },
+      { id: "cooked", kind: "input", product: rice, qty: "100 g", state: cooked, measured: "after" },
+    ]);
+    const result = estimate(bought);
+    expect(result.complete).toBe(false);
+    expect(result.totals.size).toBe(0);
+    expect(result.gaps).toEqual([
+      { path: "raw", product: rice, state: raw, reason: "unmapped-product" },
+      { path: "cooked", product: rice, state: cooked, reason: "unmapped-product" },
+    ]);
+    const mapped = estimate(reviewed);
+    expect(mapped.complete).toBe(true);
+    expect(mapped.totals.get("protein_g")).toEqual(exact(rat(31, 6)));
+  });
+
+  it("keeps the bought form before preparation and ignores the enclosing recipe's state", () => {
+    const estimate = recipe([
+      { id: "before", kind: "input", product: rice, state: cooked, measured: "before", qty: cup },
+      { id: "plain", kind: "input", product: rice, qty: "100 g" },
+    ]);
+    const result = estimate(reviewed);
+    expect(result.complete).toBe(true);
+    expect(result.totals.get("protein_g")).toEqual({ lo: rat(16), hi: rat(16), approx: true });
+  });
+
+  it("uses the Product's first accepted value for bought uses", () => {
+    const estimate = recipe([
+      {
+        id: "buy",
+        kind: "use",
+        product: rice,
+        state: { doneness: ["cooked", "raw"] },
+        measured: "after",
+        qty: "100 g",
+        select: { buy: {} },
+      },
+    ]);
+    expect(estimate(reviewed).totals.get("protein_g")).toEqual(exact(rat(7, 2)));
+  });
+
+  it.each([cup, "1 {scoop}"])("uses the matching cooked weight for %s before checking for conflicts", (qty) => {
+    const estimate = recipe([{ id: "portion", kind: "input", product: rice, state: cooked, measured: "after", qty }]);
+    const result = estimate(reviewed);
+    expect(result.complete).toBe(true);
+    expect(result.totals.get("protein_g")).toEqual({ lo: rat(5, 2), hi: rat(5, 2), approx: true });
+  });
+
+  it.each([cup, "1 {scoop}"])("keeps the cooked weight for %s ahead of a reversed compound default", (qty) => {
+    const estimate = recipe(
+      [{ id: "portion", kind: "input", product: rice, state: cooked, measured: "after", qty }],
+      { qty: cup, equals: "150 g" },
+      { qty: "100 g + 10 g", equals: "16 [tbs_us]" },
+    );
+    const result = estimate(reviewed);
+    expect(result.complete).toBe(true);
+    expect(result.totals.get("protein_g")).toEqual({ lo: rat(5, 2), hi: rat(5, 2), approx: true });
+  });
+
+  it.each([
+    [cup, "130-170 g"],
+    [cup, "<=170 g"],
+    [cup, "100 g + 50 g"],
+    ["0-2 [cup_us]", "150 g"],
+    [">=1 [cup_us]", "150 g"],
+    ["1 [cup_us] + 1 mL", "150 g"],
+  ])("leaves direct and chained portions unknown when the cooked fact is %s = %s", (qty, equals) => {
+    const input = { kind: "input", product: rice, state: cooked, measured: "after" };
+    const estimate = recipe(
+      [
+        { ...input, id: "cup", qty: cup },
+        { ...input, id: "scoop", qty: "1 {scoop}" },
+        { ...input, id: "weighed", qty: "100 g" },
+      ],
+      { qty, equals },
+    );
+    const result = estimate(reviewed);
+    expect(result.complete).toBe(false);
+    expect(result.gaps).toEqual([
+      { path: "cup", product: rice, state: cooked, reason: "unknown-portion" },
+      { path: "scoop", product: rice, state: cooked, reason: "unknown-portion" },
+    ]);
+    expect(result.totals.get("protein_g")).toEqual(exact(rat(5, 3)));
+  });
+
+  it("requires a declared state even if an exact link exists", () => {
+    const state = { doneness: "toasted" };
+    const table = new Map(reviewed);
+    table.set(nutritionKey(rice, state), protein(rat(1)));
+    const estimate = recipe([{ id: "toasted", kind: "input", product: rice, state, qty: "100 g" }]);
+    expect(estimate(table).gaps).toEqual([{ path: "toasted", product: rice, state, reason: "unmapped-product" }]);
+  });
+
+  it("keeps a missing nutrient in the cooked food visible even when the bought form reports it", () => {
+    const table = new Map(reviewed);
+    table.set(nutritionKey(rice, cooked), new Map([["sodium_mg", ZERO]]));
+    const estimate = recipe([
+      { id: "cooked", kind: "input", product: rice, state: cooked, qty: "100 g" },
+      { id: "plain", kind: "input", product: rice, qty: "100 g" },
+    ]);
+    const result = estimate(table);
+    expect(result.complete).toBe(false);
+    expect(result.totals.get("protein_g")).toEqual(exact(rat(8)));
+    expect(result.totals.get("sodium_mg")).toEqual(exact(ZERO));
+    expect(result.gaps).toEqual([
+      { path: "cooked", product: rice, state: cooked, reason: "missing-nutrient", nutrient: "protein_g" },
+      { path: "plain", product: rice, reason: "missing-nutrient", nutrient: "sodium_mg" },
+    ]);
+  });
 });

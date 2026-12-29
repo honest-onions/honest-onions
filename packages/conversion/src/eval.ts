@@ -2,12 +2,14 @@
 // projection (`flowGraph` in corpora) or a hand-converted bundle (`bundleGraph`). Graphs are compared as
 // partial orders, never as one sequence: gold nodes are aligned to converted ones, several to one where the
 // conversion's steps are coarser, and then edges and precedence are compared.
+import { buildLibrary, expand, nodeOfRef, refOf, unusableRecipe } from "@honestonions/engines/core";
 import {
+  formatQuantity,
+  isCanonicalQuantity,
   parseQuantity,
   quantityToBase,
   type Bundle,
   type Implementation,
-  type InItem,
   type Node,
   type Quantity,
 } from "@honestonions/recipe-schema";
@@ -64,7 +66,9 @@ export interface Score {
   readonly eqRecall: Count;
   readonly partRecall: Count;
   readonly setRecall: Count;
+  readonly ingredientEdgePrecision: Count;
   readonly ingredientEdgeRecall: Count;
+  readonly stepEdgePrecision: Count;
   readonly stepEdgeRecall: Count;
   readonly afterPrecision: Count;
   readonly afterRecall: Count;
@@ -90,14 +94,19 @@ export interface Score {
 const MAX_SECONDS = 72n * 3600n;
 const MAX_ACTIVE_SECONDS = 4n * 3600n;
 
-/** "node.port" or `{from}` to the node's id. */
-function source(item: InItem): string {
-  const ref = typeof item === "string" ? item : item.from;
-  return ref.split(".")[0] ?? ref;
-}
-
-function inputs(node: Node): readonly InItem[] {
-  return "in" in node ? (node.in ?? []) : [];
+/** Resolve rates and param references at the authored yield, before rounding counts for purchase. */
+function defaultAmounts(bundle: Bundle, impl: Implementation): Map<string, string> {
+  const amounts = new Map<string, string>();
+  if (unusableRecipe(impl).issues.length > 0) return amounts;
+  const expanded = expand(buildLibrary([bundle]), impl.id, { includeOptional: true });
+  for (const node of expanded.nodes) {
+    const qty = node.exact ?? node.qty;
+    if (qty === undefined) continue;
+    // A zero parameter can collapse a rate range to equal endpoints.
+    const value = formatQuantity(qty);
+    if (isCanonicalQuantity(value)) amounts.set(node.path, value);
+  }
+  return amounts;
 }
 
 /** The numbers of one kind that a node's spans cite: "src-x step 2", "src-x ingredient 3". */
@@ -110,18 +119,21 @@ function cited(node: Node, kind: "step" | "ingredient"): number[] {
 /** A bundle's one recipe as a graph to score, or to score against. */
 export function bundleGraph(bundle: Bundle): ScoredGraph {
   const impl = bundle.implementations[0];
+  if (impl === undefined) return { ingredients: [], ops: [], edges: [] };
   const slugs = new Map(bundle.products?.map((p) => [p.id, p.slug]));
-  return impl === undefined ? { ingredients: [], ops: [], edges: [] } : implementationGraph(impl, slugs);
-}
-
-function implementationGraph(impl: Implementation, slugs: ReadonlyMap<string, string>): ScoredGraph {
+  let resolved: Map<string, string> | undefined;
   const ops: ScoredNode[] = [];
   const ingredients: ScoredNode[] = [];
   const edges: ScoredEdge[] = [];
+  // Discards have no alignable node on either side. Exclude their edges before bypassing inferred steps.
+  const discards = new Set(impl.nodes.filter((n) => n.kind === "discard").map((n) => n.id));
+  const edge = (from: string, to: string, label: ScoredEdge["label"]) => {
+    if (!discards.has(from)) edges.push({ from, to, label });
+  };
   for (const node of impl.nodes) {
-    for (const item of inputs(node)) edges.push({ from: source(item), to: node.id, label: "data" });
     if (node.kind === "op") {
-      for (const from of node.after ?? []) edges.push({ from, to: node.id, label: "after" });
+      for (const item of node.in ?? []) edge(nodeOfRef(refOf(item)), node.id, "data");
+      for (const from of node.after ?? []) edge(from, node.id, "after");
       const technique = lexicon.techniques.get(node.technique)?.slug ?? "";
       ops.push({
         id: node.id,
@@ -132,7 +144,11 @@ function implementationGraph(impl: Implementation, slugs: ReadonlyMap<string, st
         ...(node.optional === true ? { optional: true } : {}),
       });
     } else if (node.kind !== "discard") {
-      const qty = node.kind !== "choice" && typeof node.qty === "string" ? node.qty : undefined;
+      let qty = node.kind === "choice" ? undefined : node.qty;
+      if (qty !== undefined && !isCanonicalQuantity(qty)) {
+        resolved ??= defaultAmounts(bundle, impl);
+        qty = resolved.get(node.id);
+      }
       const product = node.kind === "choice" ? undefined : node.product;
       ingredients.push({
         id: node.id,
@@ -195,8 +211,12 @@ function withoutOps(dropped: readonly ScoredNode[], edges: readonly ScoredEdge[]
   return unique(rest);
 }
 
+function edgeKey(e: ScoredEdge): string {
+  return `${e.from} ${e.to} ${e.label}`;
+}
+
 function unique(edges: readonly ScoredEdge[]): ScoredEdge[] {
-  return [...new Map(edges.map((e) => [`${e.from} ${e.to} ${e.label}`, e])).values()];
+  return [...new Map(edges.map((e) => [edgeKey(e), e])).values()];
 }
 
 /** Words cut to a rough stem, so that "beating" meets "beat" and "apples" meets "apple". */
@@ -354,6 +374,7 @@ export function score(gold: ScoredGraph, bundle: Bundle): Score {
   const ingredients = alignIngredients(gold.ingredients, converted.ingredients);
   const to = (id: string): string | undefined => ops.get(id) ?? ingredients.get(id);
   const ingredientIds = new Set(gold.ingredients.map((i) => i.id));
+  const convertedIngredientIds = new Set(converted.ingredients.map((i) => i.id));
 
   // Gold edges in the conversion's ids; an end with no match keeps a "?" name, which nothing converted has.
   const mapped = gold.edges.map((edge) => ({
@@ -363,18 +384,15 @@ export function score(gold: ScoredGraph, bundle: Bundle): Score {
     to: to(edge.to) ?? `?${edge.to}`,
   }));
   const across = mapped.filter((edge) => edge.from !== edge.to);
-  const key = (e: ScoredEdge): string => `${e.from} ${e.to}`;
-  const convertedKeys = (label: ScoredEdge["label"]) =>
-    new Set(converted.edges.filter((e) => e.label === label).map(key));
-  const goldKeys = (label: ScoredEdge["label"]) => new Set(across.filter((e) => e.label === label).map(key));
+  const hasEdge = (edges: readonly ScoredEdge[]) => {
+    const keys = new Set(edges.map(edgeKey));
+    return (e: ScoredEdge): boolean => keys.has(edgeKey(e));
+  };
   const data = across.filter((e) => e.label === "data");
-  const found = (e: ScoredEdge): boolean => convertedKeys(e.label).has(key(e));
+  const predictions = converted.edges.filter((e) => e.label === "data");
+  const found = hasEdge(converted.edges);
+  const correct = hasEdge(across);
   const recall = (test: (e: (typeof data)[number]) => boolean): Count => count(data.filter(test), found);
-  const precision = (label: ScoredEdge["label"]): Count =>
-    count(
-      converted.edges.filter((e) => e.label === label),
-      (e) => goldKeys(label).has(key(e)),
-    );
 
   const aligned = new Set(ops.values());
   const goldOrder = precedence(mapped, aligned);
@@ -402,15 +420,26 @@ export function score(gold: ScoredGraph, bundle: Bundle): Score {
     // A step the source doesn't say has nothing to align by, so it counts neither way.
     ops: count(gold.ops.filter(isSaid), (op) => ops.has(op.id)),
     ingredients: count(gold.ingredients, (i) => ingredients.has(i.id)),
-    dataPrecision: precision("data"),
+    dataPrecision: count(predictions, correct),
     dataRecall: recall(() => true),
     directRecall: recall((e) => e.via === undefined),
     eqRecall: recall((e) => e.via === "eq"),
     partRecall: recall((e) => e.via === "part"),
     setRecall: recall((e) => e.via === "set"),
+    ingredientEdgePrecision: count(
+      predictions.filter((e) => convertedIngredientIds.has(e.from)),
+      correct,
+    ),
     ingredientEdgeRecall: recall((e) => ingredientIds.has(e.fromGold)),
+    stepEdgePrecision: count(
+      predictions.filter((e) => !convertedIngredientIds.has(e.from)),
+      correct,
+    ),
     stepEdgeRecall: recall((e) => !ingredientIds.has(e.fromGold)),
-    afterPrecision: precision("after"),
+    afterPrecision: count(
+      converted.edges.filter((e) => e.label === "after"),
+      correct,
+    ),
     afterRecall: count(
       across.filter((e) => e.label === "after"),
       found,
@@ -445,7 +474,9 @@ export function total(scores: readonly Score[]): Score | undefined {
       eqRecall: add(sum.eqRecall, next.eqRecall),
       partRecall: add(sum.partRecall, next.partRecall),
       setRecall: add(sum.setRecall, next.setRecall),
+      ingredientEdgePrecision: add(sum.ingredientEdgePrecision, next.ingredientEdgePrecision),
       ingredientEdgeRecall: add(sum.ingredientEdgeRecall, next.ingredientEdgeRecall),
+      stepEdgePrecision: add(sum.stepEdgePrecision, next.stepEdgePrecision),
       stepEdgeRecall: add(sum.stepEdgeRecall, next.stepEdgeRecall),
       afterPrecision: add(sum.afterPrecision, next.afterPrecision),
       afterRecall: add(sum.afterRecall, next.afterRecall),

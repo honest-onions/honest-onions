@@ -1,69 +1,189 @@
+import { rateTerm } from "@honestonions/engines/core";
 import {
+  displayQuantity,
   displayRational,
   formatQuantity,
   formatRational,
+  isCanonicalQuantity,
   isKitchen,
   isNamedUnit,
-  ONE,
   parseLooseNumber,
   parseQuantity,
+  parseRate,
   UNITS,
+  type Implementation,
+  type Node,
+  type Quantity,
+  type Rational,
   type Term,
 } from "@honestonions/recipe-schema";
 import { useId, useRef, useState } from "react";
+import { amountOf, productOf, takesAmount } from "./draft.ts";
 
 const measures = [...UNITS.values()].filter(({ dimension }) => dimension === "mass" || dimension === "volume");
 
-/** Keep the whole expression in Advanced unless every term is an exact count, weight or volume. */
-function simpleTerms(amount: string): readonly Term[] | undefined {
-  try {
-    const { terms } = parseQuantity(amount);
-    for (const { approx, bound, hi, unit } of terms) {
-      if (approx || bound || hi) return undefined;
-      if (unit && !isNamedUnit(unit) && !measures.some(({ code }) => code === unit)) return undefined;
+/** Text stays editable even when an endpoint is missing or a range is backwards. */
+interface Measure {
+  readonly kind: "single" | "range" | ">=" | "<=";
+  readonly approx: boolean;
+  readonly lo: string | undefined;
+  readonly hi: string | undefined;
+  readonly unit: string;
+}
+
+function numberText(n: Rational): string {
+  return isKitchen(n) ? displayRational(n) : formatRational(n);
+}
+
+/** Keep the whole expression in Advanced unless every term is a count, weight or volume. */
+function editable(qty: Quantity): boolean {
+  return qty.terms.every(({ unit }) => !unit || isNamedUnit(unit) || measures.some(({ code }) => code === unit));
+}
+
+/** A rate names a unit once, even if several params use it. A direct reference names a particular param. */
+function amountChoices(node: Node, params: Implementation["params"]) {
+  const rates = new Set<string>();
+  const references = new Map<string, Quantity>();
+  if (node.kind === "input" && node.per_batch) return { rates, references };
+  for (const [name, param] of Object.entries(params)) {
+    if (param.kind === "state" || !isCanonicalQuantity(param.default)) continue;
+    const qty = parseQuantity(param.default);
+    if (!editable(qty)) continue;
+    const unit = rateTerm(qty)?.unit;
+    if (unit && isNamedUnit(unit)) rates.add(unit);
+    const ref = `$${name}`;
+    if (takesAmount(node, ref)) references.set(ref, qty);
+  }
+  return { rates, references };
+}
+
+function amountFields(node: Node, params: Implementation["params"], amount: string) {
+  const { rates, references } = amountChoices(node, params);
+  const rate = parseRate(amount);
+  const reference = references.get(amount);
+  // A reference has no editable measures. Its exact default starts the amount if the author unlinks it.
+  const qty = reference ?? rate?.qty ?? (amount.startsWith("$") ? undefined : parseQuantity(amount));
+  const supported = qty !== undefined && editable(qty) && (!rate || rates.has(rate.per));
+  return { amount, rates, references, rate, reference, qty: supported ? qty : undefined };
+}
+
+export type AmountFields = ReturnType<typeof amountFields> & { readonly named: ReadonlySet<string> };
+
+/** Share only the Product's literal measures in Simple, never parameter defaults or rate denominators. */
+export function editorAmounts({ nodes, params }: Implementation): ReadonlyMap<Node, AmountFields> {
+  const amounts = new Map<Node, AmountFields>();
+  const byProduct = new Map<string, Set<string>>();
+  for (const node of nodes) {
+    const product = productOf(node);
+    const amount = amountOf(node);
+    if (product === undefined || amount === undefined) continue;
+    const fields = amountFields(node, params, amount);
+    const named = byProduct.get(product) ?? new Set<string>();
+    byProduct.set(product, named);
+    if (fields.qty && !fields.reference) {
+      for (const { unit } of fields.qty.terms) {
+        if (unit && isNamedUnit(unit)) named.add(unit);
+      }
     }
-    return terms;
+    amounts.set(node, { ...fields, named });
+  }
+  return amounts;
+}
+
+function withRate(qty: Quantity, per: string | undefined): string {
+  const amount = formatQuantity(qty);
+  return per ? `${amount} per ${per}` : amount;
+}
+
+function simpleMeasures({ terms }: Quantity): readonly Measure[] {
+  return terms.map(({ approx, bound, lo, hi, unit }) => ({
+    kind: hi ? "range" : (bound ?? "single"),
+    approx,
+    lo: numberText(lo),
+    hi: hi ? numberText(hi) : undefined,
+    unit: unit ?? "",
+  }));
+}
+
+function readNumber(text: string): Rational | undefined {
+  try {
+    return parseLooseNumber(text);
   } catch {
-    // Rates and parameter references are amounts, but aren't quantities.
     return undefined;
   }
 }
 
-function withNumber(term: Term, text: string): Term | undefined {
-  try {
-    return { ...term, lo: parseLooseNumber(text) };
-  } catch {
-    return undefined;
+function checkMeasure({ kind, lo, hi, approx, unit }: Measure): {
+  term?: Term;
+  invalidLo?: boolean;
+  invalidHi?: boolean;
+  problem?: string;
+} {
+  // A new range blocks saving immediately. Wait for blur before reporting an empty box.
+  if (kind === "range" && (lo === undefined || hi === undefined)) return {};
+  const lower = readNumber(lo ?? "");
+  const upper = kind === "range" ? readNumber(hi ?? "") : undefined;
+  const invalidHi = kind === "range" && !upper;
+  if (!lower || invalidHi) {
+    return {
+      invalidLo: !lower,
+      invalidHi,
+      problem: "Enter a number like 2, 0.5 or 1 1/2 and choose the unit separately.",
+    };
   }
+  const term: Term = {
+    approx,
+    lo: lower,
+    ...(upper ? { hi: upper } : {}),
+    ...(kind === ">=" || kind === "<=" ? { bound: kind } : {}),
+    ...(unit ? { unit } : {}),
+  };
+  if (upper && !isCanonicalQuantity(formatQuantity({ terms: [term] }))) {
+    return { invalidLo: true, invalidHi: true, problem: "The maximum must be greater than the minimum." };
+  }
+  return { term };
+}
+
+/** Keep the applicable endpoint when moving between a one-sided bound and a range. */
+function changeKind(measure: Measure, kind: Measure["kind"]): Measure {
+  if (kind === "range" && measure.kind === "<=") return { ...measure, kind, lo: undefined, hi: measure.lo };
+  const lo = kind === "<=" ? measure.hi || measure.lo : measure.lo || measure.hi;
+  return { ...measure, kind, lo, hi: undefined };
 }
 
 export function EditorAmount(props: {
-  readonly id: string;
+  readonly node: Node;
   readonly product: string;
-  readonly amount: string;
+  readonly fields: AmountFields;
   readonly bad: boolean;
   readonly onCommit: (qty: string | undefined) => void;
 }) {
-  const { id, product, amount, bad, onCommit } = props;
+  const { node, product, fields, bad, onCommit } = props;
+  const { amount, rates, references, rate, reference, qty } = fields;
+  const id = node.id;
+  const perBatch = node.kind === "input" && !!node.per_batch;
   const error = useId();
-  const terms = simpleTerms(amount);
-  const [advanced, setAdvanced] = useState(terms === undefined);
-  const simple = advanced ? undefined : terms;
-  const focusMeasure = useRef<number | undefined>(undefined);
-  // The button that changes the view or the number of measures unmounts on click.
-  const measureRef = (index: number) => (input: HTMLInputElement | null) => {
-    if (input && focusMeasure.current === index) {
-      focusMeasure.current = undefined;
-      input.focus();
-      input.select();
-    }
-  };
+  const supported = qty !== undefined;
+  const [advanced, setAdvanced] = useState(!supported);
+  const focusMeasure = useRef<{ index: number; field: "lo" | "hi" } | undefined>(undefined);
+  // Follow view changes, added or removed measures and the new endpoint of a range.
+  const measureRef =
+    (index: number, field: "lo" | "hi" = "lo") =>
+    (input: HTMLInputElement | HTMLSelectElement | null) => {
+      if (input && focusMeasure.current?.index === index && focusMeasure.current.field === field) {
+        focusMeasure.current = undefined;
+        input.focus();
+        if (input instanceof HTMLInputElement) input.select();
+      }
+    };
   // While any number is invalid, keep edits to its siblings here and leave the draft untouched.
-  const [pending, setPending] = useState<readonly (Term | undefined)[]>();
-  const commitMeasures = (next: readonly (Term | undefined)[]) => {
-    if (next.every((part) => part !== undefined)) {
+  const [pending, setPending] = useState<readonly Measure[]>();
+  const simple = advanced || !supported ? undefined : (pending ?? (reference ? [] : simpleMeasures(qty)));
+  const commitMeasures = (next: readonly Measure[]) => {
+    const parts = next.map((measure) => checkMeasure(measure).term);
+    if (parts.every((part) => part !== undefined)) {
       setPending(undefined);
-      onCommit(formatQuantity({ terms: next }));
+      onCommit(withRate({ terms: parts }, rate?.per));
     } else {
       setPending(next);
       onCommit(undefined);
@@ -81,14 +201,15 @@ export function EditorAmount(props: {
     }
   };
 
+  const unitOptions = new Set([...named, ...fields.named]);
   const toggle = (
     <button
       type="button"
       aria-label={`${simple ? "Advanced" : "Simple"} amount for ${id}`}
-      disabled={bad || !terms}
+      disabled={bad || !supported}
       onClick={() => {
         rememberUnits();
-        focusMeasure.current = 0;
+        focusMeasure.current = { index: 0, field: "lo" };
         setAdvanced(!advanced);
       }}
     >
@@ -98,42 +219,103 @@ export function EditorAmount(props: {
 
   return (
     <>
+      {simple && qty && (rates.size > 0 || references.size > 0) ? (
+        <div className="editor-amount">
+          <label>
+            {`Amount basis for ${id}`}
+            <select
+              ref={reference ? measureRef(0) : undefined}
+              value={reference ? amount : (rate?.per ?? "")}
+              disabled={bad}
+              onChange={(event) => {
+                rememberUnits();
+                const basis = event.currentTarget.value;
+                onCommit(references.has(basis) ? basis : withRate(qty, basis));
+              }}
+            >
+              <option value="">Whole recipe</option>
+              {[...rates].map((unit) => (
+                <option key={unit} value={unit}>
+                  Per {unit.slice(1, -1)}
+                </option>
+              ))}
+              {[...references].map(([ref, value]) => (
+                <option key={ref} value={ref}>
+                  Use {ref.slice(1)} (default {displayQuantity(value)})
+                </option>
+              ))}
+            </select>
+          </label>
+          {reference ? toggle : null}
+        </div>
+      ) : null}
       {simple ? (
-        simple.map((term, index) => {
+        simple.map((measure, index) => {
           const number = index + 1;
           const suffix = simple.length > 1 ? ` ${number}` : "";
-          const invalid = bad && pending?.[index] === undefined;
+          const range = measure.kind === "range";
+          const check = pending && checkMeasure(measure);
+          const errorId = `${error}-${number}`;
+          const update = (change: Partial<Measure>) => {
+            commitMeasures(simple.with(index, { ...measure, ...change }));
+          };
+          const numberBox = (field: "lo" | "hi", label: string) => {
+            const invalid = (field === "lo" ? check?.invalidLo : check?.invalidHi) ?? false;
+            return (
+              <label key={`${measure.kind}-${field}`}>
+                {`${label}${suffix} of ${id}`}
+                <input
+                  type="text"
+                  size={10}
+                  ref={measureRef(index, field)}
+                  aria-invalid={invalid}
+                  aria-describedby={invalid ? errorId : undefined}
+                  placeholder="e.g. 1 1/2"
+                  required={range}
+                  defaultValue={measure[field] ?? ""}
+                  onBlur={(event) => {
+                    update({ [field]: event.currentTarget.value });
+                  }}
+                />
+              </label>
+            );
+          };
           // Remount the uncontrolled boxes on removal so a shifted measure gets its own value.
           return (
             <div className="editor-amount" key={`${simple.length}-${number}`}>
               <label>
-                {`Amount${suffix} of ${id}`}
-                <input
-                  type="text"
-                  ref={measureRef(index)}
-                  aria-invalid={invalid}
-                  aria-describedby={invalid ? error : undefined}
-                  placeholder="e.g. 1 1/2"
-                  defaultValue={isKitchen(term.lo) ? displayRational(term.lo) : formatRational(term.lo)}
-                  onBlur={(event) => {
-                    commitMeasures((pending ?? simple).with(index, withNumber(term, event.currentTarget.value)));
+                {`Amount type${suffix} for ${id}`}
+                <select
+                  value={measure.kind}
+                  disabled={bad && !(range && check && !check.term)}
+                  onChange={(event) => {
+                    const next = changeKind(measure, event.currentTarget.value as Measure["kind"]);
+                    if (next.kind === "range") {
+                      focusMeasure.current = { index, field: next.lo ? "hi" : "lo" };
+                    }
+                    update(next);
                   }}
-                />
+                >
+                  <option value="single">Single value</option>
+                  <option value=">=">At least</option>
+                  <option value="<=">At most</option>
+                  <option value="range">Range</option>
+                </select>
               </label>
+              {numberBox("lo", range ? "Minimum" : "Amount")}
+              {range ? numberBox("hi", "Maximum") : null}
               <label>
                 {`Unit${suffix} for ${id}`}
                 <select
                   disabled={bad}
-                  value={term.unit ?? ""}
+                  value={measure.unit}
                   onChange={(event) => {
-                    const unit = event.currentTarget.value;
                     rememberUnits();
-                    const next = { approx: false, lo: term.lo, ...(unit ? { unit } : {}) };
-                    commitMeasures(simple.with(index, next));
+                    update({ unit: event.currentTarget.value });
                   }}
                 >
                   <option value="">Count</option>
-                  {[...named].map((code) => (
+                  {[...unitOptions].map((code) => (
                     <option key={code} value={code}>
                       {code.slice(1, -1)} (count)
                     </option>
@@ -145,6 +327,19 @@ export function EditorAmount(props: {
                   ))}
                 </select>
               </label>
+              <label>
+                {`Precision${suffix} of ${id}`}
+                <select
+                  disabled={bad}
+                  value={measure.approx ? "approximate" : "exact"}
+                  onChange={(event) => {
+                    update({ approx: event.currentTarget.value === "approximate" });
+                  }}
+                >
+                  <option value="exact">Exact</option>
+                  <option value="approximate">Approximate</option>
+                </select>
+              </label>
               {simple.length > 1 ? (
                 <button
                   type="button"
@@ -152,28 +347,34 @@ export function EditorAmount(props: {
                   disabled={bad}
                   onClick={() => {
                     rememberUnits();
-                    focusMeasure.current = Math.min(index, simple.length - 2);
+                    focusMeasure.current = { index: Math.min(index, simple.length - 2), field: "lo" };
                     commitMeasures(simple.toSpliced(index, 1));
                   }}
                 >
                   Remove
                 </button>
               ) : null}
-              {index === simple.length - 1 ? (
-                <>
-                  <button
-                    type="button"
-                    aria-label={`Add measure for ${id}`}
-                    disabled={bad}
-                    onClick={() => {
-                      focusMeasure.current = simple.length;
-                      commitMeasures([...simple, { ...term, lo: ONE }]);
-                    }}
-                  >
-                    Add measure
-                  </button>
-                  {toggle}
-                </>
+              {index === simple.length - 1 && !perBatch ? (
+                <button
+                  type="button"
+                  aria-label={`Add measure for ${id}`}
+                  disabled={bad}
+                  onClick={() => {
+                    focusMeasure.current = { index: simple.length, field: "lo" };
+                    commitMeasures([
+                      ...simple,
+                      { kind: "single", approx: false, lo: "1", hi: undefined, unit: measure.unit },
+                    ]);
+                  }}
+                >
+                  Add measure
+                </button>
+              ) : null}
+              {index === simple.length - 1 ? toggle : null}
+              {check?.problem ? (
+                <p role="alert" id={errorId}>
+                  {check.problem}
+                </p>
               ) : null}
             </div>
           );
@@ -196,11 +397,9 @@ export function EditorAmount(props: {
           {toggle}
         </div>
       )}
-      {bad ? (
+      {bad && !pending ? (
         <p role="alert" id={error}>
-          {simple
-            ? "Enter a number like 2, 0.5 or 1 1/2 and choose the unit separately."
-            : "That isn't a quantity we understand."}
+          {perBatch ? "Enter one measure per batch, such as 1 or 1-2." : "That isn't a quantity we understand."}
         </p>
       ) : null}
     </>

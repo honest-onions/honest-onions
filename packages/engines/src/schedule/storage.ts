@@ -1,5 +1,5 @@
 import type { StorageEntry } from "@honestonions/recipe-schema";
-import { imputedStorageMax } from "../core/index.ts";
+import { imputedStorageMax, limitOfEntry } from "../core/index.ts";
 import { span, seconds } from "./duration.ts";
 
 /**
@@ -27,12 +27,7 @@ interface Kept extends Limit {
   readonly max: number;
 }
 
-/**
- * One entry's limit: its `max`, else the imputed one.
- * @experimental
- */
-export const limitOfEntry = (s: StorageEntry | undefined): Kept =>
-  s?.max !== undefined ? { max: seconds(s.max), imputed: false } : { max: IMPUTED(s?.condition), imputed: true };
+export { limitOfEntry };
 
 const longest = (limits: readonly Kept[]): Kept =>
   limits.reduce((best, l) => (l.max > best.max || (l.max === best.max && best.imputed && !l.imputed) ? l : best), {

@@ -17,12 +17,20 @@ import {
   parseRate,
   quantityRatio,
 } from "@honestonions/recipe-schema";
-import { dependencies, graphIssues, nodeOfRef, refOf } from "./graph.ts";
+import { dependencies, graphIssues, nodeOfRef, refOf, stepPlaceholderPattern } from "./graph.ts";
 import type { Library } from "./library.ts";
 import { type Scaling, scaled } from "./scaling.ts";
 
 /** One entry of an Implementation's `outputs` (the schema exports no name for it). */
 type Output = Implementation["outputs"][string];
+
+/** Instruction references are local to a recipe, even when they aren't draws. */
+function* instructionRefs(nodes: readonly Node[]) {
+  for (const node of nodes) {
+    if (node.kind !== "op") continue;
+    for (const [, key] of node.text.matchAll(stepPlaceholderPattern())) if (key) yield { step: node.id, key };
+  }
+}
 
 /** The raw references one node makes to other nodes, port suffix and all. */
 function rawRefs(node: Node): string[] {
@@ -81,12 +89,21 @@ function renameBind(bind: NonNullable<UseNode["bind"]>, id: (s: string) => strin
 }
 
 /** The node with its id, its node references, and its slot names renamed; every other field kept. */
-function renameNode(node: Node, id: (s: string) => string, slot: (s: string) => string): Node {
+function renameNode(
+  node: Node,
+  id: (s: string) => string,
+  slot: (s: string) => string,
+  states?: ReadonlySet<string>,
+): Node {
   switch (node.kind) {
     case "op":
       return {
         ...node,
         id: id(node.id),
+        // Like fillText, resolve a state name before a node with the same id.
+        text: node.text.replace(stepPlaceholderPattern(), (token: string, key: string) =>
+          states?.has(key) ? token : `{${id(key)}}`,
+        ),
         ...(node.in ? { in: node.in.map((item) => renameRef(item, id)) } : {}),
         ...(node.after ? { after: node.after.map(id) } : {}),
         ...(node.control ? { control: node.control.map((edge) => renameControl(edge, id)) } : {}),
@@ -109,7 +126,7 @@ function renameNode(node: Node, id: (s: string) => string, slot: (s: string) => 
         ),
       };
     case "input":
-      return { ...node, id: id(node.id) };
+      return { ...node, id: id(node.id), ...(node.per_batch ? { per_batch: slot(node.per_batch) } : {}) };
   }
 }
 
@@ -213,6 +230,14 @@ export function extractSubRecipe(
   const [result, ...others] = results;
   if (result === undefined) throw new Error("extract: nothing outside the sub-recipe draws the chosen nodes");
   if (others.length > 0) throw new Error(`extract: ${results.join(", ")} are all drawn outside the sub-recipe`);
+  // The result keeps its id on both sides. Other references must stay with their step.
+  for (const { step, key } of instructionRefs(nodes)) {
+    const losesReference =
+      impl.params[key]?.kind === "state"
+        ? moved.has(step)
+        : byId.has(key) && key !== result && moved.has(key) !== moved.has(step);
+    if (losesReference) throw new Error(`extract: ${step} would lose the reference {${key}}`);
+  }
   // The use that replaces the branch has one port, so nothing may ask for a port of the result.
   for (const ref of [...stays.flatMap((n) => rawRefs(n)), ...outputs.map((o) => o.from)])
     if (nodeOfRef(ref) === result && ref !== result) throw new Error(`extract: ${ref} draws the result through a port`);
@@ -317,15 +342,33 @@ export function inlineWithLineage(
   const approx = demand.terms[0]?.approx ?? false;
   if (factor === undefined)
     throw new Error(`inline: ${qty} is not comparable with ${child.id}'s ${scale[0]} (${scale[1].default})`);
-  // A child id the parent already has takes the use's name as a prefix; so does a slot it differs on.
-  const parentIds = new Set(impl.nodes.filter((n) => n.id !== useNodeId).map((n) => n.id));
+  // Only an instruction that names a node can lose it to a state of the same name.
+  const states = new Set(Object.keys(impl.params).filter((key) => impl.params[key]?.kind === "state"));
+  const reserved = new Set(impl.nodes.filter((n) => n.id !== useNodeId).map((n) => n.id));
   const childIds = new Set(child.nodes.map((n) => n.id));
   const parentSlots = impl.equipment ?? {};
   const childSlots = child.equipment ?? {};
-  const taken = new Set([...parentIds, ...childIds, ...Object.keys(parentSlots), ...Object.keys(childSlots)]);
+  const taken = new Set([...reserved, ...states, ...childIds, ...Object.keys(parentSlots), ...Object.keys(childSlots)]);
+  // Unresolved placeholders must stay unresolved, even if we mint a new id.
+  for (const { step, key } of instructionRefs(child.nodes)) {
+    if (states.has(key)) reserved.add(key);
+    if (!childIds.has(key) && reserved.has(key))
+      throw new Error(`inline: ${step} would resolve {${key}} in the parent`);
+    taken.add(key);
+  }
+  for (const { key } of instructionRefs(impl.nodes)) {
+    if (states.has(key)) continue;
+    if (key === useNodeId) {
+      // A parent placeholder for the use will name the child's result.
+      if (states.has(out.from)) reserved.add(out.from);
+    } else {
+      reserved.add(key);
+      taken.add(key);
+    }
+  }
   const renames = new Map<string, string>();
   for (const node of child.nodes) {
-    if (!parentIds.has(node.id)) continue;
+    if (!reserved.has(node.id)) continue;
     const base = `${useNodeId}_${node.id}`;
     let candidate = base;
     for (let n = 2; taken.has(candidate); n++) candidate = `${base}_${n}`;
@@ -375,6 +418,7 @@ export function inlineWithLineage(
         n,
         (id) => (id === useNodeId ? resultId : id),
         (slot) => slot,
+        states,
       ),
     );
   const at = impl.nodes.findIndex((n) => n.id === useNodeId);

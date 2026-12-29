@@ -2,8 +2,8 @@ import { dependencies } from "@honestonions/engines/core";
 import type { Node } from "@honestonions/recipe-schema";
 import type { Schemas } from "../api/client.ts";
 import type { Review } from "../pages/edit.tsx";
-import { actionOf, amountOf, labelOf, productOf, type Finding } from "./draft.ts";
-import { EditorAmount } from "./editor-amount.tsx";
+import { actionOf, labelOf, productOf, type Finding } from "./draft.ts";
+import { EditorAmount, type AmountFields } from "./editor-amount.tsx";
 
 type Match = Schemas["ProductMatch"];
 
@@ -12,6 +12,7 @@ export function EditorNode(props: {
   readonly node: Node;
   readonly names: Readonly<Record<string, string>>;
   readonly nodes: readonly Node[];
+  readonly amount: AmountFields | undefined;
   readonly settled: number;
   readonly bad: boolean;
   readonly ticked: boolean;
@@ -39,7 +40,7 @@ export function EditorNode(props: {
     return `Step ${String(index + 1)}${action ? " (" + action + ")" : ""}`;
   };
   const name = nameOf(node.id);
-  const amount = amountOf(node);
+  const amount = props.amount;
   const product = productOf(node);
   return (
     <section aria-label={name} className="editor-node">
@@ -83,12 +84,13 @@ export function EditorNode(props: {
       {product === undefined ? null : (
         <>
           <p className="editor-product">{labelOf(node, props.names)}</p>
+          {node.kind === "input" && node.per_batch ? <p>Amount per {node.per_batch} batch</p> : null}
           {amount === undefined ? null : (
             <EditorAmount
               key={settled}
-              id={node.id}
+              node={node}
               product={product}
-              amount={amount}
+              fields={amount}
               bad={bad}
               onCommit={(qty) => {
                 props.onCommitAmount(node, qty);

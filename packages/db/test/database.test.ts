@@ -203,6 +203,72 @@ describe("jobs", () => {
     expect((await database.migrator.query(queued)).rows).toEqual([{ n: 0 }]);
   });
 
+  test("runDueJobs keeps working after a task fails and leaves it unlocked for retry", async () => {
+    const { db, migrator, migratorUrl } = await server.freshDatabase();
+    for (const i of [1, 2, 3]) await enqueueJob(db, "system.noop", { i });
+    const seen: unknown[] = [];
+    await runDueJobs(migratorUrl, {
+      "system.noop": (payload) => {
+        seen.push(payload);
+        if (seen.length === 2) throw new Error("retry me");
+      },
+    });
+    expect(seen).toEqual([{ i: 1 }, { i: 2 }, { i: 3 }]);
+    const { rows } = await migrator.query(
+      "select payload, locked_at, locked_by, last_error from graphile_worker._private_jobs",
+    );
+    expect(rows).toEqual([{ payload: { i: 2 }, locked_at: null, locked_by: null, last_error: "retry me" }]);
+  });
+
+  describe.each(["success", "failure"])("recording task %s", (outcome) => {
+    async function setup(release: "commit" | "interrupt") {
+      const { db, migrator, migratorUrl } = await server.freshDatabase();
+      // Hold up only the first job's final delete or unlock.
+      await migrator.query(`
+        create function delay_release() returns trigger language plpgsql as $$
+        begin
+          perform pg_sleep(0.5);
+          ${release === "interrupt" ? "raise exception 'release interrupted';" : "return null;"}
+        end $$;
+        create trigger delay_release after delete or update on graphile_worker._private_jobs
+          for each row when (old.locked_at is not null and old.payload->>'i' = '1') execute function delay_release()
+      `);
+      await enqueueJob(db, "system.noop", { i: 1 });
+      const run = () =>
+        runDueJobs(migratorUrl, {
+          "system.noop": () => {
+            if (outcome === "failure") throw new Error("retry me");
+          },
+        });
+      return { db, migrator, run };
+    }
+
+    test("runDueJobs waits for the queue to record the outcome", async () => {
+      const { migrator, run } = await setup("commit");
+      await run();
+      const { rows } = await migrator.query(
+        "select locked_at, locked_by, last_error from graphile_worker._private_jobs",
+      );
+      expect(rows).toEqual(outcome === "success" ? [] : [{ locked_at: null, locked_by: null, last_error: "retry me" }]);
+    });
+
+    test("runDueJobs rejects when the queue cannot record the outcome", async () => {
+      const { run } = await setup("interrupt");
+      await expect(run()).rejects.toMatchObject({ code: "P0001", message: "release interrupted" });
+    });
+
+    test("a failed queue write leaves later jobs unclaimed", async () => {
+      const { db, migrator, run } = await setup("interrupt");
+      for (const i of [2, 3]) await enqueueJob(db, "system.noop", { i });
+      await expect(run()).rejects.toMatchObject({ code: "P0001", message: "release interrupted" });
+      const { rows } = await migrator.query(`
+        select payload, attempts, locked_at, locked_by from graphile_worker._private_jobs
+        where payload->>'i' <> '1' order by id
+      `);
+      expect(rows).toEqual([2, 3].map((i) => ({ payload: { i }, attempts: 0, locked_at: null, locked_by: null })));
+    });
+  });
+
   test("a rolled-back transaction enqueues nothing", async () => {
     const database = await server.freshDatabase();
     await expect(

@@ -207,6 +207,14 @@ describe("prompts", () => {
       );
     });
     expect(problemsOf(drained)).toEqual([]);
+    const result = validateDraft(drained, EXAMPLE_SOURCE);
+    if (!result.ok) throw new Error(result.problems.join("\n"));
+    // Bypassing the inferred drain must not turn its discarded liquid into a step consuming the toast.
+    const self = score(bundleGraph(result.bundle), result.bundle);
+    expect(self.stepEdgePrecision).toEqual({ hit: 4, total: 4 });
+    expect(self.stepEdgeRecall).toEqual({ hit: 4, total: 4 });
+    expect(self.dataPrecision).toEqual({ hit: 7, total: 7 });
+    expect(self.dataRecall).toEqual({ hit: 7, total: 7 });
   });
 });
 

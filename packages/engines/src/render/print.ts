@@ -17,8 +17,9 @@ import {
   compareCodeUnits,
   displayAmount,
   productName,
+  upstream,
 } from "../core/index.ts";
-import { recipeIngredients } from "../scale/index.ts";
+import { recipeIngredients, type ShoppingLine } from "../scale/index.ts";
 
 const COOL = "t-gwx9redp23e";
 const MEASURE = "t-9sqbm73e6sm";
@@ -59,6 +60,23 @@ function componentName(n: XNode, exp: Expansion, lib: Library): string {
   return `${name} (${instance})`;
 }
 
+/**
+ * Keeps each batch requirement and shows repeated notes such as “to taste” only once.
+ * @experimental
+ */
+export function shoppingNotes(line: ShoppingLine): string[] {
+  const seen = new Set<string>();
+  const notes: string[] = [];
+  for (const { text, batchRequirement } of line.unquantified) {
+    if (!batchRequirement) {
+      if (seen.has(text)) continue;
+      seen.add(text);
+    }
+    notes.push(text);
+  }
+  return notes;
+}
+
 function ingredients(exp: Expansion, lib: Library, text: PrintText): string[] {
   const groups = new Map<string, XNode[]>();
 
@@ -86,8 +104,7 @@ function ingredients(exp: Expansion, lib: Library, text: PrintText): string[] {
         lines.push(`- ${text.ingredient(amount, countName(amount, name))}`);
       }
 
-      const notes = new Set(line.unquantified.map((u) => u.text));
-      for (const note of notes) {
+      for (const note of shoppingNotes(line)) {
         lines.push(`- ${note ? `${name} (${note})` : name}`);
       }
     }
@@ -95,27 +112,70 @@ function ingredients(exp: Expansion, lib: Library, text: PrintText): string[] {
   return lines;
 }
 
-function portion(n: XNode, exp: Expansion, lib: Library): string | undefined {
+/** Split membership comes from the requested states, even if a guard passes two shares through the same step.
+ * @experimental
+ */
+export function batchShare(n: XNode, exp: Expansion) {
   if (!n.batch || n.node.kind !== "use") return undefined;
-
   const batch = exp.batches.find((b) => b.path === n.batch);
   const member = batch?.members.find((m) => m.path === n.path);
   if (!batch || !member) return undefined;
+  const top = exp.selections.find((s) => s.at === n.batch)?.state;
+  const lower = top && Object.entries(member.state).find(([k, v]) => top[k] !== v)?.[1];
+  const earlier = lower !== undefined;
+  // The next active step records the level it continues from. A skipped level can have
+  // the same source as a different share, or pass through an earlier preparation.
+  const confirmed = earlier
+    ? exp.nodes.some(
+        (step) =>
+          step.inputs[0]?.from === n.inputs[0]?.from && step.reached && Object.values(step.reached).includes(lower),
+      )
+    : !exp.dropped.some(
+        (d) => d.reason === "state-guard" && d.impl === batch.impl && d.path.startsWith(batch.path + "/"),
+      ) &&
+      // Omitting an optional state step can send different requests to the same preparation.
+      !batch.members.some(
+        (m) =>
+          Object.entries(m.state).some(([key, value]) => member.state[key] !== value) &&
+          exp.nodes.find((x) => x.path === m.path)?.inputs[0]?.from === n.inputs[0]?.from,
+      );
+  const atState = (state: string) => (confirmed ? ` at ${state}` : ` (requested ${state})`);
+  return { batch, member, earlier, atState };
+}
+
+/** The measured share of a batch for this use, including its destination and state.
+ * @experimental
+ */
+export function portion(n: XNode, exp: Expansion, lib: Library, reserve = false): string | undefined {
+  const share = batchShare(n, exp);
+  if (!share || n.node.kind !== "use") return undefined;
+  const { batch, member, atState } = share;
 
   const amount = displayAmount(lib, batch.product, member.demand);
-  const destination = lib.implementations.get(n.impl)?.name ?? n.impl;
+  const impl = lib.implementations.get(n.impl);
+  // Name the dish when just one output of the menu takes this portion.
+  const dishes =
+    impl && impl.id === exp.root && impl.produces.length > 1
+      ? impl.produces.filter(({ port }) => upstream(exp, port).has(n.path))
+      : [];
+  const [dish] = dishes;
+  const destination =
+    dish && dishes.length === 1 && dish.product !== batch.product
+      ? productName(lib, dish.product)
+      : (impl?.name ?? n.impl);
   const state = Object.entries(member.state)
     .sort(([a], [b]) => compareCodeUnits(a, b))
     .map(([key, value]) => (key === "peak" ? value + " peaks" : value))
     .join(", ");
 
-  const when = state ? ` at ${state}` : "";
+  const when = state ? atState(state) : "";
   const ratio = n.node.measured === "before" ? quantityRatio(member.demand, batch.made) : undefined;
   const product = productName(lib, batch.product);
   if (ratio) {
     const sum = batch.members.reduce((total, m) => add(total, quantityRatio(m.demand, batch.made) ?? ZERO), ZERO);
     const last = exp.nodes.filter((x) => x.batch === n.batch).at(-1);
-    if (last === n && sum.n === sum.d) return `Use all the remaining ${product}${when} for ${destination}.`;
+    if (last === n && sum.n === sum.d)
+      return `${reserve ? "Reserve" : "Use"} all the remaining ${product}${when} for ${destination}.`;
     const percent = displayRational(mul(ratio, rat(100)));
     return `Take out ${percent}% of the original batch of ${product}${when} for ${destination} (the share made from ${amount} before preparation).`;
   }
@@ -269,7 +329,6 @@ function instructions(exp: Expansion, lib: Library, options: PrintOptions, text:
     const vessel = options.vessels?.get(path);
     const step = vessel ? { ...n, state: { vessel, ...n.state } } : n;
 
-    const lead = n.reached ? "Continue with the rest. " : "";
     let prose = text.instruction(step);
     const dropped = exp.dropped.filter((d) => d.reason === "optional" && component(d.path) === path);
     if (
@@ -311,7 +370,7 @@ function instructions(exp: Expansion, lib: Library, options: PrintOptions, text:
       prose = prose.replace(/; then return\b/i, () => ". " + text.instruction(next) + " Then return");
       sequence.splice(index + 1, 1);
     }
-    lines.push(`${++number}. ${lead}${prose}`);
+    lines.push(`${++number}. ${prose}`);
   }
 
   return lines;

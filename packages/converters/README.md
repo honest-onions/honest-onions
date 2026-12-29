@@ -35,6 +35,7 @@ Pass Products for human-readable ingredient names. Both directions use the shipp
 | Choices | The default option only |
 | Parameters and scaling rules | The default amounts; per-unit rates ("1 cup per guest") are left out |
 | Compound amounts ("1 cup + 2 tbsp") | Words |
+| A fixed `per_batch` amount | Words such as "1 per box batch", imported as a note |
 | Endpoints, attention, duration tables, control edges | Lost; a fixed duration becomes timers |
 | Storage, yields, losses, conversions, provenance | Lost |
 | Equipment size, settings, and which step uses which slot | Each kind of cookware once, at first use |

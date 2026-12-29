@@ -35,7 +35,8 @@ import { type CapacityRequirement, planCapacityBatches } from "../core/capacity.
 import { type Library, buildLibrary, conversionsOf } from "../core/library.ts";
 import { compareCodeUnits } from "../core/order.ts";
 
-import { estimateNutrition, type NutritionEstimate, type NutritionFacts } from "./nutrition.ts";
+import { estimateNutrition, type AddIngredient, type NutritionEstimate, type NutritionFacts } from "./nutrition.ts";
+export { nutritionKey } from "./nutrition.ts";
 /**
  * Nutrient facts, estimates and gaps for resolved ingredients.
  * @experimental
@@ -64,7 +65,8 @@ export interface ShoppingLine {
   /** What remains from a retail package after meeting the high end of the need. */
   readonly surplus?: string;
   readonly parts: readonly { path: string; qty: string }[];
-  readonly unquantified: readonly { path: string; text: string }[];
+  /** Each batch requirement contributes independently, even if the displayed text matches. */
+  readonly unquantified: readonly { path: string; text: string; batchRequirement?: true }[];
 }
 
 /** @experimental */
@@ -316,7 +318,7 @@ export function shoppingList(exp: Expansion, lib?: Library): ShoppingList {
 
 interface ShoppingGroup {
   contributions: ShoppingContribution[];
-  unquantified: { path: string; text: string }[];
+  unquantified: ShoppingLine["unquantified"][number][];
 }
 
 interface StockTerm {
@@ -335,7 +337,7 @@ interface StockEntry {
  * For each Cook, supply `capacity` keyed by expanded operation path with the already scaled demand,
  * assigned items, usable fill and extra per-batch requirements. The caller supplies these bindings
  * separately from the recipe. Shopping neither assigns equipment nor reserves it in the schedule.
- * Check `issues` for unresolved operations. Their ordinary recipe inputs still count.
+ * Per-batch inputs with unknown totals stay unquantified. Check `issues` for missing data.
  * @experimental
  */
 export function shoppingListForCooks(
@@ -352,19 +354,37 @@ export function shoppingListForCooks(
     terms: qty.terms.map((original) => ({ original, left: original.lo })),
   }));
 
+  const groupFor = (product: string): ShoppingGroup => {
+    const group = groups.get(product) ?? { contributions: [], unquantified: [] };
+    groups.set(product, group);
+    return group;
+  };
+  const addBatchNote = (product: string, path: string, text: string) => {
+    groupFor(product).unquantified.push({ path, text, batchRequirement: true });
+  };
   for (const { cook, exp, capacity } of cooks) {
     const add1 = (product: string, path: string, q: Quantity | undefined, text?: string) => {
-      const group: ShoppingGroup = groups.get(product) ?? { contributions: [], unquantified: [] };
-      groups.set(product, group);
+      const group = groupFor(product);
       if (q) group.contributions.push({ cook, path, qty: q });
       else group.unquantified.push({ path, text: text ?? "to taste" });
     };
-    for (const n of exp.nodes) visitNode(n, add1);
-    if (capacity?.size) {
-      const result = planCapacityBatches(exp, lib ?? buildLibrary([]), capacity);
-      for (const issue of result.issues) issues.push(`${cook}: ${issue}`);
+    let needsBatches = !!capacity?.size;
+    for (const n of exp.nodes) {
+      if (n.perBatch) needsBatches = true;
+      else visitNode(n, add1);
+    }
+    if (needsBatches) {
+      const result = planCapacityBatches(exp, lib ?? buildLibrary([]), capacity ?? new Map());
+      for (const issue of result.issues) issues.push(cook ? `${cook}: ${issue}` : issue);
       for (const { path, consumables } of result.plans) {
-        for (const { product, qty } of consumables) add1(product, path, qty);
+        for (const { product, input, qty } of consumables) {
+          // Purchase rounding would discard a one-sided bound on the per-batch amount.
+          if (qty.terms.some((t) => t.bound)) addBatchNote(product, input ?? path, displayQuantity(qty));
+          else add1(product, input ?? path, qty);
+        }
+      }
+      for (const { input, product, slot, qty, gaps } of result.unresolved ?? []) {
+        addBatchNote(product, input, `${displayQuantity(qty)} per ${slot} batch (total unknown — ${gaps.join(", ")})`);
       }
     }
     optional.push(...optionalInputs(exp));
@@ -623,23 +643,20 @@ function merged(terms: readonly Term[], facts: Facts): readonly Term[] {
   return terms;
 }
 
-function visitNode(
-  n: XNode,
-  add1: (product: string, path: string, q: Quantity | undefined, text?: string) => void,
-): void {
+function visitNode(n: XNode, add1: AddIngredient): void {
   const node = n.node;
   if (node.kind === "input") {
     if (node.utility || n.boundFrom) return;
-    add1(n.product ?? node.product, n.path, n.qty);
+    add1(n.product ?? node.product, n.path, n.qty, undefined, n.measuredState);
   } else if (node.kind === "use" && (n.bought || n.unresolved)) {
-    add1(node.product, n.path, n.qty);
+    add1(node.product, n.path, n.qty, undefined, n.measuredState);
   } else if (node.kind === "choice" && n.option !== undefined) {
     const opt = node.options[n.option]!;
     if ("select" in opt) return;
     const path = `${n.path}:${n.option}`;
     if (n.blend) {
-      for (const input of n.blend) add1(input.product, path, input.qty);
-    } else if (opt.product) add1(opt.product, path, n.qty, opt.qty_text);
+      for (const input of n.blend) add1(input.product, path, input.qty, undefined, input.measuredState);
+    } else if (opt.product) add1(opt.product, path, n.qty, opt.qty_text, n.measuredState);
   }
 }
 

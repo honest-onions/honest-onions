@@ -1,12 +1,14 @@
 import { add, ceil, mul, neg, rat, toNumber, ZERO } from "@honestonions/recipe-schema";
 import { taskSettings } from "../core/index.ts";
 import { fmt } from "./fmt.ts";
-import { type Occupancy } from "./people.ts";
+import { type Occupancy, ownerBindingIssue } from "./people.ts";
+import { stationBindingIssue } from "./stations.ts";
 import {
   type Edge,
   type Window,
   type Goals,
   type Timeline,
+  type ScheduleOptions,
   type Task,
   GRID,
   WINDOW,
@@ -18,13 +20,23 @@ import {
   type Placed,
   resourceOf,
   itemOf,
+  unusedTaskId,
   must,
   cmpStr,
 } from "./model.ts";
 import { lagOf, additionsOf } from "./interjections.ts";
 import { freshnessMax, overbooked } from "./operations.ts";
-import { stepOfTask, breaksTether, free, blockingResource, holdsOf, slicesOf, itemProblems } from "./placement.ts";
-import { inferredWindowProblems, loadIn, opWindowProblems, heldIn } from "./availability.ts";
+import {
+  stepOfTask,
+  breaksTether,
+  free,
+  blockingResource,
+  equipmentResource,
+  holdsOf,
+  slicesOf,
+  itemProblems,
+} from "./placement.ts";
+import { inferredWindowProblems, loadIn, opWindowProblems, heldIn, windowMessages } from "./availability.ts";
 
 /** @experimental */
 export function measure(ops: Map<string, Op>, placed: readonly Placed[]): Goals {
@@ -78,6 +90,21 @@ export function allowedWait(from: string, edge: Edge, forced: ReadonlyMap<string
 
 const IMPUTED_NOTE = " (imputed: no storage limit is written; set one on the recipe)";
 
+const overbooking = (node: string, resource = "the cook or equipment") => `${node}: over-books ${resource}`;
+const tetherNeed = (other: string, who: string) => `${other}: needs ${who}`;
+const tetherLimit = (node: string, station: string | undefined) =>
+  ` while ${node} keeps them ${station === undefined ? "there" : `at the ${station}`}`;
+const tetherConflict = (other: string, node: string, station: string | undefined, who = "the cook") =>
+  tetherNeed(other, who) + tetherLimit(node, station);
+const forPerson = (issue: string, name?: string) => (name === undefined ? issue : `${name}: ${issue}`);
+
+function operationWindows(op: Op, me: Placed, windows: readonly Window[], occupancy?: Occupancy): string[] {
+  const person = occupancy?.(op.x.path) ?? op.person;
+  const problems = opWindowProblems(windows, op, me);
+  if (person && !problems.length) problems.push(...opWindowProblems(person.windows, op, me));
+  return problems.map((issue) => forPerson(issue, person?.name));
+}
+
 /** Check order, storage, output deadlines, resource capacity, equipment states and the cook's availability.
  * @experimental
  */
@@ -93,11 +120,7 @@ export function validate(
   const out: string[] = [];
   for (const op of ops.values()) {
     const me = at.get(op.x.path)!;
-    const person = occupancy?.(op.x.path) ?? op.person;
-    const problems = opWindowProblems(windows, op, me);
-    if (person !== undefined && !problems.length) problems.push(...opWindowProblems(person.windows, op, me));
-
-    out.push(...problems.map((issue) => (person === undefined ? issue : `${person.name}: ${issue}`)));
+    out.push(...operationWindows(op, me, windows, occupancy));
     for (const c of op.control) {
       const partner = at.get(c.op);
       if (!partner) continue;
@@ -135,49 +158,7 @@ export function validate(
         );
     }
   }
-  // Loads only rise when a task starts, so checking each task against those that started before it covers every instant.
-  const order = [...placed].sort((a, b) => a.start - b.start || cmpStr(a.path, b.path));
-  order.forEach((p, i) => {
-    // Additions are already checked with the receiving op.
-    if (occupancy && !ops.has(p.path) && !p.addition) {
-      const person = occupancy(p.path);
-      if (person) {
-        const problems = inferredWindowProblems(person.windows, p.path, p);
-        out.push(...problems.map((issue) => `${person.name}: ${issue}`));
-      }
-    }
-    const resource = blockingResource(order.slice(0, i), p.start, p.end, p, false, occupancy);
-    if (resource !== undefined)
-      out.push(`${p.path}: over-books ${occupancy === undefined ? "the cook or equipment" : resource}`);
-  });
-  const tetherSeen = new Set<string>();
-  const running = placed.filter((p) => p.end > p.start).sort((a, b) => a.start - b.start || cmpStr(a.path, b.path));
-  for (let i = 0; i < running.length; i++) {
-    const a = running[i];
-    if (a === undefined) continue;
-    for (let j = i + 1; j < running.length; j++) {
-      const b = running[j];
-      if (b === undefined) continue;
-      if (b.start >= a.end) break;
-      if (occupancy !== undefined && occupancy(stepOfTask(a)) !== occupancy(stepOfTask(b))) continue;
-      if (!breaksTether(a, b)) continue;
-      const aTethered = a.tethered === true;
-      const tethered = aTethered ? a : b;
-      const other = aTethered ? b : a;
-      const otherPath = other.addition?.to ?? other.path;
-      const tetheredPath = tethered.addition?.to ?? tethered.path;
-      const key = [otherPath, tetheredPath].sort(cmpStr).join("\u0000");
-      if (tetherSeen.has(key)) continue;
-      tetherSeen.add(key);
-      const person = occupancy?.(tetheredPath);
-      const who = person?.name ?? "the cook";
-      out.push(
-        tethered.station === undefined
-          ? `${otherPath}: needs ${who} while ${tetheredPath} keeps them there`
-          : `${otherPath}: needs ${who} while ${tetheredPath} keeps them at the ${tethered.station}`,
-      );
-    }
-  }
+  out.push(...workloadProblems(ops, placed, occupancy));
   out.push(...vesselProblems(ops, placed, at));
   for (const [lane, { items }] of stateful) {
     items.forEach((holds, item) =>
@@ -187,7 +168,172 @@ export function validate(
   return out;
 }
 
-/** The ops less the cleanings the timeline doesn't hold: the variant it was placed from may have had none there (#388).
+// Capacity, inferred tasks and station tethers can be checked without a complete recipe timeline.
+function workloadProblems(ops: ReadonlyMap<string, Op>, placed: readonly Placed[], occupancy?: Occupancy): string[] {
+  const out: string[] = [];
+  // Loads only rise when a task starts, so checking each task against those that started before it covers every instant.
+  const order = [...placed].sort((a, b) => a.start - b.start || cmpStr(a.path, b.path));
+  order.forEach((p, i) => {
+    // Additions are already checked with the receiving op.
+    if (occupancy && !ops.has(p.path) && !p.addition) {
+      const person = occupancy(p.path);
+      if (person) {
+        const problems = inferredWindowProblems(person.windows, p.path, p);
+        out.push(...problems.map((issue) => forPerson(issue, person.name)));
+      }
+    }
+    const resource = blockingResource(order.slice(0, i), p.start, p.end, p, false, occupancy);
+    if (resource !== undefined) out.push(overbooking(p.path, occupancy && resource));
+  });
+  const tetherSeen = new Set<string>();
+  const running = placed.filter((p) => p.end > p.start).sort((a, b) => a.start - b.start || cmpStr(a.path, b.path));
+  for (let i = 0; i < running.length; i++) {
+    const a = running[i];
+    if (a === undefined) continue;
+    const owner = occupancy?.(stepOfTask(a));
+    if (occupancy && !owner) continue;
+    for (let j = i + 1; j < running.length; j++) {
+      const b = running[j];
+      if (b === undefined) continue;
+      if (b.start >= a.end) break;
+      if (occupancy && owner !== occupancy(stepOfTask(b))) continue;
+      if (!breaksTether(a, b)) continue;
+      const aTethered = a.tethered === true;
+      const tethered = aTethered ? a : b;
+      const other = aTethered ? b : a;
+      const otherPath = other.addition?.to ?? other.path;
+      const tetheredPath = tethered.addition?.to ?? tethered.path;
+      const key = [otherPath, tetheredPath].sort(cmpStr).join("\u0000");
+      if (tetherSeen.has(key)) continue;
+      tetherSeen.add(key);
+      out.push(tetherConflict(otherPath, tetheredPath, tethered.station, occupancy?.(tetheredPath)?.name));
+    }
+  }
+  return out;
+}
+
+function checkSharedWork(ops: ReadonlyMap<string, Op>, placed: readonly Placed[], occupancy?: Occupancy): boolean {
+  return occupancy !== undefined || placed.some((step) => ops.get(step.path)?.person);
+}
+
+/** Check the surviving tasks at their original times, without following missing recipe edges.
+ * @experimental
+ */
+export function incompleteWorkIssues(
+  ops: ReadonlyMap<string, Op>,
+  placed: readonly Placed[],
+  windows: readonly Window[],
+  occupancy?: Occupancy,
+): string[] {
+  // Leave the existing solo fallback alone when there are no named owners to check.
+  if (!checkSharedWork(ops, placed, occupancy)) return [];
+  const out = placed.flatMap((step) => {
+    const op = ops.get(step.path);
+    return op ? operationWindows(op, step, windows, occupancy) : [];
+  });
+  return [...out, ...workloadProblems(ops, placed, occupancy)];
+}
+
+/** The missing step diagnostic for a recipe, storage or cleaning operation.
+ * @experimental
+ */
+export const missingTaskIssue = (op: Op, path = op.x.path) =>
+  `${path}: missing ${op.action?.kind === "clean" ? "cleaning step" : "task"}`;
+
+/** Retain earlier issues except for restored tasks and the checks repeated for this incomplete Cook.
+ * @experimental
+ */
+export function retainedIssues(
+  ops: ReadonlyMap<string, Op>,
+  placed: readonly Placed[],
+  timeline: Timeline,
+  opts: ScheduleOptions,
+  occupancy?: Occupancy,
+): string[] {
+  if (!timeline.issues.length) return [];
+  // A deleted task can be either side of a conflict. Match the canonical
+  // messages for saved names and known paths, independent of the surviving times.
+  const tasks = new Map(timeline.tasks.map((t) => [t.node, t]));
+  const occupied = new Set([...ops.keys(), ...tasks.keys()]);
+  const nodes = [...occupied];
+  // The last two tasks for a person may both have been deleted.
+  const people = new Set(opts.service?.people?.available.keys());
+  for (const task of timeline.tasks) if (task.assignment?.person) people.add(task.assignment.person);
+  const shared = checkSharedWork(ops, placed, occupancy);
+  const replaced = new Set<string>();
+  const deletedWindows: string[] = [];
+  // When both tasks are gone, match each half of the tether warning separately
+  // so each deleted task needs only one pass over the roster.
+  const deletedNeeds = new Set<string>();
+  const deletedTethers: string[] = [];
+  const paths = new Map(placed.map((step) => [step.path, step.addition?.to ?? step.path]));
+  for (const [node, op] of ops) {
+    if (tasks.has(node)) {
+      replaced.add(missingTaskIssue(op));
+      // A different action may previously have occupied this ID. Clear the exact
+      // warning for the spare ID replay assigns without touching other operations.
+      replaced.add(missingTaskIssue(op, unusedTaskId(node, occupied)));
+      continue;
+    }
+    paths.set(node, node);
+    for (const addition of additionsOf(op, 0, op.dur)) paths.set(addition.path, node);
+  }
+  for (const [path, node] of paths) {
+    const messages = Object.values(windowMessages(path));
+    if (shared) {
+      replaced.add(overbooking(path));
+      for (const need of ops.get(path)?.needs ?? []) {
+        for (const lane of need.lanes) replaced.add(overbooking(path, equipmentResource(lane)));
+      }
+      for (const issue of messages) replaced.add(issue);
+    }
+    const owner = tasks.get(node)?.assignment?.person;
+    if (owner) {
+      replaced.add(overbooking(path, owner));
+      for (const issue of messages) replaced.add(forPerson(issue, owner));
+    } else if (!tasks.has(node)) {
+      // Only the name can be missing from a deleted step's saved window warning.
+      // Its complete path and diagnosis still have to match.
+      for (const issue of messages) deletedWindows.push(forPerson(issue, ""));
+      for (const person of people) {
+        replaced.add(overbooking(path, person));
+        if (path === node) deletedNeeds.add(tetherNeed(node, person));
+      }
+    }
+  }
+  for (const [node, op] of ops) {
+    if (!op.tethered) continue;
+    // Deleting the tethered step also removed its old binding. Its place could
+    // have been unbound or at any of the kitchen's stations.
+    const task = tasks.get(node);
+    const possible =
+      !task && op.x.node.kind === "op" && op.x.node.place
+        ? [undefined, ...(opts.stations?.stations.map((s) => s.id) ?? [])]
+        : [savedStation(task, op)];
+    if (!task) {
+      for (const station of possible) deletedTethers.push(tetherLimit(node, station));
+    }
+    for (const other of nodes) {
+      const owner = task?.assignment?.person ?? tasks.get(other)?.assignment?.person;
+      for (const station of possible) {
+        if (owner) replaced.add(tetherConflict(other, node, station, owner));
+        if (shared) replaced.add(tetherConflict(other, node, station));
+      }
+    }
+  }
+  return timeline.issues.filter(
+    (issue) =>
+      !replaced.has(issue) &&
+      !deletedWindows.some((suffix) => issue.endsWith(suffix)) &&
+      !deletedTethers.some((suffix) => issue.endsWith(suffix) && deletedNeeds.has(issue.slice(0, -suffix.length))) &&
+      !nodes.some((node) => {
+        const op = ops.get(node);
+        return ownerBindingIssue(issue, node, op) || stationBindingIssue(issue, op?.x);
+      }),
+  );
+}
+
+/** Keep checking the remaining tasks after reporting a deleted cleaning and its missing dependencies.
  * @experimental
  */
 export function heldCleanings(ops: Map<string, Op>, timeline: Timeline): Map<string, Op> {
@@ -208,7 +354,7 @@ export function heldCleanings(ops: Map<string, Op>, timeline: Timeline): Map<str
  * @experimental
  */
 export const storedBy = (tasks: readonly Task[]): Map<string, string> =>
-  new Map(tasks.flatMap((t) => (t.stored === undefined ? [] : [[t.node, t.stored] as const])));
+  new Map(tasks.flatMap((t) => (t.kind === "step" && t.stored !== undefined ? [[t.node, t.stored] as const] : [])));
 
 /** Each output that waits in a vessel while the steps and the other waits need every item of its type.
  * @experimental
@@ -240,6 +386,14 @@ export const isTransition = <T extends Pick<Task, "kind">>(
  * @experimental
  */
 export const taskStation = (task: Task): string | undefined => (isTransition(task) ? task.target : undefined);
+
+/** A required place could be unbound in the saved plan even if it resolves now.
+ * @experimental
+ */
+export function savedStation(task: Task | undefined, op: Op | undefined): string | undefined {
+  if (task && op?.x.node.kind === "op" && op.x.node.place) return task.assignment?.station;
+  return (task && taskStation(task)) ?? op?.station;
+}
 
 /** A timeline's tasks as the scheduler's `Placed`, with each stateful need bound as the task's resources say.
  * @experimental
@@ -292,6 +446,7 @@ export function placedOf(ops: Map<string, Op>, timeline: Timeline, stateful: Sta
       needs,
       heat,
       station: taskStation(t) ?? op?.station,
+      ...(isTransition(t) && { action: { kind: t.kind, target: t.target, range: t.range } }),
       tethered: op?.tethered,
       raw: op?.raw,
     };

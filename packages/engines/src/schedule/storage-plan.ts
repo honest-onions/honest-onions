@@ -1,5 +1,5 @@
 import type { StorageEntry } from "@honestonions/recipe-schema";
-import { type Library } from "../core/index.ts";
+import { type Library, directDrawUntil } from "../core/index.ts";
 import { fmt } from "./fmt.ts";
 import { type Limit, stepsTime, limitOfEntry } from "./storage.ts";
 import {
@@ -21,6 +21,7 @@ import {
 import { drawOffsets, lagOf } from "./interjections.ts";
 import { storageFor, storageWork } from "./operations.ts";
 import { windowProblem } from "./availability.ts";
+import { missingTaskIssue } from "./validation.ts";
 
 type StorageEvents = { enter?: string; exit?: string };
 
@@ -58,8 +59,7 @@ function storageDraws(
   asMade: StorageEntry | undefined,
 ) {
   const end = must(at, op.x.path).end;
-  // With only named conditions, only an immediate draw can skip storage.
-  const until = end + (asMade ? limitOfEntry(asMade).max : 0);
+  const until = directDrawUntil(end, asMade);
   const direct = new Set<string>();
   const serveDirect = op.deadline !== undefined && op.deadline.at <= until;
   let exitAt = serveDirect ? Infinity : (op.deadline?.at ?? Infinity);
@@ -97,7 +97,7 @@ function storageDraws(
  */
 export function tasksStored(ops: Map<string, Op>, placed: readonly Placed[], lib: Library): Task[] {
   return placed.flatMap((p): Task[] => {
-    const op = p.inferred ? undefined : ops.get(p.path);
+    const op = p.action ? undefined : ops.get(p.path);
     const stored = op ? storedIn(op, ops, placed, lib) : undefined;
     return stored === undefined
       ? []
@@ -128,7 +128,7 @@ export function storagePlan(
   const plan = new Map<string, Storing>();
   for (const t of tasks) {
     const op = ops.get(t.node);
-    if (t.stored === undefined || !op || op.succs.some((e) => e.pipelined !== undefined)) continue;
+    if (t.kind !== "step" || t.stored === undefined || !op || op.succs.some((e) => e.pipelined !== undefined)) continue;
     const storage = storageFor(op.x, lib);
     const entry = storage?.find((e) => e.condition === t.stored);
     if (!(entry?.enter || entry?.exit)) continue;
@@ -276,11 +276,14 @@ export function replayStorageSteps(
   const plan = storagePlan(timeline.tasks, required, at, lib);
   const replay = mode === "placement" && timeline.appendedStorage ? "appended" : mode;
   const stepped = plan.size ? withStorageSteps(required, plan, lib, lexicon, [], replay, { events, at }) : required;
-  const missing = [...stepped.keys()]
-    .filter((path) => !at.has(path))
-    .sort(cmpStr)
-    .map((path) => `${path}: missing task`);
-  return { ops: stepped, missing, events, collisions };
+  const missing: string[] = [];
+  const missingCleanings: string[] = [];
+  for (const path of [...stepped.keys()].filter((p) => !at.has(p)).sort(cmpStr)) {
+    const op = must(stepped, path);
+    const issues = op.action?.kind === "clean" ? missingCleanings : missing;
+    issues.push(missingTaskIssue(op));
+  }
+  return { ops: stepped, missing, missingCleanings, events, collisions };
 }
 
 /** Apply the chosen condition's limit to each stored output's food draws and serving time (#374).
@@ -550,7 +553,7 @@ export function storageSteps(
           poll: timing.poll,
           needs: [],
           heat: [],
-          inferred: { ...timing.action, range: rangeOf(range) },
+          action: { ...timing.action, range: rangeOf(range) },
         },
       ];
     };

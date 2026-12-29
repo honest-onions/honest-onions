@@ -302,8 +302,10 @@ const shorter = (b: string, a: string): boolean => {
   }
 };
 
-/** Storage uses the scheduler's typical duration, including ranges and sums. */
-function shorterStorageMax(b: string, a: string): boolean {
+/** Whether the first storage maximum is shorter, using the scheduler's typical duration for ranges and sums.
+ * @experimental
+ */
+export function shorterStorageMax(b: string, a: string): boolean {
   const before = durationSpan(a);
   const after = durationSpan(b);
   return before && after ? after.typ < before.typ : shorter(b, a);

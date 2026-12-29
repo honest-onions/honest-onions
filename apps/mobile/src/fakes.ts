@@ -1,4 +1,6 @@
+import { applyOp, rowKey, type Row } from "@honestonions/household-sync/client";
 import { localReferenceId, FORMAT, Version, versionId } from "@honestonions/recipe-schema";
+import type { Exchange } from "./groceries.ts";
 import { scopeKey } from "./library.ts";
 import type { Device, Entry, Head, Scope, Transport } from "./library.ts";
 
@@ -65,9 +67,16 @@ export function fixture(label: string) {
   return { initial, updated, broth, soup, revisedBroth, revisedSoup };
 }
 
-/** A household-scoped, dependency-first fake sync/fetch endpoint. */
+interface DemoGroceries {
+  cursor: number;
+  seen: Set<string>;
+  rows: Map<string, { seq: number; row: Row }>;
+}
+
+/** Disposable recipe and grocery endpoints for the same demo accounts. */
 export class FakeServer {
   readonly #feeds = new Map<string, { feed: Feed; dependencies: Map<string, string[]> }>();
+  readonly #groceries = new Map<string, DemoGroceries>();
   online = true;
   batchSize = 100;
 
@@ -77,7 +86,29 @@ export class FakeServer {
     const dependencies = this.#feeds.get(key)?.dependencies ?? new Map<string, string[]>();
     for (const { id, body } of feed.objects) dependencies.set(id, [...body.parents, ...Object.values(body.lock)]);
     this.#feeds.set(key, { feed, dependencies });
+    if (!this.#groceries.has(key)) this.#groceries.set(key, { cursor: 0, seen: new Set(), rows: new Map() });
   }
+
+  /** Apply a demo queue once and return the latest version of each changed row, including deletes. */
+  readonly exchange: Exchange = (scope, { cursor, ops }) => {
+    const list = this.#groceries.get(scopeKey(scope));
+    if (!this.online || !list) return Promise.reject(new Error("Unavailable"));
+
+    for (const op of ops) {
+      if (list.seen.has(op.opId)) continue;
+      list.seen.add(op.opId);
+      const id = rowKey(op.kind, op.rowId);
+      const before = list.rows.get(id)?.row;
+      const row = applyOp(before, op);
+      if (row !== before) list.rows.set(id, { seq: ++list.cursor, row });
+    }
+
+    const rows = [...list.rows.values()]
+      .filter(({ seq }) => seq > cursor)
+      .sort((a, b) => a.seq - b.seq)
+      .map(({ row }) => row);
+    return Promise.resolve({ cursor: list.cursor, rows });
+  };
 
   readonly fetch: Transport = (scope, { have }) => {
     const history = this.#feeds.get(scopeKey(scope));

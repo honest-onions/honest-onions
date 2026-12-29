@@ -262,6 +262,11 @@ describe("storage for only the portion that waits (#141)", () => {
     const required = startPrerequisites(exp, lib, next, opts);
     expect(required.get("finish")).toContain("take");
     expect(required.get("finish")).toContain("make:exit");
+
+    const repaired = { ...next, tasks: tl.tasks.filter((t) => t.node !== "take") };
+    expect(replan(exp, lib, repaired, { now: -24 * H, done: [], running: [] }, opts).issues).toEqual([
+      "take: missing task",
+    ]);
   });
 
   it.each([40, 10])("replays opaque storage event IDs with a %i minute final window", (late) => {

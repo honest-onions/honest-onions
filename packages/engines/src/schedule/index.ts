@@ -39,22 +39,14 @@
  */
 import { type Expansion, type Library } from "../core/index.ts";
 import { fmt } from "./fmt.ts";
-import { prepareSchedule } from "./problem.ts";
+import { choosePlacement, prepareSchedule, timelineOps } from "./problem.ts";
 import {
-  type Mode,
-  type Window,
   type ScheduleOptions,
   type Task,
-  type Goals,
   type Timeline,
-  type Pools,
-  type StatefulLanes,
-  type Op,
   type Placed,
-  matchesOp,
   rangeOf,
   resourceOf,
-  compareGoals,
   must,
   cmpStr,
 } from "./model.ts";
@@ -63,23 +55,20 @@ import {
   storagePlan,
   storageTimingIssues,
   withStorageSteps,
-  replayStorageSteps,
-  keptAhead,
   limitedBy,
-  wholeAhead,
   additionsByTask,
   imputedKeep,
   storedIn,
   storageSteps,
 } from "./storage-plan.ts";
 import { itemStateIssues } from "./item-states.ts";
-import { pollTimes, addCleanings, storageFor } from "./operations.ts";
-import { buildGroups, place, preheats, movesFor, washesFor } from "./placement.ts";
+import { pollTimes } from "./operations.ts";
+import { buildGroups, preheats, movesFor, washesFor } from "./placement.ts";
 import { assignmentOf, occupancyOf, sharedAssignment, serviceBindings, type People } from "./people.ts";
-import { heldCleanings, storedBy, placedOf, measure, validate, vesselProblems } from "./validation.ts";
+import { heldCleanings, storedBy, placedOf, measure, validate, incompleteWorkIssues } from "./validation.ts";
 
 export { stationOf, type StationData } from "./stations.ts";
-export type { People } from "./people.ts";
+export { personFor, type People, type Person } from "./people.ts";
 export { itemStateIssues, type ItemBindings, type ItemFact, type ItemUse } from "./item-states.ts";
 
 export { fmt, setting } from "./fmt.ts";
@@ -104,38 +93,11 @@ export { scheduleProblem } from "./problem.ts";
 export { progressOf } from "./progress.ts";
 export { replan, startPrerequisites } from "./replan.ts";
 
-/** Pick the variant with the fewest broken constraints, including its inferred cleanings. */
-function choosePlacement(prepared: ReturnType<typeof prepareSchedule>, lib: Library, opts: ScheduleOptions) {
-  const { mode, windows, stateful, pools, move, wash, ops: initial } = prepared;
-  const search = (ops: Map<string, Op>) => searchPlacements(ops, pools, mode, windows, stateful, move, wash);
-  // Each variant of the ops gets its cleaning steps (#348) before it is placed.
-  const cleaned = (o: Map<string, Op>) => addCleanings(o, opts, stateful);
-  let raw = initial;
-  let ops = cleaned(raw);
-  let best = search(ops);
-  const ahead = new Set([...raw.keys()].filter((p) => must(raw, p).ahead !== undefined));
-  if (best.broken > 0 && ahead.size) {
-    const keptRaw = keptAhead(raw, ahead);
-    const kept = cleaned(keptRaw);
-    const other = search(kept);
-    if (other.broken < best.broken) [raw, ops, best] = [keptRaw, kept, other];
-  }
-  // Still broken: a recipe too long for the last window is made whole early and its output stored, not split (#388).
-  if (best.broken > 0) {
-    const stored = new Set([...raw.keys()].filter((p) => storageFor(must(raw, p).x, lib)?.some((e) => e.condition)));
-    const wholeRaw = stored.size ? wholeAhead(raw, stored) : undefined;
-    const whole = wholeRaw && cleaned(wholeRaw);
-    const third = whole && search(whole);
-    if (whole && third && third.broken < best.broken) [ops, best] = [whole, third];
-  }
-  return { ops, best, search };
-}
-
 /** @experimental */
 export function schedule(exp: Expansion, lib: Library, opts: ScheduleOptions = {}): Timeline {
   const prepared = prepareSchedule(exp, lib, opts);
   const { mode, windows, issues, stateful, move, wash } = prepared;
-  const { ops, best, search } = choosePlacement(prepared, lib, opts);
+  const { ops, best, search, cleaningVariant } = choosePlacement(prepared, lib, opts);
   const withTransitions = (steps: readonly Placed[]) => {
     const moves = movesFor(steps, move, windows);
     const washes = washesFor([...steps, ...moves], wash, move, windows);
@@ -197,7 +159,7 @@ export function schedule(exp: Expansion, lib: Library, opts: ScheduleOptions = {
   }
   const polls = pollTimes(all);
   const actionOf = (p: Placed) => {
-    if (p.inferred) return p.inferred;
+    if (p.action) return p.action;
     const op = must(placedOps, p.path);
     return { range: rangeOf(op.range), ...(op.action ?? { kind: "step" as const }) };
   };
@@ -205,7 +167,7 @@ export function schedule(exp: Expansion, lib: Library, opts: ScheduleOptions = {
     .filter((p) => !p.addition)
     .map((p): Task => {
       // A placed storage step isn't a step of the recipe: it has no op of its own in `ops`.
-      const own = p.inferred ? undefined : ops.get(p.path);
+      const own = p.action ? undefined : ops.get(p.path);
       const heat = p.heat.map((h) => [resourceOf(h, stateful), h.state] as const);
       const lanes = [
         ...(p.load > 0 ? ["cook"] : []),
@@ -239,13 +201,15 @@ export function schedule(exp: Expansion, lib: Library, opts: ScheduleOptions = {
     goals: { ...goals, F: fresh.F },
     issues: [...new Set([...issues, ...itemStateIssues(tasks, opts.items, opts.equipment)])],
     ...(placedOps === ops && fallback.steps.length ? { appendedStorage: true as const } : {}),
+    ...(cleaningVariant && { cleaningVariant }),
     ...(opts.lexicon !== undefined ? { lexicon: opts.lexicon.contentId } : {}),
   };
 }
 
 /**
  * Checks a timeline (e.g. one shifted or edited by hand) against the hard constraints.
- * A complete people map, when provided, supersedes the service-only roster.
+ * A supplied people map supersedes the service-only roster. Missing assignments
+ * are issues and do not prevent checking the kitchen or the other owners.
  * @experimental
  */
 export function validateTimeline(
@@ -254,15 +218,18 @@ export function validateTimeline(
   timeline: Timeline,
   opts: ScheduleOptions & { readonly people?: People } = {},
 ): string[] {
-  const occupancy = opts.people === undefined ? undefined : occupancyOf(timeline, opts.people);
-  if (Array.isArray(occupancy)) return occupancy;
-
-  const prepared = prepareSchedule(exp, lib, { ...serviceBindings(opts), mode: timeline.mode });
+  const {
+    prepared,
+    kept,
+    ops: all,
+    missing,
+    missingCleanings,
+  } = timelineOps(exp, lib, timeline, serviceBindings(opts));
   const { stateful, pools, windows } = prepared;
-  const cleaned = addCleanings(keptAhead(prepared.ops, storedBy(timeline.tasks)), opts, stateful);
-  const kept = heldCleanings(cleaned, timeline);
-  const { ops, missing } = replayStorageSteps(kept, timeline, lib, opts.lexicon);
-  const issues = [...prepared.serviceIssues];
+  // A deleted cleaning must not prevent checking unrelated deadlines and constraints.
+  const ops = missingCleanings.length ? heldCleanings(all, timeline) : all;
+  const owners = opts.people && occupancyOf(ops, timeline, opts.people);
+  const issues = [...new Set([...prepared.serviceIssues, ...(owners?.issues ?? [])])];
   for (const task of timeline.tasks) {
     const { node, assignment } = task;
     // Ordinary tasks on a proposed schedule may have only the external roster.
@@ -276,65 +243,15 @@ export function validateTimeline(
     )
       issues.push(`${node}: service assignment differs from this Cook's bindings`);
   }
-  // Making a sub-recipe whole ahead can add or remove a cleaning (#388). Storage flags
-  // alone cannot reconstruct that grouping. Replay only to find the expected cleanings,
-  // checking every other constraint at the supplied times.
-  if (
-    opts.equipment &&
-    (kept.size !== cleaned.size ||
-      [...prepared.ops.values()].some(
-        (op) => op.ahead !== undefined || storageFor(op.x, lib)?.some((entry) => entry.condition),
-      ))
-  ) {
-    // Replay already checks the action of every cleaning in `kept`, including occupied IDs.
-    const held = new Map(timeline.tasks.map((t) => [t.node, t]));
-    for (const [node, op] of choosePlacement(prepared, lib, opts).ops)
-      if (op.action?.kind === "clean" && !kept.has(node) && !matchesOp(held.get(node), op))
-        issues.push(`${node}: missing cleaning step`);
-  }
+  issues.push(...missingCleanings);
   const forced = new Map<string, number>();
   const placed = placedOf(ops, timeline, stateful, pools);
   issues.push(...itemStateIssues(timeline.tasks, opts.items, opts.equipment, placed));
-  if (missing.length) return [...issues, ...missing];
+  if (missing.length) return [...issues, ...missing, ...incompleteWorkIssues(ops, placed, windows, owners?.occupancy)];
   buildGroups(ops, forced, pools);
   return [
     ...issues,
-    ...validate(ops, placed, forced, stateful, windows, occupancy),
+    ...validate(ops, placed, forced, stateful, windows, owners?.occupancy),
     ...storageTimingIssues(kept, ops, timeline.tasks, lib),
   ];
-}
-
-/** The best timeline every priority rule finds for these ops: the fewest broken constraints, then the mode's goals. */
-function searchPlacements(
-  ops: Map<string, Op>,
-  pools: Pools,
-  mode: Mode,
-  windows: readonly Window[],
-  stateful: StatefulLanes,
-  move: number,
-  wash: number,
-) {
-  const forced = new Map<string, number>();
-  const groups = buildGroups(ops, forced, pools);
-  // A timeline that keeps its storage limits and resources beats one that doesn't; then the mode's goals decide.
-  let best: { placed: Placed[]; goals: Goals; broken: number; keep: boolean; waits: boolean } | undefined;
-  for (const keep of [false, true]) {
-    // Keeping vessels free only matters when the plain placement left a wait in one that another step needs.
-    if (keep && !best?.waits) break;
-    for (const rule of ["perishable", "critical", "heat"] as const) {
-      const placed = place(ops, groups, rule, mode, windows, stateful, pools, keep, move, wash);
-      const moves = movesFor(placed, move, windows);
-      const washes = washesFor([...placed, ...moves], wash, move, windows);
-      const goals = measure(ops, [...placed, ...moves, ...washes]);
-      const all = [...placed, ...preheats(placed, stateful), ...moves, ...washes];
-      const broken = validate(ops, all, forced, stateful, windows).length;
-      const waits = vesselProblems(ops, all, new Map(all.map((p) => [p.path, p]))).length > 0;
-      // A run that keeps vessels free replaces a plain one only by breaking less.
-      const tied = broken === best?.broken && keep === best.keep;
-      if (!best || broken < best.broken || (tied && compareGoals(mode, goals, best.goals) < 0))
-        best = { placed, goals, broken, keep, waits };
-    }
-  }
-  if (!best) throw new Error("schedule: no placement rule ran");
-  return { ...best, forced };
 }

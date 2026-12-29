@@ -123,7 +123,11 @@ async function setup() {
   const view = async (ref: string) => {
     const res = await app.request(`/api/v1/recipes/${ref}/view`, { headers: { Cookie: mine.session } });
     expect(res.status).toBe(200);
-    return (await res.json()) as { issues: string[]; shopping: { product: string; totals: string[] }[] };
+    return (await res.json()) as {
+      issues: string[];
+      shopping: { product: string; totals: string[] }[];
+      graph: { nodes: { path: string; label: string }[] } | null;
+    };
   };
   const products = async () => {
     const rows = await withNamespace(database.db, mine.id, (tx) =>
@@ -245,6 +249,24 @@ describe("extracting a sub-recipe", () => {
     expect((await headOf("bread")).id).toBe(breadId);
     expect(await getRef(database.db, mine.id, "shaped-loaf")).toBeUndefined();
   });
+
+  test("keeps the recipe intact when an extract would leave a step naming an inaccessible ingredient", async () => {
+    const { post, store, headOf, view, database, mine } = await setup();
+    const outer = recipe(
+      "outer",
+      [input("salt"), op("shape", "salt"), { ...op("bake", "shape"), text: "Bake with {salt}." }],
+      "bake",
+    );
+    await store("outer", outer);
+    const before = await view("outer");
+    expect(before.issues).toEqual([]);
+    expect(before.graph?.nodes.find((n) => n.path === "bake")?.label).toBe("Bake with 100 g salt.");
+    const res = await post("extract", { ...extractShape, expected: versionId(outer) }, undefined, "outer");
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ errors: [{ pointer: "/body/nodes" }] });
+    expect((await headOf("outer")).version).toEqual(outer);
+    expect(await getRef(database.db, mine.id, "shaped-loaf")).toBeUndefined();
+  });
 });
 
 describe("inlining a sub-recipe", () => {
@@ -266,18 +288,33 @@ describe("inlining a sub-recipe", () => {
     expect(after.shopping).toEqual(before.shopping);
   });
 
-  test("moves a Lock entry with a node renamed because the parent has that name", async () => {
-    const { post, store, headOf, view } = await setup();
-    const mid = recipe("mid", [use("dough", "dough"), op("rest", "dough")], "rest", { dough: doughId });
+  test("moves a Lock entry and instruction with a node renamed because the parent has that name", async () => {
+    const { post, store, headOf, view, database, mine } = await setup();
+    const rest = { ...op("rest", "dough"), text: "Rest {dough}." };
+    const mid = recipe("mid", [use("dough", "dough"), rest], "rest", { dough: doughId });
     const outer = recipe("outer", [input("dough", "salt"), use("sub", "mid"), op("join", "dough", "sub")], "join", {
       sub: versionId(mid),
     });
     await store("mid", mid);
     await store("outer", outer);
+    const before = await view("outer");
+    expect(before.graph?.nodes.find((n) => n.path === "sub/rest")?.label).toBe("Rest dough.");
     const res = await post("inline", { expected: versionId(outer), node: "sub" }, undefined, "outer");
     expect(res.status).toBe(201);
-    expect((await headOf("outer")).version.lock).toEqual({ sub_dough: doughId });
-    expect((await view("outer")).issues).toEqual([]);
+    const { id, version } = await headOf("outer");
+    expect(id).toBe(versionId(version));
+    expect(version.parents).toEqual([versionId(outer)]);
+    expect(version.lock).toEqual({ sub_dough: doughId });
+    expect(version.lineage).toMatchObject([{ kind: "inline", renamed: { dough: "sub_dough" } }]);
+    const after = await view("outer");
+    expect(after.issues).toEqual([]);
+    expect(after.graph?.nodes.find((n) => n.path === "rest")?.label).toBe("Rest dough.");
+    expect(version.implementation.nodes.find((n) => n.id === "rest")).toMatchObject({
+      in: ["sub_dough"],
+      text: "Rest {sub_dough}.",
+    });
+    expect(await getVersion(database.db, mine.id, versionId(outer))).toEqual(outer);
+    expect((await headOf("mid")).version).toEqual(mid);
   });
 
   test.each([["salt"], ["nope"]])("refuses the node %s, saving nothing", async (node) => {
@@ -286,6 +323,28 @@ describe("inlining a sub-recipe", () => {
     expect(res.status).toBe(422);
     expect(await res.json()).toMatchObject({ errors: [{ pointer: "/body/node" }] });
     expect((await headOf("bread")).id).toBe(breadId);
+  });
+
+  test("refuses to turn an unresolved child placeholder into a parent ingredient", async () => {
+    const { post, store, headOf, view } = await setup();
+    const mid = recipe(
+      "mid",
+      [input("flour"), { ...op("sift", "flour"), text: "Sift {flour} into {vessel}." }],
+      "sift",
+    );
+    const outer = recipe("outer", [input("vessel", "salt"), use("sub", "mid"), op("mix", "sub", "vessel")], "mix", {
+      sub: versionId(mid),
+    });
+    await store("mid", mid);
+    await store("outer", outer);
+    const before = await view("outer");
+    expect(before.issues).toEqual([]);
+    expect(before.graph?.nodes.find((n) => n.path === "sub/sift")?.label).toBe("Sift 100 g flour into {vessel}.");
+    const res = await post("inline", { expected: versionId(outer), node: "sub" }, undefined, "outer");
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ errors: [{ pointer: "/body/node" }] });
+    expect((await headOf("outer")).version).toEqual(outer);
+    expect((await headOf("mid")).version).toEqual(mid);
   });
 
   test("refuses a stale head", async () => {

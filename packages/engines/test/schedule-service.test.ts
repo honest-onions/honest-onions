@@ -191,6 +191,102 @@ describe("service assignments for one Cook", () => {
     expect(validateTimeline(exp, lib, fresh, changed)).toEqual([]);
   });
 
+  it("clears the legacy missing-owner warning when the assigned guest becomes known", () => {
+    const places = new Map([["outdoor-grill", "counter"]]);
+    const plan = schedule(exp, lib, { stations, service: { places } });
+    const saved = {
+      ...plan,
+      tasks: plan.tasks.filter((task) => task.node !== "grill"),
+      issues: ["finish: no person assigned", "finish: missing task for tray"],
+    };
+    const next = replan(exp, lib, saved, { now: 0, done: [], running: [] }, { stations, service: { places }, people });
+    expect(next.tasks).toMatchObject([{ node: "finish", assignment: { person: "Ben" } }]);
+    expect(next.issues).toEqual(["finish: missing task for tray", "grill: missing task"]);
+  });
+
+  const unavailable = "Ben: finish: needs the cook, but runs outside the availability windows";
+  it.each([
+    { from: "Ben", to: "Ada", before: [unavailable], after: [] },
+    { from: "Ada", to: "Ben", before: [], after: [unavailable] },
+    {
+      from: "Eve",
+      to: undefined,
+      before: ["finish: unknown person Eve"],
+      after: ["finish: no person assigned for role guest"],
+    },
+  ])(
+    "refreshes an incomplete plan's owner warnings from $from to $to at the saved times",
+    ({ from, to, before, after }) => {
+      const places = new Map([["outdoor-grill", "counter"]]);
+      const roster = (name?: string) => {
+        const assigned = new Map([["grill", "Ada"]]);
+        if (name) assigned.set("finish", name);
+        return {
+          assigned,
+          roles: new Map([
+            ["Ada", ["cook", "guest"]],
+            ["Ben", ["guest"]],
+          ] as const),
+          available: new Map([
+            ["Ada", []],
+            ["Ben", [[-120, -60]]],
+          ] as const),
+        };
+      };
+      const initial = schedule(exp, lib, { stations, service: { places, people: roster(from) } });
+      expect(initial.issues).toEqual(before);
+      const edited = { ...initial, tasks: initial.tasks.filter((t) => t.node !== "grill") };
+      const options = { stations, service: { places }, people: roster(to) };
+      const next = replan(exp, lib, edited, { now: 0, done: [], running: [] }, options);
+      expect(next.tasks).toMatchObject([{ node: "finish", start: -60, end: 0 }]);
+      expect(next.tasks[0]?.assignment?.person).toBe(to);
+      expect(next.tasks[0]?.assignment?.unavailable).toBe(to === "Ben" ? true : undefined);
+      expect(next.issues).toEqual(["grill: missing task", ...after]);
+      expect(new Set(validateTimeline(exp, lib, next, options))).toEqual(new Set(next.issues));
+    },
+  );
+
+  it.each([
+    { name: "Eve", before: "finish: unknown person Eve" },
+    { name: "Ben", before: unavailable },
+  ])("rechecks a deleted step assigned to $name without dropping unrelated warnings", ({ name, before }) => {
+    const places = new Map([["outdoor-grill", "counter"]]);
+    const assigned = new Map([["grill", "Ada"]]);
+    const initial = schedule(exp, lib, {
+      stations,
+      service: {
+        places,
+        people: {
+          ...people,
+          assigned: new Map(assigned).set("finish", name),
+          available: new Map([
+            ["Ada", []],
+            ["Ben", [[-120, -60]]],
+          ] as const),
+        },
+      },
+    });
+    expect(initial.issues).toEqual([before]);
+    const unrelated = "finish: missing task for tray";
+    const edited = {
+      ...initial,
+      tasks: initial.tasks.filter((task) => task.node !== "finish"),
+      issues: [...initial.issues, unrelated],
+    };
+    const next = replan(
+      exp,
+      lib,
+      edited,
+      { now: 0, done: [], running: [] },
+      {
+        stations,
+        service: { places },
+        people: { ...people, assigned, available: new Map([["Ada", []]]) },
+      },
+    );
+    expect(next.issues).toEqual([unrelated, "finish: missing task", "finish: no person assigned for role guest"]);
+  });
+
   it("checks a guest's availability for additions inside a safe passive step", () => {
     const variant = Implementation.parse({
       ...impl,

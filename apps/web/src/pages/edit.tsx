@@ -1,6 +1,6 @@
 import { graphIssues } from "@honestonions/engines/core";
 import { Version, type Node } from "@honestonions/recipe-schema";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import type { Schemas } from "../api/client.ts";
 import { useApi } from "../api/context.ts";
@@ -23,6 +23,7 @@ import {
   withoutEdge,
   withoutNode,
 } from "../ui/draft.ts";
+import { editorAmounts } from "../ui/editor-amount.tsx";
 import { edgesOf } from "../ui/editor-edges.ts";
 import { EditorNode } from "../ui/editor-node.tsx";
 import { EditorAdd, EditorExtract, EditorProblems } from "../ui/editor-panels.tsx";
@@ -279,6 +280,7 @@ export function Editor(props: {
 
   const impl = draft.implementation;
   const nodes = impl.nodes;
+  const amounts = useMemo(() => editorAmounts(impl), [impl]);
   const findings = checked?.findings ?? [];
   const otherFindings = findings.filter((finding) => !nodes.some((node) => findingAt(finding, impl.id, node.id)));
   const issues = checked?.issues ?? [];
@@ -350,6 +352,7 @@ export function Editor(props: {
           node={node}
           names={names}
           nodes={nodes}
+          amount={amounts.get(node)}
           settled={settled}
           bad={bad[node.id] === true}
           ticked={ticked.has(node.id)}

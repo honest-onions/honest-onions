@@ -4,6 +4,7 @@ import { Version } from "@honestonions/recipe-schema";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { ForkLineage } from "./forks.ts";
+import { lineagePath } from "./lineage-path.ts";
 import { getVersion, listRefs } from "./objects.ts";
 import { loadRecipe } from "./recipes.ts";
 import { closureOf } from "./sync.ts";
@@ -56,17 +57,10 @@ export async function previewFork(db: NodePgDatabase, namespaceId: string, origi
   );
   if (!compatibility) return undefined;
 
-  // Each Version records changes from its first parent only. A merge can discard
-  // its second parent's refactors, and a later edit can undo a first-parent split.
   const before = ancestors(baseId);
-  const pathTo = (head: string) => {
-    const path: string[] = [];
-    for (let id: string | undefined = head; id !== undefined && !before.has(id); id = parents.get(id)?.[0])
-      path.push(id);
-    return path.reverse();
-  };
-  const localPath = pathTo(fork.target);
-  const incomingPath = pathTo(upstream.target);
+  const firstParent = (id: string) => parents.get(id)?.[0];
+  const localPath = lineagePath(fork.target, before, firstParent);
+  const incomingPath = lineagePath(upstream.target, before, firstParent);
   const pathIds = new Set([...localPath, ...incomingPath]);
   const rows = await withNamespace(db, namespaceId, (tx) =>
     tx

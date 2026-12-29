@@ -289,6 +289,101 @@ test("a missing role binding never grants the requested person a step or progres
   expect(screen.getByRole("list", { name: "Schedule issues" }).textContent).toContain("does not have role guest");
 });
 
+function reassignedServe() {
+  const plan = cook();
+  const people = plan.options.service?.people;
+  if (!people) throw new Error("Missing test roster");
+  const options: ScheduleOptions = {
+    service: {
+      people: {
+        ...people,
+        assigned: new Map(people.assigned).set("serve", "prep"),
+        roles: new Map([["prep", ["guest"]]]),
+      },
+    },
+  };
+  return { ...plan, options };
+}
+
+test("a stale assignment cannot consume the current owner's event or move the plan", () => {
+  const plan = reassignedServe();
+  const mixed = { ...done, node: "mix", at: at(60) };
+  const poured = { ...done, node: "serve", id: "poured", at: at(120) };
+  const stale = { ...poured, ...finish, at: at(70) };
+  const view = previewSharedCook(plan, [mixed, stale, poured], Date.parse(at(120)));
+  expect(view.events).toEqual([mixed, poured]);
+  expect(view.timeline.tasks).toMatchObject([
+    { node: "mix", personId: "prep", start: -120, end: -60 },
+    { node: "serve", personId: "prep", start: -60, end: 0 },
+  ]);
+  expect(view.timeline.issues).toEqual([]);
+  const { rerender } = render(<SharedCookFocus {...view} viewer={prep} />);
+  expect(mine().getByText("Your steps are complete.")).toBeDefined();
+  rerender(<SharedCookFocus {...view} viewer={finish} />);
+  expect(screen.getByRole("status").textContent).toBe("2 of 2 steps complete");
+});
+
+test("a missing prerequisite keeps the planned times and refreshes the owner's name and event binding", () => {
+  const plan = reassignedServe();
+  const timeline = { ...plan.timeline, tasks: plan.timeline.tasks.filter((item) => item.node !== "mix") };
+  const started: SharedCookEvent = { ...prep, node: "serve", type: "step-start", id: "serve", at: at(65) };
+  const view = previewSharedCook({ ...plan, timeline }, [{ ...started, ...finish }, started], Date.parse(at(70)));
+  expect(view.events).toEqual([started]);
+  expect(view.timeline.issues).toContain("mix: missing task");
+  expect(view.timeline.tasks).toMatchObject([
+    { node: "serve", start: -60, end: 0, personId: "prep", assignment: { person: "prep" }, prerequisites: ["mix"] },
+  ]);
+  expect(timeline.tasks[0]?.assignment).toEqual({ person: "finish" });
+  render(<SharedCookFocus {...view} viewer={prep} />);
+  expect(mine().getByText(/Pour the tea.*Assigned to Blue/)).toBeDefined();
+  expect(mine().getByText(/Waiting for an unavailable step/)).toBeDefined();
+});
+
+test.each([
+  { former: undefined, stale: "serve: no person assigned for role guest" },
+  { former: "stranger", stale: "serve: unknown person stranger" },
+  { former: "prep", stale: "serve: prep does not have role guest" },
+])("an incomplete plan clears a resolved binding warning ($stale) and keeps unrelated issues", ({ former, stale }) => {
+  const plan = cook();
+  const people = plan.options.service?.people;
+  if (!people) throw new Error("Missing test roster");
+  const serveBy = { missing: -60 };
+  const items = new Map([["kettle", { type: "kettle", uses: new Map([["serve", { requires: { water: "hot" } }]]) }]]);
+  const previous = schedule(plan.expansion, plan.library, {
+    serveBy,
+    items,
+    ...(former && { service: { people: { ...people, assigned: new Map(people.assigned).set("serve", former) } } }),
+  });
+  const deadline = 'serve-by: no output "missing"';
+  const kettle = "serve: kettle needs water=hot";
+  expect(previous.issues).toEqual([deadline, stale, kettle]);
+  const timeline = { ...previous, tasks: previous.tasks.filter((item) => item.node !== "mix") };
+  const view = previewSharedCook(
+    { ...plan, options: { ...plan.options, serveBy, items }, timeline },
+    [],
+    Date.parse(at(70)),
+  );
+  expect(view.timeline.tasks[0]?.assignment).toEqual({ person: "finish" });
+  expect(view.timeline.issues).toEqual([deadline, kettle, "mix: missing task"]);
+});
+
+test("a stale role binding cannot start work through a shared timer", () => {
+  const plan = cook();
+  const people = plan.options.service?.people;
+  if (!people) throw new Error("Missing test roster");
+  const options = { service: { people: { ...people, roles: new Map() } } };
+  const events = [
+    { ...timer, node: "serve" },
+    { ...done, ...finish, node: "serve" },
+  ];
+  const view = previewSharedCook({ ...plan, options }, events, Date.parse(at(75)));
+  expect(view.events).toEqual([]);
+  expect(view.timeline.tasks.find((item) => item.node === "serve")?.personId).toBeUndefined();
+  render(<SharedCookFocus {...view} viewer={prep} />);
+  expect(screen.queryByRole("timer")).toBeNull();
+  expect(screen.getByRole("status").textContent).toBe("0 of 2 steps complete");
+});
+
 test("a solo Cook needs no service roster and retains the same schedule for on-time progress", () => {
   const plan = cook(false);
   const view = previewSharedCook(plan, [{ ...done, node: "mix", at: at(60) }], Date.parse(at(60)));
@@ -369,4 +464,29 @@ test("a recorded move overlapping the same person's mixing still overbooks that 
     const view = previewSharedCook(plan, events, Date.parse(at(second)));
     expect(view.timeline.issues).toContain("move@stove: over-books prep");
   }
+});
+
+test("a late walk delays the next person's handoff until the walk finishes", () => {
+  const plan = cook(true, true);
+  const events = [
+    { ...done, node: "mix", at: at(30) },
+    { ...timer, node: "move@stove", at: at(50) },
+    { ...done, node: "move@stove", id: "walked", at: at(80) },
+  ];
+  const view = (second: number) => previewSharedCook(plan, events, Date.parse(at(second)));
+  const walking = view(65);
+  expect(walking.timeline.tasks).toMatchObject([
+    { node: "mix", personId: "prep", end: -90 },
+    { node: "move@stove", personId: "prep", start: -70, end: -40 },
+    { node: "serve", personId: "finish", start: -40, end: 20 },
+  ]);
+  expect(walking.timeline.issues).toContain("serve: ends 20 s after serving");
+  const { rerender } = render(<SharedCookFocus {...walking} viewer={finish} />);
+  expect(mine().getByText(/Late handoff.*Waiting for Blue/)).toBeDefined();
+  expect(screen.getByRole("timer").textContent).toBe("0:15 left");
+  const walked = view(80);
+  expect(walked.timeline.tasks).toEqual(walking.timeline.tasks);
+  rerender(<SharedCookFocus {...walked} viewer={finish} />);
+  expect(mine().getByText("Outside your availability")).toBeDefined();
+  expect(screen.getByRole("status").textContent).toBe("2 of 3 steps complete");
 });

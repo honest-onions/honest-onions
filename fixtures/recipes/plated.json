@@ -4396,6 +4396,7 @@
           "product": "p-zr73rgbahjb",
           "qty": "1",
           "scaling": "fixed",
+          "per_batch": "siphon",
           "note": "per siphon",
           "provenance": { "spans": ["src-alinea-guava § guava soda"] }
         },

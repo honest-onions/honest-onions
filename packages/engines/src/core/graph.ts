@@ -126,6 +126,14 @@ export function refOf(item: InItem): string {
  */
 export const nodeOfRef = (ref: string) => ref.split(".")[0]!;
 
+/**
+ * Matches each instruction placeholder, capturing the local node or state name.
+ * @experimental
+ */
+export function stepPlaceholderPattern(): RegExp {
+  return /\{([a-z0-9_-]+)\}/g;
+}
+
 /** @experimental */
 export function dependencies(node: Node): string[] {
   const deps: string[] = [];
@@ -141,6 +149,26 @@ export function dependencies(node: Node): string[] {
         : [];
   for (const b of binds.flatMap((x) => Object.values(x ?? {}))) if (b.from) deps.push(nodeOfRef(b.from));
   return deps;
+}
+
+/** A per-batch amount belongs to one whole draw. A skipped op must pass the food through. */
+function batchInputIssue(impl: Implementation, id: string, slot: string): string | undefined {
+  // Ordering an op after an input doesn't draw that input. Bindings and discard edges do.
+  const consumers = impl.nodes.filter((n) =>
+    n.kind === "op" ? n.in?.some((item) => nodeOfRef(refOf(item)) === id) : dependencies(n).includes(id),
+  );
+  const [op] = consumers;
+  if (consumers.length !== 1 || op?.kind !== "op" || Object.values(impl.outputs).some((o) => nodeOfRef(o.from) === id))
+    return "per_batch needs exactly one consuming op and no other uses";
+  const draws = op.in?.filter((item) => nodeOfRef(refOf(item)) === id) ?? [];
+  const [draw] = draws;
+  if (draws.length !== 1 || !draw || refOf(draw) !== id || (typeof draw !== "string" && (draw.qty || draw.as_needed)))
+    return "per_batch needs one whole draw";
+  if ((op.optional || Object.keys(op.when ?? {}).length) && op.in?.[0] === draw)
+    return "per_batch cannot be the pass-through input of a skippable op";
+  if (!op.uses?.includes(slot) || !Object.hasOwn(impl.equipment ?? {}, slot))
+    return `per_batch needs slot ${slot} on ${op.id}`;
+  return undefined;
 }
 
 /** Presentation references stay inside an op, so none can introduce a dependency. */
@@ -287,6 +315,10 @@ function nodeChecks(impl: Implementation, paramUnits: ReadonlySet<string>, mode:
   }
   for (const n of nodes) {
     const issue = nodeParamIssue(impl, n);
+    if (n.kind === "input" && n.per_batch) {
+      const batchIssue = batchInputIssue(impl, n.id, n.per_batch);
+      if (batchIssue) unusable(n, batchIssue);
+    }
     if (mode === "expansion") {
       if (issue !== undefined) unusable(n, issue);
       continue;

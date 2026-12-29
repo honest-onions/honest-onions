@@ -1,52 +1,103 @@
-import { useReducer, useState } from "react";
+import { useState } from "react";
 import { Button, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import type { Op } from "@honestonions/household-sync/client";
 import { Library } from "./src/library.ts";
-import type { Scope } from "./src/library.ts";
+import type { Device, Scope } from "./src/library.ts";
 import { disposableDevice, FakeServer, fixture } from "./src/fakes.ts";
 
 const home = { account: "Alex", household: "Home" };
 const garden = { account: "Sam", household: "Garden" };
 
-const device = disposableDevice();
-const server = new FakeServer();
 const homeRecipes = fixture("Home");
 const gardenRecipes = fixture("Garden");
 
-server.publish(home, homeRecipes.initial);
-server.publish(garden, gardenRecipes.initial);
-server.batchSize = 1;
+interface Demo {
+  device: Device;
+  server: FakeServer;
+  nextId: () => string;
+  library: Library | undefined;
+  path: string[];
+  syncing: boolean;
+  notice: string;
+}
 
-/** Browse signed-in household snapshots using disposable development storage. */
+const signedOut = { library: undefined, path: [], syncing: false, notice: "" };
+
+export function createDemo(): Demo {
+  const server = new FakeServer();
+  server.publish(home, homeRecipes.initial);
+  server.publish(garden, gardenRecipes.initial);
+  server.batchSize = 1;
+
+  // Synthetic UUIDs only. The counter lives as long as the disposable device and server.
+  let id = 0;
+  const nextId = () => `00000000-0000-4000-8000-${String(++id).padStart(12, "0")}`;
+  return { ...signedOut, device: disposableDevice(), server, nextId };
+}
+
 export default function App() {
-  const [library, setLibrary] = useState<Library>();
-  const [path, setPath] = useState<string[]>([]);
-  const [, redraw] = useReducer((value: number) => value + 1, 0);
+  const [demo, setDemo] = useState(createDemo);
+  return renderDemo(demo, (changes) => {
+    setDemo((previous) => ({ ...previous, ...changes }));
+  });
+}
+
+export function renderDemo(demo: Demo, redraw: (changes?: Partial<Demo>) => void) {
+  const { device, server, nextId, library, path, syncing, notice } = demo;
 
   function refresh(reader: Library) {
     const request = reader.refresh();
     redraw();
     void request.then((published) => {
       if (!reader.active) return;
-      if (published) setPath([]);
-      redraw();
+      redraw(published ? { path: [] } : undefined);
     });
   }
 
   function signIn(scope: Scope, fetch = true) {
     const reader = new Library(device, scope, server.fetch);
-    setPath([]);
-    setLibrary(reader);
+    redraw({ ...signedOut, library: reader });
     if (fetch) refresh(reader);
   }
 
   function logout() {
-    library?.logout();
-    setPath([]);
-    setLibrary(undefined);
+    if (!library?.active) return;
+    try {
+      library.logout();
+    } catch {
+      // Logout revokes the session before it tries to erase the saved queue.
+      redraw({
+        ...signedOut,
+        notice:
+          "Signed out. Some data remains in memory. Reopen the same account and household to sync pending grocery edits.",
+      });
+      return;
+    }
+    redraw(signedOut);
   }
 
   function open(id: string) {
-    if (library?.open(id)) setPath((previous) => [...previous, id]);
+    if (library?.open(id)) redraw({ path: [...path, id] });
+  }
+
+  function edit(op: Op) {
+    if (!library?.active) return;
+    try {
+      library.groceries.edit(op);
+    } catch {
+      redraw({ notice: "Could not save this grocery edit. Try again." });
+      return;
+    }
+    redraw({ notice: "" });
+  }
+
+  function sync(reader: Library) {
+    if (!reader.active || syncing) return;
+    redraw({ syncing: true, notice: "" });
+    void reader.groceries.sync(server.exchange).then((synced) => {
+      if (!reader.active) return;
+      redraw({ syncing: false, notice: synced ? "" : "Could not sync groceries. Try again." });
+    });
   }
 
   const id = path.at(-1);
@@ -55,7 +106,7 @@ export default function App() {
   return (
     <ScrollView contentContainerStyle={styles.page}>
       <Text style={styles.title}>Honest Onions</Text>
-      <Text style={styles.muted}>Read-only library · Test data</Text>
+      <Text style={styles.muted}>Demo · Test data in memory only</Text>
 
       <View style={styles.controls}>
         <Button
@@ -80,7 +131,9 @@ export default function App() {
       </View>
 
       {library === undefined ? (
-        <Text style={styles.message}>Choose a demo account to sign in.</Text>
+        <Text accessibilityLiveRegion="polite" style={styles.message}>
+          {notice || "Choose a demo account to sign in."}
+        </Text>
       ) : (
         <>
           <Text style={styles.heading}>{library.scope.household}</Text>
@@ -90,7 +143,7 @@ export default function App() {
 
           <View style={styles.controls}>
             <Button
-              title="Refresh"
+              title="Refresh recipes"
               disabled={library.status === "refreshing"}
               onPress={() => {
                 refresh(library);
@@ -99,6 +152,7 @@ export default function App() {
             <Button
               title="Restart offline"
               onPress={() => {
+                if (!library.active) return;
                 server.online = false;
                 signIn(library.scope, false);
               }}
@@ -106,13 +160,83 @@ export default function App() {
             <Button title="Sign out" onPress={logout} />
           </View>
 
+          <View style={styles.card}>
+            <Text accessibilityRole="header" style={styles.heading}>
+              Groceries
+            </Text>
+            <Text accessibilityLiveRegion="polite" style={styles.body}>
+              {library.groceries.queued === 1 ? "1 pending edit" : `${library.groceries.queued} pending edits`}
+              {!server.online && " · Go online to sync"}
+            </Text>
+            {notice !== "" && (
+              <Text accessibilityLiveRegion="polite" style={styles.message}>
+                {notice}
+              </Text>
+            )}
+            <View style={styles.controls}>
+              {["Milk", "Rice"].map((text) => (
+                <Button
+                  key={text}
+                  title={`Add ${text}`}
+                  onPress={() => {
+                    edit({
+                      type: "put",
+                      kind: "grocery",
+                      rowId: nextId(),
+                      opId: nextId(),
+                      fields: { text, checked: false },
+                    });
+                  }}
+                />
+              ))}
+              <Button
+                title={syncing ? "Syncing…" : "Sync groceries"}
+                disabled={!server.online || syncing}
+                onPress={() => {
+                  sync(library);
+                }}
+              />
+            </View>
+            {library.groceries.items.map(({ rowId, fields }, index) => {
+              const checked = fields.checked === true;
+              const label = `${index + 1}. ${String(fields.text)}`;
+              return (
+                <View style={styles.row} key={rowId}>
+                  <Pressable
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked }}
+                    accessibilityLabel={label}
+                    style={styles.item}
+                    onPress={() => {
+                      edit({ type: "put", kind: "grocery", rowId, opId: nextId(), fields: { checked: !checked } });
+                    }}
+                  >
+                    <Text style={styles.label}>
+                      {checked ? "☑" : "☐"} {label}
+                    </Text>
+                  </Pressable>
+                  <Button
+                    title="Delete"
+                    accessibilityLabel={`Delete ${label}`}
+                    onPress={() => {
+                      edit({ type: "delete", kind: "grocery", rowId, opId: nextId() });
+                    }}
+                  />
+                </View>
+              );
+            })}
+          </View>
+
+          <Text accessibilityRole="header" style={styles.heading}>
+            Recipes
+          </Text>
           {library.status === "refreshing" && <Text accessibilityLiveRegion="polite">Refreshing…</Text>}
 
-          {library.status === "unavailable" && (
+          {(library.status === "empty" || library.status === "unavailable") && (
             <Text accessibilityLiveRegion="polite" style={styles.message}>
               {library.hasSnapshot
                 ? "Refresh unavailable. Showing the last complete library."
-                : "No saved library. Connect and refresh to get started."}
+                : "No saved library. Connect and refresh recipes to get started."}
             </Text>
           )}
 
@@ -121,7 +245,7 @@ export default function App() {
               <Button
                 title="Back"
                 onPress={() => {
-                  setPath((previous) => previous.slice(0, -1));
+                  if (library.active) redraw({ path: path.slice(0, -1) });
                 }}
               />
               <Text style={styles.heading}>{recipe.meta?.message ?? recipe.implementation.id}</Text>
@@ -179,6 +303,7 @@ export default function App() {
             <Button
               title="Simulate updated recipes"
               onPress={() => {
+                if (!library.active) return;
                 const recipes = library.scope.household === home.household ? homeRecipes : gardenRecipes;
                 server.publish(library.scope, recipes.updated);
                 refresh(library);
@@ -207,6 +332,8 @@ const styles = StyleSheet.create({
   muted: { fontSize: 14, color: "#526358" },
   message: { fontSize: 16, lineHeight: 23, color: "#80530d" },
   controls: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  row: { flexDirection: "row", alignItems: "center", gap: 8 },
+  item: { flex: 1, paddingVertical: 12 },
   card: {
     padding: 18,
     gap: 12,

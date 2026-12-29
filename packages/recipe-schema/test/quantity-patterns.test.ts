@@ -2,8 +2,10 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   AMOUNT_PATTERN,
+  BATCH_QUANTITY_PATTERN,
   EQUIPMENT_COUNT_PATTERN,
   QUANTITY_PATTERN,
+  TERM_PATTERN,
   type Term,
   UNITS,
   UNIT_PATTERN,
@@ -14,6 +16,7 @@ import {
   isCanonicalRate,
   neg,
   parsePer,
+  parseQuantity,
   rat,
   unitDef,
 } from "../src/index.ts";
@@ -63,6 +66,12 @@ describe("the JSON Schema's quantity patterns, on generated canonical strings", 
     fc.assert(
       fc.property(quantity, (s) => {
         expect(isCanonicalQuantity(s), s).toBe(true);
+        const [first, other] = parseQuantity(s).terms;
+        expect(matches(TERM_PATTERN, s), s).toBe(!other);
+        const dimension = first?.unit && unitDef(first.unit)?.dimension;
+        expect(matches(BATCH_QUANTITY_PATTERN, s), s).toBe(
+          !other && (!dimension || ["count", "mass", "volume", "length"].includes(dimension)),
+        );
         expect(matches(QUANTITY_PATTERN, s), s).toBe(true);
         expect(matches(AMOUNT_PATTERN, s), s).toBe(true);
       }),

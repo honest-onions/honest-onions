@@ -41,6 +41,15 @@ describe("toCooklang", () => {
     expect(() => imported(text)).not.toThrow();
   });
 
+  it("preserves a batch requirement in words without making it a purchase total", () => {
+    const text = toCooklang(find("guava-soda-alinea"), { products, equipmentTypes });
+    expect(text).toContain("@CO2 cartridge{1 per siphon batch}");
+    const { impl } = imported(text);
+    const cartridge = impl.nodes.find((node) => node.kind === "input" && node.note === "amount: 1 per siphon batch");
+    expect(cartridge).toBeDefined();
+    expect(cartridge).not.toHaveProperty("qty");
+  });
+
   it("escapes characters Cooklang would read as markup", () => {
     const text = toCooklang({
       id: "x",

@@ -16,7 +16,7 @@
   },
   "packages/engines/src/core/expand.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 42
+      "count": 40
     }
   },
   "packages/engines/src/core/graph.ts": {
@@ -51,7 +51,7 @@
   },
   "packages/engines/src/schedule/operations.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 16
+      "count": 15
     }
   },
   "packages/engines/src/schedule/placement.ts": {

@@ -16,9 +16,10 @@ import {
   parseRate,
   quantityRatio,
 } from "@honestonions/recipe-schema";
-import { storageAttentionIssues } from "./graph.ts";
+import type { XNode } from "./expand.ts";
+import { nodeOfRef, storageAttentionIssues } from "./graph.ts";
 import { compareCodeUnits } from "./order.ts";
-import { parseCondition } from "./storage.ts";
+import { madeStorage, parseCondition } from "./storage.ts";
 
 /**
  * Short label for a pin: the Implementation id, or "buy" ("buy:sku").
@@ -90,6 +91,20 @@ export function lineage(lib: Products, id: string): string[] {
 export const isA = (lib: Products, sub: string, sup: string) => lineage(lib, sub).includes(sup);
 
 /**
+ * Whether a nonempty reference state uses only values declared on this Product.
+ * @experimental
+ */
+export function supportsState(product: Product | undefined, state: Readonly<Record<string, string>>): boolean {
+  const conditions = Object.entries(state);
+  const declared = product?.state;
+  return (
+    !!declared &&
+    conditions.length > 0 &&
+    conditions.every(([key, value]) => Object.hasOwn(declared, key) && declared[key]?.values.includes(value))
+  );
+}
+
+/**
  * Output conversions, then the nearest Product first, with matching state facts before each Product’s defaults.
  * @experimental
  */
@@ -119,6 +134,28 @@ export function storageOf(lib: Products, id: string): readonly StorageEntry[] | 
     if (s) return s;
   }
   return undefined;
+}
+
+/** The Product and storage of a scheduled producer. Step storage takes precedence over the output and Product.
+ * @experimental
+ */
+export function storedOutput(source: XNode, lib: Library) {
+  const impl = lib.implementations.get(source.impl);
+  // Split batches have distinct task paths (high@soft, high) but share the authored output op.
+  const port = impl && Object.entries(impl.outputs).find(([, o]) => nodeOfRef(o.from) === source.node.id)?.[0];
+  const product = port && impl.produces.find((x) => x.port === port)?.product;
+  const storage =
+    (source.node.kind === "op" ? source.node.storage : undefined) ??
+    (port ? impl.outputs[port]?.storage : undefined) ??
+    (product ? madeStorage(storageOf(lib, product)) : undefined);
+  return { product, storage };
+}
+
+/** The producer's storage: its own, else its Implementation output's, else the Product's.
+ * @experimental
+ */
+export function storageFor(p: XNode, lib: Library): readonly StorageEntry[] | undefined {
+  return storedOutput(p, lib).storage;
 }
 
 /**
@@ -190,14 +227,7 @@ export function buildLibrary(bundles: readonly Bundle[], reference?: StateConver
     stateConversions.set(
       id,
       facts.filter((fact, i) => {
-        const conditions = Object.entries(fact.state);
-        if (
-          !conditions.length ||
-          conditions.some(
-            ([key, value]) =>
-              !product.state || !Object.hasOwn(product.state, key) || !product.state[key]?.values.includes(value),
-          )
-        ) {
+        if (!supportsState(product, fact.state)) {
           issues.push(`product ${product.slug}: invalid state in conversion ${i + 1}`);
           return false;
         }

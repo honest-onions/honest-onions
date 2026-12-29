@@ -15,6 +15,8 @@ export interface EvalRecord {
 export interface EvalRun {
   readonly name: string;
   readonly records: readonly EvalRecord[];
+  /** Matching files that could not supply a conversion record. */
+  readonly unusable?: number;
 }
 
 function percent({ hit, total: all }: Count): string {
@@ -34,9 +36,11 @@ function mean(values: readonly number[]): number | undefined {
 }
 
 /** A markdown table of the runs, a column each. Edge metrics cover the valid conversions that have gold. */
-export function resultsTable(runs: readonly EvalRun[]): string {
+export function resultsTable(runs: readonly EvalRun[], expected?: number): string {
   const rows: [string, (run: EvalRun) => string][] = [
     ["Recipes", (run) => String(run.records.length)],
+    ["Failed conversions", (run) => String(run.records.filter((r) => !r.valid).length)],
+    ["Scored recipes", (run) => String(run.records.filter((r) => r.score !== undefined).length)],
     ["Valid", (run) => percent({ hit: run.records.filter((r) => r.valid).length, total: run.records.length })],
     [
       "Valid on the first try",
@@ -44,11 +48,19 @@ export function resultsTable(runs: readonly EvalRun[]): string {
     ],
     ["Model calls per recipe", (run) => mean(run.records.map((r) => r.calls))?.toFixed(1) ?? "n/a"],
     ["Cost per recipe (USD)", (run) => mean(run.records.map((r) => r.costUsd))?.toFixed(4) ?? "n/a"],
+    ["Timed recipes", (run) => String(run.records.filter((r) => r.seconds !== undefined).length)],
     [
       "Seconds per recipe",
       (run) => mean(run.records.flatMap((r) => (r.seconds === undefined ? [] : [r.seconds])))?.toFixed(0) ?? "n/a",
     ],
   ];
+  if (expected !== undefined) {
+    rows.unshift(
+      ["Gold recipes", () => String(expected)],
+      ["Missing conversions", (run) => String(expected - run.records.length - (run.unusable ?? 0))],
+      ["Unusable cache files", (run) => String(run.unusable ?? 0)],
+    );
+  }
   const scored: [string, (s: Score) => string][] = [
     ["Gold steps matched", (s) => percent(s.ops)],
     ["Gold ingredients matched", (s) => percent(s.ingredients)],
@@ -59,9 +71,14 @@ export function resultsTable(runs: readonly EvalRun[]): string {
     ["Recall: identity (eq)", (s) => percent(s.eqRecall)],
     ["Recall: part of", (s) => percent(s.partRecall)],
     ["Recall: set", (s) => percent(s.setRecall)],
+    ["Precision: ingredient to step", (s) => percent(s.ingredientEdgePrecision)],
     ["Recall: ingredient to step", (s) => percent(s.ingredientEdgeRecall)],
+    ["F1: ingredient to step", (s) => f1(s.ingredientEdgePrecision, s.ingredientEdgeRecall)],
+    ["Precision: step to step", (s) => percent(s.stepEdgePrecision)],
     ["Recall: step to step", (s) => percent(s.stepEdgeRecall)],
+    ["F1: step to step", (s) => f1(s.stepEdgePrecision, s.stepEdgeRecall)],
     ["After edge precision / recall", (s) => `${percent(s.afterPrecision)} / ${percent(s.afterRecall)}`],
+    ["After edge F1", (s) => f1(s.afterPrecision, s.afterRecall)],
     ["Order (partial) precision", (s) => percent(s.orderPrecision)],
     ["Order (partial) recall", (s) => percent(s.orderRecall)],
     ["Gold edges inside one step", (s) => String(s.merged)],
@@ -71,19 +88,12 @@ export function resultsTable(runs: readonly EvalRun[]): string {
     ["Optional precision / recall", (s) => `${percent(s.optionalPrecision)} / ${percent(s.optionalRecall)}`],
     ["Plausible step times", (s) => percent(s.time)],
   ];
-  for (const [label, value] of scored) {
-    rows.push([
-      label,
-      (run) => {
-        const sum = total(run.records.flatMap((r) => (r.score === undefined ? [] : [r.score])));
-        return sum === undefined ? "n/a" : value(sum);
-      },
-    ]);
-  }
+  const sums = runs.map((run) => total(run.records.flatMap((r) => (r.score === undefined ? [] : [r.score]))));
   const line = (cells: readonly string[]): string => `| ${cells.join(" | ")} |`;
   return [
     line(["Metric", ...runs.map((run) => run.name)]),
     line(["---", ...runs.map(() => "---")]),
     ...rows.map(([label, value]) => line([label, ...runs.map(value)])),
+    ...scored.map(([label, value]) => line([label, ...sums.map((sum) => (sum === undefined ? "n/a" : value(sum)))])),
   ].join("\n");
 }
