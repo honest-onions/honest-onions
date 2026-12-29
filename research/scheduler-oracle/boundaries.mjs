@@ -1,19 +1,17 @@
-// Optional integration cases for differences between exact and floating-point scores.
+// Optional integration cases for rounding and availability boundaries.
 import { Implementation, localReferenceId } from "../../packages/recipe-schema/src/index.ts";
 import { buildLibrary, expand } from "../../packages/engines/src/core/index.ts";
 import { scheduleProblem } from "../../packages/engines/src/schedule/index.ts";
 import { loadLexicon } from "../../packages/techniques/src/index.ts";
 import { compare } from "./compare.mjs";
 
-function singleTask(time, max, options) {
+function singleTask(time, max, options, step = "boil") {
   const impl = Implementation.parse({
-    id: "boil-water",
+    id: step + "-water",
     produces: [{ port: "out", product: localReferenceId("p", "water") }],
     params: {},
-    nodes: [
-      { id: "boil", kind: "op", technique: localReferenceId("t", "boil"), text: "Boil.", time, storage: [{ max }] },
-    ],
-    outputs: { out: { from: "boil" } },
+    nodes: [{ id: step, kind: "op", technique: localReferenceId("t", step), text: step, time, storage: [{ max }] }],
+    outputs: { out: { from: step } },
   });
   const lib = buildLibrary([{ format: "recipe-graph/1.0", implementations: [impl] }]);
   const exp = expand(lib, impl.id);
@@ -34,4 +32,17 @@ const freshness = singleTask({ duration: "1 s", attention: "active" }, "7200 s",
   mode: "jit",
   available: [[-3619, -3618]],
 });
-console.log(JSON.stringify([overload(), freshness(), freshness({ forcedWaitsAvailable: false })]));
+const chill = (available) =>
+  singleTask({ duration: "10-50 s", attention: "passive" }, "0 s", { mode: "jit", available }, "chill")();
+console.log(
+  JSON.stringify([
+    overload(),
+    freshness(),
+    freshness({ forcedWaitsAvailable: false }),
+    chill([
+      [-40, -40],
+      [0, 0],
+    ]),
+    chill([[-10, 0]]),
+  ]),
+);

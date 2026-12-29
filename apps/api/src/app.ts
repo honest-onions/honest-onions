@@ -79,7 +79,7 @@ export function createApp(deps: AppDeps): OpenAPIHono<AppEnv> {
     registerMe(app);
     if (deps.db !== undefined) {
       registerHousehold(app, deps.db);
-      registerLibrary(app, deps.db);
+      registerLibrary(app, deps.db, deps.nutrition);
       registerForks(app, deps.db);
       registerCooks(app, deps.db);
       registerGrocery(app, deps.db);

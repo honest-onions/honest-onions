@@ -8,6 +8,7 @@ import { Convert } from "../ui/convert.tsx";
 import { Loaded } from "../ui/loaded.tsx";
 import { Page } from "../ui/page.tsx";
 import { RecipeGraph } from "../ui/recipe-graph.tsx";
+import { RecipeNutrition } from "../ui/recipe-nutrition.tsx";
 import { useWrite } from "../ui/useWrite.ts";
 
 type View = Schemas["RecipeView"];
@@ -259,6 +260,7 @@ export function RecipePage() {
                 <pre>{data.expanded}</pre>
               </section>
             )}
+            {data.nutrition ? <RecipeNutrition estimate={data.nutrition} hasIssues={data.issues.length > 0} /> : null}
             {data.graph ? <RecipeGraph graph={data.graph} /> : null}
             <section>
               <h2>As written</h2>

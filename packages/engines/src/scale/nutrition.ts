@@ -59,6 +59,8 @@ export interface NutritionEstimate {
   readonly totals: NutrientTotals;
   readonly servings?: Rational;
   readonly perServing?: NutrientTotals;
+  /** Why the prepared ingredients cannot reliably be divided among the root's servings. */
+  readonly prepared?: "surplus" | "discard" | "multiple-outputs";
   readonly complete: boolean;
   readonly gaps: readonly NutritionGap[];
   readonly issues: readonly string[];
@@ -160,6 +162,15 @@ function servingsOf(exp: Expansion, lib: Library): Rational | undefined {
   return servings && cmp(servings, ZERO) > 0 ? servings : undefined;
 }
 
+/** Ingredients are counted before any portion is set aside. Only selected recipes can affect the yield. */
+function preparedOnly(exp: Expansion, lib: Library): NutritionEstimate["prepared"] {
+  if (exp.selections.some((s) => s.surplus)) return "surplus";
+  if (exp.nodes.some((n) => n.node.kind === "discard")) return "discard";
+  const multiple = (id: string) => (lib.implementations.get(id)?.produces.length ?? 0) > 1;
+  if (multiple(exp.root) || exp.nodes.some((n) => multiple(n.impl))) return "multiple-outputs";
+  return undefined;
+}
+
 /** Divides every known nutrient interval by the actual serving count. */
 function perServingOf(totals: NutrientTotals, servings: Rational): NutrientTotals {
   const result = new Map<string, NutrientAmount>();
@@ -182,6 +193,7 @@ export function estimateNutrition(
   lib: Library,
   facts: NutritionFacts,
   visitNode: (n: XNode, add1: (product: string, path: string, q: Quantity | undefined, text?: string) => void) => void,
+  requested: readonly string[],
 ): NutritionEstimate {
   const ingredients: Ingredient[] = [];
   for (const node of exp.nodes) {
@@ -190,8 +202,8 @@ export function estimateNutrition(
     });
   }
 
-  // Only selected Products establish which nutrients this estimate covers.
-  const ids = new Set<string>();
+  // Only selected Products can add nutrients beyond those explicitly requested.
+  const ids = new Set(requested);
   for (const { product } of ingredients) {
     const row = facts.get(product);
     if (row) {
@@ -205,7 +217,7 @@ export function estimateNutrition(
 
   for (const { product, path, qty } of ingredients) {
     const row = facts.get(product);
-    if (!row || row.size === 0) {
+    if (!row || (row.size === 0 && requested.length === 0)) {
       gaps.push({ path, product, reason: "unmapped-product" });
       continue;
     }
@@ -239,6 +251,7 @@ export function estimateNutrition(
     if (amount) totals.set(id, amount);
   }
 
+  const prepared = preparedOnly(exp, lib);
   const servings = servingsOf(exp, lib);
   const issues = [
     ...exp.issues,
@@ -249,7 +262,9 @@ export function estimateNutrition(
 
   return {
     totals,
-    ...(servings ? { servings, perServing: perServingOf(totals, servings) } : {}),
+    ...(prepared && { prepared }),
+    ...(servings && { servings }),
+    ...(servings && !prepared && { perServing: perServingOf(totals, servings) }),
     complete: issues.length === 0,
     gaps,
     issues,
