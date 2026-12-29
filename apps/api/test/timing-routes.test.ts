@@ -363,3 +363,54 @@ test.each(["choice", "event"])("a pending %s cannot commit after the caller has 
   expect(await events()).toEqual([]);
   expect(await links()).toEqual([]);
 });
+
+test("sessions that expire while locked cannot grant offline access or change timing consent", async () => {
+  const { db, pool, owner, call, join, signIn, read, save } = await setup();
+  const other = await join("sam", "owner", await createHousehold(db, "Next door"));
+  const current = await read(owner);
+  const locker = await pool.connect();
+  let pending;
+  try {
+    pending = await db.transaction(async (tx) => {
+      // Finish normal authentication before shortening the sessions. Otherwise
+      // the middleware could renew them or reject them before either route runs.
+      await tx.select({ id: schema.member.userId }).from(schema.member).for("update");
+      const scope = call(other, "/api/v1/sync/scope");
+      const choice = save(owner, {
+        scope: "household",
+        enabled: true,
+        binding: current.binding,
+        expected: current.household.revision,
+      });
+      const waiting = async () =>
+        (
+          await pool.query(
+            "select pid from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'",
+          )
+        ).rowCount;
+      await expect.poll(waiting, { timeout: 5000 }).toBe(2);
+      await locker.query("update session set expires_at = clock_timestamp() + interval '2 seconds'");
+      await locker.query("begin");
+      await locker.query("delete from session");
+      return { scope, choice };
+    });
+
+    // Confirm both requests are now waiting on the delete. Rolling it back
+    // restores the same rows, so only expiry can invalidate these sessions.
+    const blocked = async () =>
+      (
+        await locker.query(
+          "select pid from pg_stat_activity where datname = current_database() and pg_backend_pid() = any(pg_blocking_pids(pid))",
+        )
+      ).rowCount;
+    await expect.poll(blocked, { timeout: 5000 }).toBe(2);
+    const expired = async () =>
+      (await pool.query("select id from session where expires_at <= clock_timestamp()")).rowCount;
+    await expect.poll(expired, { timeout: 5000 }).toBe(2);
+  } finally {
+    await locker.query("rollback");
+    locker.release();
+  }
+  expect([(await pending.scope).status, (await pending.choice).status]).toEqual([401, 404]);
+  expect((await read(await signIn("alex"))).household).toEqual(current.household);
+});

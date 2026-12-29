@@ -106,12 +106,13 @@ const confirmKitchen = createRoute({
 });
 
 /** The caller's household and role, or `undefined` when they are in no household. */
-export async function membershipOf(db: NodePgDatabase, userId: string) {
-  const [membership] = await db
+export async function membershipOf(db: NodePgDatabase, userId: string, options?: { waitForChanges: boolean }) {
+  const query = db
     .select({ householdId: schema.member.householdId, role: schema.member.role })
     .from(schema.member)
     .where(eq(schema.member.userId, userId))
     .limit(1);
+  const [membership] = await (options?.waitForChanges ? query.for("share") : query);
   return membership;
 }
 

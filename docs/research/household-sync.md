@@ -116,7 +116,7 @@ The [online grocery routes](../../apps/api/src/routes/grocery.ts) use live `groc
 
 ## Authenticated grocery exchange
 
-[POST `/api/v1/grocery/sync`](../../apps/api/src/routes/grocery-sync.ts) accepts JSON with `account`, `household`, `cursor` and `ops`. Send the queue’s original user ID from `/api/v1/me` and household ID from `/api/v1/household` on every request. The session and current membership determine access. A missing session returns 401. A mismatch or missing membership returns 404, even after switching to another account in the same household.
+[POST `/api/v1/grocery/sync`](../../apps/api/src/routes/grocery-sync.ts) accepts JSON with `account`, `household`, `cursor` and `ops`. Get the account and household together from [`GET /api/v1/sync/scope`](../sync-protocol.md#get-apiv1syncscope) at sign-in. Send the queue’s original pair on every request. The session and current membership determine access. A missing session returns 401. A mismatch or missing membership returns 404, even after switching to another account in the same household.
 
 - Start at cursor 0. Send an empty array to pull, or up to 256 operations in queue order within the API’s 1 MiB request limit. Each operation carries `kind: "grocery"`, a `type` of `put` or `delete`, a row UUID in `rowId` and a distinct operation UUID in `opId`. Retry a lost reply with the original IDs and cursor.
 - A `put` supplies `fields` with a nonblank `text` (up to 1,024 UTF-16 code units, without NUL or unpaired surrogates), a boolean `checked`, or both. Creating a manual item requires text. Only manual items can be renamed. Unticking a recipe item combines open demand just as on the web. A `delete` has no `fields`.

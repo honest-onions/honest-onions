@@ -844,6 +844,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sync/scope": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Verify the account and household for a device cache
+         * @description Read both IDs from the signed-in session and current membership. Never cache this response.
+         */
+        get: operations["syncScope"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sync/fetch": {
         parameters: {
             query?: never;
@@ -1759,11 +1779,11 @@ export interface components {
             })[];
         };
         GrocerySyncRequest: {
-            /** @description User ID that owns the queue. */
+            /** @description User ID for this cache. */
             account: string;
             /**
              * Format: uuid
-             * @description Household ID that owns the queue.
+             * @description Household ID for this cache.
              */
             household: string;
             cursor: number;
@@ -1924,6 +1944,16 @@ export interface components {
                 directions: string[];
             };
         };
+        /** @description Include the original user ID and household UUID on every cached fetch page. A mismatch returns 404. */
+        SyncScope: {
+            /** @description User ID for this cache. */
+            account: string;
+            /**
+             * Format: uuid
+             * @description Household ID for this cache.
+             */
+            household: string;
+        };
         /** @description Every ref, and a batch of objects the client lacks. */
         SyncFetched: {
             refs: components["schemas"]["SyncRef"][];
@@ -1944,12 +1974,7 @@ export interface components {
         };
         /** @description What the client wants and what it has. */
         SyncFetchBody: {
-            /** @description Require the session's user ID and current household UUID to match this cache on every page. A mismatch returns 404. */
-            scope?: {
-                account: string;
-                /** Format: uuid */
-                household: string;
-            };
+            scope?: components["schemas"]["SyncScope"];
             /** @description The objects to reach from; every ref's target when omitted. */
             want?: string[];
             /** @description Objects the client holds, along with everything they need. */
@@ -4109,6 +4134,45 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    syncScope: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The current scope. */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncScope"];
+                };
             };
             /** @description Client error */
             "4XX": {

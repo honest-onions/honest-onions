@@ -23,15 +23,19 @@ For surviving items, only the last value sent for each field counts. A checkmark
 
 ## Opting into native storage
 
-The optional iOS and Android [Expo store](src/expo-store.native.ts) uses SQLite, SecureStore and the system unlock prompt. **Use synthetic data only.** The demo never imports this module. The [tests](test/expo-store.test.ts) supply an authentication double. There is no production sign-in provider.
+The optional iOS and Android [Expo store](src/expo-store.native.ts) uses SQLite, SecureStore and the system unlock prompt. **Use synthetic data only.** The demo never imports this module. There is no production sign-in provider.
 
 Choose a stable local key for each server, using 1–64 lowercase ASCII letters, digits or hyphens. Never reuse it for another server. The key selects both a SecureStore entry and `honest-onions-<key>.sqlite` in Expo's default database directory. Keep one open store per file across all sign-ins. The module rejects duplicate opens in one JavaScript runtime. Other runtimes and direct database connections must leave that file alone.
 
-Pass a trusted `VerifyOnline` function when opening the store. It must authenticate the user on the requested server, verify current household access and return `{ serverKey, scope: { account, household }, send }` with the verified user ID, household UUID and authorized request function. Reject if verification fails. A remembered ID or account picker cannot establish a login.
+Use [`verifySession`](src/verify-online.ts) to build the store's `VerifyOnline` function from an existing authenticated session. The trusted caller binds the key to a single server and provides a `SignedInTransport`. It must send the supplied relative paths to that server with the current session, bypass caches for verification, refuse redirects and return the original HTTP response. Keep credentials outside the store.
+
+Each `signIn()` makes one [`GET /api/v1/sync/scope`](../../docs/sync-protocol.md#get-apiv1syncscope). The API returns just the signed-in user ID and current household UUID together. A different server key, missing session, missing membership, cacheable response or invalid JSON fails verification. A remembered ID or account picker cannot establish a login. The same transport sends both kinds of sync, each carrying the verified IDs.
 
 ```ts
 import { openExpoStore } from "./src/expo-store.native.ts";
+import { verifySession } from "./src/verify-online.ts";
 
+const verifyOnline = verifySession("integration", authorizedRequest);
 const store = openExpoStore("integration", verifyOnline);
 const online = await store.signIn();
 const refreshed = await online.library.refresh();
@@ -45,7 +49,7 @@ const heads = offline.library.refs;
 const items = offline.library.groceries.items;
 ```
 
-- `signIn()` revokes the previous reader, list and offline permission before verifying, even if the switch fails. The store lowercases the household UUID for both caches. Already sent requests may still reach the server. Late replies and superseded authentication attempts cannot publish results.
+- Call `signIn()` as soon as the login changes, including during verification. It revokes the previous reader, list and offline permission before verifying, even if the switch fails. The store lowercases the household UUID for both caches. Already sent requests may still reach the server. Late replies and superseded authentication attempts cannot publish results.
 - `unlock()` requires a fresh, successful system authentication, with the device credential available as a fallback where supported. Cancellation, unavailable authentication, and missing or invalid saved permission leave the store locked. Try the prompt again or sign in online. Offline edits stay queued. The session's refresh and sync return `false` without a network request. Use a fresh `signIn()` to reconnect.
 - `close()` revokes live access and releases SQLite while keeping saved permission and data. If closing throws, access stays revoked. Retry `close()` before reopening the file. If setup and cleanup both fail before you receive a store, `openExpoStore()` reports both errors. The next open for that key retries cleanup before creating another connection.
 
@@ -124,4 +128,4 @@ The [screen tests](test/demo.test.ts) exercise the Expo controls and their acces
 
 Switching accounts revokes the previous reader and list. Sign-out revokes both immediately and attempts to delete the saved data for that scope. If edits are pending, `library.logout()` throws and retains the grocery replica. Reopen the same account and household to sync before signing out again. Report storage failures and retry deletion when the store is available. Deletion removes logical rows and provides no secure erasure guarantee.
 
-Run `pnpm exec vitest run apps/mobile --maxWorkers=1` with Node 24. The tests use Node's built-in SQLite driver and temporary files with synthetic data. The [native store tests](test/expo-store.test.ts) substitute Node SQLite, an in-memory SecureStore and a simulated device prompt for the Expo modules. They exercise offline access and revocation without contacting a server or running on a phone. The [four-device tests](../web/test/household-sync.test.ts) use the same store and a synthetic online verifier with the in-process API and temporary Postgres.
+Run `pnpm exec vitest run apps/mobile apps/web/test/household-sync.test.ts --maxWorkers=1` with Node 24. The [native store tests](test/expo-store.test.ts) substitute Node SQLite, an in-memory SecureStore and a simulated device prompt for the Expo modules. The [verification tests](test/verify-online.test.ts) cover invalid and interrupted replies. The [four-device tests](../web/test/household-sync.test.ts) run the same store and verifier against the in-process API with synthetic Better Auth sessions and temporary Postgres. They cover account changes, sign-out and late replies without running on a phone.

@@ -7,7 +7,17 @@ How a client (a CLI, the later offline apps, another app, or a self-hosted insta
 - A Version **needs** its `parents` and every Version its `lock` names.
 - A **ref** is a named head that points at one object. It moves by compare-and-swap. Its `seq` starts at 1 and increases with each move.
 - A conversion awaiting review has a temporary `draft/<ref>` head. Rejecting it with `DELETE /api/v1/recipes/{ref}/draft` removes that head. The saved recipe head stays in place and the server keeps the Version. A later conversion can recreate the same draft name at `seq: 1` with a different target.
-- Both sync endpoints are `POST`, take `application/json`, need a signed-in session, and act on the caller's household. Errors are RFC 9457 problems.
+- All endpoints need a signed-in session and act on the caller's household. Fetch and push take `application/json`. Errors are RFC 9457 problems.
+
+## `GET /api/v1/sync/scope`
+
+To open a [device cache](../apps/mobile/README.md#opting-into-native-storage), read the account and household together in one fresh request. The API waits for any pending membership change and rechecks the same session before returning both IDs. A missing or revoked session returns `401` and missing membership returns `404`. Responses carry `Cache-Control: no-store`.
+
+```json
+{ "account": "<user ID>", "household": "<household UUID>" }
+```
+
+Keep these IDs with the cache for this server. Send them on each fetch page and [grocery exchange](research/household-sync.md#authenticated-grocery-exchange). Each request checks access again. A change of login or household requires fresh verification.
 
 ## `POST /api/v1/sync/fetch`
 ```json

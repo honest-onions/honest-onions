@@ -10,7 +10,7 @@ import {
   type TestServer,
   versionOf,
 } from "../../api/test/grocery-fixture.ts";
-import type { SessionTransport } from "../../mobile/src/expo-store.native.ts";
+import { verifySession, type SignedInTransport } from "../../mobile/src/verify-online.ts";
 import { expoStores } from "../../mobile/test/expo-fixture.ts";
 import type { paths } from "../src/api/schema.ts";
 
@@ -30,7 +30,8 @@ const put = (n: number, rowId: string, fields: Record<string, string | boolean>)
 });
 
 async function setup() {
-  const { app, mine, theirs, signUp, items } = await groceryHouseholds(await server.freshDatabase());
+  const database = await server.freshDatabase();
+  const { app, mine, theirs, signUp, items } = await groceryHouseholds(database);
   const cook = await signUp("cook", mine.id);
   const web = createClient<paths>({
     baseUrl: "http://localhost",
@@ -41,13 +42,17 @@ async function setup() {
   });
   const mobileRequests = vi.fn();
   const authorized =
-    (session: string): SessionTransport =>
+    (session: string): SignedInTransport =>
     async (path, request) => {
       mobileRequests();
       return app.request(path, { ...request, headers: { ...request.headers, Cookie: session } });
     };
-  const { open, signIn, verify } = expoStores();
-  return { mine, cook, theirs, web, items, authorized, mobileRequests, open, signIn, verify };
+  const { open, verify } = expoStores();
+  const signIn = (store: ReturnType<typeof open>, send: SignedInTransport, key = "test") => {
+    verify.mockImplementationOnce(verifySession(key, send));
+    return store.signIn();
+  };
+  return { app, database, mine, cook, theirs, web, items, authorized, mobileRequests, open, signIn, verify };
 }
 
 test("four offline devices converge with web edits after a lost reply, a later rename and a delete", async () => {
@@ -72,7 +77,7 @@ test("four offline devices converge with web edits after a lost reply, a later r
       return store;
     }
     return {
-      online: (send = authorized(user.session)) => signIn(restart(), user.scope, send),
+      online: (send = authorized(user.session)) => signIn(restart(), send, key),
       offline: async () => (await restart().unlock()).library.groceries,
     };
   }
@@ -107,9 +112,10 @@ test("four offline devices converge with web edits after a lost reply, a later r
 
   // The server commits both edits. A retry must not send a fresh rename.
   const send = authorized(mine.session);
-  const lost = vi.fn<SessionTransport>(async (path, request) => {
-    await send(path, request);
-    throw new Error("lost reply");
+  const lost = vi.fn<SignedInTransport>(async (...request) => {
+    const response = await send(...request);
+    if (request[0] === "/api/v1/grocery/sync") throw new Error("lost reply");
+    return response;
   });
   const early = await phone.online(lost);
   expect(await early.syncGroceries()).toBe(false);
@@ -168,7 +174,8 @@ test("a shared device keeps offline recipes and pending ticks private to the ori
   expect(added.response.status).toBe(201);
   const item = (await items()).find((row) => row.id === added.data!.ids[0])!;
   const store = open();
-  const owner = await signIn(store, mine.scope, authorized(mine.session));
+  const owner = await signIn(store, authorized(mine.session));
+  expect(owner.library.scope).toEqual(mine.scope);
   expect(await owner.syncGroceries()).toBe(true);
   owner.library.groceries.edit(put(1, item.id, { checked: true }));
   expect(await owner.library.refresh()).toBe(true);
@@ -190,7 +197,7 @@ test("a shared device keeps offline recipes and pending ticks private to the ori
 
   // A changed login cannot refresh either cache on behalf of the previous user.
   let login = authorized(mine.session);
-  const switched = await signIn(shared, mine.scope, (...request) => login(...request));
+  const switched = await signIn(shared, (...request) => login(...request));
   login = authorized(cook.session);
   expect(saved.status).toBe("signed-out");
   expect(saved.groceries.items).toEqual([]);
@@ -198,14 +205,15 @@ test("a shared device keeps offline recipes and pending ticks private to the ori
   expect(await switched.syncGroceries()).toBe(false);
   expect(switched.library.groceries.syncFailure).toBe("access");
 
-  const member = await signIn(shared, cook.scope, authorized(cook.session));
+  const member = await signIn(shared, authorized(cook.session));
+  expect(member.library.scope).toEqual(cook.scope);
   expect(member.library.hasSnapshot).toBe(false);
   expect(member.library.groceries.queued).toBe(0);
   expect(await member.syncGroceries()).toBe(true);
   expect(member.library.groceries.items.find((row) => row.rowId === item.id)?.fields.checked).toBe(false);
 
   // Reuse the same row and operation IDs in an unrelated household.
-  const other = await signIn(shared, theirs.scope, authorized(theirs.session));
+  const other = await signIn(shared, authorized(theirs.session));
   expect(await other.library.refresh()).toBe(true);
   expect(other.library.open(dough.target)).toBeUndefined();
   expect(await other.syncGroceries()).toBe(true);
@@ -213,11 +221,91 @@ test("a shared device keeps offline recipes and pending ticks private to the ori
   other.library.groceries.edit(put(1, item.id, { text: "tea" }));
   expect(await other.syncGroceries()).toBe(true);
 
-  const resumed = await signIn(shared, mine.scope, authorized(mine.session));
+  const resumed = await signIn(shared, authorized(mine.session));
   expect(resumed.library.open(dough.target)).toEqual(expectedDough);
   expect(resumed.library.groceries.queued).toBe(1);
   expect(await resumed.syncGroceries()).toBe(true);
   expect(resumed.library.groceries.queued).toBe(0);
   expect((await items(cook.session)).find((row) => row.id === item.id)).toEqual({ ...item, checked: true });
   expect(await items(theirs.session)).toMatchObject([{ id: item.id, text: "tea", checked: false }]);
+});
+
+test("a household move requires fresh verification and removal blocks offline restart", async () => {
+  const { database, mine, theirs, authorized, open, verify } = await setup();
+  verify.mockImplementation(verifySession("test", authorized(mine.session)));
+  const store = open();
+  const original = await store.signIn();
+  original.library.groceries.edit(put(1, uuid(2), { text: "oats" }));
+  await database.migrator.query("update member set household_id = $1 where user_id = $2", [
+    theirs.id,
+    mine.scope.account,
+  ]);
+  expect(await original.library.refresh()).toBe(false);
+  expect(await original.syncGroceries()).toBe(false);
+  expect(original.library.groceries.queued).toBe(1);
+
+  const moved = await store.signIn();
+  expect(original.library.active).toBe(false);
+  expect(moved.library.scope).toEqual({ account: mine.scope.account, household: theirs.id });
+  expect(moved.library.groceries.queued).toBe(0);
+  expect(await moved.syncGroceries()).toBe(true);
+  expect(moved.library.groceries.items).toEqual([]);
+  await database.migrator.query("delete from member where user_id = $1", [mine.scope.account]);
+  await expect(store.signIn()).rejects.toThrow("Could not verify session");
+  expect(moved.library.active).toBe(false);
+  store.close();
+  await expect(open().unlock()).rejects.toThrow("Sign in online");
+});
+
+test("a late scope reply cannot undo a new login or sign-out, even after a restart", async () => {
+  const { app, mine, cook, authorized, open, verify } = await setup();
+  const store = open();
+  const send = vi.fn(authorized(mine.session));
+  verify.mockImplementation(verifySession("test", send));
+  const owner = await store.signIn();
+  expect(send).toHaveBeenCalledExactlyOnceWith("/api/v1/sync/scope", {
+    method: "GET",
+    cache: "no-store",
+    redirect: "error",
+    headers: { Accept: "application/json", "Cache-Control": "no-cache, no-store" },
+  });
+
+  async function delaySignIn(session: string) {
+    const ready = Promise.withResolvers<undefined>();
+    const release = Promise.withResolvers<undefined>();
+    send.mockImplementationOnce(async (...request) => {
+      const response = await authorized(session)(...request);
+      ready.resolve(undefined);
+      await release.promise;
+      return response;
+    });
+    const pending = store.signIn();
+    await ready.promise;
+    return { pending, release: release.resolve };
+  }
+
+  const stale = await delaySignIn(mine.session);
+  expect(owner.library.active).toBe(false);
+  send.mockImplementation(authorized(cook.session));
+  const member = await store.signIn();
+  stale.release(undefined);
+  await expect(stale.pending).rejects.toThrow("cancelled");
+  expect(member.library.active).toBe(true);
+  expect((await store.unlock()).library.scope).toEqual(cook.scope);
+
+  const late = await delaySignIn(cook.session);
+  store.logout();
+  const signedOut = await app.request("/api/auth/sign-out", {
+    method: "POST",
+    headers: { Cookie: cook.session, Origin: "http://localhost", "Content-Type": "application/json" },
+    body: "{}",
+  });
+  expect(signedOut.status).toBe(200);
+  store.close();
+  const restarted = open();
+  late.release(undefined);
+  await expect(late.pending).rejects.toThrow("cancelled");
+  await expect(restarted.unlock()).rejects.toThrow("Sign in online");
+  await expect(restarted.signIn()).rejects.toThrow("Could not verify session");
+  await expect(restarted.unlock()).rejects.toThrow("Sign in online");
 });
