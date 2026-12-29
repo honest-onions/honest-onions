@@ -17,7 +17,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createApp } from "../src/app.ts";
 import { createAuth, createInvite } from "../src/auth.ts";
 import { createHousehold } from "../src/household.ts";
-import { saveKitchenProfile } from "../src/kitchen.ts";
+import { saveKitchenProfile, storedCookKitchen } from "../src/kitchen.ts";
 import { moveRef, putVersion } from "../src/objects.ts";
 import { loadRecipe } from "../src/recipes.ts";
 
@@ -115,7 +115,13 @@ async function setup(file: string, recipe: string) {
     expect(revision).toBeTypeOf("string");
     return revision;
   };
-  return { id, get, planned, expected, database, household, startCook, confirmKitchen };
+  const storedTimeline = async (cookId: string) => {
+    const [row] = await withNamespace(database.db, household, (tx) =>
+      tx.select({ timeline: schema.cooks.timeline }).from(schema.cooks).where(eq(schema.cooks.id, cookId)),
+    );
+    return row!.timeline;
+  };
+  return { id, get, planned, expected, database, household, startCook, confirmKitchen, storedTimeline, app, headers };
 }
 
 describe("a stored Cook's timeline", () => {
@@ -132,16 +138,46 @@ describe("a stored Cook's timeline", () => {
   });
 
   test("binds resolved equipment at creation and keeps it private", async () => {
-    const { database, household, id, get } = await setup("baking", "devils-food-cake-bravetart");
-    const [row] = await withNamespace(database.db, household, (tx) =>
-      tx.select({ timeline: schema.cooks.timeline }).from(schema.cooks).where(eq(schema.cooks.id, id)),
+    const { id, get, storedTimeline } = await setup("baking", "devils-food-cake-bravetart");
+    const timeline = await storedTimeline(id);
+    expect(timeline).toHaveProperty("equipment", kitchen);
+    expect(timeline).toHaveProperty("kitchenRevision", null);
+    expect(storedCookKitchen(timeline)).toEqual({ source: "template", equipment: kitchen });
+    const cook = await get(`/api/v1/cooks/${id}`);
+    expect(cook).not.toHaveProperty("timeline.equipment");
+    expect(cook).not.toHaveProperty("timeline.kitchenRevision");
+  });
+
+  test("keeps a confirmed copy of the template distinct after a profile edit and a serving time change", async () => {
+    const { app, headers, startCook, confirmKitchen, get, storedTimeline } = await setup(
+      "baking",
+      "devils-food-cake-bravetart",
     );
-    expect(row?.timeline).toHaveProperty("equipment", kitchen);
-    expect((await get(`/api/v1/cooks/${id}`)) as object).not.toHaveProperty("timeline.equipment");
+    const revision = await confirmKitchen(null, reference("kitchens/typical-us-apartment.json"));
+    const id = await startCook();
+    const path = `/api/v1/cooks/${id}`;
+    const original = await storedTimeline(id);
+    expect(original).toHaveProperty("equipment", kitchen);
+    expect(original).toHaveProperty("kitchenRevision", revision);
+    expect(storedCookKitchen(original)).toEqual({ source: "confirmed", revision, equipment: kitchen });
+    expect(await confirmKitchen(revision, emptyProfile)).not.toBe(revision);
+
+    const moved = await app.request(`${path}/serve-time`, {
+      method: "PUT",
+      headers,
+      body: JSON.stringify({ expected: SERVE_BY, serveBy: "2026-12-26T18:00:00.000Z" }),
+    });
+    expect(moved.status).toBe(204);
+    const cook = await get(path);
+    expect(cook).not.toHaveProperty("timeline.equipment");
+    expect(cook).not.toHaveProperty("timeline.kitchenRevision");
+    expect(JSON.stringify(cook)).not.toContain(revision);
+    expect(JSON.stringify(await get(`${path}/replan?at=${SERVE_BY}`))).not.toContain(revision);
+    expect(await storedTimeline(id)).toEqual(original);
   });
 
   test("uses the confirmed household inventory for new Cooks and leaves prior Cooks alone", async () => {
-    const { database, household, id, get, planned, startCook, confirmKitchen } = await setup(
+    const { id, get, planned, startCook, confirmKitchen, storedTimeline } = await setup(
       "baking",
       "devils-food-cake-bravetart",
     );
@@ -152,10 +188,9 @@ describe("a stored Cook's timeline", () => {
     expect(cook.kitchen).toBe(emptyProfile.id);
     expect(cook.timeline.tasks).not.toEqual(planned.tasks);
     expect(cook.timeline).not.toHaveProperty("equipment");
-    const [row] = await withNamespace(database.db, household, (tx) =>
-      tx.select({ timeline: schema.cooks.timeline }).from(schema.cooks).where(eq(schema.cooks.id, next)),
-    );
-    expect(row?.timeline).toHaveProperty("equipment", resolveEquipment(emptyProfile, registry));
+    const timeline = await storedTimeline(next);
+    expect(timeline).toHaveProperty("equipment", resolveEquipment(emptyProfile, registry));
+    expect(timeline).toHaveProperty("kitchenRevision", revision);
     expect(await get(`/api/v1/cooks/${id}/replan?at=${SERVE_BY}`)).toEqual(before);
 
     const path = `/api/v1/cooks/${next}/replan?at=${SERVE_BY}`;
@@ -166,14 +201,31 @@ describe("a stored Cook's timeline", () => {
     expect(await get(`/api/v1/cooks/${await startCook()}`)).toMatchObject({ timeline: { tasks: planned.tasks } });
   });
 
+  test("needs both a valid profile revision and its equipment to identify a confirmed inventory", () => {
+    const kitchenRevision = "00000000-0000-4000-8000-000000000001";
+    expect(storedCookKitchen({ kitchenRevision })).toEqual({ source: "unknown", equipment: undefined });
+    expect(storedCookKitchen({ equipment: kitchen, kitchenRevision: "invalid" })).toEqual({
+      source: "unknown",
+      equipment: kitchen,
+    });
+    const excessive = { ...kitchen, items: [{ ...kitchen.items[0], count: 1025 }] };
+    expect(() => storedCookKitchen({ equipment: excessive, kitchenRevision })).toThrow();
+  });
+
   test("uses the stored inventory on replan and preserves the legacy default without a snapshot", async () => {
-    const { database, household, id, get, expected } = await setup("baking", "devils-food-cake-bravetart");
+    const { database, household, id, get, expected, storedTimeline } = await setup(
+      "baking",
+      "devils-food-cake-bravetart",
+    );
     const path = `/api/v1/cooks/${id}/replan?at=${SERVE_BY}`;
     const before = await get(path);
-    const [row] = await withNamespace(database.db, household, (tx) =>
-      tx.select({ timeline: schema.cooks.timeline }).from(schema.cooks).where(eq(schema.cooks.id, id)),
-    );
-    const { equipment: _bound, ...original } = row!.timeline as Record<string, unknown>;
+    const {
+      equipment: _bound,
+      kitchenRevision: _revision,
+      ...original
+    } = (await storedTimeline(id)) as Record<string, unknown>;
+    expect(storedCookKitchen({ ...original, equipment: kitchen })).toEqual({ source: "unknown", equipment: kitchen });
+    expect(storedCookKitchen(original)).toEqual({ source: "unknown", equipment: undefined });
     const setTimeline = (timeline: unknown) =>
       withNamespace(database.db, household, (tx) =>
         tx.update(schema.cooks).set({ timeline }).where(eq(schema.cooks.id, id)),
