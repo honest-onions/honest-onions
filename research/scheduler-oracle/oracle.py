@@ -14,6 +14,12 @@ def fixed(task):
     return task["range"]["min"] == task["range"].get("max") == task["duration"]
 
 
+def flexible(task, windows):
+    """Only safe passive work can change duration to meet a window."""
+    return bool(windows and task["safe"] and not task["load"]
+                and task["duration"] and not fixed(task))
+
+
 def unsupported(problem, lanes):
     """Gate positive results on the subset whose hard constraints we model."""
     reasons = set()
@@ -33,9 +39,13 @@ def unsupported(problem, lanes):
     if problem["move"] and len(stations) > 1:
         reasons.add("station moves")
     bindings = {}
+    adjustable = {t["node"] for t in tasks if flexible(t, problem["windows"])}
     for task in tasks:
-        if not fixed(task):
-            reasons.add("variable duration")
+        bounds = task["range"]
+        if "max" not in bounds:
+            reasons.add("open-ended duration")
+        elif not 0 <= bounds["min"] <= task["duration"] <= bounds["max"]:
+            reasons.add("inconsistent duration range")
         if task["additions"] and (
             problem["windows"]
             or any(a["at"] + a["cost"] > task["duration"] for a in task["additions"])
@@ -52,6 +62,8 @@ def unsupported(problem, lanes):
         for edge in task["successors"]:
             if edge.get("requires") or "pipelined" in edge:
                 reasons.add("required states or pipelines")
+            if edge["op"] in adjustable and (edge.get("enters") or any(edge["lag"].values())):
+                reasons.add("duration-dependent lag")
             if "max" in edge and type(edge.get("allowedWait")) is not int:
                 reasons.add("unavailable forced waits")
         for need in task["needs"]:
@@ -87,13 +99,43 @@ def output_loads(problem):
         }
 
 
-def available(model, task, start, end, windows):
+def available(model, task, start, end, windows, grouped):
     if not windows or not task["duration"]:
         return
     if task["safe"] and not task["load"]:
         present = cp_model.Domain.from_intervals(windows)
         model.add_linear_expression_in_domain(start, present)
         model.add_linear_expression_in_domain(end, present)
+        if not flexible(task, windows):
+            return
+
+        # availability.ts windowSpan and squeeze. A range is not a free
+        # choice of duration. Both endpoints must still be present.
+        typical = task["duration"]
+        minimum = task["range"]["min"]
+        normal = model.new_bool_var("")
+        model.add(end == start + typical).only_enforce_if(normal)
+        choices = [normal]
+        if task["range"]["max"] > typical:
+            for (_, left), (right, _) in zip(windows, windows[1:]):
+                # If the typical finish falls in this gap, stop at the
+                # first available instant, never at a later window.
+                stretch = model.new_bool_var("")
+                model.add_linear_constraint(
+                    start + typical, left + 1, right - 1
+                ).only_enforce_if(stretch)
+                model.add(end == right).only_enforce_if(stretch)
+                choices.append(stretch)
+        if not grouped and 0 < minimum < typical:
+            # Keep the requested finish. The corresponding typical start
+            # must have been outside every window.
+            squeeze = model.new_bool_var("")
+            model.add(end == start + minimum).only_enforce_if(squeeze)
+            model.add_linear_expression_in_domain(
+                end - typical, present.complement()
+            ).only_enforce_if(squeeze)
+            choices.append(squeeze)
+        model.add_exactly_one(choices)
     else:
         fits = [[a, b - task["duration"]] for a, b in windows if b - a >= task["duration"]]
         model.add_linear_expression_in_domain(start, cp_model.Domain.from_intervals(fits))
@@ -135,8 +177,11 @@ def full_model(model, problem, lanes, optimize):
     tasks = problem["tasks"]
     # Outside the fixed anchors, close any idle gap not crossed by a control
     # offset. At most the sum of durations and absolute offsets need remain.
-    anchors = [0, *(t for window in problem["windows"] for t in window)]
+    windows = problem["windows"]
+    anchors = [0, *(t for window in windows for t in window)]
     anchors.extend(t["deadline"]["at"] for t in tasks if "deadline" in t)
+    # A changed duration has both endpoints within the window anchors.
+    # Only typical durations can extend the horizon outside those anchors.
     span = sum(t["duration"] for t in tasks)
     span += sum(abs(c["offset"]) for t in tasks for c in t["control"])
     if optimize:
@@ -149,13 +194,28 @@ def full_model(model, problem, lanes, optimize):
         t["node"]: model.new_int_var(earliest, latest, t["node"])
         for t in tasks
     }
-    ends = {t["node"]: starts[t["node"]] + t["duration"] for t in tasks}
+    ends = {
+        t["node"]: model.new_int_var(earliest, latest, "") if flexible(t, windows)
+        else starts[t["node"]] + t["duration"]
+        for t in tasks
+    }
+    # tryBuildGroups joins both endpoints of every no-wait edge.
+    # Pipeline groups were already excluded in unsupported().
+    grouped = {
+        node for t in tasks for e in t["successors"] if e.get("max") == 0
+        for node in (t["node"], e["op"])
+    }
     cook = []
     equipment = defaultdict(list)
     for task in tasks:
         node = task["node"]
         start, end = starts[node], ends[node]
-        interval = model.new_fixed_size_interval_var(start, task["duration"], node)
+        if flexible(task, windows):
+            bounds = task["range"]
+            duration = model.new_int_var(bounds["min"], bounds["max"], "")
+            interval = model.new_interval_var(start, duration, end, node)
+        else:
+            interval = model.new_fixed_size_interval_var(start, task["duration"], node)
         cook.append((interval, task["load"]))
         for addition in task["additions"]:
             extra = model.new_fixed_size_interval_var(
@@ -164,7 +224,7 @@ def full_model(model, problem, lanes, optimize):
             cook.append((extra, addition["load"]))
         for need in task["needs"]:
             equipment[need["lanes"][0]].append((interval, need["units"]))
-        available(model, task, start, end, problem["windows"])
+        available(model, task, start, end, windows, node in grouped)
         if "deadline" in task:
             deadline = task["deadline"]
             model.add(end <= deadline["at"])

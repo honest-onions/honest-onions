@@ -1,6 +1,6 @@
 # Scheduling oracle · feasibility and objectives
 
-The [#33](https://github.com/richard-berg/honest-onions/issues/33) research script checks [exported scheduling problems](../../CONTRIBUTING.md#export-a-scheduling-problem) against the engine's [scheduling objective](../domain-model.md#cook-an-execution-instance). All samples below use public development fixtures. The optimizer covers a fixed-duration subset. The single-circulator menu has a separate infeasibility proof.
+The [#33](https://github.com/richard-berg/honest-onions/issues/33) research script checks [exported scheduling problems](../../CONTRIBUTING.md#export-a-scheduling-problem) against the engine's [scheduling objective](../domain-model.md#cook-an-execution-instance). All samples below use public development fixtures or synthetic tasks. The optimizer covers fixed durations and bounded ranges under the planner's availability rules. The single-circulator menu has a separate infeasibility proof.
 
 ## Comparison using engine and fixtures from `0a16e85`
 
@@ -35,6 +35,16 @@ All four default-kitchen exports previously returned `inconclusive` because mult
 | `black-currant-mezcal-sauce-wd50` | 0, 2820, 0 | 0, 2820, 0 | 0, 0, 0 |
 
 These schedules tie without spending any tolerance. The steps sharing a vessel run back to back in the returned schedules. A synthetic regression forces a wait with competing demand and checks that the held pans still count against capacity.
+
+## Bounded durations using engine and fixtures from `edc745b`
+
+The default kitchen export of `irish-coffee` previously returned `inconclusive`. All three tasks have duration ranges. With no availability restrictions the planner uses 11 seconds to whisk the cream, 15 to mix the drink and 15 to float the cream. All three need the entire cook, so the minimum span is 41 seconds. One ingredient must wait while the other is prepared. Even the shorter wait costs 11 / 7,200, which rounds to .002.
+
+| Fixture | Mode | Heuristic F, S, O | Oracle F, S, O | Gap F, S, O |
+|---|---|---|---|---|
+| `irish-coffee` | jit and relaxed | .002, 41, 0 | .002, 41, 0 | 0, 0, 0 |
+
+The optional tests also send two synthetic 10–50 second chills through the engine and the oracle. Both must finish at zero. With the cook present only at −40 and 0, the typical 30 seconds would end in a gap, so the task stretches to 40 seconds. With the cook present only from −10 to 0, the typical start is unavailable, so the task takes 10 seconds. The engine accepted both witnesses.
 
 ## Feasibility with the default kitchen
 
@@ -73,6 +83,7 @@ uv pip check --python "$py"
 pnpm --silent hon schedule simple-syrup-1-1 --mode relaxed --export-problem |
   "$py" -B "$dir/oracle.py" --optimize
 node "$dir/compare.mjs" --python "$py" simple-syrup-1-1 menu-chefsteps-tasting
+node "$dir/compare.mjs" --python "$py" irish-coffee rhubarb-fool
 node "$dir/compare.mjs" --python "$py" mayonnaise-red-wine-fat-duck butter-clarified-mcah \
   chocolate-sauce-bitter-wd50 black-currant-mezcal-sauce-wd50
 node "$dir/compare.mjs" --python "$py" --cook-only cheese-sauce-cheddar-sous-vide \
@@ -99,7 +110,7 @@ done
 - `infeasible` requires a CP-SAT proof. For an unsupported export the script checks only `mandatoryOutputLoads` against cook capacity. These are fixed-duration outputs with zero wait and no storage alternative or transition. Dropping all other work can only free capacity.
 - `inconclusive` covers an unsupported export without that contradiction, an unknown solver result (including timeouts), or an invalid model. The script uses one worker and a ten-second limit per solve. No schedule is returned in these cases.
 
-The comparison adapter checks each witness twice. `validateTimeline` checks the hard constraints. The engine’s `measure` then scores that same schedule, including additions. `engineGoals` gives this second result alongside the integer model’s `oracle.goals`. A disagreement lists the affected goals in `scoreMismatch` and suppresses both `gap` and `comparison`. If grouping cannot determine forced waits, the adapter keeps the oracle result and marks `heuristic.status` as `unavailable` without attempting placement or validation.
+The comparison adapter replays the engine's duration rules on each witness because `validateTimeline` checks availability without choosing a duration. After validation, the engine’s `measure` scores that same schedule, including additions. `engineGoals` gives this second result alongside the integer model’s `oracle.goals`. A disagreement lists the affected goals in `scoreMismatch` and suppresses both `gap` and `comparison`. If grouping cannot determine forced waits, the adapter keeps the oracle result and marks `heuristic.status` as `unavailable` without attempting placement or validation.
 
 ### Rounding boundaries
 
@@ -120,8 +131,18 @@ The optimizer models the [engine's scores](../../packages/engines/src/schedule/v
 - S starts at the first positive-duration cook load, including an addition, or is zero with no load.
 - O sums the positive excess over 84,000 percent-seconds in every 1,200 s window starting at a negative multiple of 300 s, then rounds to whole seconds. Each task contributes its exact overlap times its load. An excessive integer scale or a grid above 100,000 window and load pairs can leave optimization inconclusive.
 
-The full check supports fixed durations, cumulative cook and fixed-lane equipment capacity, first and last use lags, exported `allowedWait` including forced waits, start and finish controls, output deadlines, and merged availability windows. A terminal task with no output deadline must finish by zero, following the engine's placement rule. The cook consumes the exported integer percentage for the entire half-open task interval. That load already accounts for intermittent polling. Individual poll prompts do not reserve extra time. Additions must fit inside the task and have no availability restrictions. Outside the span of window and deadline anchors, idle gaps can be closed unless crossed by a control offset. For feasibility the sum of durations and absolute offsets bounds the extra time needed on either side. For optimization a gap can be shortened in multiples of 300 s until it is under 1,500 s, leaving at least a full window between previously isolated blocks. This preserves their grid phase and overload while only reducing waits and span. The horizon adds that allowance for each task, including the gap to the earliest anchor.
+The full check supports cumulative cook and fixed-lane equipment capacity, first and last use lags, exported `allowedWait` including forced waits, start and finish controls, output deadlines, and merged availability windows. A terminal task with no output deadline must finish by zero, following the engine's placement rule. The cook consumes the exported integer percentage for the entire half-open task interval. That load already accounts for intermittent polling. Individual poll prompts do not reserve extra time. Additions must fit inside the task and have no availability restrictions.
+
+For bounded ranges, the oracle follows [`windowSpan` and `squeeze`](../../packages/engines/src/schedule/availability.ts). The exported typical duration applies unless a safe passive task needs an adjustment to meet availability. Both endpoints must fall inside windows, including their boundaries. The model allows exactly three cases.
+
+- Use the typical duration.
+- If the typical finish falls strictly in a gap, end at the first instant of the next window, within the maximum duration.
+- If the typical start for the chosen finish falls outside all windows, shorten to the positive minimum. [Placement](../../packages/engines/src/schedule/placement.ts) allows this only for a task outside a no-wait group.
+
+The interval's actual end determines equipment use, control edges, waits and deadlines. Adjusted tasks have no cook load or additions, so the overload and span calculations still use the exported durations for all loaded work.
+
+Outside the span of window and deadline anchors, idle gaps can be closed unless crossed by a control offset. For feasibility the sum of typical durations and absolute offsets bounds the extra time needed on either side. Both endpoints of any adjusted task are already within the window anchors. For optimization a gap can be shortened in multiples of 300 s until it is under 1,500 s, leaving at least a full window between previously isolated blocks. This preserves their grid phase and overload while only reducing waits and span. The horizon adds that allowance for each task, including the gap to the earliest anchor.
 
 For fixed equipment lanes the oracle also models [vessel holds](../../packages/engines/src/schedule/availability.ts) when a slot has a consistent lane and unit count. A consumer with exactly one predecessor using that slot keeps the predecessor's vessels occupied from the predecessor's end until the consumer starts. Multiple consumers share one hold until the last starts. A nonpositive wait consumes no extra capacity. When two predecessors use that slot, the engine infers no hold for that consumer. The oracle checks for possible station moves among positive-duration tasks and additions that need the cook. Passive work alone at another station requires no move.
 
-The `unsupported` list identifies cases requiring more work, including variable durations, equipment alternatives, heat states and preheats, changing vessel bindings, station transitions, storage transitions, pipelines and unresolved export issues. The comparison script checks witnesses against the engine before reporting results. The standalone solver takes the exported constraints as given.
+The `unsupported` list identifies cases requiring more work, including open-ended durations (as in `rhubarb-fool`), additions with availability windows, duration-dependent lags on adjustable tasks, equipment alternatives, heat states and preheats, changing vessel bindings, station transitions, storage transitions, pipelines and unresolved export issues. The comparison script checks witnesses against the engine before reporting results. The standalone solver takes the exported constraints as given.
