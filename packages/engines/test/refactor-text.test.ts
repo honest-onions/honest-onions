@@ -194,3 +194,90 @@ describe("instruction references across sub-recipe refactors", () => {
     expect(implementation).toEqual(original);
   });
 });
+
+describe("state references in printed step details", () => {
+  const endpoint = (details: object) => ({ time: { attention: "active", endpoint: details } });
+  const withState = (impl: Implementation) =>
+    Implementation.parse({ ...impl, params: { ...impl.params, texture: { kind: "state", default: "fine" } } });
+  const print = (lib: ReturnType<typeof library>) => {
+    const exp = expand(lib, toast.id);
+    expect(exp.issues).toEqual([]);
+    return renderPrint(exp, lib);
+  };
+
+  describe.each([
+    { name: "sensory endpoint", fields: endpoint({ sensory: "{texture}" }), printed: "until fine" },
+    { name: "sensory list", fields: endpoint({ sensory: ["dry", "{texture}"] }), printed: "until dry,fine" },
+    { name: "measurable label", fields: endpoint({ measurable: { "{texture}": "1 g" } }), printed: "1 g for fine" },
+    { name: "verbatim target", fields: endpoint({ measurable: "${texture}" }), printed: "until $fine" },
+    {
+      name: "verbatim threshold",
+      fields: endpoint({ undershoot: { sign: "too coarse", below: "${texture}" } }),
+      printed: "below $fine",
+    },
+    { name: "warning", fields: endpoint({ undershoot: "less than {texture}" }), printed: "less than fine" },
+    {
+      name: "warning sign",
+      fields: endpoint({ overshoot: { sign: "past {texture}", above: "2 g" } }),
+      printed: "past fine",
+    },
+    {
+      name: "start note",
+      fields: { control: [{ type: "start-when", from: "heat", note: "for {texture} pieces" }] },
+      printed: "for fine pieces",
+    },
+  ])("$name", ({ fields, printed }) => {
+    const heat = { id: "heat", kind: "op", technique: techniqueId("preheat"), text: "Heat the pan." };
+    const original = Implementation.parse({
+      ...toast,
+      nodes: [garlic, ...("control" in fields ? [heat] : []), { ...mince, ...fields }, spread],
+    });
+
+    it("refuses an extract that would lose the step's state", () => {
+      const recipe = withState(original);
+      expect(print(library(recipe))).toContain(printed);
+      expect(() => extract(recipe)).toThrow(/extract: .*mince.*\{texture\}/);
+    });
+
+    it("refuses an inline that would bind a literal placeholder to the parent's state", () => {
+      const { parent, child } = extract(original);
+      const edited = withState(parent);
+      const before = library(edited, child);
+      expect(print(before)).toContain(printed.replace("fine", "{texture}"));
+      expect(() => inlineWithLineage(edited, "mince", before)).toThrow(/inline: .*mince.*\{texture\}/);
+    });
+  });
+
+  it("leaves unrelated prose, named units and literal node names alone and keeps the parent's state", () => {
+    const original = withState(
+      Implementation.parse({
+        ...toast,
+        nodes: [
+          garlic,
+          {
+            ...mince,
+            note: "{texture}",
+            ...endpoint({
+              sensory: "{spread}",
+              measurable: { by: "{texture}", small: "1 {texture}" },
+              undershoot: { sign: "{garlic}", below: "1 {texture}", above: "${texture}" },
+              overshoot: { note: "{texture}", above: "${texture}" },
+              extra: "{texture}",
+            }),
+          },
+          { ...spread, ...endpoint({ sensory: "{texture} and {garlic}" }) },
+        ],
+      }),
+    );
+    const { parent, child } = extract(original);
+    const extracted = library(parent, child);
+    const { implementation } = inlineWithLineage(parent, "mince", extracted);
+    expect(implementation).toEqual(original);
+    for (const lib of [library(original), extracted, library(implementation)]) {
+      const printed = print(lib);
+      expect(printed).toContain("until 1 texture for small; {spread}");
+      expect(printed).toContain("not far enough (below 1 texture): {garlic}");
+      expect(printed).toContain("until fine and {garlic}");
+    }
+  });
+});
