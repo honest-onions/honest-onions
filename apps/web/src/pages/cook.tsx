@@ -4,6 +4,7 @@ import type { Schemas } from "../api/client.ts";
 import { useApi } from "../api/context.ts";
 import { useLoad } from "../api/useLoad.ts";
 import { armSound } from "../ui/alarm.ts";
+import { BatchVisit, CookBatches } from "../ui/cook-batches.tsx";
 import { Loaded } from "../ui/loaded.tsx";
 import { Page } from "../ui/page.tsx";
 import { FocusTranscript } from "../ui/focus-transcript.tsx";
@@ -410,6 +411,7 @@ function Focus({ cook }: { cook: Cook }) {
         Replan
       </button>
       <Timers timers={timers} now={now} saving={saving} onStop={stopTimer} />
+      <CookBatches id={cook.id} title={cook.title} />
       {running.length === 0 ? null : (
         <section aria-label="Running">
           <h2>Running</h2>
@@ -502,7 +504,13 @@ export function CookPage() {
   return (
     <Page title={title}>
       <Loaded load={cook} failure={failureOf}>
-        {(data) => (data.id === id ? <Focus key={data.id} cook={data} /> : null)}
+        {(data) =>
+          data.id === id ? (
+            <BatchVisit key={data.id}>
+              <Focus cook={data} />
+            </BatchVisit>
+          ) : null
+        }
       </Loaded>
     </Page>
   );
