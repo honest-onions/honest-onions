@@ -662,6 +662,70 @@ export interface paths {
         patch: operations["savePantry"];
         trace?: never;
     };
+    "/api/v1/household/skus": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Review private Product links and package overrides
+         * @description Check the returned account and household against the open view before using the session binding.
+         */
+        get: operations["loadHouseholdSkus"];
+        /**
+         * Replace the reviewed household snapshot
+         * @description Send the loaded binding and revision (expected). Omit sku for a new package. Omitted rows are removed. A stale binding or revision returns 409. Both this request and the next compact JSON edit with assigned IDs and revision must fit in 1 MiB (413).
+         */
+        put: operations["saveHouseholdSkus"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/household/skus/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Look up an exact barcode for a requested household Product
+         * @description Send the binding from loadHouseholdSkus. Show the barcode, packages and any attribution. Every match requires explicit confirmation.
+         */
+        post: operations["lookupHouseholdSku"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/household/skus/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check the selected package again without changing pantry stock
+         * @description Return the scan and scanBinding with the outer revision as expected and the displayed package revision in choice. A changed review or session returns 409.
+         */
+        post: operations["confirmHouseholdSku"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/imports": {
         parameters: {
             query?: never;
@@ -1828,6 +1892,86 @@ export interface components {
                 /** @description Revision loaded with this item and its balance. Changes to either invalidate the revision. */
                 revision: number;
             }[];
+        };
+        HouseholdSkuSnapshot: {
+            links: {
+                householdId: string;
+                sharedProduct: string;
+                product: string;
+            }[];
+            overrides: {
+                sku: string;
+                product: string;
+                quantity: string;
+                barcodes: string[];
+                householdId: string;
+            }[];
+        };
+        ChangeHouseholdSkus: {
+            /** Format: uuid */
+            expected: string | null;
+            /** @enum {boolean} */
+            reviewed: true;
+            snapshot: {
+                links: {
+                    householdId: string;
+                    sharedProduct: string;
+                    product: string;
+                }[];
+                overrides: {
+                    sku?: string;
+                    product: string;
+                    quantity: string;
+                    barcodes: string[];
+                    householdId: string;
+                }[];
+            };
+            binding: string;
+        };
+        HouseholdSkuLookup: {
+            /** Format: uuid */
+            revision: string | null;
+            result: {
+                /** @enum {string} */
+                status: "unknown" | "wrong-product" | "needs-mapping" | "stale";
+                attribution?: {
+                    source: string;
+                    /** Format: uri */
+                    link: string;
+                };
+            } | {
+                /** @enum {string} */
+                status: "review" | "ambiguous";
+                scan: components["schemas"]["BarcodeScan"];
+                scanBinding: string;
+                revision: string;
+                candidates: components["schemas"]["SkuCandidate"][];
+                attribution?: {
+                    source: string;
+                    /** Format: uri */
+                    link: string;
+                };
+            };
+        };
+        BarcodeScan: {
+            /** Format: uuid */
+            scanId: string;
+            barcode: string;
+            requestedProduct: string;
+        };
+        SkuCandidate: {
+            sku: string;
+            product: string;
+            quantity: string;
+            /** @enum {string} */
+            scope: "shared";
+            sharedProduct: string;
+        } | {
+            sku: string;
+            product: string;
+            quantity: string;
+            /** @enum {string} */
+            scope: "household";
         };
         /** @description A queued import's id. */
         CreatedImport: {
@@ -3651,6 +3795,211 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HouseholdPantry"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    loadHouseholdSkus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The private snapshot. A null revision means no snapshot has been saved. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        accountId: string;
+                        /** Format: uuid */
+                        householdId: string;
+                        binding: string;
+                        /** Format: uuid */
+                        revision: string | null;
+                        snapshot: components["schemas"]["HouseholdSkuSnapshot"];
+                    };
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    saveHouseholdSkus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeHouseholdSkus"];
+            };
+        };
+        responses: {
+            /** @description The saved snapshot with assigned private IDs and a new revision. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        revision: string;
+                        snapshot: components["schemas"]["HouseholdSkuSnapshot"];
+                    };
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    lookupHouseholdSku: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    barcode: string;
+                    requestedProduct: string;
+                    binding: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The current snapshot revision and either a package review or a reason no package is offered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HouseholdSkuLookup"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    confirmHouseholdSku: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    scan: components["schemas"]["BarcodeScan"];
+                    scanBinding: string;
+                    /** Format: uuid */
+                    expected: string | null;
+                    choice: {
+                        /** @enum {boolean} */
+                        confirmed: true;
+                        revision: string;
+                        /** @enum {string} */
+                        scope: "household" | "shared";
+                        sku: string;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description The confirmed package suggests an amount for its own Product only. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        status: "confirmed";
+                        /** Format: uuid */
+                        householdId: string;
+                        scan: components["schemas"]["BarcodeScan"];
+                        pack: components["schemas"]["SkuCandidate"];
+                        attribution?: {
+                            source: string;
+                            /** Format: uri */
+                            link: string;
+                        };
+                    };
                 };
             };
             /** @description Client error */
