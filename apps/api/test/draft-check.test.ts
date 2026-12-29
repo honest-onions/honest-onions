@@ -181,6 +181,7 @@ describe("searching Products", () => {
     const { search } = await setup();
     const spelt = [{ id: localReferenceId("p", "flour-spelt"), slug: "flour-spelt", name: "spelt flour" }];
     expect(await found(await search("?q=dinkel"))).toEqual(spelt);
+    expect(await found(await search("?q=dinkel&q=pie"))).toEqual(spelt);
     expect(await found(await search("?q=flour-sp"))).toEqual(spelt);
     expect(await found(await search("?q=" + localReferenceId("p", "flour-spelt")))).toEqual(spelt);
   });

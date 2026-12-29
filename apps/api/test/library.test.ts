@@ -223,6 +223,9 @@ describe("library API", () => {
     await problemOf(await get("/recipes/nothing"), 404, "not-found");
     await problemOf(await get("/recipes/Not%20A%20Name"), 404, "not-found");
     await problemOf(await get("/recipes/nothing/history"), 404, "not-found");
+    await problemOf(await get("/recipes/Not%20A%20Name/history"), 404, "not-found");
+    await problemOf(await get("/recipes/Not%20A%20Name/view"), 404, "not-found");
+    await problemOf(await get("/recipes/nothing/view?param=bad"), 404, "not-found");
     await problemOf(await get(`/objects/sha-256:${"a".repeat(64)}`), 404, "not-found");
   });
 

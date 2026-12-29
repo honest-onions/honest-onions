@@ -183,5 +183,10 @@ describe("replanning a cook", () => {
     expect(await bad.json()).toMatchObject({ errors: [{ pointer: "/query/at" }] });
     expect((await request("/api/v1/cooks/00000000-0000-4000-8000-000000000000/replan")).status).toBe(404);
     expect((await request("/api/v1/cooks/nope/replan")).status).toBe(404);
+    const invalid = await request("/api/v1/cooks/nope/replan?at=soon&at=" + SERVE_BY);
+    expect(invalid.status).toBe(422);
+    expect(await invalid.json()).toMatchObject({ errors: [{ pointer: "/query/at", code: "invalid_format" }] });
+    const repeated = await request("/api/v1/cooks/" + id + "/replan?at=" + SERVE_BY + "&at=soon");
+    expect(repeated.status).toBe(200);
   });
 });

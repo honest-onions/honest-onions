@@ -2,7 +2,7 @@
 // that head by compare-and-swap, a recipe's history along its first parents, a recipe's view at chosen
 // params and choices, checking a draft Version without saving it, and searching its Products. Every read runs
 // inside `withNamespace`, so a household sees only its own refs and objects.
-import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
+import { createRoute, z, type OpenAPIHono, type RouteConfigToTypedResponse } from "@hono/zod-openapi";
 import { schema, withNamespace } from "@honestonions/db";
 import {
   choicePrompts,
@@ -51,7 +51,7 @@ import { problem, problemResponses, toValidationErrors } from "../problems.ts";
 import { type LoadedRecipe, loadDraft, loadRecipe } from "../recipes.ts";
 import { labels } from "../references.ts";
 import { optionalChoices } from "../optional-choices.ts";
-import { householdOf, jsonOf } from "../request.ts";
+import { firstQueryValue, householdOf, jsonOf, requireHousehold } from "../request.ts";
 
 /**
  * A Version as the document shows it: an opaque object, because a client only stores one and passes it back.
@@ -343,7 +343,7 @@ export const inlineSubRecipeRoute = createRoute({
 });
 
 const ProductQuery = z.object({
-  q: z.string().optional().openapi({
+  q: z.preprocess(firstQueryValue, z.string()).optional().openapi({
     description: "Text a Product's id, slug, name, or an alias contains, ignoring case; one letter matches many.",
   }),
 });
@@ -582,35 +582,31 @@ export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, nu
   for (const [household, reviewed] of nutrition ?? []) {
     if (reviewed.products.size && reviewed.nutrients.length) estimates.set(household, prepareNutrition(reviewed));
   }
-  app.openAPIRegistry.registerPath(listLibrary);
-  app.openAPIRegistry.registerPath(getRecipe);
-  app.openAPIRegistry.registerPath(getObject);
-  app.openAPIRegistry.registerPath(saveRecipeVersion);
-  app.openAPIRegistry.registerPath(viewRecipe);
-  app.openAPIRegistry.registerPath(getRecipeHistory);
-  app.openAPIRegistry.registerPath(checkRecipeDraft);
-  app.openAPIRegistry.registerPath(extractSubRecipeRoute);
-  app.openAPIRegistry.registerPath(inlineSubRecipeRoute);
-  app.openAPIRegistry.registerPath(searchProducts);
+  const middleware = requireHousehold(db);
 
-  app.get("/api/v1/library", async (c) => {
-    const householdId = await householdOf(c, db);
-    if (typeof householdId !== "string") return householdId;
+  app.openapi({ ...listLibrary, middleware }, async (c) => {
+    const { householdId } = c.var;
     // A draft waits for the reviewer on `draft/<ref>`, so the library leaves those refs out.
     const held = (await listRefs(db, householdId)).filter(({ ref }) => !ref.name.startsWith("draft/"));
-    return c.json({
-      recipes: held.map(({ ref, version, updatedAt }) => ({
-        ref: ref.name,
-        target: ref.target,
-        seq: ref.seq,
-        title: version.implementation.name ?? version.implementation.id,
-        maturity: version.implementation.maturity ?? null,
-        updatedAt: updatedAt.toISOString(),
-      })),
-    });
+    return c.json(
+      {
+        recipes: held.map(({ ref, version, updatedAt }) => ({
+          ref: ref.name,
+          target: ref.target,
+          seq: ref.seq,
+          title: version.implementation.name ?? version.implementation.id,
+          maturity: version.implementation.maturity ?? null,
+          updatedAt: updatedAt.toISOString(),
+        })),
+      },
+      200,
+    );
   });
 
-  app.get("/api/v1/recipes/:ref", async (c) => {
+  // Recipe reads look up the raw ref before interpreting the view query. Keep missing refs a 404
+  // and check each response against its route without installing automatic input validators.
+  app.openAPIRegistry.registerPath(getRecipe);
+  app.get(getRecipe.getRoutingPath(), async (c): Promise<RouteConfigToTypedResponse<typeof getRecipe>> => {
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
     const ref = await getRef(db, householdId, c.req.param("ref"));
@@ -618,23 +614,25 @@ export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, nu
     const version = await getVersion(db, householdId, ref.target);
     const updatedAt = await refUpdatedAt(db, householdId, ref.name);
     if (version === undefined || updatedAt === undefined) return problem(c, "not-found");
-    return c.json({
-      ref: ref.name,
-      target: ref.target,
-      seq: ref.seq,
-      updatedAt: updatedAt.toISOString(),
-      version,
-    });
+    return c.json(
+      {
+        ref: ref.name,
+        target: ref.target,
+        seq: ref.seq,
+        updatedAt: updatedAt.toISOString(),
+        version,
+      },
+      200,
+    );
   });
 
-  app.get("/api/v1/objects/:id", async (c) => {
-    const householdId = await householdOf(c, db);
-    if (typeof householdId !== "string") return householdId;
-    const version = await getVersion(db, householdId, c.req.param("id"));
+  app.openapi({ ...getObject, middleware }, async (c) => {
+    const version = await getVersion(db, c.var.householdId, c.req.valid("param").id);
     if (version === undefined) return problem(c, "not-found");
-    return c.json(version);
+    return c.json(version, 200);
   });
 
+  app.openAPIRegistry.registerPath(saveRecipeVersion);
   app.post("/api/v1/recipes/:ref/versions", async (c) => {
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
@@ -672,7 +670,8 @@ export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, nu
     return c.json({ id, seq: saved.seqs[0] }, 201);
   });
 
-  app.get("/api/v1/recipes/:ref/view", async (c) => {
+  app.openAPIRegistry.registerPath(viewRecipe);
+  app.get(viewRecipe.getRoutingPath(), async (c): Promise<RouteConfigToTypedResponse<typeof viewRecipe>> => {
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
     const ref = await getRef(db, householdId, c.req.param("ref"));
@@ -722,26 +721,32 @@ export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, nu
     };
     const unusable = unusableRecipeIssues(loaded);
     if (unusable.length > 0)
-      return c.json({
-        ...head,
-        choices: [],
-        expanded: null,
-        shopping: [],
-        issues: [...loaded.issues, ...unusable],
-        graph: null,
-      });
+      return c.json(
+        {
+          ...head,
+          choices: [],
+          expanded: null,
+          shopping: [],
+          issues: [...loaded.issues, ...unusable],
+          graph: null,
+        },
+        200,
+      );
     const card = renderImplementation(impl, loaded.library, [], labels);
     // An L0 recipe has no graph to expand: the card's raw lines are all there is to show.
     if (impl.maturity === "L0")
-      return c.json({
-        ...head,
-        card,
-        choices: [],
-        expanded: null,
-        shopping: [],
-        issues: [...loaded.issues],
-        graph: null,
-      });
+      return c.json(
+        {
+          ...head,
+          card,
+          choices: [],
+          expanded: null,
+          shopping: [],
+          issues: [...loaded.issues],
+          graph: null,
+        },
+        200,
+      );
 
     const expansion = expand(loaded.library, loaded.root, { params, choose });
     const decisions = choicePrompts(loaded.library, expansion.decisions);
@@ -762,42 +767,51 @@ export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, nu
       totals: [...line.totals],
       unquantified: line.unquantified.map((part) => part.text),
     }));
-    return c.json({
-      ...head,
-      card,
-      choices: decisions.map((d) => ({
-        path: d.path,
-        options: [...d.options],
-        option: d.option,
-        by: d.by,
-        ...(optional.has(d.path) ? { optional: optional.get(d.path) } : {}),
-      })),
-      ...(optionalShopping.length ? { optionalShopping } : {}),
-      expanded: renderExpansion(expansion, loaded.library),
-      equipment: equipmentOf(expansion, loaded.library),
-      nutrition: estimates.get(householdId)?.(expansion, loaded.library, loaded.issues),
-      shopping,
-      issues: [...loaded.issues, ...expansion.issues],
-      graph: graphOf(expansion, loaded.library),
-    });
+    const estimate = estimates.get(householdId)?.(expansion, loaded.library, loaded.issues);
+    return c.json(
+      {
+        ...head,
+        card,
+        choices: decisions.map((d) => ({
+          path: d.path,
+          options: [...d.options],
+          option: d.option,
+          by: d.by,
+          ...(optional.has(d.path) ? { optional: optional.get(d.path) } : {}),
+        })),
+        ...(optionalShopping.length ? { optionalShopping } : {}),
+        expanded: renderExpansion(expansion, loaded.library),
+        equipment: equipmentOf(expansion, loaded.library),
+        ...(estimate ? { nutrition: estimate } : {}),
+        shopping,
+        issues: [...loaded.issues, ...expansion.issues],
+        graph: graphOf(expansion, loaded.library),
+      },
+      200,
+    );
   });
 
-  app.get("/api/v1/recipes/:ref/history", async (c) => {
-    const householdId = await householdOf(c, db);
-    if (typeof householdId !== "string") return householdId;
-    const ref = await getRef(db, householdId, c.req.param("ref"));
-    if (ref === undefined) return problem(c, "not-found");
-    const versions: { id: string; version: Version }[] = [];
-    let id: string | undefined = ref.target;
-    while (id !== undefined) {
-      const version = await getVersion(db, householdId, id);
-      if (version === undefined) break;
-      versions.push({ id, version });
-      id = version.parents[0];
-    }
-    return c.json({ versions });
-  });
+  app.openAPIRegistry.registerPath(getRecipeHistory);
+  app.get(
+    getRecipeHistory.getRoutingPath(),
+    async (c): Promise<RouteConfigToTypedResponse<typeof getRecipeHistory>> => {
+      const householdId = await householdOf(c, db);
+      if (typeof householdId !== "string") return householdId;
+      const ref = await getRef(db, householdId, c.req.param("ref"));
+      if (ref === undefined) return problem(c, "not-found");
+      const versions: { id: string; version: Version }[] = [];
+      let id: string | undefined = ref.target;
+      while (id !== undefined) {
+        const version = await getVersion(db, householdId, id);
+        if (version === undefined) break;
+        versions.push({ id, version });
+        id = version.parents[0];
+      }
+      return c.json({ versions }, 200);
+    },
+  );
 
+  app.openAPIRegistry.registerPath(checkRecipeDraft);
   app.post("/api/v1/recipes/:ref/check", async (c) => {
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
@@ -854,6 +868,7 @@ export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, nu
     });
   });
 
+  app.openAPIRegistry.registerPath(extractSubRecipeRoute);
   app.post("/api/v1/recipes/:ref/extract", async (c) => {
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
@@ -937,6 +952,7 @@ export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, nu
     return c.json({ ref: childId, id: parentId, seq: saved.seqs[0] }, 201);
   });
 
+  app.openAPIRegistry.registerPath(inlineSubRecipeRoute);
   app.post("/api/v1/recipes/:ref/inline", async (c) => {
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
@@ -1006,10 +1022,9 @@ export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, nu
     return c.json({ id, seq: saved.seqs[0] }, 201);
   });
 
-  app.get("/api/v1/products", async (c) => {
-    const householdId = await householdOf(c, db);
-    if (typeof householdId !== "string") return householdId;
-    const needle = (c.req.query("q") ?? "").toLowerCase();
+  app.openapi({ ...searchProducts, middleware }, async (c) => {
+    const { householdId } = c.var;
+    const needle = (c.req.valid("query").q ?? "").toLowerCase();
     const rows = await withNamespace(db, householdId, (tx) =>
       tx
         .select({ body: schema.products.body })
@@ -1026,6 +1041,6 @@ export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, nu
       .sort((a, b) => compareCodeUnits(a.name, b.name) || compareCodeUnits(a.id, b.id))
       .slice(0, 20)
       .map((product) => ({ id: product.id, slug: product.slug, name: product.name }));
-    return c.json({ products });
+    return c.json({ products }, 200);
   });
 }

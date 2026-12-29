@@ -4,6 +4,7 @@ import { schema, withNamespace } from "@honestonions/db";
 import { canonicalVersion, Ref, Version, versionId } from "@honestonions/recipe-schema";
 import { and, eq, or, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import type { z } from "zod";
 
 /** A Drizzle transaction opened by `withNamespace()`. */
 export type Transaction = Parameters<Parameters<NodePgDatabase["transaction"]>[0]>[0];
@@ -118,8 +119,12 @@ export async function moveRef(
   return withNamespace(db, namespaceId, (tx) => moveRefIn(tx, namespaceId, move));
 }
 
+// The format allows refs without a display counter. The database always supplies one.
+const StoredRef = Ref.required({ seq: true });
+type StoredRef = z.infer<typeof StoredRef>;
+
 /** One ref the namespace holds, the Version it points at, and when it last moved. */
-export type HeldRef = { ref: Ref; version: Version; updatedAt: Date };
+export type HeldRef = { ref: StoredRef; version: Version; updatedAt: Date };
 
 /**
  * Refs and their Versions in one statement snapshot, ordered by ref name.
@@ -153,14 +158,14 @@ export async function listRefs(db: NodePgDatabase, namespaceId: string, expected
       .orderBy(sql`${schema.refs.name} collate "C"`),
   );
   return rows.map((row) => ({
-    ref: Ref.parse({ name: row.name, target: row.target, seq: row.seq }),
+    ref: StoredRef.parse({ name: row.name, target: row.target, seq: row.seq }),
     version: Version.parse(row.body),
     updatedAt: row.updatedAt,
   }));
 }
 
 /** Reads a ref the namespace holds, or `undefined` when it doesn't. */
-export async function getRef(db: NodePgDatabase, namespaceId: string, name: string): Promise<Ref | undefined> {
+export async function getRef(db: NodePgDatabase, namespaceId: string, name: string): Promise<StoredRef | undefined> {
   const rows = await withNamespace(db, namespaceId, (tx) =>
     tx
       .select({ name: schema.refs.name, target: schema.refs.target, seq: schema.refs.seq })
@@ -169,5 +174,5 @@ export async function getRef(db: NodePgDatabase, namespaceId: string, name: stri
       .limit(1),
   );
   const row = rows[0];
-  return row === undefined ? undefined : Ref.parse(row);
+  return row === undefined ? undefined : StoredRef.parse(row);
 }

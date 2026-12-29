@@ -1,9 +1,14 @@
-// Shared request helpers: reading a JSON body, and naming a refused body field or the caller's household.
+// Shared helpers for query parameters, JSON bodies and household membership.
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { Context, MiddlewareHandler } from "hono";
 import type { AppEnv } from "./context.ts";
 import { problem, type ProblemContext } from "./problems.ts";
 import { membershipOf } from "./routes/household.ts";
+
+/** Hono supplies repeated keys as arrays. Preserve req.query(key) semantics for scalar fields. */
+export function firstQueryValue(value: unknown): unknown {
+  return Array.isArray(value) ? value[0] : value;
+}
 
 /** A request's JSON body, or the problem response that answers instead of one. */
 export async function jsonOf(c: Context<AppEnv>): Promise<{ body: unknown } | Response> {
