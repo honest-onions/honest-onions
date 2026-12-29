@@ -53,7 +53,7 @@ The [root license](LICENSE) covers the Honest Onions app and root project code (
 | Directory | License | Contents |
 |---|---|---|
 | [apps/api](apps/api/) | [AGPL-3.0-only](apps/api/LICENSE) | API server |
-| [apps/mobile](apps/mobile/) | [AGPL-3.0-only](apps/mobile/LICENSE) | Read-only Expo demo with synthetic data |
+| [apps/mobile](apps/mobile/) | [AGPL-3.0-only](apps/mobile/LICENSE) | Expo demo with a read-only recipe library and an editable grocery list using synthetic data |
 | [apps/web](apps/web/) | [AGPL-3.0-only](apps/web/LICENSE) | Web client · [Notices](apps/web/THIRD_PARTY.md) |
 | [packages/conversion](packages/conversion/) | [AGPL-3.0-only](packages/conversion/LICENSE) | Model-assisted conversion |
 | [packages/corpora](packages/corpora/) | [AGPL-3.0-only](packages/corpora/LICENSE) | Corpus evaluation tools |
