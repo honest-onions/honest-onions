@@ -16,6 +16,7 @@ vi.mock("react-native", () => ({
 interface Props {
   children?: ReactNode;
   title?: string;
+  accessibilityLiveRegion?: string;
   accessibilityRole?: string;
   accessibilityState?: { checked: boolean };
   accessibilityLabel?: string;
@@ -27,11 +28,15 @@ function screen() {
   let demo = createDemo();
   const controls = new Map<string, Props>();
   const text: string[] = [];
+  const announcements: string[] = [];
 
   function visit(node: ReactNode) {
     if (typeof node === "string") text.push(node);
     if (!isValidElement<Props>(node)) return;
     const props = node.props;
+    if (props.accessibilityLiveRegion === "polite" && typeof props.children === "string") {
+      announcements.push(props.children);
+    }
     const label = props.accessibilityLabel ?? props.title;
     if (label && props.onPress) controls.set(label, props);
     Children.forEach(props.children, visit);
@@ -41,12 +46,14 @@ function screen() {
     demo = { ...demo, ...changes };
     controls.clear();
     text.length = 0;
+    announcements.length = 0;
     visit(renderDemo(demo, redraw));
   }
   redraw();
   return {
     controls,
     text,
+    announcements,
     server: demo.server,
     press: (label: string) => {
       const props = controls.get(label);
@@ -112,6 +119,7 @@ it("adds, checks and deletes groceries offline, then explicitly syncs after a re
   press("Sync groceries");
   expect(controls.get("Syncing…")?.disabled).toBe(true);
   await expect.poll(() => text).toContain("0 pending edits");
+  expect(text.join(" ")).not.toMatch(/was deleted|differs from your edit|same text/);
   const ops = exchange.mock.calls[0]![1].ops;
   expect(ops[1]).toEqual({
     type: "put",
@@ -199,6 +207,77 @@ it("keeps the same queue for retry when the demo server is unavailable", async (
   await expect.poll(() => text).toContain("0 pending edits");
   expect(controls.has("1. Rice")).toBe(true);
   expect(controls.has("2. Rice")).toBe(true);
+});
+
+it("points out possible duplicates by visible number while keeping unchecked items independent", () => {
+  const { press, controls, announcements } = screen();
+  const hint = "Items 1 and 3 have the same text. Check for duplicates before shopping.";
+  press("Go offline");
+  press("Alex · Home");
+  press("Add Rice");
+  press("Add Milk");
+  press("Add Rice");
+  expect(announcements).toContain(hint);
+  press("1. Rice");
+  expect(announcements).not.toContain(hint);
+  expect(controls.get("3. Rice")?.accessibilityState?.checked).toBe(false);
+  press("Restart offline");
+  press("1. Rice");
+  expect(announcements).toContain(hint);
+  press("Delete 1. Rice");
+  expect(announcements).not.toContain(hint);
+  expect(controls.has("2. Rice")).toBe(true);
+});
+
+it("announces lost edits after a retry without displaying deleted items or unrelated household data", async () => {
+  const { press, controls, text, announcements, server } = screen();
+  const exchange = server.exchange;
+  vi.spyOn(server, "exchange").mockImplementationOnce(async (scope, request) => {
+    await exchange(scope, request);
+    const [rice, milk] = request.ops;
+    await exchange(scope, {
+      cursor: 0,
+      ops: [
+        { type: "delete", kind: "grocery", rowId: rice!.rowId, opId: "00000000-0000-4000-8000-000000000100" },
+        {
+          type: "put",
+          kind: "grocery",
+          rowId: milk!.rowId,
+          opId: "00000000-0000-4000-8000-000000000101",
+          fields: { checked: true, "source:hidden": "hidden recipe" },
+        },
+        {
+          type: "put",
+          kind: "pantry",
+          rowId: milk!.rowId,
+          opId: "00000000-0000-4000-8000-000000000102",
+          fields: { text: "hidden pantry item" },
+        },
+      ],
+    });
+    throw new Error("Lost reply");
+  });
+  const deleted = "An item you edited was deleted. Add it again if you still need it.";
+  const replaced = "Item 1 differs from your edit. Review it and change it again if needed.";
+  press("Alex · Home");
+  press("Add Rice");
+  press("Add Milk");
+  press("Sync groceries");
+  await expect.poll(() => text).toContain("Could not sync groceries. Try again.");
+  expect(text).not.toContain(deleted);
+  expect(text).not.toContain(replaced);
+  press("Sync groceries");
+  await expect.poll(() => text).toContain("0 pending edits");
+  expect(announcements).toContain(deleted);
+  expect(announcements).toContain(replaced);
+  expect(controls.has("1. Rice")).toBe(false);
+  expect(controls.get("1. Milk")?.accessibilityState?.checked).toBe(true);
+  expect(text.join(" ")).not.toMatch(/hidden|Rice|00000000-/);
+  press("1. Milk");
+  expect(text).not.toContain(replaced);
+  press("Sync groceries");
+  await expect.poll(() => text).toContain("0 pending edits");
+  expect(text).not.toContain(deleted);
 });
 
 it("isolates the demo server's rows, cursor and operation IDs by both account and household", async () => {

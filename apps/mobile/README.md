@@ -11,6 +11,16 @@ Run the synthetic Expo demo with `pnpm --filter @honestonions/mobile start`. It 
 
 Each add gets a new row. Checking an item changes only its checked field. The demo server keeps a separate cursor, operation IDs and rows per account and household. It uses the shared merge rules, including delete markers, with synthetic IDs that last only for this demo. It makes no API requests and models neither authentication nor sharing across physical devices.
 
+## Review grocery changes
+
+Tap **Add Milk** twice. The hint identifies unchecked items with exactly the same nonblank text by their current list numbers. Check or delete one and the hint goes away. You can keep both. The text alone cannot tell us whether two entries are for the same Product.
+
+The [screen tests](test/demo.test.ts) also simulate a lost reply and changes on another device before retry. After saving a reply, the list reports how many items you edited were deleted and points to any surviving items where a field you sent now has a different value. Add a deleted item again if you need it, or review the numbered item before changing it. The notices omit deleted labels, previous values and sync identifiers.
+
+If you check an item during sync and the reply deletes it, the deletion notice appears immediately. Your check stays queued for the next sync. It cannot restore the item or cause another warning for the same deletion.
+
+For surviving items, only the last value sent for each field counts. A checkmark and a rename can both survive without a warning. The reply cannot reveal intermediate changes, who made them or a remote edit overwritten by your own. A newer local change to the same field supersedes its warning, and deleting the item clears its warning. The next successful sync replaces these notices. They stay out of storage and disappear on restart, account or household switch, or sign-out.
+
 ## Opting into SQLite
 
 For a local integration test, pass a dedicated synchronous SQLite connection to [`sqliteDevice`](src/sqlite.ts). The caller opens and closes the database. Reuse one device across all sign-ins for a given file so switching accounts invalidates previous readers and in-flight requests.
@@ -30,6 +40,7 @@ The [screen tests](test/demo.test.ts) exercise the Expo controls and their acces
 
 - `edit(op)` accepts a grocery put or delete with a row UUID and a fresh operation UUID. A put supplies only changed fields. An edit becomes visible in `items` after the cache write succeeds. A failed edit throws.
 - `queued` counts unsent or unacknowledged edits. The cache keeps confirmed rows, delete markers, the cursor and the ordered queue in a separate row per account and household. A damaged queue raises an error on access and stays on disk.
+- `conflicts` gives the count of newly deleted items affected by sent or pending edits and the row IDs of overwritten items for the current session. A failed exchange or cache write publishes no new conflicts.
 - `await library.groceries.sync(exchange)` sends the current cursor and queue. It returns `true` after saving the reply. Edits made during the request remain queued. A failed exchange or write returns `false` and retains the operation IDs for retry. A concurrent call or revoked session also returns `false`.
 
 Switching accounts revokes the previous reader and list. Sign-out revokes both immediately and attempts to delete the saved data for that scope. If edits are pending, `library.logout()` throws and retains the grocery replica. Reopen the same account and household to sync before signing out again. Report storage failures and retry deletion when the store is available. Deletion removes logical rows and provides no secure erasure guarantee.

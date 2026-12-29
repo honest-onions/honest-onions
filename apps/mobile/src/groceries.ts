@@ -87,6 +87,52 @@ function checkReply(before: Replica, sent: readonly Op[], result: Changes) {
     if (rewritten) minimumChanges++;
   }
   check(minimumChanges <= result.cursor - before.cursor);
+  return { expected, updated };
+}
+
+// Keep only row IDs and affected field names in this session. The reply
+// reveals the final values, not who changed them or any intermediate writes.
+function lostEdits(sent: readonly Op[], pending: readonly Op[], { expected, updated }: ReturnType<typeof checkReply>) {
+  const deleted = new Set<string>();
+  const overwritten = new Map<string, Set<string>>();
+  for (const op of sent) {
+    if (op.type !== "put") continue;
+    const id = rowKey(op.kind, op.rowId);
+    const local = expected.get(id);
+    const remote = updated.get(id);
+    if (!local || local.deleted || !remote) continue;
+    if (remote.deleted) {
+      deleted.add(op.rowId);
+      continue;
+    }
+    // Compare the last local value only for fields this device wrote.
+    for (const name of Object.keys(op.fields)) {
+      if (local.fields[name] === remote.fields[name]) continue;
+      const names = overwritten.get(op.rowId) ?? new Set<string>();
+      names.add(name);
+      overwritten.set(op.rowId, names);
+    }
+  }
+  // A new delete marker also defeats edits made during the exchange.
+  // Their next push will see the marker locally and get no new row.
+  for (const op of pending) {
+    if (op.type !== "put") continue;
+    const id = rowKey(op.kind, op.rowId);
+    if (updated.get(id)?.deleted && !expected.get(id)?.deleted) deleted.add(op.rowId);
+  }
+  return { deleted, overwritten };
+}
+
+function supersede(conflicts: ReturnType<typeof lostEdits>, op: Op) {
+  if (op.type === "delete") {
+    conflicts.deleted.delete(op.rowId);
+    conflicts.overwritten.delete(op.rowId);
+    return;
+  }
+  const names = conflicts.overwritten.get(op.rowId);
+  if (!names) return;
+  for (const name of Object.keys(op.fields)) names.delete(name);
+  if (names.size === 0) conflicts.overwritten.delete(op.rowId);
 }
 
 function restore(key: string, saved: string | undefined): Replica {
@@ -116,6 +162,7 @@ export function eraseGroceries(cache: Device["cache"], scopeKey: string) {
 export function groceryList(session: Pick<Library, "scope" | "active">, cache: Device["cache"], scopeKey: string) {
   const key = groceryKey(scopeKey);
   let replica: Replica | undefined;
+  let conflicts: ReturnType<typeof lostEdits> | undefined;
   let syncing = false;
 
   function current(): Replica {
@@ -137,11 +184,16 @@ export function groceryList(session: Pick<Library, "scope" | "active">, cache: D
     get queued() {
       return session.active ? current().pending.length : 0;
     },
+    get conflicts() {
+      if (!session.active || !conflicts) return { deleted: 0, overwritten: new Set<string>() };
+      return { deleted: conflicts.deleted.size, overwritten: new Set(conflicts.overwritten.keys()) };
+    },
     edit(op: Op) {
       const before = current();
       const change = operation.parse(op);
       check(!before.pending.some((pending) => pending.opId === change.opId));
       commit(edit(before, change));
+      if (conflicts) supersede(conflicts, change);
     },
     async sync(exchange: Exchange): Promise<boolean> {
       if (syncing || !session.active) return false;
@@ -153,8 +205,12 @@ export function groceryList(session: Pick<Library, "scope" | "active">, cache: D
         // Recheck the session and include edits made while the exchange was in flight.
         const before = current();
         const result = changes.parse(reply);
-        checkReply(before, sent, result);
-        commit(receive(before, sent, result));
+        const checked = checkReply(before, sent, result);
+        const next = receive(before, sent, result);
+        const lost = lostEdits(sent, next.pending, checked);
+        for (const op of next.pending) supersede(lost, op);
+        commit(next);
+        conflicts = lost;
         return true;
       } catch {
         // The last committed cursor and original operation IDs remain available for retry.
