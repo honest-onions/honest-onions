@@ -125,6 +125,8 @@ export interface Timeline {
   readonly tasks: readonly Task[];
   /** Storage tasks were appended to the placement without changing its dependencies. */
   readonly appendedStorage?: true;
+  /** Original placement when longer storage limits or whole sub-recipes change the inferred cleanings. */
+  readonly cleaningVariant?: "initial" | "kept" | "whole" | "kept-whole";
   readonly goals: Goals;
   readonly issues: readonly string[];
   /** The content id of the Technique lexicon the schedule took its defaults from, when it had one. */
