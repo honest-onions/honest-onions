@@ -4,6 +4,14 @@ For developers running the project locally. Public code contributions are not op
 
 Use Node 24 and pnpm. From the repository root, run `pnpm install` before the first build and after a package rename. Run the commands below from that same directory.
 
+## Signing the individual CLA
+
+Pull requests to `main` must pass the `license/cla` check. Read the [individual contributor license agreement](docs/legal/cla.md) and its [signing copy](https://gist.github.com/richard-berg/def5fa0d0118627659eaeba8c3771700).
+
+If CLA assistant asks for a signature on your pull request, follow its link, sign in with the GitHub account associated with your commits and review the agreement. If you agree, sign through CLA assistant. It updates the check on the pull request. If a commit is missing from your GitHub profile, check that its author email is linked to your account.
+
+The separate [data contributor terms](docs/legal/data-contributor-terms.md) remain inactive.
+
 ## Check and build
 
 | Command | What it does |
