@@ -213,24 +213,34 @@ const ChoiceNode = z.strictObject({
   prep: z.string().optional(),
 });
 
-const OpNode = z.strictObject({
-  ...common,
-  kind: z.literal("op"),
-  technique: TechniqueId,
-  actor: z.enum(["cook", "food", "appliance"]).optional(),
-  in: z.array(InItem).optional(),
-  after: z.array(Id).optional(),
-  control: z.array(ControlEdge).optional(),
-  placements: z.array(Placement).min(1).optional(),
-  uses: z.array(z.string()).optional(),
-  settings: z.record(z.string(), z.string()).optional(),
-  effects: z.record(z.string(), z.string()).optional(),
-  when: State.optional(),
-  text: z.string(),
-  time: Time.optional(),
-  storage: Storage.optional(),
-  out: z.record(z.string(), z.looseObject({ product: ProductId.optional() })).optional(),
-});
+const OpNode = z
+  .strictObject({
+    ...common,
+    kind: z.literal("op"),
+    technique: TechniqueId,
+    actor: z.enum(["cook", "food", "appliance"]).optional(),
+    place: Id.optional(),
+    role: z.enum(["cook", "server", "guest"]).optional(),
+    in: z.array(InItem).optional(),
+    after: z.array(Id).optional(),
+    control: z.array(ControlEdge).optional(),
+    placements: z.array(Placement).min(1).optional(),
+    uses: z.array(z.string()).optional(),
+    settings: z.record(z.string(), z.string()).optional(),
+    effects: z.record(z.string(), z.string()).optional(),
+    when: State.optional(),
+    text: z.string(),
+    time: Time.optional(),
+    storage: Storage.optional(),
+    out: z.record(z.string(), z.looseObject({ product: ProductId.optional() })).optional(),
+  })
+  .refine((op) => (op.actor ?? "cook") === "cook" || (!op.place && !op.role), {
+    message: "only human operations can require a place or performer role",
+  })
+  .meta({
+    if: { anyOf: [{ required: ["place"] }, { required: ["role"] }] },
+    then: { properties: { actor: { const: "cook" } } },
+  });
 
 const DiscardNode = z.strictObject({
   ...common,

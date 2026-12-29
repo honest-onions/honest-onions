@@ -63,6 +63,18 @@ describe("the checked-in JSON Schema", () => {
     expect(raw.length).toBeGreaterThan(10);
   });
 
+  it.each([
+    { actor: "food", role: "server" },
+    { actor: "appliance", place: "table" },
+  ])("rejects requirements on non-human ops %j, as Zod does", (fields) => {
+    const bundle = Bundle.parse(raw.find((r) => r.f === "whipped-cream.json")!.json);
+    const op = bundle.implementations[0]!.nodes.find((n) => n.kind === "op")!;
+    expect(validate(bundle)).toBe(true);
+    Object.assign(op, fields);
+    expect(Bundle.safeParse(bundle).success).toBe(false);
+    expect(validate(bundle)).toBe(false);
+  });
+
   it("rejects a malformed quantity in a fixture, as Zod does, and accepts an unreduced one that only Zod rejects", () => {
     const whipped = raw.find((r) => r.f === "whipped-cream.json")!.json;
     const withQty = (qty: string) => {

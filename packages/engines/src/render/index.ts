@@ -145,6 +145,11 @@ export function fillText(
   });
 }
 
+/** A recipe names requirements. The people and places belong to a particular Cook. */
+function serviceText({ place, role }: OpNode): string {
+  return [place && `Place — ${place.replaceAll(/[-_]/g, " ")}.`, role && `Role — ${role}.`].filter(Boolean).join(" ");
+}
+
 /** Show one line of plating guidance. Omitted components also remove placements relative to them. */
 function placementText(op: OpNode, sources?: ReadonlyMap<string, string>): string {
   if (!op.placements) return "";
@@ -337,6 +342,7 @@ export function renderImplementation(
             .join(", ")}`
         : "",
       ...controlText(n.control),
+      serviceText(n),
       placementText(n),
       endpointText(n),
       ...endpointWarnings(n),
@@ -655,8 +661,7 @@ export function stepText(n: XNode, exp: Expansion, lib: Library): string {
   const optionOf = (id: string) => exp.decisions.find((d) => d.path === prefix + id)?.option;
   const boundProductOf = (id: string) => exp.nodes.find((x) => x.path === prefix + id)?.product;
   const text = fillText(n.node.text, impl, lib, n.state, amountOf, optionOf, boundProductOf);
-  const plating = placementText(n.node, n.placementSources);
-  return plating ? `${text} ${plating}` : text;
+  return [text, serviceText(n.node), placementText(n.node, n.placementSources)].filter(Boolean).join(" ");
 }
 
 /** A use's share taken out of a split batch before the rest goes on to a later state: a step for the cook. */
