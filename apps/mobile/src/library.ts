@@ -105,7 +105,7 @@ function checkRefs(previous: Head[], next: Head[], sameBatch: boolean): void {
   }
 }
 
-function complete(refs: Head[], versions: Map<string, Version>, previous: ReadonlyMap<string, Version>): Snapshot {
+function reachable(refs: Head[], versions: ReadonlyMap<string, Version>): Set<string> {
   const pending = refs.map((ref) => ref.target);
   const reached = new Set<string>();
 
@@ -119,13 +119,21 @@ function complete(refs: Head[], versions: Map<string, Version>, previous: Readon
     pending.push(...dependencies(body));
   }
 
+  return reached;
+}
+
+function complete(refs: Head[], versions: Map<string, Version>, previous: ReadonlyMap<string, Version>): Snapshot {
+  // Every sync target must resolve, including pending conversions in older caches.
+  const reached = reachable(refs, versions);
+  // A reviewer can discard and recreate a draft between refreshes. Keep only
+  // saved recipes and the exact history and Locks they need for the next sync.
+  const saved = refs.filter((ref) => !ref.name.startsWith("draft/"));
+  const keep = saved.length === refs.length ? reached : reachable(saved, versions);
   for (const id of versions.keys()) {
-    if (!reached.has(id)) {
-      check(previous.has(id));
-      versions.delete(id);
-    }
+    check(reached.has(id) || previous.has(id));
+    if (!keep.has(id)) versions.delete(id);
   }
-  return { refs, versions };
+  return { refs: saved, versions };
 }
 
 function serialize(key: string, snapshot: Snapshot): string {

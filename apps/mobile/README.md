@@ -22,6 +22,8 @@ const library = new Library(device, scope, transport);
 
 The connection must bind positional parameters, return `null` on a missing row, and report affected row counts. Keep it in autocommit mode. A single upsert saves the validated refs and reachable Versions for one account and household. [Library](src/library.ts) revalidates the snapshot on open. A failed refresh keeps the previous snapshot available. Database setup and read errors propagate to the caller.
 
+The reader validates every [sync](../../docs/sync-protocol.md) page, including temporary `draft/` heads awaiting review. It saves ordinary recipe heads and all Versions reachable through their parents and Locks. Older snapshots get the same filtering in memory when opened offline. The next successful refresh replaces the stored snapshot. A pending draft may be downloaded again because the device omits draft-only Versions from `have` between refreshes.
+
 ## Offline grocery tests
 
 The [screen tests](test/demo.test.ts) exercise the Expo controls and their accessibility props using stand-ins for React Native components. The [integration tests](test/groceries.test.ts) exercise the same [grocery list](src/groceries.ts) with SQLite and the household prototype on temporary Postgres. The device imports only the client merge rules.

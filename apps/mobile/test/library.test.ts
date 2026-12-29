@@ -167,6 +167,111 @@ describe("offline library", () => {
   });
 });
 
+describe("pending conversion drafts", () => {
+  const draft = fixtureVersion("soup", "Pending review", "soup", "water", [data.soup.id]);
+  const head = { name: "draft/soup", target: draft.id, seq: 1 };
+  const pending = { refs: [...data.initial.refs, head], objects: [...data.initial.objects, draft] };
+
+  it("refreshes saved recipes after a draft is discarded", async () => {
+    const { device, server, library } = setup();
+    server.publish(mine, pending);
+    expect(await library.refresh()).toBe(true);
+
+    server.publish(mine, data.updated);
+    expect(await library.refresh()).toBe(true);
+    server.online = false;
+    const restarted = new Library(device, mine, server.fetch);
+    expect(restarted.refs).toEqual(data.updated.refs);
+    expect(restarted.open(draft.id)).toBeUndefined();
+    expect(restarted.open(data.revisedSoup.id)?.lock.broth).toBe(data.broth.id);
+  });
+
+  it.each([1, 2])("accepts a recreated draft at sequence 1 after sequence %i", async (seq) => {
+    const { server, library } = setup();
+    server.publish(mine, { ...pending, refs: [...data.initial.refs, { ...head, seq }] });
+    expect(await library.refresh()).toBe(true);
+
+    server.publish(mine, {
+      refs: [...data.initial.refs, { ...head, target: data.revisedSoup.id }],
+      objects: [...data.initial.objects, data.revisedSoup],
+    });
+    expect(await library.refresh()).toBe(true);
+    expect(library.refs).toEqual(data.initial.refs);
+    expect(library.open(data.revisedSoup.id)).toBeUndefined();
+  });
+
+  it("keeps a draft tip only while paging and saves the exact child shared with a recipe Lock", async () => {
+    const { server, device } = setup();
+    const saved = { name: "drafts/soup", target: data.soup.id, seq: 1 };
+    const draftChild = { name: "draft/broth", target: data.broth.id, seq: 1 };
+    const draftStock = { name: "draft/stock", target: data.revisedBroth.id, seq: 1 };
+    server.publish(mine, {
+      refs: [draftStock, draftChild, saved],
+      objects: [data.broth, data.revisedBroth, data.soup],
+    });
+    server.batchSize = 1;
+    const requests: string[][] = [];
+    const fetch: Transport = (scope, request) => {
+      requests.push(request.have);
+      return server.fetch(scope, request);
+    };
+    const reader = new Library(device, mine, fetch);
+    expect(await reader.refresh()).toBe(true);
+    expect(reader.refs).toEqual([saved]);
+    expect(reader.open(data.revisedBroth.id)).toBeUndefined();
+    expect(reader.open(data.broth.id)).toEqual(data.broth.body);
+    const cached = device.cache.get(scopeKey(mine));
+    expect(cached).not.toContain("draft/");
+    expect(cached).not.toContain(data.revisedBroth.id);
+
+    expect(await new Library(device, mine, fetch).refresh()).toBe(true);
+    expect(requests).toEqual([[], [data.broth.id], [data.revisedBroth.id], [data.soup.id]]);
+  });
+
+  it("rejects a missing recipe even when a draft still reaches its Version", async () => {
+    const { server, library } = setup();
+    server.publish(mine, pending);
+    expect(await library.refresh()).toBe(true);
+    server.publish(mine, { ...pending, refs: pending.refs.filter((ref) => ref.name !== "soup") });
+    expect(await library.refresh()).toBe(false);
+    expect(library.refs).toEqual(data.initial.refs);
+  });
+
+  it("requires the same draft heads on every page", async () => {
+    for (const secondPage of [
+      data.initial,
+      { ...pending, refs: [...data.initial.refs, { ...head, seq: 2 }] },
+      {
+        refs: [...data.initial.refs, { ...head, target: data.revisedSoup.id }],
+        objects: [...data.initial.objects, data.revisedSoup],
+      },
+    ]) {
+      const { device, server } = setup();
+      server.publish(mine, pending);
+      server.batchSize = 1;
+      const reader = new Library(device, mine, (scope, request) => {
+        if (request.have.length) server.publish(mine, secondPage);
+        return server.fetch(scope, request);
+      });
+      expect(await reader.refresh()).toBe(false);
+      expect(device.cache.size).toBe(0);
+    }
+  });
+
+  it("validates draft targets, hashes, dependencies and unrelated objects before filtering", async () => {
+    const { device, library } = setup();
+    expect(await library.refresh()).toBe(true);
+    const before = device.cache.get(scopeKey(mine));
+    for (const objects of [[], [{ ...draft, body: data.revisedSoup.body }], [draft, data.revisedBroth]]) {
+      const reader = new Library(device, mine, response({ refs: pending.refs, objects, more: false }));
+      expect(await reader.refresh()).toBe(false);
+      expect(device.cache.get(scopeKey(mine))).toBe(before);
+    }
+    const incomplete = { refs: [{ ...head, target: data.soup.id }], objects: [data.soup], more: false };
+    expect(await new Library(disposableDevice(), mine, response(incomplete)).refresh()).toBe(false);
+  });
+});
+
 describe("strict sync validation", () => {
   it("rejects malformed, incomplete, unordered and unrelated objects", async () => {
     const { broth, soup } = data;
