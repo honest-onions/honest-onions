@@ -1,6 +1,15 @@
-# Mobile recipe library
+# Mobile recipe library and groceries
 
-The Expo demo uses synthetic recipes and disposable storage. Its restart button reconstructs the reader in memory. Run the demo with `pnpm --filter @honestonions/mobile start`.
+Run the synthetic Expo demo with `pnpm --filter @honestonions/mobile start`. It simulates one device and a [server](src/fakes.ts) in memory. Closing or reloading the app discards both, including any pending edits. The connectivity buttons affect only the simulation.
+
+## Try offline groceries
+
+1. Choose **Alex · Home**, then **Go offline**. Tap **Add Milk** and **Add Rice**. Check the milk and delete the rice. The four pending edits include the deletion.
+2. Tap **Restart offline** to reconstruct the recipe reader and grocery list from the same disposable cache. The milk stays checked. Switch to **Sam · Garden** and back to see that the queue belongs to the original account and household.
+3. Choose **Go online**, then **Sync groceries**. Only this button sends queued edits and pulls changes. **Refresh recipes** leaves groceries alone.
+4. Sign out, choose the same account again and tap **Sync groceries** to retrieve the checked milk. If you sign out with pending edits, the screen hides the list and explains how to return and sync.
+
+Each add gets a new row. Checking an item changes only its checked field. The demo server keeps a separate cursor, operation IDs and rows per account and household. It uses the shared merge rules, including delete markers, with synthetic IDs that last only for this demo. It makes no API requests and models neither authentication nor sharing across physical devices.
 
 ## Opting into SQLite
 
@@ -15,7 +24,7 @@ The connection must bind positional parameters, return `null` on a missing row, 
 
 ## Offline grocery tests
 
-The [grocery list](src/groceries.ts) is available through `library.groceries` in local tests. The Expo screen still shows only the recipe library. Use synthetic data and the [test exchange](test/groceries.test.ts), which calls the household prototype on temporary Postgres. The device imports only the client merge rules.
+The [screen tests](test/demo.test.ts) exercise the Expo controls and their accessibility props using stand-ins for React Native components. The [integration tests](test/groceries.test.ts) exercise the same [grocery list](src/groceries.ts) with SQLite and the household prototype on temporary Postgres. The device imports only the client merge rules.
 
 - `edit(op)` accepts a grocery put or delete with a row UUID and a fresh operation UUID. A put supplies only changed fields. An edit becomes visible in `items` after the cache write succeeds. A failed edit throws.
 - `queued` counts unsent or unacknowledged edits. The cache keeps confirmed rows, delete markers, the cursor and the ordered queue in a separate row per account and household. A damaged queue raises an error on access and stays on disk.

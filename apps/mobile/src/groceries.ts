@@ -13,7 +13,7 @@ import { parseStrictJson } from "@honestonions/recipe-schema";
 import { z } from "zod";
 import type { Device, Library, Scope } from "./library.ts";
 
-type Exchange = (scope: Scope, request: { cursor: number; ops: readonly Op[] }) => Promise<Changes>;
+export type Exchange = (scope: Scope, request: { cursor: number; ops: readonly Op[] }) => Promise<Changes>;
 
 // Postgres stores UUIDs in lowercase and rejects NUL in text and jsonb.
 const uuid = z.guid().toLowerCase();
