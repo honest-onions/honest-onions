@@ -7,13 +7,14 @@ import { type Limit, limitOfEntry } from "./storage.ts";
 export type Mode = "jit" | "relaxed";
 
 /**
- * [start, end] in seconds relative to serving; end ≤ 0.
+ * A window gives `[start, end]` in seconds relative to the serving deadline. It ends at or before zero.
  * @experimental
  */
 export type Window = readonly [number, number];
 
 /**
- * What the scheduler reads from a Technique lexicon; `Lexicon` from `@honestonions/techniques` fits.
+ * The scheduler reads these fields from a Technique lexicon.
+ * The `Lexicon` type in `@honestonions/techniques` provides them.
  * @experimental
  */
 export interface PollingLexicon {
@@ -32,15 +33,30 @@ export interface PollingLexicon {
 /** @experimental */
 export interface ScheduleOptions {
   readonly mode?: Mode;
-  /** The kitchen, resolved (#63), and the registry that says which types serve which slots. Without it, equipment is unconstrained. */
+  /**
+   * The resolved kitchen lists available equipment. The registry determines which types can fill each slot.
+   * Without this option, equipment does not constrain the schedule.
+   */
   readonly equipment?: { readonly kitchen: ResolvedEquipment; readonly registry: EquipmentRegistry };
-  /** When the cook is present, as [start, end] pairs in seconds relative to serving: hands-on steps lie inside one window, and a passive step crosses a gap only when it is safe to leave. */
+  /**
+   * These windows specify when the cook is present. Each hands-on step must fit in one window.
+   * A passive step can span a gap only if the cook can safely leave it unattended.
+   */
   readonly available?: readonly Window[];
-  /** The Technique lexicon whose polling defaults an intermittent step may take. Without it, intermittent steps are hands-off. */
+  /**
+   * The Technique lexicon supplies polling defaults for intermittent steps.
+   * Without a lexicon, the scheduler assigns these steps zero cook load.
+   */
   readonly lexicon?: PollingLexicon;
-  /** Stations (#349, #395): where each step works, how long a move between them takes, and the tethered techniques. */
+  /**
+   * Station data maps equipment to stations and sets times for moves and hand-washing.
+   * It identifies raw Products for hand-washing and lists the Techniques that keep the cook at a station.
+   */
   readonly stations?: StationData;
-  /** When each output is served, by output port: integer seconds relative to the deadline T = 0 (negative = before). An output not named is served at T. */
+  /**
+   * Each output port has a serving time in whole seconds relative to the deadline.
+   * Negative times mean earlier service. Omitted ports default to zero.
+   */
   readonly serveBy?: Readonly<Record<string, number>>;
 }
 
@@ -58,7 +74,7 @@ export interface Task {
   readonly range: { readonly min: number; readonly max?: number };
   /** The state each stateful resource is in for this task, by resource: `{ oven: "375 [degF]" }`. */
   readonly settings?: Readonly<Record<string, string>>;
-  /** Added by the scheduler, not a step of the recipe: a preheat or a temperature change. */
+  /** The scheduler adds this task, for example to preheat an oven, change its temperature or clean equipment. */
   readonly inferred?: true;
   /** The step says nothing about time, and its attention is the Technique's default from the lexicon. */
   readonly defaulted?: true;
@@ -174,7 +190,7 @@ export interface Edge {
   readonly hotPan?: boolean;
   /** The food enters the consumer only while it runs, at these points; undefined when it is needed at the start. */
   readonly enters?: readonly Enter[];
-  /** The state the consumer needs the food in when it starts ("temp 65-70 [degF]"), as its `in` item says (#29). */
+  /** The consumer's `in` entries specify the food states it requires at the start, such as `temp 65-70 [degF]`. */
   readonly requires?: readonly string[];
   /** When pipelining: seconds into the consumer when the producer's last item is needed ((n − 1) × cycle). */
   readonly pipelined?: number;
@@ -276,17 +292,20 @@ export interface Op {
   control: Control[];
   /** Set when the op makes a root output: that output's storage limit and serve-by time. */
   deadline?: Deadline;
-  /** The longest a listed condition keeps the output, when that is longer than it keeps as made (#30). */
+  /** The scheduler records the longest limit among eligible storage conditions only if it exceeds the as-made limit. */
   ahead?: Limit;
-  /** The output may wait that long: its edges and deadline carry `ahead` instead of the as-made limit. */
+  /** The output's edges and deadline use the longer limit in `ahead`. */
   stored?: true;
-  /** Added by the scheduler, not a step of the recipe: a cleaning (#348). */
+  /** The scheduler adds this step to clean equipment before reuse. */
   readonly cleaning?: true;
-  /** The station the step works at, when stations are given. */
+  /** The first equipment slot with a known station determines where the step takes place. */
   readonly station?: string | undefined;
-  /** The step's technique keeps the cook at its station (#396). */
+  /**
+   * The Technique keeps the cook at this station. Overlapping steps that need the cook must share this station.
+   * If the station is unknown, the cook cannot work on another step at the same time.
+   */
   readonly tethered?: true | undefined;
-  /** The step handles a raw Product directly (#422). */
+  /** The scheduler checks for hand-washing time because the step handles a raw Product directly. */
   readonly raw?: true | undefined;
 }
 
@@ -303,11 +322,14 @@ export interface Placed {
   readonly hold?: true;
   /** An addition to another task: a slice of the cook inside it. */
   readonly addition?: { readonly to: string; readonly from: string; readonly at: number; readonly cost: number };
-  /** The station the step works at, when stations are given. */
+  /** The station where the task takes place, if known. */
   readonly station?: string | undefined;
-  /** The step's technique keeps the cook at its station (#396). */
+  /**
+   * The Technique keeps the cook at this station. Overlapping steps that need the cook must share this station.
+   * If the station is unknown, the cook cannot work on another step at the same time.
+   */
   readonly tethered?: true | undefined;
-  /** The step handles a raw Product directly (#422). */
+  /** The scheduler checks for hand-washing time because the step handles a raw Product directly. */
   readonly raw?: true | undefined;
 }
 
