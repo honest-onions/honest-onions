@@ -114,10 +114,20 @@ The [server](../../packages/household-sync/src/server.ts) locks the clock before
 
 The [online grocery routes](../../apps/api/src/routes/grocery.ts) use live `grocery` rows ordered by creation time and then row ID. Only the server appends [recipe sources](../../apps/api/src/groceries.ts). Each addition gets its own numbered field (`source:1`, `source:2`, …) containing the ref, pinned Version, params and choices as a JSON string. Reading the fields by number preserves order and repeated additions. An untick folds other unchecked items for that Product into the selected item and leaves a delete marker for each absorbed row.
 
-**Still pending.** No authenticated route accepts device operations. Keep Product IDs and recipe sources under server control when adding one.
+## Authenticated grocery exchange
+
+[POST `/api/v1/grocery/sync`](../../apps/api/src/routes/grocery-sync.ts) accepts JSON with `account`, `household`, `cursor` and `ops`. Send the queue’s original user ID from `/api/v1/me` and household ID from `/api/v1/household` on every request. The session and current membership determine access. A missing session returns 401. A mismatch or missing membership returns 404, even after switching to another account in the same household.
+
+- Start at cursor 0. Send an empty array to pull, or up to 256 operations in queue order within the API’s 1 MiB request limit. Each operation carries `kind: "grocery"`, a `type` of `put` or `delete`, a row UUID in `rowId` and a distinct operation UUID in `opId`. Retry a lost reply with the original IDs and cursor.
+- A `put` supplies `fields` with a nonblank `text` (up to 1,024 UTF-16 code units, without NUL or unpaired surrogates), a boolean `checked`, or both. Creating a manual item requires text. Only manual items can be renamed. Unticking a recipe item combines open demand just as on the web. A `delete` has no `fields`.
+- Invalid operations or a cursor ahead of the household clock return 422. The transaction rolls back the entire queue, including operation IDs and any merged items.
+
+The reply contains `cursor` and `rows`. Each changed grocery appears once, ordered by its latest sequence. A live row carries `kind`, `rowId`, `deleted: false` and `fields` with text and the stored checked flag, if present. An absent flag means unchecked. A deletion has `deleted: true` and empty fields. Product IDs, recipe sources and other kinds of household state stay on the server.
+
+The cursor advances to the last returned sequence. Other kinds can leave gaps. An empty reply keeps the previous cursor so the [mobile queue](../../apps/mobile/src/groceries.ts) can verify that every advance includes visible changes. The [integration tests](../../apps/web/test/grocery-sync.test.ts) exchange edits alongside the web client against a temporary database. The Expo demo still uses its synthetic server.
 
 ## Before shipping offline support
 
-Revisit how to present stale overwrites, deletions and duplicate adds. Decide how long to retain operation IDs and delete markers and how to handle older clients. Restrict the authenticated route to permitted grocery fields and operations. Add a way to notify devices of changes.
+Revisit how to present stale overwrites, deletions and duplicate adds. Decide how long to retain operation IDs and delete markers and how to handle older clients. Handle queues larger than one request and add a way to notify devices of changes.
 
 The SQLite tests run under Node. Check storage, restart recovery, account isolation and sign-out on native Expo devices. Decide how to handle unsent edits and storage errors in the app. The web client has no offline store. Test browser persistence separately if offline web support is adopted.

@@ -2,7 +2,7 @@
 // additions, so an occurrence's ordinal is its stable field name on this row.
 import { randomUUID } from "node:crypto";
 import { schema, type Transaction } from "@honestonions/db";
-import type { Fields, Op } from "@honestonions/household-sync";
+import type { Fields, LockedClock, Op } from "@honestonions/household-sync";
 import { parseStrictJson } from "@honestonions/recipe-schema";
 import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
@@ -35,7 +35,7 @@ export function appendSources(offset: number, additions: readonly GrocerySource[
   return Object.fromEntries(additions.map((entry, i) => [sourceField(offset + i + 1), JSON.stringify(entry)]));
 }
 
-function decode({ id, fields }: { id: string; fields: Fields }) {
+export function decodeGrocery({ id, fields }: { id: string; fields: Fields }) {
   const { product = null, text, checked = false } = fields;
   if ((product !== null && typeof product !== "string") || typeof text !== "string" || typeof checked !== "boolean")
     throw new Error("Invalid grocery item");
@@ -67,10 +67,12 @@ export async function groceries(tx: Transaction, namespaceId: string, ids?: stri
       ),
     )
     .orderBy(rows.createdAt, rows.rowId);
-  return items.map(decode);
+  return items.map(decodeGrocery);
 }
 
-export const putGrocery = (rowId: string, fields: Fields): Op => ({
+type GroceryPut = Extract<Op, { type: "put" }> & { readonly kind: typeof kind };
+
+export const putGrocery = (rowId: string, fields: Fields): GroceryPut => ({
   type: "put",
   opId: randomUUID(),
   kind,
@@ -79,3 +81,43 @@ export const putGrocery = (rowId: string, fields: Fields): Op => ({
 });
 
 export const deleteGrocery = (rowId: string): Op => ({ type: "delete", opId: randomUUID(), kind, rowId });
+
+/** Apply a validated text/check edit under the clock lock. Web PATCH requires a live item.
+ * Device puts can create manual items, and stale edits still acknowledge a delete marker. */
+export async function editGrocery(
+  tx: Transaction,
+  namespaceId: string,
+  locked: LockedClock,
+  op: GroceryPut,
+  origin: "web" | "device",
+) {
+  const rows = schema.householdSyncRows;
+  const [row] = await tx
+    .select({ id: rows.rowId, fields: rows.fields, deleted: rows.deleted })
+    .from(rows)
+    .where(and(eq(rows.namespaceId, namespaceId), eq(rows.kind, kind), eq(rows.rowId, op.rowId)));
+  if (origin === "web" && (!row || row.deleted)) return false;
+  if (!row && op.fields.text === undefined) return false;
+
+  const item = row && !row.deleted ? decodeGrocery(row) : undefined;
+  if (!item || item.product === null) {
+    await locked.apply(op);
+    return true;
+  }
+  if (op.fields.text !== undefined) return false;
+
+  // Unticking takes in the other open demand for this Product in list order.
+  const others =
+    op.fields.checked === false
+      ? (await groceries(tx, namespaceId)).filter(
+          (other) => other.id !== item.id && other.product === item.product && !other.checked,
+        )
+      : [];
+  const additions = others.flatMap((other) => other.source);
+  const fields = { ...op.fields, ...appendSources(item.source.length, additions) };
+  // A lost reply might be retried after a later check and another recipe addition.
+  if (await locked.apply({ ...op, fields })) {
+    for (const other of others) await locked.apply(deleteGrocery(other.id));
+  }
+  return true;
+}

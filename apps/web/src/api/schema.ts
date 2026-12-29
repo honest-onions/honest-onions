@@ -573,6 +573,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/grocery/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Exchange offline grocery edits
+         * @description Send the queue's original account and household, the last cursor (initially zero) and ordered edits. A new row needs text. Only manual rows can be renamed. Retry with the same operation IDs.
+         */
+        post: operations["syncGrocery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/imports": {
         parameters: {
             query?: never;
@@ -1537,6 +1557,66 @@ export interface components {
         /** @description Whether the item is ticked off. */
         CheckGroceryItem: {
             checked: boolean;
+        };
+        GroceryChanges: {
+            cursor: number;
+            rows: ({
+                /** @enum {string} */
+                kind: "grocery";
+                /** Format: uuid */
+                rowId: string;
+                /** @enum {boolean} */
+                deleted: false;
+                fields: {
+                    text: string;
+                    checked?: boolean;
+                };
+            } | {
+                /** @enum {string} */
+                kind: "grocery";
+                /** Format: uuid */
+                rowId: string;
+                /** @enum {boolean} */
+                deleted: true;
+                fields: Record<string, never>;
+            })[];
+        };
+        GrocerySyncRequest: {
+            /** @description User ID that owns the queue. */
+            account: string;
+            /**
+             * Format: uuid
+             * @description Household ID that owns the queue.
+             */
+            household: string;
+            cursor: number;
+            ops: ({
+                /** @enum {string} */
+                kind: "grocery";
+                /** Format: uuid */
+                rowId: string;
+                /** Format: uuid */
+                opId: string;
+                /** @enum {string} */
+                type: "put";
+                fields: {
+                    text: string;
+                } | {
+                    checked: boolean;
+                } | {
+                    text: string;
+                    checked: boolean;
+                };
+            } | {
+                /** @enum {string} */
+                kind: "grocery";
+                /** Format: uuid */
+                rowId: string;
+                /** Format: uuid */
+                opId: string;
+                /** @enum {string} */
+                type: "delete";
+            })[];
         };
         /** @description A queued import's id. */
         CreatedImport: {
@@ -3037,6 +3117,48 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    syncGrocery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GrocerySyncRequest"];
+            };
+        };
+        responses: {
+            /** @description Latest changes in server order, including delete markers, and the next grocery cursor. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroceryChanges"];
+                };
             };
             /** @description Client error */
             "4XX": {

@@ -9,10 +9,10 @@ import type { Changes } from "./replica.ts";
 const { householdSyncClock: clock, householdSyncOps: ops, householdSyncRows: rows } = schema;
 const row = { kind: rows.kind, rowId: rows.rowId, fields: rows.fields, deleted: rows.deleted };
 
-interface LockedClock {
+export interface LockedClock {
   readonly cursor: number;
-  /** Await each edit in order. A retry or edit to a deleted row leaves the cursor in place. */
-  apply(op: Op): Promise<void>;
+  /** Await each edit in order. False for retries and edits to deleted rows, which must skip dependent writes. */
+  apply(op: Op): Promise<boolean>;
 }
 
 /**
@@ -37,20 +37,21 @@ export function withHouseholdSync<T>(
         .values({ namespaceId, opId })
         .onConflictDoNothing()
         .returning({ opId: ops.opId });
-      if (!fresh) return;
+      if (!fresh) return false;
 
       const [before] = await tx
         .select(row)
         .from(rows)
         .where(and(eq(rows.namespaceId, namespaceId), eq(rows.kind, kind), eq(rows.rowId, rowId)));
       const after = applyOp(before, op);
-      if (after === before) return;
+      if (after === before) return false;
 
       const change = { fields: after.fields, deleted: after.deleted, seq: ++seq };
       await tx
         .insert(rows)
         .values({ namespaceId, kind, rowId, ...change })
         .onConflictDoUpdate({ target: [rows.namespaceId, rows.kind, rows.rowId], set: change });
+      return true;
     }
 
     const result = await work(tx, {
