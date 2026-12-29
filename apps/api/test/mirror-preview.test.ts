@@ -272,6 +272,30 @@ describe("preview of exported mirror files", () => {
     expect(previewMirrorExport([changed], state)).toMatchObject([{ status: "stale", conflicts: [] }]);
   });
 
+  it.each(["kept", "discarded", "undone", "reused"])(
+    "reports a refactor conflict only for a surviving first-parent split (%s)",
+    (mode) => {
+      const split = bread("500 g", "350 g", [base.id]);
+      const extra = { id: "extra", kind: "input" as const, product: localReferenceId("p", "flour"), qty: "50 g" };
+      split.implementation.nodes.push(extra);
+      split.lineage = [{ kind: "split", from: ["flour"], to: ["flour", "extra"] }];
+      const afterSplit = object(split);
+      const parents = mode === "discarded" ? [base.id, afterSplit.id] : [afterSplit.id];
+      const undo = object(bread("500 g", "350 g", parents));
+      const objects = [base, afterSplit];
+      if (mode !== "kept") objects.push(undo);
+      if (mode === "reused") {
+        const reusing = bread("500 g", "350 g", [undo.id]);
+        reusing.implementation.nodes.push({ ...extra, qty: "20 g" });
+        objects.push(object(reusing));
+      }
+      const current = ref(objects.at(-1)!.id, objects.length);
+      const [review] = previewMirrorExport([changed], { objects, refs: [{ exported, current }] });
+      expect(review?.status).toBe("stale");
+      expect(review?.conflicts.map((conflict) => conflict.class)).toEqual(mode === "kept" ? ["refactor"] : []);
+    },
+  );
+
   it("rejects unknown, duplicate or ambiguous paths and mismatched exported identities", () => {
     const state = snapshot(local);
     const other = ref(local.id, 1, "other");

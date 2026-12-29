@@ -1,5 +1,14 @@
-import { type Diff, type Conflict, diff, graphIssues, lockIssues, merge } from "@honestonions/engines/core";
+import {
+  type Diff,
+  type Conflict,
+  diff,
+  graphIssues,
+  lineageBetween,
+  lockIssues,
+  merge,
+} from "@honestonions/engines/core";
 import { Ref, Version, canonicalJson, canonicalVersion, parseStrictJson, versionId } from "@honestonions/recipe-schema";
+import { lineagePath } from "./lineage-path.ts";
 import { type MirrorFile as ExportedMirrorFile, mirrorPath } from "./mirror.ts";
 
 /** Trusted local history and the ref snapshots at export and preview time. */
@@ -223,10 +232,15 @@ function previewFiles(history: ReturnType<typeof indexHistory>, files: readonly 
       return { ...common, status: "proposed", conflicts: [] };
     }
 
-    const before = history.ancestors(target);
-    const ours = [...history.ancestors(pair.current.target)]
-      .filter((id) => !before.has(id))
-      .flatMap((id) => history.get(id).lineage ?? []);
+    const path = lineagePath(pair.current.target, history.ancestors(target), (id) => history.get(id).parents[0]);
+    const ours = lineageBetween(
+      base,
+      head,
+      path.map((id) => {
+        const version = history.get(id);
+        return { records: version.lineage ?? [], nodes: new Set(version.implementation.nodes.map((node) => node.id)) };
+      }),
+    );
     const { conflicts } = merge(base, head, edited, {
       descends: history.descends,
       lineage: { ours },
