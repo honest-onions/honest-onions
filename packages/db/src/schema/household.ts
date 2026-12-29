@@ -2,7 +2,7 @@
 // owns hangs off one tenant. `member` has no row-level security, like `session`: it is how a request finds
 // its namespace, and app code filters by `household_id`.
 import { sql } from "drizzle-orm";
-import { check, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { check, jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { namespaceId, tenantPolicy } from "../tenancy.ts";
 import { user } from "./auth.ts";
 
@@ -27,6 +27,19 @@ export const household = pgTable(
       .references(() => namespace.id),
     name: text("name").notNull(),
     createdAt: at("created_at").notNull().defaultNow(),
+  },
+  () => [tenantPolicy()],
+);
+
+/** The household's last confirmed inventory. Each save replaces the revision used for compare-and-swap. */
+export const kitchenProfiles = pgTable(
+  "kitchen_profiles",
+  {
+    namespaceId: namespaceId()
+      .primaryKey()
+      .references(() => household.namespaceId),
+    revision: uuid("revision").notNull().defaultRandom(),
+    snapshot: jsonb("snapshot").notNull(),
   },
   () => [tenantPolicy()],
 );
