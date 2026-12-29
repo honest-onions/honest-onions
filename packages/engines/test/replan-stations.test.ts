@@ -192,6 +192,65 @@ describe("replan() with stations (#429)", () => {
     }
   });
 
+  it("clears a known cook's tether warning when both conflicting steps are deleted", () => {
+    const time = { attention: "active", duration: "1 min" };
+    const technique = techniqueId("deep-fry");
+    const { l, exp } = recipe(
+      [
+        input("water", "water"),
+        input("stock", "water"),
+        op("fry", ["water"], [], { technique, place: "table", time: { ...time, attention: "passive" } }),
+        op("mix", ["stock"], [], { place: "counter", time }),
+        op("blend", ["mix", "fry"], [], { time }),
+        op("serve", ["blend"], [], { time }),
+      ],
+      ["serve"],
+    );
+    const data = { ...stations(), tetheredTechniques: [technique] };
+    const people = {
+      assigned: new Map([
+        ["mix", "Ada"],
+        ["fry", "Ada"],
+        ["blend", "Ben"],
+        ["serve", "Ben"],
+      ]),
+      available: new Map([
+        ["Ada", []],
+        ["Ben", []],
+      ]),
+    };
+    const opts = (station: string) => ({
+      stations: data,
+      service: {
+        places: new Map([
+          ["counter", "counter"],
+          ["table", station],
+        ]),
+      },
+      people,
+    });
+    const progress = { now: 0, done: [], running: [] };
+    const plan = schedule(exp, l, opts("counter"));
+    const edited = { ...plan, tasks: plan.tasks.filter((t) => t.node !== "serve") };
+    const across = replan(exp, l, edited, progress, opts("stove"));
+    expect(across.issues).toEqual(["serve: missing task", "mix: needs Ada while fry keeps them at the stove"]);
+
+    const unrelated = [
+      "mix: needs Eve while fry keeps them at the stove",
+      "mix: needs Ada while another step keeps them at the stove",
+      "blend: missing task for tray",
+    ];
+    const remaining = {
+      ...across,
+      tasks: across.tasks.filter((t) => t.node === "blend"),
+      issues: [...across.issues, ...unrelated],
+    };
+    const next = replan(exp, l, remaining, progress, opts("counter"));
+    const missing = validateTimeline(exp, l, next, opts("counter"));
+    expect(new Set(missing)).toEqual(new Set(["mix: missing task", "fry: missing task", "serve: missing task"]));
+    expect(new Set(next.issues)).toEqual(new Set([...missing, ...unrelated]));
+  });
+
   it.each(["water", "egg"])("keeps a no-wait pair back to back when nothing is late (%s)", (product) => {
     const { l, exp } = drainThenToss(product);
     const opts = { stations: stations() };
