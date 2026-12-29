@@ -146,13 +146,14 @@ export function fillText(
 }
 
 /** Show one line of plating guidance. Omitted components also remove placements relative to them. */
-function placementText(op: OpNode, omitted?: (id: string) => boolean): string {
+function placementText(op: OpNode, sources?: ReadonlyMap<string, string>): string {
   if (!op.placements) return "";
   const labels = new Map<string, string>();
   const lines = new Map<string, string>();
   for (const { id, subject, at } of op.placements) {
-    if ("from" in subject && omitted?.(nodeOfRef(subject.from))) continue;
-    const name = ("from" in subject ? subject.from : subject.slot).replaceAll("_", " ");
+    const source = "slot" in subject ? subject.slot : sources ? sources.get(subject.from) : subject.from;
+    if (source === undefined) continue;
+    const name = source.replaceAll("_", " ");
     if (!at) {
       labels.set(id, name);
     } else if ("vessel" in at) {
@@ -164,9 +165,10 @@ function placementText(op: OpNode, omitted?: (id: string) => boolean): string {
       const target = labels.get(at.target);
       if (!target) continue;
       // "Plaque atop powder at 10 o'clock" already describes the powder's position.
-      if (lines.get(at.target) === target) lines.delete(at.target);
-      labels.set(id, name);
-      lines.set(id, `${name} ${at.relation} ${target}`);
+      lines.delete(at.target);
+      const label = `${name} ${at.relation} ${target}`;
+      labels.set(id, label);
+      lines.set(id, label);
     }
   }
   return lines.size ? `Plating — ${[...lines.values()].join(", ")}.` : "";
@@ -653,7 +655,7 @@ export function stepText(n: XNode, exp: Expansion, lib: Library): string {
   const optionOf = (id: string) => exp.decisions.find((d) => d.path === prefix + id)?.option;
   const boundProductOf = (id: string) => exp.nodes.find((x) => x.path === prefix + id)?.product;
   const text = fillText(n.node.text, impl, lib, n.state, amountOf, optionOf, boundProductOf);
-  const plating = placementText(n.node, (id) => exp.dropped.some((d) => d.path === prefix + id));
+  const plating = placementText(n.node, n.placementSources);
   return plating ? `${text} ${plating}` : text;
 }
 
