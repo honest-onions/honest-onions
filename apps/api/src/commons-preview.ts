@@ -18,13 +18,25 @@ export type CommonsPreview =
  * the sample. Rendering neither records consent nor grants publication permission.
  */
 export function previewCommons(selected: Version, source: ReviewSource, sample: CommonsSample): CommonsPreview {
-  // A review callback may hold a reference to the caller's selection. Review and match one snapshot.
+  // Callbacks can retain references to both caller-owned inputs.
   const snapshot = structuredClone(selected);
+  let approved: CommonsSample | undefined;
+  try {
+    approved = structuredClone({
+      version: sample.version,
+      recipe: sample.recipe,
+      components: new Map(sample.components),
+    });
+  } catch {
+    // Keep household findings available even if the sample cannot be read.
+  }
+
   const sharing = sharingPreview(snapshot, source);
   if (sharing.withheld.length > 0) return { status: "withheld", sharing };
-  if (sample.version !== versionId(snapshot)) return { status: "sample-mismatch", sharing };
+  if (approved === undefined) return { status: "sample-unavailable", sharing };
+  if (approved.version !== versionId(snapshot)) return { status: "sample-mismatch", sharing };
 
-  const page = renderPublicRecipe(sample.recipe, sample.components);
+  const page = renderPublicRecipe(approved.recipe, approved.components);
   if (!page.ok) return { status: "sample-unavailable", sharing };
   return { status: "preview", sharing, page };
 }
