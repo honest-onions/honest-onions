@@ -133,9 +133,11 @@ type Feedback = {
 export function FocusTranscript({ scope, saving, current, starts, stops }: Props) {
   const input = useContext(FocusInput);
   const order = JSON.stringify([starts.map((target) => target.node), stops.map((target) => target.node)]);
-  const session = useMemo(() => ({ input, screen: Symbol(scope), saving }), [input, scope, saving, order]);
+  const [visit, setVisit] = useState(0);
+  // The source needs to match screens, but the scope contains private Cook and step ids.
+  const screen = useMemo(() => Symbol(), [input, scope, saving, order, visit]);
   const [feedback, setFeedback] = useState<Feedback>();
-  const prompt = feedback?.prompt?.event.screen === session.screen ? feedback.prompt : undefined;
+  const prompt = feedback?.prompt?.event.screen === screen ? feedback.prompt : undefined;
   const choices = prompt?.kind === "start" ? starts : stops;
   const action = prompt?.kind === "start" ? "Start timer" : "Stop timer";
 
@@ -152,10 +154,10 @@ export function FocusTranscript({ scope, saving, current, starts, stops }: Props
 
   // Refresh the callbacks after every commit without changing the screen on clock ticks.
   useLayoutEffect(() => {
-    if (session.input === null || session.saving) return;
+    if (input === null) return;
 
-    return session.input.connect({
-      screen: session.screen,
+    const receiver: Receiver = {
+      screen,
       prompt: prompt?.event.id,
       receive(event, command) {
         const heard = `Heard “${event.text}”.`;
@@ -207,7 +209,21 @@ export function FocusTranscript({ scope, saving, current, starts, stops }: Props
           setFeedback({ message: heard, prompt: { event, kind } });
         }
       },
-    });
+    };
+    const disconnect = !saving && document.visibilityState === "visible" ? input.connect(receiver) : undefined;
+
+    // Opening a step video can hide the Cook. Stop accepting commands immediately,
+    // and give the returning tab a fresh screen even if React batches both changes.
+    const visibilityChanged = () => {
+      disconnect?.();
+      setFeedback(undefined);
+      setVisit((previous) => previous + 1);
+    };
+    document.addEventListener("visibilitychange", visibilityChanged);
+    return () => {
+      document.removeEventListener("visibilitychange", visibilityChanged);
+      disconnect?.();
+    };
   });
 
   if (input === null || feedback === undefined) return null;

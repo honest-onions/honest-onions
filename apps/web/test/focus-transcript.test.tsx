@@ -2,7 +2,7 @@
 import { localReferenceId } from "@honestonions/recipe-schema";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter } from "react-router";
-import { expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { createApiClient } from "../src/api/client.ts";
 import { App } from "../src/app.tsx";
 import { routes } from "../src/routes.tsx";
@@ -12,6 +12,15 @@ import { json, renderAt, type FakeApi } from "./render.tsx";
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const region = (name: string) => screen.findByRole("region", { name });
 const status = () => screen.getByRole("status").textContent;
+
+function visibility(value: DocumentVisibilityState) {
+  Object.defineProperty(document, "visibilityState", { configurable: true, value });
+  fireEvent(document, new Event("visibilitychange"));
+}
+
+afterEach(() => {
+  Reflect.deleteProperty(document, "visibilityState");
+});
 
 function harness() {
   const input = createFocusInput();
@@ -69,6 +78,36 @@ test("recognition without an active Cook cannot become actionable later", () => 
   render(h.view("one"));
   h.send(late);
   expect(h.next).not.toHaveBeenCalled();
+});
+
+test("a Cook opened in a hidden tab only accepts fresh commands once visible", () => {
+  visibility("hidden");
+  const h = harness();
+  render(h.view("one"));
+  h.send(h.input.capture("next"));
+  const delayed = h.input.capture("start timer");
+  visibility("visible");
+  h.send(delayed);
+  expect(h.next).not.toHaveBeenCalled();
+  expect(h.start).not.toHaveBeenCalled();
+  h.send(h.input.capture("next"));
+  expect(h.next).toHaveBeenCalledOnce();
+});
+
+test("leaving the tab disconnects immediately and invalidates queued commands even after a quick return", () => {
+  const h = harness();
+  render(h.view("one"));
+  const delayed = h.input.capture("next");
+  act(() => {
+    visibility("hidden");
+    h.input.send(h.input.capture("start timer"));
+    visibility("visible");
+  });
+  h.send(delayed);
+  expect(h.start).not.toHaveBeenCalled();
+  expect(h.next).not.toHaveBeenCalled();
+  h.send(h.input.capture("next"));
+  expect(h.next).toHaveBeenCalledOnce();
 });
 
 test("a changed screen invalidates choices and delayed recognition even after returning", () => {
@@ -310,6 +349,14 @@ test("Cook keeps its touch controls without an input provider", async () => {
   });
 });
 
+test("the recognition source gets a screen token without Cook or step identifiers", async () => {
+  const cook = await openCook();
+  const event = cook.input.capture("next");
+  expect(event.screen).toBeDefined();
+  expect(String(event.screen)).not.toContain("c1");
+  expect(String(event.screen)).not.toContain("mix");
+});
+
 test("real Next completes hands-on work and starts passive work exactly once", async () => {
   const cook = await openCook();
   const first = cook.say("next step");
@@ -402,6 +449,25 @@ test("multiple running timers stay unchanged until one is selected", async () =>
     cook.input.send(event);
   });
   expect(cook.posted).toEqual([{ type: "timer-stop", node: "bake" }]);
+});
+
+test("leaving the Cook tab dismisses timer choices without stopping timers or disabling touch", async () => {
+  const cook = await openCook([recorded("timer-start", "mix"), recorded("timer-start", "bake")]);
+  cook.say("stop timer");
+  expect(screen.getByText("Which timer?")).toBeDefined();
+  const answer = cook.input.capture("timer two");
+  visibility("hidden");
+  visibility("visible");
+  act(() => {
+    cook.input.send(answer);
+  });
+  expect(screen.queryByRole("region", { name: "Voice commands" })).toBeNull();
+  expect(screen.getAllByRole("button", { name: "Stop" })).toHaveLength(2);
+  expect(cook.posted).toEqual([]);
+  fireEvent.click(button("Next"));
+  await waitFor(() => {
+    expect(cook.posted).toEqual([{ type: "step-done", node: "mix" }]);
+  });
 });
 
 test("touch navigation makes a captured command stale", async () => {
