@@ -2,9 +2,9 @@
 
 The [#33](https://github.com/richard-berg/honest-onions/issues/33) research script checks [exported scheduling problems](../../CONTRIBUTING.md#export-a-scheduling-problem) against the engine's [scheduling objective](../domain-model.md#cook-an-execution-instance). All samples below use public development fixtures. The optimizer covers a fixed-duration subset. The single-circulator menu has a separate infeasibility proof.
 
-## Comparison at revision `0a16e85`
+## Comparison using engine and fixtures from `0a16e85`
 
-Times are in seconds relative to serving. Each triple is **F, S, O**. The gap subtracts the final oracle schedule's scores from the heuristic's. A negative O gap means the heuristic used less overload. Both schedules must pass `validateTimeline` and every pass needs an optimality proof to report a gap. The last column uses the engine's `compareGoals`.
+Times are in seconds relative to serving. Each triple is **F, S, O**. The gap subtracts the final oracle schedule's scores from the heuristic's. A negative O gap means the heuristic used less overload. Both schedules must pass `validateTimeline`, every pass needs an optimality proof for the integer model, and the engine must reproduce the oracle schedule’s scores to report a gap. The last column uses the engine's `compareGoals`.
 
 | Fixture | Configuration | Mode | Heuristic | Oracle | Gap | Comparison |
 |---|---|---|---|---|---|---|
@@ -79,10 +79,23 @@ done
 
 ## Interpreting JSON
 
-- `optimal` requires CP-SAT to prove every pass in the selected order. Each entry of `passes` records a proved optimum and, where applicable, the upper limit imposed on later passes. `goals` describes the returned schedule, which can spend the earlier tolerances. The adapter's `comparison` is positive if the oracle wins, zero for a tie and negative if the heuristic wins.
+- `optimal` requires CP-SAT to prove every pass of the integer model in the selected order. Each entry of `passes` records a proved optimum and, where applicable, the upper limit imposed on later passes. `goals` describes the returned schedule, which can spend the earlier tolerances. The adapter's `comparison` is positive if the oracle wins, zero for a tie and negative if the heuristic wins.
 - `feasible` includes a witness in integer seconds relative to serving. This covers satisfaction alone, an unproved incumbent and a previous witness if a later pass times out. A satisfaction solver's `OPTIMAL` means only feasible.
 - `infeasible` requires a CP-SAT proof. For an unsupported export the script checks only `mandatoryOutputLoads` against cook capacity. These are fixed-duration outputs with zero wait and no storage alternative or transition. Dropping all other work can only free capacity.
 - `inconclusive` covers an unsupported export without that contradiction, an unknown solver result (including timeouts), or an invalid model. The script uses one worker and a ten-second limit per solve. No schedule is returned in these cases.
+
+The comparison adapter checks each witness twice. `validateTimeline` checks the hard constraints. The engine’s `measure` then scores that same schedule, including additions. `engineGoals` gives this second result alongside the integer model’s `oracle.goals`. A disagreement lists the affected goals in `scoreMismatch` and suppresses both `gap` and `comparison`. If grouping cannot determine forced waits, the adapter keeps the oracle result and marks `heuristic.status` as `unavailable` without attempting placement or validation.
+
+### Rounding boundaries
+
+The engine adds binary floating-point values. CP-SAT uses scaled integers and rounds half units up. The following synthetic cases give different scores even for identical schedules.
+
+| Case | Goal | Integer model | Engine |
+|---|---|---|---|
+| Output waits 3,618 s of its 7,200 s limit | F | .503 | .502 |
+| 1,275 s at 86% load ending 6 s before zero | O | 191 | 190 |
+
+The check detects disagreement on the returned witness. It cannot establish that the two scoring methods agree for every alternative placement.
 
 ## Objective and limits
 

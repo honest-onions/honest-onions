@@ -119,3 +119,19 @@ class Objectives(unittest.TestCase):
             else:
                 self.assertIn("variable duration", row["oracle"]["unsupported"])
                 self.assertNotIn("gap", row)
+
+    def test_comparison_suppresses_disagreements_and_unavailable_heuristics(self):
+        script = Path(__file__).with_name("boundaries.mjs")
+        rows = json.loads(subprocess.check_output(["node", script, sys.executable]))
+        for row, goal, exact, engine in [(rows[0], "O", 191, 190), (rows[1], "F", .503, .502)]:
+            with self.subTest(goal=goal):
+                self.assertEqual(row["oracle"]["status"], "optimal")
+                self.assertEqual(row["oracle"]["goals"][goal], exact)
+                self.assertEqual(row["heuristic"]["goals"][goal], engine)
+                self.assertEqual(row["scoreMismatch"], [goal])
+                self.assertEqual(row["engineGoals"][goal], engine)
+        self.assertEqual(rows[2]["heuristic"]["status"], "unavailable")
+        self.assertIn("unavailable forced waits", rows[2]["oracle"]["unsupported"])
+        for row in rows:
+            self.assertNotIn("gap", row)
+            self.assertNotIn("comparison", row)
