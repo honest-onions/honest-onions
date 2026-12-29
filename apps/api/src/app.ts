@@ -9,6 +9,7 @@ import { MAX_CAPTURE_BYTES } from "./page-import.ts";
 import { problem, ProblemSchema, toValidationErrors, type ProblemSlug } from "./problems.ts";
 import { registerConversions } from "./routes/conversions.ts";
 import { registerCookBatches } from "./routes/cook-batches.ts";
+import { registerCookEvents } from "./routes/cook-events.ts";
 import { registerCooks } from "./routes/cooks.ts";
 import { registerDrafts } from "./routes/drafts.ts";
 import { registerForks } from "./routes/forks.ts";
@@ -21,6 +22,7 @@ import { registerLibrary } from "./routes/library.ts";
 import { registerMe } from "./routes/me.ts";
 import { registerPantry } from "./routes/pantry.ts";
 import { registerSync } from "./routes/sync.ts";
+import { registerTimingConsent } from "./routes/timing-consent.ts";
 import { serveWeb } from "./web.ts";
 
 /** 1 MiB, applied before any parsing. */
@@ -81,7 +83,7 @@ export function createApp(deps: AppDeps): OpenAPIHono<AppEnv> {
       const session = await auth.api.getSession({ headers: c.req.raw.headers });
       if (session === null) return problem(c, "unauthorized");
       const { id, email, name } = session.user;
-      c.set("ctx", { ...c.var.ctx, user: { id, email, name } });
+      c.set("ctx", { ...c.var.ctx, user: { id, email, name }, sessionId: session.session.id });
       return next();
     };
     app.use("/api/v1/*", requireSession);
@@ -91,6 +93,8 @@ export function createApp(deps: AppDeps): OpenAPIHono<AppEnv> {
       registerLibrary(app, deps.db, deps.nutrition);
       registerForks(app, deps.db);
       registerCooks(app, deps.db);
+      registerCookEvents(app, deps.db);
+      registerTimingConsent(app, deps.db);
       registerCookBatches(app, deps.db);
       registerGrocery(app, deps.db);
       registerGrocerySync(app, deps.db);

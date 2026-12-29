@@ -1,5 +1,5 @@
 // The cook routes: starting a Cook of a recipe's current Version at chosen params and choices for a serve-by
-// time, reading it back with `schedule()`'s timeline, and recording what happened as events. Every read and
+// time, reading it back with `schedule()`'s timeline, and displaying recorded events. Every read and
 // write runs inside `withNamespace`, so a household sees only its own cooks.
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import { schema, withNamespace } from "@honestonions/db";
@@ -213,13 +213,6 @@ export const CreatedCookSchema = z
   .object({ id: z.string() })
   .openapi("CreatedCook", { description: "A started Cook's id." });
 
-export const CreatedCookEventSchema = z
-  .object({
-    id: z.string(),
-    at: z.string().openapi({ description: "When the event was stored, as an ISO date-time." }),
-  })
-  .openapi("CreatedCookEvent", { description: "A recorded event's id and stored time." });
-
 // PostgreSQL timestamps have no year zero.
 const ServingInstant = z.iso.datetime().refine((value) => !value.startsWith("0000-"));
 
@@ -241,15 +234,6 @@ export const NewCookSchema = z
   .openapi("NewCook", {
     description: "A Cook to start: which recipe, for when, and at what params, choices, and mode.",
   });
-
-export const NewCookEventSchema = z
-  .object({
-    type: CookEventTypeSchema,
-    node: z.string().optional().openapi({ description: "The task, or an L0 recipe's op, the event names." }),
-    text: z.string().optional().openapi({ description: "A note's or a deviation's words." }),
-    at: z.iso.datetime().optional().openapi({ description: "When it happened; now when absent." }),
-  })
-  .openapi("NewCookEvent", { description: "A Cook event to record." });
 
 const IdParams = z.object({ id: z.string() });
 
@@ -376,29 +360,6 @@ export const replanCook = createRoute({
     ...problemResponses,
   },
 });
-
-export const addCookEvent = createRoute({
-  method: "post",
-  path: "/api/v1/cooks/{id}/events",
-  operationId: "addCookEvent",
-  tags: ["cooks"],
-  summary: "Record a Cook event",
-  description: "Records a step starting or finishing, a timer, a note, or a deviation, at a time or now.",
-  request: {
-    params: IdParams,
-    body: { required: true, content: { "application/json": { schema: NewCookEventSchema } } },
-  },
-  responses: {
-    201: { description: "The recorded event.", content: { "application/json": { schema: CreatedCookEventSchema } } },
-    ...problemResponses,
-  },
-});
-
-/** The event types that name the step or timer they are about. */
-const ON_A_NODE: ReadonlySet<string> = new Set(["step-start", "step-done", "timer-start", "timer-stop"]);
-
-/** The event types that are words rather than a step or a timer. */
-const WITH_TEXT: ReadonlySet<string> = new Set(["note", "deviation"]);
 
 /** The node ids an event may name: each timeline task's, and an L0 recipe's ops, whose steps have no tasks. */
 export function eventNodes(
@@ -566,7 +527,7 @@ export function cookSteps(
 
 /** A stored timeline as the engines read it: a task's `range.max` and other optional fields are absent, not undefined. */
 // Every stored Cook uses both resources. They remain optional in public responses.
-const StoredTimeline = CookTimelineSchema.required({ lexicon: true, stations: true });
+export const StoredTimeline = CookTimelineSchema.required({ lexicon: true, stations: true });
 const ReplanTimeline = StoredTimeline.extend({ appendedStorage: z.literal(true).optional() });
 
 function timelineOf(stored: z.infer<typeof ReplanTimeline>): Timeline {
@@ -863,54 +824,5 @@ export function registerCooks(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): voi
       return undefined;
     });
     return failure ? problem(c, failure) : c.body(null, 204);
-  });
-
-  app.openAPIRegistry.registerPath(addCookEvent);
-  app.post(addCookEvent.getRoutingPath(), async (c): RouteResult<typeof addCookEvent> => {
-    const householdId = await householdOf(c, db);
-    if (typeof householdId !== "string") return householdId;
-
-    const json = await jsonOf(c);
-    if (json instanceof Response) return json;
-    const { body } = json;
-    const parsed = NewCookEventSchema.safeParse(body);
-    if (!parsed.success) return problem(c, "validation-failed", { errors: toValidationErrors("json", parsed.error) });
-
-    const id = c.req.param("id");
-    if (!z.uuid().safeParse(id).success) return problem(c, "not-found");
-    const [cook] = await withNamespace(db, householdId, (tx) =>
-      tx
-        .select({ version: schema.cooks.version, timeline: schema.cooks.timeline })
-        .from(schema.cooks)
-        .where(and(eq(schema.cooks.namespaceId, householdId), eq(schema.cooks.id, id)))
-        .limit(1),
-    );
-    if (cook === undefined) return problem(c, "not-found");
-
-    const event = parsed.data;
-    const version = await getVersion(db, householdId, cook.version);
-    const nodes = eventNodes(StoredTimeline.parse(cook.timeline), version?.implementation);
-    if (ON_A_NODE.has(event.type) && event.node === undefined) return invalidField(c, "node");
-    if (event.node !== undefined && !nodes.has(event.node)) return invalidField(c, "node");
-    if (WITH_TEXT.has(event.type) && (event.text === undefined || event.text.trim() === ""))
-      return invalidField(c, "text");
-
-    const storedAt = event.at === undefined ? new Date() : new Date(event.at);
-    const eventId = await withNamespace(db, householdId, async (tx) => {
-      const [row] = await tx
-        .insert(schema.cookEvents)
-        .values({
-          namespaceId: householdId,
-          cookId: id,
-          type: event.type,
-          node: event.node ?? null,
-          text: event.text ?? null,
-          at: storedAt,
-        })
-        .returning({ id: schema.cookEvents.id });
-      if (row === undefined) throw new Error("cook event was not stored");
-      return row.id;
-    });
-    return c.json({ id: eventId, at: storedAt.toISOString() }, 201);
   });
 }

@@ -1,7 +1,7 @@
-// Private storage only. These operations are not registered with the HTTP API.
+// Private timing settings and attribution. Ordinary Cook records never identify their recorder.
 import { schema, withNamespace, type Transaction } from "@honestonions/db";
 import { Version } from "@honestonions/recipe-schema";
-import { and, eq, gte, inArray, isNotNull, lt, lte, notExists, or, sql } from "drizzle-orm";
+import { and, eq, gt, gte, inArray, isNotNull, lt, lte, notExists, or, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
@@ -14,6 +14,8 @@ const { household, member, householdTiming, memberTiming, cooks, objects, cookEv
 interface Actor {
   readonly userId: string;
   readonly householdId: string;
+  /** HTTP requests must still hold the session used to prepare the request. */
+  readonly sessionId?: string;
 }
 
 interface Setting {
@@ -30,7 +32,7 @@ interface Settings {
 // very first opt-in. Keep the membership and current role through commit too.
 function withTimingMember<T>(
   db: NodePgDatabase,
-  { householdId, userId }: Actor,
+  { householdId, userId, sessionId }: Actor,
   lock: "share" | "no key update",
   work: (tx: Transaction, held: Pick<typeof member.$inferSelect, "userId" | "householdId" | "role">) => Promise<T>,
 ): Promise<T | undefined> {
@@ -42,6 +44,18 @@ function withTimingMember<T>(
       .where(and(eq(member.householdId, householdId), eq(member.userId, userId)))
       .for(lock);
     if (!held) return undefined;
+    // A sign-out can have committed while the request waited for the household.
+    if (sessionId !== undefined) {
+      const { session } = schema;
+      const [active] = await tx
+        .select({ id: session.id })
+        .from(session)
+        .where(
+          and(eq(session.id, sessionId), eq(session.userId, userId), gt(session.expiresAt, sql`clock_timestamp()`)),
+        )
+        .for("share");
+      if (!active) return undefined;
+    }
     return work(tx, held);
   });
 }
@@ -83,7 +97,7 @@ export function getTimingConsent(db: NodePgDatabase, actor: Actor): Promise<Sett
   });
 }
 
-const Change = z.strictObject({
+export const TimingConsentChange = z.strictObject({
   scope: z.enum(["household", "personal"]),
   expected: z.uuid(),
   enabled: z.boolean(),
@@ -98,7 +112,7 @@ type Result = { ok: true; revision: string } | { ok: false; reason: "invalid" | 
 export function setTimingConsent(db: NodePgDatabase, actor: Actor, change: unknown): Promise<Result | undefined> {
   return withTimingMember<Result>(db, actor, "no key update", async (tx, held) => {
     const { householdId: namespaceId, userId, role } = held;
-    const parsed = Change.safeParse(change);
+    const parsed = TimingConsentChange.safeParse(change);
     if (!parsed.success) return { ok: false, reason: "invalid" };
     const { scope, expected, enabled } = parsed.data;
     if (scope === "household" && role !== "owner") return { ok: false, reason: "forbidden" };
@@ -140,9 +154,11 @@ type NewEvent = Pick<typeof cookEvents.$inferSelect, "cookId" | "type" | "node" 
 /**
  * Record one validated event, returning only its ordinary Cook fields.
  * The generated ID never comes from the caller. This is the sole point
- * that can attribute it, in the transaction that inserts it.
+ * that can attribute it, in the transaction that inserts it. A session
+ * must supply its loaded personal revision. Passing null opts out of
+ * attribution even if both grants are active.
  */
-export function recordCookEvent(db: NodePgDatabase, actor: Actor, event: NewEvent) {
+export function recordCookEvent(db: NodePgDatabase, actor: Actor, event: NewEvent, expectedGrant?: string | null) {
   const { cookId, type, node, text, at } = event;
   return withTimingMember(db, actor, "share", async (tx, { householdId: namespaceId, userId }) => {
     const [cook] = await tx
@@ -156,6 +172,9 @@ export function recordCookEvent(db: NodePgDatabase, actor: Actor, event: NewEven
       .values({ namespaceId, cookId, type, node, text, at: at ?? sql`now()` })
       .returning({ id: cookEvents.id, at: cookEvents.at });
     if (!saved) throw new Error("cook event was not stored");
+    // Unbound clients record ordinary progress only. A stale revision
+    // must never pick up a subsequent opt-in, even in the same session.
+    if (expectedGrant === null || (actor.sessionId !== undefined && expectedGrant === undefined)) return saved;
     if (!node?.trim() || !TIMING_EVENT_TYPES.includes(type)) return saved;
 
     const timeline = CookTimelineSchema.safeParse(cook.timeline);
@@ -198,6 +217,7 @@ export function recordCookEvent(db: NodePgDatabase, actor: Actor, event: NewEven
             eq(cookEvents.namespaceId, namespaceId),
             eq(cookEvents.id, saved.id),
             isNotNull(memberTiming.grantId),
+            expectedGrant === undefined ? undefined : eq(memberTiming.revision, expectedGrant),
             gte(cookEvents.at, since),
             gte(cookEvents.createdAt, since),
             lte(cookEvents.at, sql`clock_timestamp()`),
