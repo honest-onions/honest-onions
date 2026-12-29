@@ -1,9 +1,9 @@
 // The one way the server writes recipe Versions: it checks them, then stores the Versions, the ref moves, and the
 // Products in one transaction, all or none. Every write path goes through `commitVersions()`.
 import { schema, withNamespace } from "@honestonions/db";
-import { compareCodeUnits, unusableRecipe } from "@honestonions/engines/core";
+import { compareCodeUnits, lockProblems, unusableRecipe, usesIn } from "@honestonions/engines/core";
 import { canonicalVersion, type Product, Version, versionId } from "@honestonions/recipe-schema";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { moveRefIn, type Transaction } from "./objects.ts";
 
@@ -25,10 +25,11 @@ export interface VersionProblem {
 
 const escapePointer = (key: string) => key.replaceAll("~", "~0").replaceAll("/", "~1");
 
-/** Reports an unusable recipe and any parent or Lock entry absent from `held`. */
+/** Reports an unusable recipe, missing parents, and each invalid Lock key. */
 export function versionProblems(
   version: Pick<Version, "implementation" | "parents" | "lock">,
   held: ReadonlySet<string>,
+  versions: ReadonlyMap<string, Version>,
 ): VersionProblem[] {
   const problems: VersionProblem[] = [];
   const unusable = unusableRecipe(version.implementation);
@@ -39,14 +40,16 @@ export function versionProblems(
   for (const { name } of unusable.badDefaults)
     problems.push({ pointer: `/implementation/params/${escapePointer(name)}/default`, code: "custom", missing: false });
   if (unusable.cycle !== undefined) problems.push({ pointer: "/implementation/nodes", code: "custom", missing: false });
-  const missing = new Set(dependenciesOf(version).filter((id) => !held.has(id)));
   version.parents.forEach((id, index) => {
-    if (missing.has(id)) problems.push({ pointer: `/parents/${index}`, code: "custom", missing: true });
+    if (!held.has(id)) problems.push({ pointer: `/parents/${index}`, code: "custom", missing: true });
   });
-  for (const key of Object.keys(version.lock).sort(compareCodeUnits)) {
-    const id = version.lock[key];
-    if (id !== undefined && missing.has(id))
-      problems.push({ pointer: `/lock/${escapePointer(key)}`, code: "custom", missing: true });
+  for (const { at } of lockProblems(version, versions)) {
+    const id = version.lock[at];
+    problems.push({
+      pointer: `/lock/${escapePointer(at)}`,
+      code: "custom",
+      missing: Object.hasOwn(version.lock, at) && id !== undefined && !held.has(id),
+    });
   }
   return problems;
 }
@@ -147,29 +150,41 @@ function identify(versions: readonly NewVersion[]): { checked: Checked[]; refusa
   return { checked, refusals };
 }
 
-/**
- * The refusals that need the namespace's objects: an unusable recipe, and a parent or Lock entry that's neither
- * held nor in this commit.
- */
+/** Checks each Version against both the namespace's objects and the entire incoming batch. */
 async function refusalsAgainstHeld(
   tx: Transaction,
   namespaceId: string,
   checked: readonly Checked[],
 ): Promise<Refusal[]> {
-  const sent = new Set(checked.map(({ id }) => id));
+  const versions = new Map(checked.map(({ id, canonical }) => [id, canonical]));
+  const held = new Set(versions.keys());
   const outside = [...new Set(checked.flatMap(({ canonical }) => dependenciesOf(canonical)))].filter(
-    (id) => !sent.has(id),
+    (id) => !held.has(id),
   );
-  const rows =
-    outside.length === 0
-      ? []
-      : await tx
-          .select({ id: schema.objects.id })
-          .from(schema.objects)
-          .where(and(eq(schema.objects.namespaceId, namespaceId), inArray(schema.objects.id, outside)));
-  const held = new Set([...sent, ...rows.map((row) => row.id)]);
+  if (outside.length > 0) {
+    // Parents and surplus Lock entries need only an existence check. Fetch bodies for direct recipe pins.
+    const children = new Set<string>();
+    for (const { canonical } of checked) {
+      for (const { at, use } of usesIn(canonical.implementation)) {
+        if (!("implementation" in use.select) || !Object.hasOwn(canonical.lock, at)) continue;
+        const id = canonical.lock[at];
+        if (id !== undefined && !held.has(id)) children.add(id);
+      }
+    }
+    const rows = await tx
+      .select({
+        id: schema.objects.id,
+        body: sql<unknown>`case when ${inArray(schema.objects.id, [...children])} then ${schema.objects.body} end`,
+      })
+      .from(schema.objects)
+      .where(and(eq(schema.objects.namespaceId, namespaceId), inArray(schema.objects.id, outside)));
+    for (const { id, body } of rows) {
+      held.add(id);
+      if (body !== null) versions.set(id, Version.parse(body));
+    }
+  }
   return checked.flatMap(({ index, canonical }) =>
-    versionProblems(canonical, held).map(({ pointer, code, missing }): Refusal => {
+    versionProblems(canonical, held, versions).map(({ pointer, code, missing }): Refusal => {
       return { index, path: ["body", ...pointer.split("/").slice(1)], code, missing };
     }),
   );

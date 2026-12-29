@@ -1,6 +1,6 @@
 // Target: apps/api/test/unusable-version.test.ts
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
-import { localReferenceId, FORMAT, Version, versionId } from "@honestonions/recipe-schema";
+import { implementationId, localReferenceId, FORMAT, Version, versionId } from "@honestonions/recipe-schema";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { z } from "zod";
 import { createApp } from "../src/app.ts";
@@ -148,6 +148,52 @@ describe("a Version the engines can't use", () => {
       errors: expect.arrayContaining([expect.objectContaining({ pointer: expected })]),
     });
     expect(await getVersion(database.db, household, versionId(version))).toBeUndefined();
+  });
+
+  test("the save route checks every Lock key, including unselected recipe options, against held Versions", async () => {
+    const { database, household, post, store } = await setup();
+    const product = localReferenceId("p", "stock");
+    const stock = recipe({ id: "stock", produces: [{ port: "out", product }] });
+    const wrong = recipe({ id: "broth" });
+    await store("stock", stock);
+    await store("broth", wrong);
+    const option = { product, qty: "1 g", measured: "after" };
+    const parent = (lock: Record<string, string>, version = implementationId(FORMAT, stock.implementation)) =>
+      recipe(
+        {
+          nodes: [
+            {
+              id: "base",
+              kind: "choice",
+              default: "bought",
+              options: {
+                bought: { ...option, select: { buy: {} } },
+                made: { ...option, select: { implementation: "stock", version } },
+              },
+            },
+          ],
+          outputs: { out: { from: "base" } },
+        },
+        lock,
+      );
+    const valid = { "base:made": versionId(stock) };
+    for (const [body, key] of [
+      [parent({}), "base:made"],
+      [parent({ "base:made": versionId(wrong) }), "base:made"],
+      [parent(valid, versionId(stock)), "base:made"],
+      [parent({ ...valid, "base:bought": versionId(stock) }), "base:bought"],
+      [parent({ ...valid, "a/b~c": versionId(stock) }), "a~1b~0c"],
+    ] as const) {
+      const res = await post("/recipes/soup/versions", body);
+      expect(res.status).toBe(422);
+      expect(await res.json()).toMatchObject({
+        type: "https://honestonions.org/problems/validation-failed",
+        errors: [{ pointer: `/body/lock/${key}`, code: "custom" }],
+      });
+      expect(await getVersion(database.db, household, versionId(body))).toBeUndefined();
+      expect(await getRef(database.db, household, "soup")).toBeUndefined();
+    }
+    expect((await post("/recipes/soup/versions", parent(valid))).status).toBe(201);
   });
 
   test("a sound recipe still saves and views", async () => {
