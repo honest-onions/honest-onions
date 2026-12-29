@@ -44,10 +44,16 @@ export type { NutritionEstimate, NutritionFacts, NutrientAmount, NutrientTotals,
 
 /**
  * Estimate nutrients using the same ingredient traversal as the shopping list.
+ * Include gaps for requested nutrient ids even when none of the selected foods reports them.
  * @experimental
  */
-export function nutrition(exp: Expansion, lib: Library, facts: NutritionFacts): NutritionEstimate {
-  return estimateNutrition(exp, lib, facts, visitNode);
+export function nutrition(
+  exp: Expansion,
+  lib: Library,
+  facts: NutritionFacts,
+  requested: readonly string[] = [],
+): NutritionEstimate {
+  return estimateNutrition(exp, lib, facts, visitNode, requested);
 }
 
 /** @experimental */

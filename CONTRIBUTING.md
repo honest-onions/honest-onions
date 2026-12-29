@@ -64,10 +64,22 @@ The API reads these variables. It says so at startup when a required one is miss
 | `BETTER_AUTH_SECRET`, `BASE_URL` | Required. The session secret, and the origin people sign in at. |
 | `WORKER_DATABASE_URL` | The migrator's login, for the job worker. Without it, imports and conversions queue and don't run. |
 | `WEB_DIST` | The built web client's folder, to serve it too. |
+| `FDC_NUTRITION_FILE` | Optional private JSON file of [reviewed FoodData Central links](#recipe-nutrition). Without it, nutrition estimates are off. |
 | `LLM_CONVERSION_MODEL` | `<provider>:<model>` for converting recipes, with `anthropic` or `openrouter` as the provider. Without it, conversion is off. |
 | `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY` | The key for that provider. |
 | `LLM_MONTHLY_CAP_USD` | Required with a conversion model: each household's monthly spending cap. |
 | `LLM_PRICES` | Required with an Anthropic model: JSON such as `{"<model>": {"inputMicroUsdPerMTok": 2000000, "outputMicroUsdPerMTok": 10000000}}`. |
+
+## Recipe nutrition
+
+To enable estimates, set `FDC_NUTRITION_FILE` to the path of a private local JSON file outside the checkout and the served web directory. The API reads it at startup. It contains an array with one object per configured household. See the [synthetic example](apps/api/test/recipe-nutrition.test.ts).
+
+- `householdId` is the household's UUID.
+- `products` is an array of reviewed links. Each has a `product` ID for the bought form and a numeric `fdcId`.
+- `foods` contains the matching USDA SR Legacy records with `dataType`, `fdcId` and `foodNutrients`. Use the source amounts per 100 g.
+- `nutrients` lists the requested numeric `nutrientId`, source `unit` and display `name` for each nutrient.
+
+A malformed configuration, repeated IDs or links to absent records stop startup. An absent or conflicting nutrient value leaves a gap in the estimate. Households without an entry see no estimate.
 
 ## Research
 

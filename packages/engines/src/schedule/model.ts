@@ -1,5 +1,6 @@
 import { type Interjection } from "@honestonions/recipe-schema";
 import { type EquipmentRegistry, type ResolvedEquipment, type XNode } from "../core/index.ts";
+import type { People, Person } from "./people.ts";
 import { type StationData } from "./stations.ts";
 import { type Limit, limitOfEntry } from "./storage.ts";
 
@@ -40,6 +41,12 @@ export interface ScheduleOptions {
   readonly lexicon?: PollingLexicon;
   /** Stations (#349, #395): where each step works, how long a move between them takes, and the tethered techniques. */
   readonly stations?: StationData;
+  /** Bind selected ops' place names to station ids and human service tasks to people by expanded path.
+   * The planner still uses one cook lane. Individual windows are checked against that placement. */
+  readonly service?: {
+    readonly places?: ReadonlyMap<string, string>;
+    readonly people?: People;
+  };
   /** When each output is served, by output port: integer seconds relative to the deadline T = 0 (negative = before). An output not named is served at T. */
   readonly serveBy?: Readonly<Record<string, number>>;
 }
@@ -48,6 +55,8 @@ export interface ScheduleOptions {
 export interface Task {
   /** Expanded node path. */
   readonly node: string;
+  /** The Cook's explicit service bindings. Check timeline issues for availability conflicts. */
+  readonly assignment?: { readonly station?: string; readonly person?: string; readonly unavailable?: true };
   readonly start: number;
   readonly end: number;
   /** Share of the cook, 0–100. */
@@ -261,6 +270,8 @@ export interface Poll {
 /** @experimental */
 export interface Op {
   readonly x: XNode;
+  /** The human performer explicitly selected for this service step. */
+  readonly person?: Person;
   dur: number;
   range: { readonly min: number; readonly max: number | undefined };
   load: number;
