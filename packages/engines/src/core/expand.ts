@@ -694,7 +694,8 @@ class ExpansionBuilder {
     const made =
       this.expandChild(
         child,
-        use,
+        use.measured,
+        first.port,
         make,
         make,
         { ...state },
@@ -954,7 +955,8 @@ class ExpansionBuilder {
     for (const [k, v] of f.fixed) if (k.startsWith(`${use.id}/`)) fixed.set(k.slice(use.id.length + 1), v);
     const made = this.expandChild(
       child,
-      use,
+      use.measured,
+      port,
       makeMeasure,
       make,
       state,
@@ -1004,7 +1006,8 @@ class ExpansionBuilder {
   /** Visits a pinned child at a demand in its param units; returns what it makes when whole steps round the demand up. */
   private expandChild(
     child: Implementation,
-    use: UseNode,
+    measured: "before" | "after",
+    port: string,
     measure: Quantity,
     shown: Quantity,
     state: Readonly<Record<string, string>>,
@@ -1014,18 +1017,18 @@ class ExpansionBuilder {
     stack: readonly string[],
     approxIn: boolean,
   ): Quantity | undefined {
-    const [pname, param] = demandParam(child, use.measured)!;
+    const [pname, param] = demandParam(child, measured)!;
     const made = this.batchMade(child, pname, param, measure);
     const factor = quantityRatio(made, parseQuantity(param.default))!;
     const approx = approxIn || made.terms[0]!.approx;
     const quantities = new Map<string, Quantity>([[pname, made]]);
     // Guards and instructions use the same output state that determined the measured amount.
-    const port = portFor(this.lib, child, use.product)!;
-    const output = this.outputState(child, port, state);
+    const produced = producedAt(child, port);
+    const output = this.outputState(child, produced, state);
     const childState: Record<string, string> = {};
     for (const [k, p] of Object.entries(child.params)) {
       if (p.kind === "state") {
-        childState[k] = this.servesProduct(p, port.product) ? stateValue(k, p, output) : p.default;
+        childState[k] = this.servesProduct(p, produced.product) ? stateValue(k, p, output) : p.default;
       } else if (k !== pname) quantities.set(k, scaled(parseQuantity(p.default), factor, approx));
     }
     this.visit({
@@ -1065,7 +1068,7 @@ class ExpansionBuilder {
 
   private outputFacts(use: UseNode, child: Implementation, port: string, state: Readonly<Record<string, string>>) {
     if (use.measured !== "after") return [];
-    const made = child.produces.find((p) => p.port === port)!;
+    const made = producedAt(child, port);
     return conversionsOf(
       this.lib,
       made.product,
@@ -1265,6 +1268,11 @@ function roundUp(q: Quantity, step: Quantity): Quantity {
   const n = ceil(r);
   if (cmp(n, r) === 0 && cmp(n, ZERO) > 0) return q;
   return scaleQuantity(step, cmp(n, ONE) < 0 ? ONE : n);
+}
+
+/** The declaration on a port already selected by portFor. */
+function producedAt(child: Implementation, port: string) {
+  return child.produces.find((p) => p.port === port)!;
 }
 
 function stateValue(name: string, param: Implementation["params"][string], state: Readonly<Record<string, string>>) {
