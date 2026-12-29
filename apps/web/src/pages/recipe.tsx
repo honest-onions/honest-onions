@@ -8,6 +8,7 @@ import { Convert } from "../ui/convert.tsx";
 import { Loaded } from "../ui/loaded.tsx";
 import { Page } from "../ui/page.tsx";
 import { RecipeGraph } from "../ui/recipe-graph.tsx";
+import { RecipeFork } from "../ui/recipe-fork.tsx";
 import { RecipeNutrition } from "../ui/recipe-nutrition.tsx";
 import { useWrite } from "../ui/useWrite.ts";
 
@@ -142,6 +143,12 @@ export function RecipePage() {
         {(data) => (
           <>
             <section>
+              <p>
+                Recipe ID <code>{data.ref}</code>
+              </p>
+              {data.maturity !== "L0" && !data.ref.startsWith("draft/") && (
+                <RecipeFork key={data.ref + ":" + data.target} name={data.ref} target={data.target} />
+              )}
               <h2>Cook</h2>
               <form
                 onSubmit={(event) => {

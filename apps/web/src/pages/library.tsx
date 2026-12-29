@@ -41,6 +41,12 @@ export function LibraryPage() {
 function Recipes({ recipes }: { recipes: readonly Entry[] }) {
   const [search, setSearch] = useState("");
   const [show, setShow] = useState("all");
+  const titles = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const { title } of recipes) {
+    if (titles.has(title)) duplicates.add(title);
+    titles.add(title);
+  }
   const needle = search.toLowerCase();
   const shown = recipes.filter((entry) => matches(entry, show) && entry.title.toLowerCase().includes(needle));
   return (
@@ -74,7 +80,15 @@ function Recipes({ recipes }: { recipes: readonly Entry[] }) {
         <ul>
           {shown.map((entry) => (
             <li key={entry.ref}>
-              <Link to={recipePath(entry.ref)}>{entry.title}</Link>
+              <Link to={recipePath(entry.ref)}>
+                {entry.title}
+                {duplicates.has(entry.title) ? (
+                  <>
+                    {" "}
+                    <code>{entry.ref}</code>
+                  </>
+                ) : null}
+              </Link>
               {entry.maturity === "L0" ? " Imported" : null}
             </li>
           ))}

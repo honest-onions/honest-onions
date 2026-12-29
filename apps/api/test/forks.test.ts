@@ -491,6 +491,8 @@ describe("household recipe forks", () => {
       expect(body).toMatchObject({ errors: [{ pointer: `/body/${field}` }] });
     }
 
+    await problemOf(await post("/forks", { ...request, fork: "draft/toast" }), 422, "validation-failed");
+    await problemOf(await post("/forks", { ...request, upstream: "draft/toast" }), 422, "validation-failed");
     await problemOf(await post("/forks", { ...request, namespaceId: theirs.id }), 422, "validation-failed");
     await problemOf(await post("/forks", { ...request, expected: null }), 422, "validation-failed");
 
