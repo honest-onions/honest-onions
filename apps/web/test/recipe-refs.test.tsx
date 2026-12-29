@@ -297,3 +297,91 @@ test("a late fork response cannot navigate away from editing", async () => {
   });
   expect(router.state.location.pathname).toBe(path + "/edit");
 });
+
+test("opening a changed fork compares both saved edits and dismisses the suggestion without a write", async () => {
+  const edited = (text: string) =>
+    Version.parse({
+      ...version,
+      parents: [target],
+      implementation: {
+        ...version.implementation,
+        nodes: version.implementation.nodes.map((node) => (node.kind === "op" ? { ...node, text } : node)),
+      },
+    });
+  const local = edited("Toast until golden.");
+  const upstream = edited("Toast both sides.");
+  const origin = {
+    base: target,
+    fork: { name: ref, target: versionId(local) },
+    upstream: { name: "bread/toast", target: versionId(upstream) },
+  };
+  const { user, requests } = renderAt(path, {
+    [`GET ${api}/view`]: () => json({ ...view, target: origin.fork.target }),
+    "GET /api/v1/forks/lineage": () => json(origin),
+    "GET /api/v1/forks/preview": (request) => {
+      expect(Object.fromEntries(new URL(request.url).searchParams)).toEqual({
+        fork: ref,
+        expected: origin.fork.target,
+        upstream: origin.upstream.name,
+        expectedUpstream: origin.upstream.target,
+        base: target,
+      });
+      return json({
+        review: {
+          base: version,
+          local,
+          upstream,
+          compatibility: { compatibility: "compatible", reasons: [] },
+          uses: [],
+          descendants: [],
+          lineage: { ours: [], theirs: [] },
+        },
+      } satisfies Schemas["ForkPreview"]);
+    },
+  });
+  await user.click(await button("Recipe forks"));
+  await screen.findByRole("region", { name: "Upstream preview" });
+  expect(screen.getByText("Merge conflicts")).toBeTruthy();
+  expect(screen.getByText("Suggestion only")).toBeTruthy();
+  expect(screen.queryByText("Preferred upstream")).toBeNull();
+  expect(screen.getByText('"Brown it." → "Toast both sides."')).toBeTruthy();
+  expect(screen.getByText('"Brown it." → "Toast until golden."')).toBeTruthy();
+  await user.click(await button("Dismiss preview"));
+  await screen.findByText("Preview dismissed. No changes were applied.");
+  expect(requests.filter((request) => !request.startsWith("GET "))).toEqual([]);
+});
+
+test.each(["moved", "hidden", "local only"])("a %s fork does not request a preview", async (condition) => {
+  const original = versionId({ ...version, meta: { message: "original" } });
+  const { user, requests } = renderAt(path, {
+    ...routes,
+    "GET /api/v1/forks/lineage": () =>
+      json({
+        base: condition === "local only" ? original : target,
+        fork: { name: ref, target: condition === "moved" ? original : target },
+        upstream: { name: condition === "hidden" ? "draft/hidden" : "bread/toast", target: original },
+      }),
+  });
+  await user.click(await button("Recipe forks"));
+  if (condition === "local only") await link("bread/toast");
+  else await screen.findByText(/Reload before comparing/);
+  expect(screen.queryByText("draft/hidden")).toBeNull();
+  expect(requests).not.toContain("GET /api/v1/forks/preview");
+});
+
+test("a stale upstream preview is unavailable and cannot change the recipe", async () => {
+  const { user, requests } = renderAt(path, {
+    ...routes,
+    "GET /api/v1/forks/lineage": () =>
+      json({
+        base: target,
+        fork: { name: ref, target },
+        upstream: { name: "bread/toast", target: versionId({ ...version, parents: [target] }) },
+      }),
+    "GET /api/v1/forks/preview": () => json({}, 409),
+  });
+  await user.click(await button("Recipe forks"));
+  await screen.findByText(/Reload to check the latest recipes/);
+  expect(screen.queryByRole("region", { name: "Upstream preview" })).toBeNull();
+  expect(requests.filter((request) => !request.startsWith("GET "))).toEqual([]);
+});

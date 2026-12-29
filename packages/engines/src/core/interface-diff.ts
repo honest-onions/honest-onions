@@ -61,6 +61,7 @@ interface Path {
 
 /** What a recipe's decisions and allergens are across its default expansion and each option chosen. */
 interface Choices {
+  readonly unresolved: boolean;
   readonly paths: ReadonlyMap<string, Path>;
   readonly defaultNodes: ReadonlyMap<string, string | undefined>;
   readonly defaultAllergens: ReadonlySet<string>;
@@ -129,11 +130,14 @@ function explore(
   const defaultNodes = new Map<string, string | undefined>();
   const defaultAllergens = new Set<string>();
   const allAllergens = new Set<string>();
-  if (impl.maturity === "L0") return { paths, defaultNodes, defaultAllergens, allAllergens };
+  let unresolved = false;
+  if (impl.maturity === "L0") return { unresolved, paths, defaultNodes, defaultAllergens, allAllergens };
   const queue: Record<string, string>[] = [{}];
   for (let i = 0; i < queue.length; i++) {
     const choose = queue[i] ?? {};
     const exp: Expansion = expand(side.lib, side.id, { choose });
+    // A failed recipe pin becomes a leaf, so that child's ingredients cannot be compared.
+    unresolved ||= exp.nodes.some((node) => node.unresolved);
     const found = allergens(exp, side.lib);
     for (const a of found.keys()) allAllergens.add(a);
     if (i === 0) for (const a of found.keys()) defaultAllergens.add(a);
@@ -207,7 +211,7 @@ function explore(
     // A made use expands directly into its child nodes. Its own Product is on the selection.
     for (const s of exp.selections) remember(s.at, s.product);
   }
-  return { paths, defaultNodes, defaultAllergens, allAllergens };
+  return { unresolved, paths, defaultNodes, defaultAllergens, allAllergens };
 }
 
 const sameQty = (a: string, b: string): boolean => {
@@ -283,11 +287,21 @@ const pairsFor = (side: Resolved, impl: Implementation, port: string, product: s
   );
 
 /**
+ * Refuse a comparison when any explored choice or optional branch has a recipe pin that cannot expand.
+ * @experimental
+ */
+export function interfaceDiff(a: Resolved, b: Resolved, options: { requireResolved: true }): InterfaceDiff | undefined;
+/**
  * Whether every parent that used `a` can use `b` and get what it asked for, comparing the two recipes as their
  * Locks resolve them: `compatible`, or `breaking` with a reason per finding.
  * @experimental
  */
-export function interfaceDiff(a: Resolved, b: Resolved): InterfaceDiff {
+export function interfaceDiff(a: Resolved, b: Resolved): InterfaceDiff;
+export function interfaceDiff(
+  a: Resolved,
+  b: Resolved,
+  options?: { requireResolved: true },
+): InterfaceDiff | undefined {
   const ia = a.lib.implementations.get(a.id);
   const ib = b.lib.implementations.get(b.id);
   if (!ia) throw new Error(`unknown implementation ${a.id}`);
@@ -399,6 +413,7 @@ export function interfaceDiff(a: Resolved, b: Resolved): InterfaceDiff {
   const allB = explore(b, ib, defsB);
   const ca = explore(a, ia, defsA, defsB);
   const cb = explore(b, ib, defsB, defsA, ca.paths);
+  if (options?.requireResolved && [allA, allB, ca, cb].some((side) => side.unresolved)) return undefined;
   for (const [key, pa] of ca.paths) {
     const path = pa.path;
     const pb = cb.paths.get(key);

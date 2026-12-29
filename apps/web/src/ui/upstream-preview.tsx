@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { actionOf } from "./draft.ts";
-import { productName, compareCodeUnits, diff, interfaceDiff, merge, portFor, usesIn } from "@honestonions/engines/core";
+import { compareCodeUnits, diff, interfaceDiff, lockedParentUses, merge } from "@honestonions/engines/core";
 import { canonicalJson, versionId, type Version } from "@honestonions/recipe-schema";
 
 type Diff = ReturnType<typeof diff>;
@@ -24,7 +24,7 @@ export interface FollowedUpstream {
   };
 }
 
-interface UpstreamPreviewProps {
+interface DependencyPreviewProps {
   readonly local: ResolvedVersion;
   readonly upstreams: readonly FollowedUpstream[];
   readonly parents: readonly Version[];
@@ -174,46 +174,26 @@ function ConflictDetail({ conflict }: { readonly conflict: Conflict }) {
   );
 }
 
-function ParentUses({
-  parents,
-  local,
-  upstream,
-}: {
-  readonly parents: readonly Version[];
-  readonly local: ResolvedVersion;
-  readonly upstream: ResolvedVersion;
-}) {
-  const lockedId = versionId(local.version);
-  const before = local.version.implementation;
-  const after = upstream.version.implementation;
+interface ReviewProps {
+  readonly base: Version;
+  readonly local: Version;
+  readonly upstream: Version;
+  readonly options: MergeOptions | undefined;
+  readonly compatibility: {
+    compatibility: "compatible" | "breaking";
+    reasons: readonly { part: string; at: string; reason: string }[];
+  };
+  readonly uses: readonly {
+    path: string;
+    parentId: string;
+    product: string;
+    oldPort?: string | undefined;
+    newPort?: string | undefined;
+  }[];
+}
 
-  const uses = parents.flatMap((parent) =>
-    usesIn(parent.implementation).flatMap(({ at, use }) => {
-      if (
-        !("implementation" in use.select) ||
-        use.select.implementation !== before.id ||
-        parent.lock[at] !== lockedId
-      ) {
-        return [];
-      }
-
-      const oldPort = portFor(local.lib, before, use.product);
-      const newPort = portFor(upstream.lib, after, use.product);
-
-      return [
-        {
-          path: `${parent.implementation.id}/${at}`,
-          parentId: versionId(parent),
-          product: productName(local.lib, use.product),
-          oldPort: oldPort?.port,
-          newPort: newPort?.port,
-        },
-      ];
-    }),
-  );
-
-  uses.sort((a, b) => compareCodeUnits(a.path, b.path) || compareCodeUnits(a.parentId, b.parentId));
-
+function ParentUses({ uses, local }: Pick<ReviewProps, "uses" | "local">) {
+  const lockedId = versionId(local);
   return (
     <section aria-label="Parent uses to review">
       <h4>Parent uses to review</h4>
@@ -241,30 +221,19 @@ function ParentUses({
   );
 }
 
-function Review({
-  local,
-  review,
-  parents,
-}: {
-  readonly local: ResolvedVersion;
-  readonly review: NonNullable<FollowedUpstream["review"]>;
-  readonly parents: readonly Version[];
-}) {
-  const { base, upstream, options } = review;
-  const ours = diff(base, local.version, options?.lineage?.ours);
-  const theirs = diff(base, upstream.version, options?.lineage?.theirs);
-  const result = merge(base, local.version, upstream.version, options);
-  const compatibility = interfaceDiff(
-    { lib: local.lib, id: local.version.implementation.id },
-    { lib: upstream.lib, id: upstream.version.implementation.id },
-  );
+function Review({ base, local, upstream, options, compatibility, uses }: ReviewProps) {
+  const ours = diff(base, local, options?.lineage?.ours);
+  const theirs = diff(base, upstream, options?.lineage?.theirs);
+  const result = merge(base, local, upstream, options);
   const groups = groupChanges(ours, theirs, result.conflicts);
 
   return (
     <>
       <p>
         <strong>{result.conflicts.length === 0 ? "Clean merge" : "Merge conflicts"}</strong>
-        {result.conflicts.length > 0 && ` (${result.conflicts.length})`}
+        {result.conflicts.length > 0
+          ? ` (${result.conflicts.length})`
+          : " (structure only). The combined recipe and its Lock still need validation."}
       </p>
 
       <section aria-label="Interface compatibility">
@@ -283,7 +252,7 @@ function Review({
                 </li>
               ))}
             </ul>
-            <ParentUses parents={parents} local={local} upstream={upstream} />
+            <ParentUses local={local} uses={uses} />
           </>
         )}
       </section>
@@ -292,7 +261,7 @@ function Review({
       {groups.length === 0 && <p>No recipe or Lock changes.</p>}
 
       {groups.map(([id, group]) => {
-        const label = stepLabel(id, [base, local.version, upstream.version]);
+        const label = stepLabel(id, [base, local, upstream]);
 
         return (
           <section key={canonicalJson([id ?? ""])} aria-label={label}>
@@ -334,7 +303,10 @@ function Review({
 }
 
 /** Compares supplied Versions without selecting an upstream, saving a merge or changing a ref. */
-export function UpstreamPreview({ local, upstreams, parents, onDismiss }: UpstreamPreviewProps) {
+export function UpstreamPreview(
+  props: DependencyPreviewProps | { fork: ReviewProps; name: string; onDismiss?: () => void },
+) {
+  const { onDismiss } = props;
   const [dismissed, setDismissed] = useState(false);
   const status = useRef<HTMLParagraphElement>(null);
 
@@ -372,6 +344,22 @@ export function UpstreamPreview({ local, upstreams, parents, onDismiss }: Upstre
       </button>
 
       <p>Read-only preview. Your current Version and all parent Locks stay unchanged.</p>
+      {"fork" in props ? (
+        <article aria-label={props.name}>
+          <h3>{props.name}</h3>
+          <p>Suggestion only</p>
+          <Review {...props.fork} />
+        </article>
+      ) : (
+        <DependencyReviews {...props} />
+      )}
+    </section>
+  );
+}
+
+function DependencyReviews({ local, upstreams, parents }: DependencyPreviewProps) {
+  return (
+    <>
       <p>
         Only a compatible update from the preferred upstream within the dependency’s version constraint can advance
         automatically when floating is enabled. Switching forks and accepting merges require an explicit choice.
@@ -389,13 +377,23 @@ export function UpstreamPreview({ local, upstreams, parents, onDismiss }: Upstre
                 {review === undefined ? (
                   <p>Upstream unavailable. The current resolution stays in place.</p>
                 ) : (
-                  <Review local={local} review={review} parents={parents} />
+                  <Review
+                    base={review.base}
+                    local={local.version}
+                    upstream={review.upstream.version}
+                    options={review.options}
+                    compatibility={interfaceDiff(
+                      { lib: local.lib, id: local.version.implementation.id },
+                      { lib: review.upstream.lib, id: review.upstream.version.implementation.id },
+                    )}
+                    uses={lockedParentUses(parents, local, review.upstream)}
+                  />
                 )}
               </article>
             </li>
           ))}
         </ol>
       )}
-    </section>
+    </>
   );
 }

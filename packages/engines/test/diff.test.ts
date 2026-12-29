@@ -168,6 +168,23 @@ describe("diff", () => {
     expect(applied(at("a"), at("b"))).toBe(expected(at("a"), at("b")));
   });
 
+  it("traces additions backward and removals forward through an intermediate node", () => {
+    const withReserve: Recipe = {
+      implementation: {
+        ...bread,
+        nodes: [...bread.nodes, { id: "reserve", kind: "input", product: productId("water"), qty: "5 g" }],
+      },
+      lock: {},
+    };
+    const split = { kind: "split", from: ["water"], to: ["water", "extra"] } as const;
+    const reserve = { kind: "split", from: ["extra"], to: ["extra", "reserve"] } as const;
+    const combine = { kind: "merge", from: ["extra", "reserve"], to: ["extra"] } as const;
+    const restore = { kind: "merge", from: ["water", "extra"], to: ["water"] } as const;
+    expect(diff(plain, withReserve, [split, reserve, restore]).lineage).toEqual([split, reserve]);
+    expect(diff(withReserve, plain, [split, combine, restore]).lineage).toEqual([combine, restore]);
+    expect(diff(plain, plain, [split, reserve, combine, restore]).lineage).toEqual([]);
+  });
+
   it("keeps only the lineage records that explain a removed or added id", () => {
     const b = changed((s) => s.replaceAll('"water"', '"liquid"'));
     const renamed = { kind: "split", from: ["water"], to: ["liquid"] } as const;

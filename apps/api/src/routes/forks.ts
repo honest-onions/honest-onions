@@ -1,10 +1,12 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
-import { Ref } from "@honestonions/recipe-schema";
+import { LineageRecord, Ref } from "@honestonions/recipe-schema";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { AppEnv } from "../context.ts";
+import { previewFork } from "../fork-preview.ts";
 import { createFork, getForkLineage } from "../forks.ts";
 import { problem, problemResponses, toValidationErrors } from "../problems.ts";
 import { householdOf, jsonOf } from "../request.ts";
+import { RecipeVersionSchema } from "./library.ts";
 
 // Pending conversions are temporary refs. Recording either end of a fork would prevent draft deletion.
 const forkName = Ref.shape.name.refine((name) => !name.startsWith("draft/"));
@@ -68,10 +70,62 @@ export const getForkLineageRoute = createRoute({
   },
 });
 
+const PreviewQuery = z.strictObject({
+  fork: forkName,
+  expected: Ref.shape.target,
+  upstream: forkName,
+  expectedUpstream: Ref.shape.target,
+  base: Ref.shape.target,
+});
+
+export const ForkPreviewSchema = z
+  .object({
+    review: z
+      .object({
+        base: RecipeVersionSchema,
+        local: RecipeVersionSchema,
+        upstream: RecipeVersionSchema,
+        lineage: z.object({ ours: z.array(LineageRecord), theirs: z.array(LineageRecord) }),
+        descendants: z.array(z.object({ newer: Ref.shape.target, older: Ref.shape.target })),
+        compatibility: z.object({
+          compatibility: z.enum(["compatible", "breaking"]),
+          reasons: z.array(z.object({ part: z.string(), at: z.string(), reason: z.string() })),
+        }),
+        uses: z.array(
+          z.object({
+            path: z.string(),
+            parentId: Ref.shape.target,
+            product: z.string(),
+            oldPort: z.string().optional(),
+            newPort: z.string().optional(),
+          }),
+        ),
+      })
+      .nullable(),
+  })
+  .openapi("ForkPreview", {
+    description:
+      "The nearest common Version, heads and Lock comparisons, or a null review if the fork already includes this upstream Version.",
+  });
+
+const getForkPreviewRoute = createRoute({
+  method: "get",
+  path: "/api/v1/forks/preview",
+  operationId: "getForkPreview",
+  tags: ["library"],
+  summary: "Compare a fork with its recorded upstream",
+  request: { query: PreviewQuery },
+  responses: {
+    200: { description: "A read-only comparison.", content: { "application/json": { schema: ForkPreviewSchema } } },
+    ...problemResponses,
+  },
+});
+
 /** Registers the household's fork creation and lineage operations. */
 export function registerForks(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): void {
   app.openAPIRegistry.registerPath(createForkRoute);
   app.openAPIRegistry.registerPath(getForkLineageRoute);
+  app.openAPIRegistry.registerPath(getForkPreviewRoute);
 
   app.post("/api/v1/forks", async (c) => {
     const householdId = await householdOf(c, db);
@@ -106,5 +160,35 @@ export function registerForks(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): voi
     const lineage = await getForkLineage(db, householdId, parsed.data.fork);
     if (lineage === undefined) return problem(c, "not-found");
     return c.json(lineage);
+  });
+
+  app.get("/api/v1/forks/preview", async (c) => {
+    const householdId = await householdOf(c, db);
+    if (typeof householdId !== "string") return householdId;
+
+    const parsed = PreviewQuery.safeParse(c.req.query());
+    if (!parsed.success) return problem(c, "validation-failed", { errors: toValidationErrors("query", parsed.error) });
+    for (const key of Object.keys(parsed.data)) {
+      if (c.req.queries(key)?.length !== 1)
+        return problem(c, "validation-failed", { errors: [{ pointer: "/query/" + key, code: "custom" }] });
+    }
+
+    const { fork, expected, upstream, expectedUpstream, base } = parsed.data;
+    const origin = await getForkLineage(db, householdId, fork);
+    if (!origin) return problem(c, "not-found");
+    if (
+      origin.base !== base ||
+      origin.fork.target !== expected ||
+      origin.upstream.name !== upstream ||
+      origin.upstream.target !== expectedUpstream
+    )
+      return problem(c, "conflict");
+
+    const review = await previewFork(db, householdId, origin);
+    if (review === undefined) return problem(c, "conflict");
+    const current = await getForkLineage(db, householdId, fork);
+    if (!current || current.fork.seq !== origin.fork.seq || current.upstream.seq !== origin.upstream.seq)
+      return problem(c, "conflict");
+    return c.json({ review });
   });
 }

@@ -1,5 +1,5 @@
 import { FORMAT, type Version, implementationId, versionId } from "@honestonions/recipe-schema";
-import { type Library, usesIn } from "./library.ts";
+import { type Library, portFor, productName, usesIn } from "./library.ts";
 import { compareCodeUnits } from "./order.ts";
 
 /**
@@ -111,4 +111,34 @@ export function wrapLibrary(lib: Library): {
   };
   for (const id of [...lib.implementations.keys()].sort(compareCodeUnits)) visit(id);
   return { versions, issues };
+}
+
+/**
+ * Parent uses locked to this exact local Version and the ports that could serve them on each side.
+ * @experimental
+ */
+export function lockedParentUses(
+  parents: readonly Version[],
+  local: { version: Version; lib: Library },
+  upstream: { version: Version; lib: Library },
+) {
+  const lockedId = versionId(local.version);
+  const before = local.version.implementation;
+  const after = upstream.version.implementation;
+  const uses = parents.flatMap((parent) =>
+    usesIn(parent.implementation).flatMap(({ at, use }) => {
+      if (!("implementation" in use.select) || use.select.implementation !== before.id || parent.lock[at] !== lockedId)
+        return [];
+      return [
+        {
+          path: `${parent.implementation.id}/${at}`,
+          parentId: versionId(parent),
+          product: productName(local.lib, use.product),
+          oldPort: portFor(local.lib, before, use.product)?.port,
+          newPort: portFor(upstream.lib, after, use.product)?.port,
+        },
+      ];
+    }),
+  );
+  return uses.sort((a, b) => compareCodeUnits(a.path, b.path) || compareCodeUnits(a.parentId, b.parentId));
 }

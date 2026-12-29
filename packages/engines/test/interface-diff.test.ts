@@ -197,6 +197,24 @@ describe("interfaceDiff", () => {
     keeps(withFat({ id: "fat", kind: "input", product: productId("oil"), qty: "1 [tbs_us]", optional: true }));
   });
 
+  it("refuses a comparison if an optional pin fails to expand on either side", () => {
+    const optional = resolved(
+      withFat({
+        id: "fat",
+        kind: "use",
+        product: productId("oil"),
+        qty: "1 g",
+        optional: true,
+        measured: "after",
+        select: { implementation: "missing" },
+      }),
+    );
+    const options = { requireResolved: true } as const;
+    expect(interfaceDiff(base, optional, options)).toBeUndefined();
+    expect(interfaceDiff(optional, base, options)).toBeUndefined();
+    expect(interfaceDiff(base, base, options)).toEqual({ compatibility: "compatible", reasons: [] });
+  });
+
   it("Open inputs", () => {
     const stock = (patch: Record<string, unknown>) =>
       nodes({ id: "stock", kind: "input", product: productId("stock"), open: true, ...patch });

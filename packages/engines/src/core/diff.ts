@@ -128,13 +128,36 @@ function fieldChanges(a: Record<string, unknown>, b: Record<string, unknown>): R
   );
 }
 
-/** The records that name a node id removed or added. */
-function explaining(lineage: readonly LineageRecord[], changes: readonly Change[]): LineageRecord[] {
+/** Follow removed ids forward and added ids backward through intermediate refactors. */
+function explaining(
+  a: Recipe,
+  b: Recipe,
+  lineage: readonly LineageRecord[],
+  changes: readonly Change[],
+): LineageRecord[] {
+  if (!lineage.length) return [];
   const ids = (change: Change["change"]) =>
     new Set(changes.flatMap((c) => (c.change === change && c.entity.type === "node" ? [c.entity.node] : [])));
   const removed = ids("removed");
   const added = ids("added");
-  return lineage.filter((r) => r.from.map(nodeOfRef).some((n) => removed.has(n)) || r.to.some((n) => added.has(n)));
+  const start = new Set(a.implementation.nodes.map((node) => node.id));
+  const end = new Set(b.implementation.nodes.map((node) => node.id));
+  const keep = new Set<number>();
+
+  // Stop at the opposite snapshot's ids. Continuing through a retained id
+  // would pick up earlier or later refactors that were undone.
+  for (const [i, record] of lineage.entries()) {
+    if (!record.from.some((id) => removed.has(nodeOfRef(id)))) continue;
+    keep.add(i);
+    for (const id of record.to) if (!end.has(id)) removed.add(id);
+  }
+  for (let i = lineage.length - 1; i >= 0; i--) {
+    const record = lineage[i];
+    if (!record || !record.to.some((id) => added.has(id))) continue;
+    keep.add(i);
+    for (const id of record.from.map(nodeOfRef)) if (!start.has(id)) added.add(id);
+  }
+  return lineage.filter((_, i) => keep.has(i));
 }
 
 /**
@@ -176,7 +199,7 @@ export function diff(a: Recipe, b: Recipe, lineage: readonly LineageRecord[] = [
       });
     order.push({ list, from: entities(from, before), to: entities(to, after), reordered });
   }
-  return { changes, order, lineage: explaining(lineage, changes) };
+  return { changes, order, lineage: explaining(a, b, lineage, changes) };
 }
 
 /**
