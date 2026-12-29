@@ -1,42 +1,8 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { join } from "node:path";
-import { expect, it, onTestFinished, vi } from "vitest";
-import { openExpoStore, type SessionTransport } from "../src/expo-store.native.ts";
+import { expect, it, vi } from "vitest";
+import type { SessionTransport } from "../src/expo-store.native.ts";
 import { fixture } from "../src/fakes.ts";
-import type { SnapshotDatabase } from "../src/sqlite.ts";
+import { expo, expoStores } from "./expo-fixture.ts";
 import { openConnection } from "./sqlite-driver.ts";
-
-type Connection = SnapshotDatabase & { closeSync(): void };
-const expo = vi.hoisted(() => ({ openDatabaseSync: vi.fn<(file: string) => Connection>() }));
-vi.mock("expo-sqlite", () => expo);
-
-function setup() {
-  const dir = mkdtempSync(join(import.meta.dirname, "../node_modules/.expo-store-"));
-  const stores: ReturnType<typeof openExpoStore>[] = [];
-  const close = vi.fn();
-  expo.openDatabaseSync.mockReset().mockImplementation((file) => {
-    const { db, connection } = openConnection(join(dir, file));
-    return {
-      ...connection,
-      closeSync() {
-        close();
-        db.close();
-      },
-    };
-  });
-  onTestFinished(() => {
-    for (const store of stores) store.close();
-    rmSync(dir, { recursive: true, force: true });
-  });
-  return {
-    close,
-    open: (key = "test") => {
-      const store = openExpoStore(key);
-      stores.push(store);
-      return store;
-    },
-  };
-}
 
 const home = { account: "Alex", household: "00000000-0000-4000-8000-00000000000a" };
 const recipes = fixture("Home");
@@ -53,7 +19,7 @@ const send: SessionTransport = (path, _request) =>
   path === "/api/v1/sync/fetch" ? reply({ ...recipes.initial, more: false }) : reply({ cursor: 1, rows: [milk] });
 
 it("uses a dedicated file per server and syncs only on request, including a queue saved before restart", async () => {
-  const { open } = setup();
+  const { open } = expoStores();
   const store = open();
   expect(expo.openDatabaseSync).toHaveBeenCalledWith("honest-onions-test.sqlite", { useNewConnection: true });
   const first = vi.fn(send);
@@ -94,7 +60,7 @@ it("uses a dedicated file per server and syncs only on request, including a queu
 it.each(["account", "household", "invalid scope", "close", "logout"])(
   "revokes both readers and ignores late replies on %s",
   async (change) => {
-    const { open } = setup();
+    const { open } = expoStores();
     let store = open();
     const transport = vi.fn(send);
     const old = store.openSession(home, transport);
@@ -143,7 +109,7 @@ it.each(["account", "household", "invalid scope", "close", "logout"])(
 );
 
 it("rejects paths, aliases and a second owner, including while close needs a retry", () => {
-  const { open, close } = setup();
+  const { open, close } = expoStores();
   for (const key of ["", "../test", "/test", "TEST", "test.sqlite", "x".repeat(65)]) {
     expect(() => open(key)).toThrow("Invalid server key");
   }
@@ -169,7 +135,7 @@ it("rejects paths, aliases and a second owner, including while close needs a ret
 });
 
 it("closes a connection that fails setup and allows another open", () => {
-  const { open } = setup();
+  const { open } = expoStores();
   const { db, connection } = openConnection(":memory:");
   db.exec("PRAGMA query_only = ON");
   expo.openDatabaseSync.mockReturnValueOnce({
@@ -184,7 +150,7 @@ it("closes a connection that fails setup and allows another open", () => {
 });
 
 it("retries a failed setup's cleanup before opening a replacement connection", () => {
-  const { open } = setup();
+  const { open } = expoStores();
   const { db, connection } = openConnection(":memory:");
   db.exec("PRAGMA query_only = ON");
   const busy = new Error("Busy");
