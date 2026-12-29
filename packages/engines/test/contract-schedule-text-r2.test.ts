@@ -51,7 +51,8 @@ describe("start by in the text timeline", () => {
   it("starts at the salt addition when a passive simmer needs no other cook work", () => {
     const text = render({ at: "10 min", cost: "15 s" });
     expect(text).toMatch(/17:50 +cook +add salt to simmer/);
-    expect(text).toContain("serve by 18:00; start by 17:50, 10 min before");
+    expect(text).toContain("serve by 18:00; start by 17:50, 10 min before (first timed hands-on work)");
+    expect(text).toContain("First scheduled step at 17:35, 25 min before");
   });
 
   it("starts at the first of several additions", () => {
@@ -65,7 +66,13 @@ describe("start by in the text timeline", () => {
     expect(render({ at: "10 min" }, "active")).toContain("start by 17:35, 25 min before");
   });
 
-  it("keeps the deadline when the only addition takes no cook time", () => {
-    expect(render({ at: "10 min", cost: "0 s" })).toContain("start by 18:00, 0 s before");
+  it("keeps a zero hands-on span and shows the passive start when the only addition takes no cook time", () => {
+    const text = render({ at: "10 min", cost: "0 s" });
+    expect(text).toContain("span 0 s");
+    expect(text).toMatch(/17:50 +cook +add salt to simmer/);
+    expect(text).toContain("serve by 18:00; no timed hands-on work");
+    expect(text).toContain("First scheduled step at 17:35, 25 min before");
+    expect(text).not.toContain("start by 18:00");
+    expect(text).not.toContain("Allow time");
   });
 });

@@ -25,7 +25,8 @@ function inferredAction(node: string): string {
 }
 
 /**
- * A text timeline: each step with its time, the cook's load, and its lanes; then each lane's busy times; then the goals. `serveBy` is minutes after midnight.
+ * A text timeline with the first timed hands-on work and any earlier start, followed by
+ * steps, cook load, busy times by lane and goals. `serveBy` is minutes after midnight.
  * @experimental
  */
 export function renderTimeline(
@@ -48,16 +49,23 @@ export function renderTimeline(
     t.resources
       .filter((r) => r !== "cook")
       .map((r) => (t.settings?.[r] !== undefined ? `${show(r)} @ ${setting(t.settings[r])}` : show(r)));
-  let first = Infinity;
+  let firstStep = Infinity;
+  let firstHandsOn = Infinity;
+  let hasZeroDuration = false;
   for (const t of tl.tasks) {
-    if (t.load > 0 && t.end > t.start) first = Math.min(first, t.start);
-    for (const a of t.additions ?? []) if (a.cost > 0) first = Math.min(first, a.at);
+    firstStep = Math.min(firstStep, t.start);
+    if (t.end === t.start) hasZeroDuration = true;
+    if (t.load > 0 && t.end > t.start) firstHandsOn = Math.min(firstHandsOn, t.start);
+    for (const a of t.additions ?? []) if (a.cost > 0) firstHandsOn = Math.min(firstHandsOn, a.at);
   }
-  if (first === Infinity) first = 0;
-  const L = [
-    `schedule (${tl.mode === "jit" ? "just in time" : "relaxed"}): serve by ${clock(0, serveBy)}; start by ${clock(first, serveBy)}, ${fmt(-first)} before`,
-    "",
-  ];
+  const when = (time: number) => `${clock(time, serveBy)}, ${fmt(-time)} before`;
+  const earlier = firstStep < firstHandsOn && firstStep < 0;
+  const qualifier = earlier || hasZeroDuration ? " (first timed hands-on work)" : "";
+  const start = firstHandsOn === Infinity ? "no timed hands-on work" : `start by ${when(firstHandsOn)}${qualifier}`;
+  const L = [`schedule (${tl.mode === "jit" ? "just in time" : "relaxed"}): serve by ${clock(0, serveBy)}; ${start}`];
+  if (earlier) L.push(`  First scheduled step at ${when(firstStep)}.`);
+  if (hasZeroDuration) L.push("  Allow time for steps shown as 0 s.");
+  L.push("");
   for (const t of tl.tasks) {
     const node = nodes.get(t.node)?.node;
     const assigned = t.assignment?.unavailable ? `${t.assignment.person} (unavailable)` : t.assignment?.person;
