@@ -1,5 +1,6 @@
 // Target: packages/engines/test/moves.test.ts
 // Moving between stations (#395): an inferred task between two hands-on steps at different stations.
+import { equipmentId, productId, techniqueId } from "./references.ts";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -31,17 +32,17 @@ function stations(move = "~30 s"): StationData {
 }
 
 const equipment = {
-  board: { type: "cutting-board" },
-  skillet: { type: "skillet" },
-  colander: { type: "colander" },
+  board: { type: equipmentId("cutting-board") },
+  skillet: { type: equipmentId("skillet") },
+  colander: { type: equipmentId("colander") },
 };
 
 const hands = (minutes: number) => ({ attention: "active", duration: `${String(minutes)} min` });
-const water = { id: "water", kind: "input", product: "water", qty: "1 [cup_us]" };
+const water = { id: "water", kind: "input", product: productId("water"), qty: "1 [cup_us]" };
 const chop = {
   id: "chop",
   kind: "op",
-  technique: "chop",
+  technique: techniqueId("chop"),
   in: ["water"],
   uses: ["board"],
   text: "Chop.",
@@ -52,7 +53,7 @@ const chop = {
 function recipe(ops: readonly { readonly id: string }[]) {
   const impl = Implementation.parse({
     id: "walk",
-    produces: [{ port: "out", product: "water" }],
+    produces: [{ port: "out", product: productId("water") }],
     params: {},
     equipment,
     nodes: [water, ...ops],
@@ -65,7 +66,7 @@ function recipe(ops: readonly { readonly id: string }[]) {
 const op = (id: string, from: string, uses: readonly string[], time: object = hands(5)) => ({
   id,
   kind: "op",
-  technique: "stir",
+  technique: techniqueId("stir"),
   in: [from],
   uses,
   text: "Stir.",

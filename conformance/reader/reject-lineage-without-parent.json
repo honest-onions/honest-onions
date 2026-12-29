@@ -10,14 +10,14 @@
       "produces": [
         {
           "port": "out",
-          "product": "soup"
+          "product": "p-rsw7tcqazqs"
         }
       ],
       "nodes": [
         {
           "id": "s",
           "kind": "use",
-          "product": "stock",
+          "product": "p-hn6pgk7jxq7",
           "qty": "1 [cup_us]",
           "measured": "after",
           "select": {
@@ -27,7 +27,7 @@
         {
           "id": "boil",
           "kind": "op",
-          "technique": "boil",
+          "technique": "t-4kgnm4g358z",
           "text": "Boil.",
           "in": ["s"]
         }
@@ -40,7 +40,7 @@
     },
     "parents": [],
     "lock": {
-      "s": "sha-256:6ef14664b996eaee417ff2adc1729afe43741baee3f847c749c355f9fda6bc26"
+      "s": "sha-256:2fcb424d64b89e4c9571803ee998d507d6ded91aa52ecdce34e3921b206021b6"
     },
     "lineage": [
       {
@@ -64,20 +64,20 @@
         "produces": [
           {
             "port": "out",
-            "product": "stock"
+            "product": "p-hn6pgk7jxq7"
           }
         ],
         "nodes": [
           {
             "id": "w",
             "kind": "input",
-            "product": "water",
+            "product": "p-y5x55juqsqw",
             "qty": "1 [cup_us]"
           },
           {
             "id": "boil",
             "kind": "op",
-            "technique": "boil",
+            "technique": "t-4kgnm4g358z",
             "text": "Boil.",
             "in": ["w"]
           }
@@ -104,20 +104,20 @@
         "produces": [
           {
             "port": "out",
-            "product": "stock"
+            "product": "p-hn6pgk7jxq7"
           }
         ],
         "nodes": [
           {
             "id": "w",
             "kind": "input",
-            "product": "water",
+            "product": "p-y5x55juqsqw",
             "qty": "1 [cup_us]"
           },
           {
             "id": "boil",
             "kind": "op",
-            "technique": "boil",
+            "technique": "t-4kgnm4g358z",
             "text": "Boil.",
             "in": ["w"]
           }

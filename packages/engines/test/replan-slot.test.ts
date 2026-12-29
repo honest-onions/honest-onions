@@ -1,16 +1,17 @@
 // Target: packages/engines/test/replan-slot.test.ts
 // replan() moves a blocked step to the first slot where the cook and equipment are free (#488).
+import { productId, techniqueId } from "./references.ts";
 import { describe, expect, it } from "vitest";
 import { Bundle } from "@honestonions/recipe-schema";
 import { buildLibrary, expand } from "../src/core/index.ts";
 import { replan, schedule } from "../src/schedule/index.ts";
 import type { StationData, Task, Timeline } from "../src/schedule/index.ts";
 
-const input = (id: string) => ({ id, kind: "input", product: "water", qty: "1" });
+const input = (id: string) => ({ id, kind: "input", product: productId("water"), qty: "1" });
 const op = (id: string, technique: string, from: readonly string[], attention: string, duration: string) => ({
   id,
   kind: "op",
-  technique,
+  technique: techniqueId(technique),
   in: from,
   text: "Work.",
   time: { attention, duration },
@@ -22,7 +23,7 @@ function recipe(nodes: readonly unknown[]) {
     implementations: [
       {
         id: "slots",
-        produces: [{ port: "out", product: "water" }],
+        produces: [{ port: "out", product: productId("water") }],
         params: {},
         nodes,
         outputs: { out: { from: "join" } },
@@ -79,7 +80,7 @@ describe("replan: a blocked step takes the first free slot (#488)", () => {
       move: "~30 s",
       wash: "~30 s",
       rawProducts: [],
-      tetheredTechniques: ["deep-fry"],
+      tetheredTechniques: [techniqueId("deep-fry")],
     };
     const fry = recipe([
       input("a"),
@@ -104,7 +105,7 @@ describe("replan: a blocked step takes the first free slot (#488)", () => {
       move: "~30 s",
       wash: "~30 s",
       rawProducts: [],
-      tetheredTechniques: ["deep-fry"],
+      tetheredTechniques: [techniqueId("deep-fry")],
     };
     const fry = recipe([
       input("a"),

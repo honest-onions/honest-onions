@@ -1,6 +1,6 @@
 // Target: apps/web/test/review.test.tsx
 // @vitest-environment jsdom
-import { Version } from "@honestonions/recipe-schema";
+import { localReferenceId, Version } from "@honestonions/recipe-schema";
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
 import { json, renderAt, type FakeApi } from "./render.tsx";
@@ -14,15 +14,33 @@ const version = Version.parse({
     id: "toast",
     name: "Toast",
     params: {},
-    produces: [{ port: "out", product: "toast" }],
+    produces: [{ port: "out", product: localReferenceId("p", "toast") }],
     nodes: [
-      { id: "bread", kind: "input", product: "bread", qty: "2 {slice}", provenance: spans("ingredient 1") },
-      { id: "butter", kind: "input", product: "butter", qty: "10 g", provenance: spans("ingredient 2") },
-      { id: "warm", kind: "op", technique: "preheat", text: "Heat the grill.", provenance: { inferred: true } },
+      {
+        id: "bread",
+        kind: "input",
+        product: localReferenceId("p", "bread"),
+        qty: "2 {slice}",
+        provenance: spans("ingredient 1"),
+      },
+      {
+        id: "butter",
+        kind: "input",
+        product: localReferenceId("p", "butter"),
+        qty: "10 g",
+        provenance: spans("ingredient 2"),
+      },
+      {
+        id: "warm",
+        kind: "op",
+        technique: localReferenceId("t", "preheat"),
+        text: "Heat the grill.",
+        provenance: { inferred: true },
+      },
       {
         id: "brown",
         kind: "op",
-        technique: "toast",
+        technique: localReferenceId("t", "toast"),
         in: ["bread"],
         after: ["warm"],
         text: "Toast the bread.",
@@ -31,7 +49,7 @@ const version = Version.parse({
       {
         id: "spread",
         kind: "op",
-        technique: "spread",
+        technique: localReferenceId("t", "spread"),
         in: ["brown", "butter"],
         text: "Butter it.",
         provenance: spans("step 2", "ingredient 2"),
@@ -39,7 +57,7 @@ const version = Version.parse({
       {
         id: "melt",
         kind: "op",
-        technique: "melt",
+        technique: localReferenceId("t", "melt"),
         in: ["butter"],
         text: "Melt the rest.",
         provenance: spans("step 3"),
@@ -91,7 +109,8 @@ function fake(options: { check?: Checked; saveStatus?: number; rejectStatus?: nu
       const status = options.saveStatus ?? 201;
       return status === 201 ? json({ id: DRAFT, seq: 2 }, 201) : json({ title: "No", status }, status);
     },
-    "GET /api/v1/products": () => json({ products: [{ id: "rye-bread", name: "Rye bread" }] }),
+    "GET /api/v1/products": () =>
+      json({ products: [{ id: localReferenceId("p", "rye-bread"), slug: "rye-bread", name: "Rye bread" }] }),
   };
   return { routes, checked, saved, rejected };
 }

@@ -1,3 +1,4 @@
+import { equipmentId, productId, techniqueId } from "./references.ts";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -28,8 +29,8 @@ function kitchenWith(pots: number, dutchOvens = 0, from: readonly EquipmentType[
   const rest = apartment.items.filter((i) => !canServe(registry, i.type, "pot"));
   const items = [
     ...rest,
-    { type: "pot", count: pots },
-    ...(dutchOvens ? [{ type: "dutch-oven", count: dutchOvens }] : []),
+    { type: equipmentId("pot"), count: pots },
+    ...(dutchOvens ? [{ type: equipmentId("dutch-oven"), count: dutchOvens }] : []),
   ];
   return { registry, kitchen: resolveEquipment({ ...apartment, items }, registry) };
 }
@@ -38,7 +39,7 @@ function kitchenWith(pots: number, dutchOvens = 0, from: readonly EquipmentType[
 const boil = (id: string, pot: string, from: readonly string[]) => ({
   id,
   kind: "op",
-  technique: "boil",
+  technique: techniqueId("boil"),
   text: id,
   in: from,
   uses: [pot],
@@ -46,9 +47,9 @@ const boil = (id: string, pot: string, from: readonly string[]) => ({
 });
 const twoPots = Implementation.parse({
   id: "two-pots",
-  produces: [{ port: "out", product: "water" }],
+  produces: [{ port: "out", product: productId("water") }],
   params: {},
-  equipment: { a: { type: "pot" }, b: { type: "pot" } },
+  equipment: { a: { type: equipmentId("pot") }, b: { type: equipmentId("pot") } },
   nodes: [boil("first", "a", []), boil("second", "b", ["first"]), boil("finish", "a", ["first", "second"])],
   outputs: { out: { from: "finish" } },
 });
@@ -62,7 +63,9 @@ const waits = (issues: readonly string[]) => issues.filter((i) => i.includes("it
 describe("vessel occupancy (#27)", () => {
   it("reports an output that keeps the only pot busy while another step needs it", () => {
     const tl = schedule(boiling, boilLib, { equipment: kitchenWith(1) });
-    expect(waits(tl.issues)).toEqual(["first: its output waits 10 min in a pot that another step needs"]);
+    expect(waits(tl.issues)).toEqual([
+      `first: its output waits 10 min in a ${equipmentId("pot")} that another step needs`,
+    ]);
   });
 
   it("says nothing when the kitchen has a pot for each", () => {
@@ -93,7 +96,7 @@ describe("keeping occupied vessels free (#347)", () => {
     const equipment = kitchenWith(1, 1);
     const tl = schedule(boiling, boilLib, { equipment });
     expect(tl.issues.filter((i) => /its output waits|over-books/.test(i))).toEqual([]);
-    expect(tl.tasks.find((t) => t.node === "second")?.resources).toContain("dutch-oven");
+    expect(tl.tasks.find((t) => t.node === "second")?.resources).toContain(equipmentId("dutch-oven"));
     expect(validateTimeline(boiling, boilLib, tl, { equipment })).toEqual(
       tl.issues.filter((i) => !i.startsWith("doesn't fit")),
     );

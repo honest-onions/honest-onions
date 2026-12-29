@@ -1,4 +1,5 @@
 // Target: apps/api/test/url-import.test.ts
+import { privateProductId } from "@honestonions/recipe-schema";
 import { runDueJobs, schema, withNamespace } from "@honestonions/db";
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -110,7 +111,12 @@ describe("URL import", () => {
       products: await tx.select().from(schema.products),
       sources: await tx.select().from(schema.sources),
     }));
-    expect(rows.products).toMatchObject([{ id: "toast", body: { id: "toast", name: "Toast" } }]);
+    expect(rows.products).toMatchObject([
+      {
+        id: privateProductId("toast"),
+        body: { id: privateProductId("toast"), slug: "toast", name: "Toast" },
+      },
+    ]);
     expect(rows.sources).toMatchObject([
       {
         id: "src-toast",
@@ -160,6 +166,18 @@ describe("URL import", () => {
     const before = await library();
     expect(await imported(URL_)).toMatchObject({ status: "done", total: 1, imported: 0, duplicates: 1 });
     expect(await library()).toEqual(before);
+  });
+
+  test("a URL import skips both a held alias and a private ID retained through a rename", async () => {
+    const { database, id, imported, get } = await setup();
+    const body = { id: privateProductId("toast"), slug: "renamed", name: "Renamed", aliases: ["toast-2"] };
+    await withNamespace(database.db, id, (tx) =>
+      tx.insert(schema.products).values({ namespaceId: id, id: body.id, body }),
+    );
+    expect(await imported(URL_)).toMatchObject({ status: "done", imported: 1, recipes: [{ ref: "toast-3" }] });
+    expect(await (await get("/recipes/toast-3")).json()).toMatchObject({
+      version: { implementation: { produces: [{ product: privateProductId("toast-3") }] } },
+    });
   });
 
   test("a different page with a taken name gets the next free ref", async () => {

@@ -7,7 +7,7 @@
     "selections": [
       {
         "at": "stock",
-        "product": "stock-beef",
+        "product": "p-9srdvk83uug",
         "impl": "stock-beef-brown-pressure-cooked",
         "demand": "1300 g",
         "option": "homemade"
@@ -20,8 +20,8 @@
       }
     },
     "shopping": {
-      "beef-ground": "390 g",
-      "stock-beef": null
+      "p-a9jnkkeqcwj": "390 g",
+      "p-9srdvk83uug": null
     }
   }
 }

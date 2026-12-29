@@ -1,3 +1,4 @@
+import { localReferenceId, privateProductId } from "@honestonions/recipe-schema";
 import { describe, expect, it } from "vitest";
 import { previewProductPromotion } from "../src/product-promotion.ts";
 import type { PromotionView } from "../src/product-promotion.ts";
@@ -5,32 +6,45 @@ import type { PromotionView } from "../src/product-promotion.ts";
 function view(householdId: string): PromotionView {
   return {
     product: {
-      id: "local-cream",
+      id: privateProductId("local-cream"),
+      slug: "local-cream",
       householdId,
       visibility: "private",
       label: "Soft cream",
       authorNotes: "Private product notes",
     },
     candidates: [
-      { id: "global-a", householdId: null, visibility: "public", label: "Soft cream" },
-      { id: "global-b", householdId: null, visibility: "public", label: "Soft cream" },
+      {
+        id: localReferenceId("p", "global-a"),
+        slug: "global-a",
+        householdId: null,
+        visibility: "public",
+        label: "Soft cream",
+      },
+      {
+        id: localReferenceId("p", "global-b"),
+        slug: "global-b",
+        householdId: null,
+        visibility: "public",
+        label: "Soft cream",
+      },
     ],
     implementations: [
       {
         id: "maker",
         householdId,
         visibility: "private",
-        produces: ["local-cream"],
+        produces: [privateProductId("local-cream")],
         recipeName: "Family cream recipe",
         authorNotes: "Private preparation notes",
       },
-      { id: "cake", householdId, visibility: "household", produces: ["cake"] },
-      { id: "dessert", householdId, visibility: "public", produces: ["dessert"] },
+      { id: "cake", householdId, visibility: "household", produces: [localReferenceId("p", "cake")] },
+      { id: "dessert", householdId, visibility: "public", produces: [localReferenceId("p", "dessert")] },
     ],
     dependencies: [
       {
         householdId,
-        productId: "local-cream",
+        productId: privateProductId("local-cream"),
         consumerId: "cake",
         useId: "filling",
         pin: { implementation: "maker", version: "version-1" },
@@ -39,7 +53,7 @@ function view(householdId: string): PromotionView {
       },
       {
         householdId,
-        productId: "local-cream",
+        productId: privateProductId("local-cream"),
         consumerId: "cake",
         useId: "topping",
         pin: { buy: { sku: "private-sku" } },
@@ -63,6 +77,21 @@ describe("Product promotion preview", () => {
     expect(() => previewProductPromotion("a", b)).toThrow("Invalid promotion preview");
   });
 
+  it("keeps same-slug household and shared Products distinct until an explicit link", () => {
+    const input = view("a");
+    const { slug, label } = input.product;
+    const id = localReferenceId("p", slug);
+    input.candidates = [{ id, slug, label, householdId: null, visibility: "public" }];
+    const review = previewProductPromotion("a", input);
+    expect(review.publicProposal).toBeNull();
+    expect(review.privateReview.product.id).not.toBe(id);
+    const link = { kind: "link", globalProductId: id } as const;
+    const linked = previewProductPromotion("a", input, link);
+    expect(linked.publicProposal).toStrictEqual(link);
+    expect(linked.privateReview).toEqual(review.privateReview);
+    expect(linked.privateReview.producerIds).toEqual(["maker"]);
+  });
+
   it("reports ambiguous matches without selecting or merging a Product", () => {
     const input = view("a");
     const result = previewProductPromotion("a", input);
@@ -82,12 +111,12 @@ describe("Product promotion preview", () => {
     const before = structuredClone(input);
     const result = previewProductPromotion("a", input, {
       kind: "link",
-      globalProductId: "global-b",
+      globalProductId: localReferenceId("p", "global-b"),
     });
 
     expect(result.publicProposal).toStrictEqual({
       kind: "link",
-      globalProductId: "global-b",
+      globalProductId: localReferenceId("p", "global-b"),
     });
     expect(result.privateReview.producerIds).toEqual(["maker"]);
     expect(result.privateReview.product).toStrictEqual(before.product);
@@ -115,9 +144,9 @@ describe("Product promotion preview", () => {
 
   it("rejects unknown targets and blank public labels", () => {
     const input = view("a");
-    expect(() => previewProductPromotion("a", input, { kind: "link", globalProductId: "unknown" })).toThrow(
-      "Invalid promotion preview",
-    );
+    expect(() =>
+      previewProductPromotion("a", input, { kind: "link", globalProductId: localReferenceId("p", "unknown") }),
+    ).toThrow("Invalid promotion preview");
     expect(() => previewProductPromotion("a", input, { kind: "propose", publicLabel: " " })).toThrow(
       "Invalid promotion preview",
     );
@@ -141,7 +170,7 @@ describe("Product promotion preview", () => {
       { ...input, candidates: [...candidates, ...candidates] },
       { ...input, implementations: [...implementations, ...implementations] },
       { ...input, dependencies: [...dependencies, ...dependencies] },
-      { ...input, product: { ...input.product, id: "global-a" }, dependencies: [] },
+      { ...input, product: { ...input.product, id: localReferenceId("p", "global-a") }, dependencies: [] },
     ];
 
     for (const row of invalid) {
@@ -152,7 +181,7 @@ describe("Product promotion preview", () => {
   it("rejects unrelated Products and unresolved private references", () => {
     const input = view("a");
     const invalid = [
-      { productId: "other-product" },
+      { productId: localReferenceId("p", "other-product") },
       { consumerId: "unknown" },
       { pin: { implementation: "unknown" } },
       { downstreamIds: ["unknown"] },

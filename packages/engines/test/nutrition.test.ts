@@ -1,3 +1,4 @@
+import { productId, techniqueId } from "./references.ts";
 import { describe, expect, it } from "vitest";
 import { type Quantity, type Rational, Bundle, FORMAT, ZERO, parseQuantity, rat } from "@honestonions/recipe-schema";
 import { buildLibrary, expand } from "../src/core/index.ts";
@@ -12,33 +13,33 @@ function exact(amount: Rational) {
 }
 
 const facts: NutritionFacts = new Map([
-  ["grain", protein(rat(8))],
-  ["bean", protein(rat(20))],
-  ["water", protein(ZERO)],
+  [productId("grain"), protein(rat(8))],
+  [productId("bean"), protein(rat(20))],
+  [productId("water"), protein(ZERO)],
 ]);
 
 const bundle = Bundle.parse({
   format: FORMAT,
   products: [
-    { id: "grain", name: "Grain", purchase_units: ["kg"] },
-    { id: "bean", name: "Bean" },
-    { id: "water", name: "Water" },
-    { id: "paste", name: "Paste" },
-    { id: "meal", name: "Meal", conversions: [{ qty: "1 {serving}", equals: "100 g" }] },
+    { id: productId("grain"), slug: "grain", name: "Grain", purchase_units: ["kg"] },
+    { id: productId("bean"), slug: "bean", name: "Bean" },
+    { id: productId("water"), slug: "water", name: "Water" },
+    { id: productId("paste"), slug: "paste", name: "Paste" },
+    { id: productId("meal"), slug: "meal", name: "Meal", conversions: [{ qty: "1 {serving}", equals: "100 g" }] },
   ],
   implementations: [
     {
       id: "make-paste",
-      produces: [{ port: "out", product: "paste" }],
+      produces: [{ port: "out", product: productId("paste") }],
       params: {
         amount: { kind: "scale", default: "100 g" },
       },
-      nodes: [{ id: "grain", kind: "input", product: "grain", qty: "$amount" }],
+      nodes: [{ id: "grain", kind: "input", product: productId("grain"), qty: "$amount" }],
       outputs: { out: { from: "grain" } },
     },
     {
       id: "make-meal",
-      produces: [{ port: "out", product: "meal" }],
+      produces: [{ port: "out", product: productId("meal") }],
       params: {
         servings: { kind: "scale", default: "2 {serving}" },
       },
@@ -48,14 +49,14 @@ const bundle = Bundle.parse({
           kind: "choice",
           default: "",
           options: {
-            "": { product: "grain", qty: "25 g" },
-            beans: { product: "bean", qty: "50 g" },
+            "": { product: productId("grain"), qty: "25 g" },
+            beans: { product: productId("bean"), qty: "50 g" },
           },
         },
         {
           id: "first",
           kind: "use",
-          product: "paste",
+          product: productId("paste"),
           measured: "after",
           qty: "25 g",
           select: { implementation: "make-paste" },
@@ -63,7 +64,7 @@ const bundle = Bundle.parse({
         {
           id: "second",
           kind: "use",
-          product: "paste",
+          product: productId("paste"),
           measured: "after",
           qty: "75 g",
           select: { implementation: "make-paste" },
@@ -71,14 +72,14 @@ const bundle = Bundle.parse({
         {
           id: "extra",
           kind: "input",
-          product: "bean",
+          product: productId("bean"),
           qty: "100 g",
           optional: true,
         },
         {
           id: "mix",
           kind: "op",
-          technique: "mix",
+          technique: techniqueId("mix"),
           text: "Mix.",
           in: ["base", "first", "second", "extra"],
         },
@@ -116,7 +117,7 @@ describe("nutrition from selected ingredients", () => {
 
     // Even a mapping for the intermediate Product must add nothing.
     const withPaste = new Map(facts);
-    withPaste.set("paste", protein(rat(100)));
+    withPaste.set(productId("paste"), protein(rat(100)));
 
     const result = nutrition(exp, lib, withPaste);
     expect(result.totals.get("protein_g")).toEqual(exact(rat(10)));
@@ -155,13 +156,13 @@ describe("nutrition from selected ingredients", () => {
 
   it("uses 125 g of grain even when the shopping list buys a kilogram", () => {
     const exp = expand(lib, "make-meal");
-    const grain = shoppingList(exp, lib).lines.find((line) => line.product === "grain");
+    const grain = shoppingList(exp, lib).lines.find((line) => line.product === productId("grain"));
     expect(grain?.totals[0]).toMatch(/^1 kg /);
     expect(nutrition(exp, lib, facts).totals.get("protein_g")).toEqual(exact(rat(10)));
   });
 
   it("does not require a mapping for an omitted or unselected Product", () => {
-    const grainOnly: NutritionFacts = new Map([["grain", protein(rat(8))]]);
+    const grainOnly: NutritionFacts = new Map([[productId("grain"), protein(rat(8))]]);
     const result = nutrition(expand(lib, "make-meal"), lib, grainOnly);
     expect(result.complete).toBe(true);
     expect(result.gaps).toEqual([]);
@@ -176,18 +177,19 @@ function single(product: string, conversions: readonly unknown[] = []) {
       format: FORMAT,
       products: [
         {
-          id: product,
+          id: productId(product),
+          slug: product,
           name: "Ingredient",
           ...(conversions.length ? { conversions } : {}),
         },
-        { id: "dish", name: "Dish" },
+        { id: productId("dish"), slug: "dish", name: "Dish" },
       ],
       implementations: [
         {
           id: "make-dish",
-          produces: [{ port: "out", product: "dish" }],
+          produces: [{ port: "out", product: productId("dish") }],
           params: {},
-          nodes: [{ id: "part", kind: "input", product, qty: "100 g" }],
+          nodes: [{ id: "part", kind: "input", product: productId(product), qty: "100 g" }],
           outputs: { out: { from: "part" } },
         },
       ],
@@ -238,7 +240,7 @@ describe("nutrition quantity bounds", () => {
     const result = single("grain")(terms("100 g", "1 {scoop}"));
     expect(result.complete).toBe(false);
     expect(result.totals.has("protein_g")).toBe(false);
-    expect(result.gaps).toEqual([{ path: "part", product: "grain", reason: "unknown-portion" }]);
+    expect(result.gaps).toEqual([{ path: "part", product: productId("grain"), reason: "unknown-portion" }]);
   });
 
   it("divides both ends of a range by the serving yield", () => {
@@ -268,32 +270,32 @@ describe("nutrition coverage", () => {
     const missing = single("unmapped")(parseQuantity("100 g"));
     expect(missing.complete).toBe(false);
     expect(missing.totals.size).toBe(0);
-    expect(missing.gaps).toEqual([{ path: "part", product: "unmapped", reason: "unmapped-product" }]);
+    expect(missing.gaps).toEqual([{ path: "part", product: productId("unmapped"), reason: "unmapped-product" }]);
   });
 
   it("reports an unquantified ingredient without assigning it zero", () => {
     const result = single("grain")(undefined);
     expect(result.complete).toBe(false);
     expect(result.totals.size).toBe(0);
-    expect(result.gaps).toEqual([{ path: "part", product: "grain", reason: "unknown-portion" }]);
+    expect(result.gaps).toEqual([{ path: "part", product: productId("grain"), reason: "unknown-portion" }]);
   });
 
   it("retains known contributions when another selected Product is unmapped", () => {
     const exp = expand(lib, "make-meal", { choose: { base: "beans" } });
-    const grainOnly: NutritionFacts = new Map([["grain", protein(rat(8))]]);
+    const grainOnly: NutritionFacts = new Map([[productId("grain"), protein(rat(8))]]);
     const result = nutrition(exp, lib, grainOnly);
 
     expect(result.complete).toBe(false);
     expect(result.totals.get("protein_g")).toEqual(exact(rat(8)));
     expect(result.perServing?.get("protein_g")).toEqual(exact(rat(4)));
-    expect(result.gaps).toEqual([{ path: "base:beans", product: "bean", reason: "unmapped-product" }]);
+    expect(result.gaps).toEqual([{ path: "base:beans", product: productId("bean"), reason: "unmapped-product" }]);
   });
 
   it("distinguishes a missing nutrient fact from a supplied zero", () => {
     const exp = expand(lib, "make-meal", { choose: { base: "beans" } });
     const table = new Map(facts);
     table.set(
-      "grain",
+      productId("grain"),
       new Map([
         ["protein_g", rat(8)],
         ["sodium_mg", ZERO],
@@ -306,7 +308,7 @@ describe("nutrition coverage", () => {
     expect(result.gaps).toEqual([
       {
         path: "base:beans",
-        product: "bean",
+        product: productId("bean"),
         reason: "missing-nutrient",
         nutrient: "sodium_mg",
       },
@@ -356,13 +358,13 @@ describe("nutrition from Product conversion facts", () => {
     const result = single("grain", [scoop(first), scoop(second)])(parseQuantity("1 {scoop}"));
     expect(result.complete).toBe(false);
     expect(result.totals.size).toBe(0);
-    expect(result.gaps).toEqual([{ path: "part", product: "grain", reason: "ambiguous-conversion" }]);
+    expect(result.gaps).toEqual([{ path: "part", product: productId("grain"), reason: "ambiguous-conversion" }]);
   });
 
   it("detects conflicting upper bounds even when both lower bounds are zero", () => {
     const result = single("grain", [scoop("25 g"), scoop("50 g")])(parseQuantity("0-2 {scoop}"));
     expect(result.complete).toBe(false);
-    expect(result.gaps).toEqual([{ path: "part", product: "grain", reason: "ambiguous-conversion" }]);
+    expect(result.gaps).toEqual([{ path: "part", product: productId("grain"), reason: "ambiguous-conversion" }]);
   });
 
   it("recognizes competing two-fact conversions when no direct fact resolves the portion", () => {
@@ -373,7 +375,7 @@ describe("nutrition from Product conversion facts", () => {
     ];
     const q = parseQuantity("1 {scoop}");
     expect(single("grain", facts)(q).gaps).toEqual([
-      { path: "part", product: "grain", reason: "ambiguous-conversion" },
+      { path: "part", product: productId("grain"), reason: "ambiguous-conversion" },
     ]);
     expect(single("grain", [...facts, scoop("25 g")])(q).totals.get("protein_g")?.lo).toEqual(rat(2));
   });

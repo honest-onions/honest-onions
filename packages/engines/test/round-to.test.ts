@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { productId } from "./references.ts";
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { Bundle, displayQuantity, parseQuantity, parseStrictJson } from "@honestonions/recipe-schema";
@@ -20,7 +21,7 @@ const amounts = (servings: string) =>
     .nodes.filter((n) => n.path === "eggs" || n.path === "yolk")
     .map((n) => [n.path, displayQuantity(n.qty!), n.exact && displayQuantity(n.exact)]);
 const line = (impl: string, product: string, servings: string) =>
-  shoppingList(expand(lib, impl, { params: { servings } }), lib).lines.find((l) => l.product === product);
+  shoppingList(expand(lib, impl, { params: { servings } }), lib).lines.find((l) => l.product === productId(product));
 
 describe("whole counts (#41)", () => {
   it("rounds carbonara's eggs and yolk at half scale, ties up, and keeps the exact amounts", () => {
@@ -40,7 +41,7 @@ describe("whole counts (#41)", () => {
   it("leaves whole amounts and other units alone", () => {
     expect(amounts("12").map((a) => a[2])).toEqual([undefined, undefined]);
     const grams = parseQuantity("7/2 g");
-    expect(roundToCount(lib, "egg", grams)).toBe(grams);
+    expect(roundToCount(lib, productId("egg"), grams)).toBe(grams);
   });
 
   it("warns once when rounding changes a ratio group, and reports the difference", () => {
@@ -59,7 +60,7 @@ describe("whole counts (#41)", () => {
 });
 
 describe("pinches (#41)", () => {
-  const shown = (q: string, product = "salt-table") => displayAmount(lib, product, parseQuantity(q));
+  const shown = (q: string, product = "salt-table") => displayAmount(lib, productId(product), parseQuantity(q));
 
   it.each([
     ["1/2 {pinch}", "1 pinch"],

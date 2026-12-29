@@ -2,6 +2,7 @@ import {
   type Bundle,
   type Conversion,
   FORMAT,
+  ReferenceSlug,
   type Implementation,
   type Pin,
   type Product,
@@ -57,6 +58,8 @@ export interface Library {
   /** State-specific reference data by Product id, separate from recipe-graph 1.0. */
   readonly stateConversions?: StateConversions;
   readonly products: ReadonlyMap<string, Product>;
+  /** Exact ids, slugs and redirectable aliases in this library. Ambiguous names are excluded. */
+  readonly productsByName: ReadonlyMap<string, Product>;
   readonly implementations: ReadonlyMap<string, Implementation>;
   /** Implementations by produced Product, in load order. */
   readonly byProduct: ReadonlyMap<string, readonly Implementation[]>;
@@ -121,6 +124,31 @@ export function portFor(lib: Products, impl: Implementation, product: string) {
 }
 
 /**
+ * Indexes exact slugs and identifier aliases alongside stable IDs. Free text remains searchable on the record.
+ * @experimental
+ */
+export function referenceIndex<T extends { id: string; slug: string; aliases?: readonly string[] | undefined }>(
+  records: ReadonlyMap<string, T>,
+  kind: string,
+  issues: string[],
+): ReadonlyMap<string, T> {
+  const names = new Map(records);
+  const ambiguous = new Set<string>();
+  for (const record of records.values()) {
+    for (const name of [record.slug, ...(record.aliases ?? [])]) {
+      if (!ReferenceSlug.safeParse(name).success || ambiguous.has(name)) continue;
+      const other = names.get(name);
+      if (other && record !== other) {
+        issues.push(`${kind} ${name} names both ${other.id} and ${record.id}`);
+        names.delete(name);
+        ambiguous.add(name);
+      } else names.set(name, record);
+    }
+  }
+  return names;
+}
+
+/**
  * Loads recipes and optional state-specific Product facts in precedence order.
  * @experimental
  */
@@ -164,27 +192,28 @@ export function buildLibrary(bundles: readonly Bundle[], reference?: StateConver
               !product.state || !Object.hasOwn(product.state, key) || !product.state[key]?.values.includes(value),
           )
         ) {
-          issues.push(`product ${id}: invalid state in conversion ${i + 1}`);
+          issues.push(`product ${product.slug}: invalid state in conversion ${i + 1}`);
           return false;
         }
         if (!isCanonicalQuantity(fact.qty) || !isCanonicalQuantity(fact.equals)) {
-          issues.push(`product ${id}: invalid quantity in state conversion ${i + 1}`);
+          issues.push(`product ${product.slug}: invalid quantity in state conversion ${i + 1}`);
           return false;
         }
         return true;
       }),
     );
   }
-  const lib = { products, ...(stateConversions.size ? { stateConversions } : {}) };
+  const productsByName = referenceIndex(products, "product", issues);
+  const lib = { products, productsByName, ...(stateConversions.size ? { stateConversions } : {}) };
   for (const p of products.values()) {
     for (const sup of p.is_a ?? []) {
-      if (!products.has(sup)) issues.push(`product ${p.id}: unknown is_a ${sup}`);
-      else if (lineage(lib, sup).includes(p.id)) issues.push(`product ${p.id}: is_a cycle through ${sup}`);
+      if (!products.has(sup)) issues.push(`product ${p.slug}: unknown is_a ${sup}`);
+      else if (lineage(lib, sup).includes(p.id)) issues.push(`product ${p.slug}: is_a cycle through ${sup}`);
     }
     for (const a of p.allergens ?? []) {
-      if (!isAllergen(a)) issues.push(`product ${p.id}: unknown allergen ${a}`);
+      if (!isAllergen(a)) issues.push(`product ${p.slug}: unknown allergen ${a}`);
     }
-    for (const m of storageAttentionIssues(p.storage)) issues.push(`product ${p.id}: ${m}`);
+    for (const m of storageAttentionIssues(p.storage)) issues.push(`product ${p.slug}: ${m}`);
   }
   // Storage limits: the Product carries defaults per condition; a use or an output may only tighten them.
   const loosens = (
@@ -203,7 +232,9 @@ export function buildLibrary(bundles: readonly Bundle[], reference?: StateConver
         if (parseCondition(limit.condition).opened) continue;
       }
       if ((compareQuantities(parseQuantity(entry.max), parseQuantity(limit.max)) ?? 0) > 0)
-        issues.push(`${where}: ${kind} ${entry.max} loosens ${productId}'s ${limit.max}`);
+        issues.push(
+          `${where}: ${kind} ${entry.max} loosens ${products.get(productId)?.slug ?? productId}'s ${limit.max}`,
+        );
     }
   };
   // Invariant 2: every use resolves: a recipe of its Product or a subtype (at the locked version, if any), or a purchase.
@@ -213,7 +244,8 @@ export function buildLibrary(bundles: readonly Bundle[], reference?: StateConver
       if ("implementation" in n.select) {
         const child = implementations.get(n.select.implementation);
         if (!child) issues.push(`${at}: unknown implementation ${n.select.implementation}`);
-        else if (!portFor(lib, child, n.product)) issues.push(`${at}: ${child.id} does not produce ${n.product}`);
+        else if (!portFor(lib, child, n.product))
+          issues.push(`${at}: ${child.id} does not produce ${products.get(n.product)?.slug ?? n.product}`);
         else if (n.select.version) {
           const actual = implementationId(formats.get(child.id) ?? FORMAT, child);
           if (n.select.version !== actual)
@@ -289,14 +321,15 @@ export function buildLibrary(bundles: readonly Bundle[], reference?: StateConver
   }
   for (const id of counted) {
     const facts = conversionsOf(lib, id).flatMap((c) => [c.qty, c.equals]);
-    if (!facts.some(servings)) issues.push(`product ${id}: counted in {serving} but has no serving fact`);
+    if (!facts.some(servings))
+      issues.push(`product ${products.get(id)?.slug ?? id}: counted in {serving} but has no serving fact`);
   }
   return { ...lib, implementations, byProduct, issues, formats };
 }
 
 /** @experimental */
 export function productName(lib: Library, id: string): string {
-  return lib.products.get(id)?.name ?? id.replace(/-/g, " ");
+  return lib.products.get(id)?.name ?? id;
 }
 
 /**
@@ -345,7 +378,7 @@ export function techniqueIssues(
       }
   };
   for (const id of [...lib.products.keys()].sort(compareCodeUnits))
-    storage(`product ${id}`, lib.products.get(id)?.storage);
+    storage(`product ${lib.products.get(id)?.slug ?? id}`, lib.products.get(id)?.storage);
   for (const id of [...lib.implementations.keys()].sort(compareCodeUnits)) {
     const impl = lib.implementations.get(id);
     if (!impl) continue;

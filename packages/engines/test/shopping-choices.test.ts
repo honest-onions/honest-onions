@@ -1,3 +1,4 @@
+import { productId } from "./references.ts";
 import { Bundle, FORMAT } from "@honestonions/recipe-schema";
 import { describe, expect, it } from "vitest";
 import { buildLibrary, expand } from "../src/core/index.ts";
@@ -6,14 +7,14 @@ import { shoppingList } from "../src/scale/index.ts";
 const bundle = Bundle.parse({
   format: FORMAT,
   products: [
-    { id: "peanut-butter", name: "Peanut butter" },
-    { id: "oil", name: "Oil" },
-    { id: "dressing", name: "Dressing" },
+    { id: productId("peanut-butter"), slug: "peanut-butter", name: "Peanut butter" },
+    { id: productId("oil"), slug: "oil", name: "Oil" },
+    { id: productId("dressing"), slug: "dressing", name: "Dressing" },
   ],
   implementations: [
     {
       id: "dressing",
-      produces: [{ port: "out", product: "dressing" }],
+      produces: [{ port: "out", product: productId("dressing") }],
       params: {},
       nodes: [
         {
@@ -21,8 +22,8 @@ const bundle = Bundle.parse({
           kind: "choice",
           default: "",
           options: {
-            "": { product: "peanut-butter", qty: "10 g" },
-            oil: { product: "oil", qty: "5 g" },
+            "": { product: productId("peanut-butter"), qty: "10 g" },
+            oil: { product: productId("oil"), qty: "5 g" },
           },
         },
       ],
@@ -42,14 +43,16 @@ describe("shopping totals for a choice with an empty option key", () => {
     expect(exp.issues).toEqual([]);
     expect(exp.decisions).toMatchObject([{ path: "base", option: "", by }]);
     expect(shoppingList(exp, lib).lines).toMatchObject([
-      { product: "peanut-butter", totals: ["10 g"], parts: [{ qty: "10 g" }] },
+      { product: productId("peanut-butter"), totals: ["10 g"], parts: [{ qty: "10 g" }] },
     ]);
   });
 
   it("replaces the peanut butter with the amount of oil the cook chose", () => {
     const exp = expand(lib, "dressing", { choose: { base: "oil" } });
     expect(exp.issues).toEqual([]);
-    expect(shoppingList(exp, lib).lines).toMatchObject([{ product: "oil", totals: ["5 g"], parts: [{ qty: "5 g" }] }]);
+    expect(shoppingList(exp, lib).lines).toMatchObject([
+      { product: productId("oil"), totals: ["5 g"], parts: [{ qty: "5 g" }] },
+    ]);
   });
 
   it("adds nothing when the selection is missing", () => {

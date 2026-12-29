@@ -2,6 +2,8 @@
 // generic steps, and private-source provenance. Template-only: the caller names the source and its date.
 import {
   FORMAT,
+  ReferenceSlug,
+  privateProductId,
   formatQuantity,
   rat,
   type Bundle,
@@ -176,17 +178,18 @@ export function fromSchemaOrg(jsonld: unknown, source: SchemaOrgSource): Bundle 
   if (!recipe) throw new Error("no schema.org Recipe found");
   const recipeName = nameOf(recipe.name);
   const name = recipeName ?? UNTITLED;
-  const slug = source.slug ?? idStemOf(recipeName);
+  const slug = ReferenceSlug.parse(source.slug ?? idStemOf(recipeName));
   const rawIngredients = ingredientLines(recipe.recipeIngredient);
   if (rawIngredients.length === 0) throw new Error("recipe has no ingredients");
   const steps = instructionTexts(recipe.recipeInstructions);
   if (steps.length === 0) throw new Error("recipe has no instructions");
   const sourceId = `src-${slug}`;
-  const products: Implementation["produces"] = producesOf(recipe.recipeYield, slug);
+  const productId = privateProductId(slug);
+  const products: Implementation["produces"] = producesOf(recipe.recipeYield, productId);
   const nodes: OpNode[] = steps.map((text, index) => ({
     id: `step-${index + 1}`,
     kind: "op",
-    technique: "step",
+    technique: "t-fqp67cexthu", // step
     text,
     ...(index === 0 ? {} : { after: [`step-${index}`] }),
     provenance: { spans: [`${sourceId} step ${index + 1}`] },
@@ -210,7 +213,7 @@ export function fromSchemaOrg(jsonld: unknown, source: SchemaOrgSource): Bundle 
   };
   return {
     format: FORMAT,
-    products: [{ id: slug, name }],
+    products: [{ id: productId, slug, name }],
     sources: [sourceOf(recipe, source, sourceId, name)],
     implementations: [implementation],
   };

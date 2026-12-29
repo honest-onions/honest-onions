@@ -1,9 +1,10 @@
+import { productId, techniqueId } from "./references.ts";
 import { Bundle, type ChoiceNode, FORMAT, type Node, type UseOption } from "@honestonions/recipe-schema";
 import { describe, expect, it, vi } from "vitest";
 import * as expansion from "../src/core/expand.ts";
 import { type Resolved, allergens, buildLibrary, expand, graphIssues, interfaceDiff } from "../src/core/index.ts";
 
-const oil = { product: "oil", qty: "10 g" };
+const oil = { product: productId("oil"), qty: "10 g" };
 const required: Node = { id: "fat", kind: "input", ...oil };
 
 function fat(rich = "oil", defaultFat = "light"): ChoiceNode {
@@ -11,14 +12,14 @@ function fat(rich = "oil", defaultFat = "light"): ChoiceNode {
     id: "fat",
     kind: "choice",
     default: defaultFat,
-    options: { light: oil, rich: { product: rich, qty: "10 g" } },
+    options: { light: oil, rich: { product: productId(rich), qty: "10 g" } },
   };
 }
 
 function recipe(id: string, product: string, node: Node) {
   return {
     id,
-    produces: [{ port: "out", product }],
+    produces: [{ port: "out", product: productId(product) }],
     params: { batch: { kind: "scale", default: "10 g" } },
     nodes: [node],
     outputs: { out: { from: node.id } },
@@ -30,7 +31,7 @@ function dish(
   { first = fat(), fixed = [], defaultSauce = "first" }: { first?: Node; fixed?: string[]; defaultSauce?: string } = {},
 ): Resolved {
   const use = (implementation: string) => ({
-    product: "sauce",
+    product: productId("sauce"),
     qty: "10 g",
     measured: "after",
     select: { implementation },
@@ -38,11 +39,11 @@ function dish(
   const bundle = Bundle.parse({
     format: FORMAT,
     products: [
-      { id: "dish", name: "Dish" },
-      { id: "sauce", name: "Sauce" },
-      { id: "oil", name: "Oil" },
-      { id: "olive-oil", name: "Olive oil" },
-      { id: "pecan", name: "Pecan", allergens: ["tree-nut"] },
+      { id: productId("dish"), slug: "dish", name: "Dish" },
+      { id: productId("sauce"), slug: "sauce", name: "Sauce" },
+      { id: productId("oil"), slug: "oil", name: "Oil" },
+      { id: productId("olive-oil"), slug: "olive-oil", name: "Olive oil" },
+      { id: productId("pecan"), slug: "pecan", name: "Pecan", allergens: ["tree-nut"] },
     ],
     implementations: [
       recipe("first-sauce", "sauce", first),
@@ -50,7 +51,7 @@ function dish(
       recipe("oil-prep", "oil", required),
       {
         id: "dish",
-        produces: [{ port: "out", product: "dish" }],
+        produces: [{ port: "out", product: productId("dish") }],
         params: {},
         nodes: [
           {
@@ -60,7 +61,7 @@ function dish(
             options: { first: use("first-sauce"), second: use("second-sauce") },
           },
           ...fixed.map((id) => ({ id, kind: "use", ...use("second-sauce"), choose: { fat: "light" } })),
-          { id: "mix", kind: "op", technique: "mix", in: ["sauce", ...fixed], text: "Mix." },
+          { id: "mix", kind: "op", technique: techniqueId("mix"), in: ["sauce", ...fixed], text: "Mix." },
         ],
         outputs: { out: { from: "mix" } },
       },
@@ -105,7 +106,7 @@ describe("interfaceDiff under different sauce choices at the same path", () => {
     }
     expect(resolve(after, { "sauce/fat": "rich" }).allergens).toEqual([]);
     expect(resolve(before, secondRich).allergens).toEqual([]);
-    expect(resolve(after, secondRich).allergens).toEqual([["tree-nut", ["pecan"]]]);
+    expect(resolve(after, secondRich).allergens).toEqual([["tree-nut", [productId("pecan")]]]);
 
     expect(interfaceDiff(before, after)).toEqual({
       compatibility: "breaking",
@@ -128,9 +129,9 @@ describe("interfaceDiff under different sauce choices at the same path", () => {
     const changed = dish(fat("olive-oil", "rich"), { first });
     const preserved = dish(fat("olive-oil"), { first });
     const second = { sauce: "second" };
-    expect(resolve(before, second).product).toBe("oil");
-    expect(resolve(changed, second).product).toBe("olive-oil");
-    expect(resolve(preserved, second).product).toBe("oil");
+    expect(resolve(before, second).product).toBe(productId("oil"));
+    expect(resolve(changed, second).product).toBe(productId("olive-oil"));
+    expect(resolve(preserved, second).product).toBe(productId("oil"));
     expect(interfaceDiff(before, preserved)).toEqual(compatible);
     expect(interfaceDiff(before, changed)).toEqual({
       compatibility: "breaking",
@@ -145,9 +146,9 @@ describe("interfaceDiff under different sauce choices at the same path", () => {
     const changed = dish(fat("olive-oil", "rich"));
     const second = { sauce: "second" };
     for (const side of [made, preserved]) {
-      expect(resolve(side, second).selection).toMatchObject({ product: "oil", impl: "oil-prep" });
+      expect(resolve(side, second).selection).toMatchObject({ product: productId("oil"), impl: "oil-prep" });
     }
-    expect(resolve(changed, second).product).toBe("olive-oil");
+    expect(resolve(changed, second).product).toBe(productId("olive-oil"));
     expect(interfaceDiff(dish(required), preserved)).toEqual(compatible);
     expect(interfaceDiff(made, changed)).toEqual({
       compatibility: "breaking",
@@ -160,7 +161,7 @@ describe("interfaceDiff under different sauce choices at the same path", () => {
   it("reports removal of a fat option offered only by the second sauce", () => {
     const before = dish(extra);
     const after = dish(fat());
-    expect(resolve(before, { sauce: "second", "sauce/fat": "extra" }).product).toBe("oil");
+    expect(resolve(before, { sauce: "second", "sauce/fat": "extra" }).product).toBe(productId("oil"));
     expect(interfaceDiff(after, before)).toEqual(compatible);
     expect(interfaceDiff(before, after)).toEqual({
       compatibility: "breaking",
@@ -216,7 +217,7 @@ function aliases(
       const options: Record<string, UseOption> = {};
       for (let i = 0; i < count; i++) {
         options[common && i === 0 ? "common" : diverge && i === 1 ? "shared" : `${prefix}-${i}`] = {
-          product: "sauce",
+          product: productId("sauce"),
           qty: "10 g",
           measured: "after",
           select: {
@@ -234,7 +235,7 @@ function aliases(
   let child = chain("");
   if (paired) {
     const use = (implementation: string): UseOption => ({
-      product: "sauce",
+      product: productId("sauce"),
       qty: "10 g",
       measured: "after",
       select: { implementation },
@@ -252,9 +253,9 @@ function aliases(
   const bundle = Bundle.parse({
     format: FORMAT,
     products: [
-      { id: "sauce", name: "Sauce" },
-      { id: "oil", name: "Oil" },
-      { id: "pecan", name: "Pecan", allergens: ["tree-nut"] },
+      { id: productId("sauce"), slug: "sauce", name: "Sauce" },
+      { id: productId("oil"), slug: "oil", name: "Oil" },
+      { id: productId("pecan"), slug: "pecan", name: "Pecan", allergens: ["tree-nut"] },
     ],
     implementations,
   });
@@ -343,7 +344,7 @@ it("bounds pin labels that reconverge on the same downstream decisions", () => {
   let right = left;
   for (let level = 0; level < 8; level++) {
     const use = (implementation: string): UseOption => ({
-      product: "sauce",
+      product: productId("sauce"),
       qty: "10 g",
       measured: "after",
       select: { implementation },
@@ -361,8 +362,8 @@ it("bounds pin labels that reconverge on the same downstream decisions", () => {
   const bundle = Bundle.parse({
     format: FORMAT,
     products: [
-      { id: "sauce", name: "Sauce" },
-      { id: "oil", name: "Oil" },
+      { id: productId("sauce"), slug: "sauce", name: "Sauce" },
+      { id: productId("oil"), slug: "oil", name: "Oil" },
     ],
     implementations,
   });

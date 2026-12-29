@@ -1,7 +1,7 @@
 {
   "description": "A Product has no envelope: it is put in canonical form and hashed as it is. Its sets sort, a false `progressive` is omitted, and a state's `values` keep their order.",
   "kind": "product",
-  "input": "{\"id\":\"cream\",\"name\":\"cream\",\"is_a\":[\"dairy\",\"base\"],\"aliases\":[\"whipping cream\",\"heavy cream\"],\"allergens\":[\"milk\"],\"purchase_units\":[\"[qt_us]\",\"[pt_us]\"],\"state\":{\"peak\":{\"values\":[\"soft\",\"stiff\"],\"progressive\":false}}}",
-  "canonical": "{\"aliases\":[\"heavy cream\",\"whipping cream\"],\"allergens\":[\"milk\"],\"id\":\"cream\",\"is_a\":[\"base\",\"dairy\"],\"name\":\"cream\",\"purchase_units\":[\"[pt_us]\",\"[qt_us]\"],\"state\":{\"peak\":{\"values\":[\"soft\",\"stiff\"]}}}",
-  "id": "sha-256:cbe0b0f6bbc78e6975ac33caa99fa80401726dbfa5b513a026f210b7f0009a56"
+  "input": "{\"id\":\"p-e8f6fm2kyqt\",\"slug\":\"cream\",\"name\":\"cream\",\"is_a\":[\"p-zbzkffmhp5j\",\"p-tjr8pzxwvur\"],\"aliases\":[\"whipping cream\",\"heavy cream\"],\"allergens\":[\"milk\"],\"purchase_units\":[\"[qt_us]\",\"[pt_us]\"],\"state\":{\"peak\":{\"values\":[\"soft\",\"stiff\"],\"progressive\":false}}}",
+  "canonical": "{\"aliases\":[\"heavy cream\",\"whipping cream\"],\"allergens\":[\"milk\"],\"id\":\"p-e8f6fm2kyqt\",\"is_a\":[\"p-tjr8pzxwvur\",\"p-zbzkffmhp5j\"],\"name\":\"cream\",\"purchase_units\":[\"[pt_us]\",\"[qt_us]\"],\"slug\":\"cream\",\"state\":{\"peak\":{\"values\":[\"soft\",\"stiff\"]}}}",
+  "id": "sha-256:dcfdecc7c13e0b2a6b101cb45c0cf32d6cefad979ca9bef7dc99d616a1c76dd2"
 }

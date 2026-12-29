@@ -3,7 +3,7 @@
 import { EXAMPLE_BUNDLE, EXAMPLE_SOURCE } from "./example.ts";
 import { renderSource, type ConversionSource } from "./source.ts";
 
-export const PROMPT_VERSION = "5";
+export const PROMPT_VERSION = "6";
 
 export interface Message {
   readonly role: "system" | "user" | "assistant";
@@ -51,9 +51,9 @@ With everything optional left out, the recipe must still work.`;
 
 const FORMAT = `The reply is {"products": [...], "implementations": [exactly one]}.
 
-Ids are lowercase [a-z0-9_-].
+Local ids and slugs are lowercase [a-z0-9_-]. Use slugs for product, technique, and equipment type references.
 
-Product: {"id", "name"}. Every product that a node or output names must be listed. If anything is counted in
+Product: {"slug", "name"}. Do not supply Product ids. Every product that a node or output names must be listed. If anything is counted in
 {serving}, its Product also needs "conversions": [{"qty": "1 {serving}", "equals": "<quantity>"}].
 
 Quantities are strings: "<number> <unit>". Numbers are integers or reduced fractions ("3/2"), never decimals.
@@ -95,8 +95,8 @@ Nodes. Node ids are unique within the recipe.
   "storage": [{"max": "90 s"}] on the op that produces the food. Omit "condition" for this as-made limit.
   This allows two station moves and a hand wash. Keep an explicit time limit from the source instead.
   Heat alone, the order of steps and advice to serve warm do not imply immediate use.
-- A drain or strain has an "out" port for each part, such as "out": {"solids": {"product": "<id>"},
-  "liquid": {"product": "<id>"}}. A later step takes a part as "<node>.<port>"; a part thrown away goes to a
+- A drain or strain has an "out" port for each part, such as "out": {"solids": {"product": "<slug>"},
+  "liquid": {"product": "<slug>"}}. A later step takes a part as "<node>.<port>"; a part thrown away goes to a
   discard node.
 
 provenance: {"spans": ["<source id> ingredient 2", "<source id> step 1"]} citing where the node comes from, or
@@ -120,14 +120,14 @@ export function analyzePrompt(source: ConversionSource, knownProducts: readonly 
     {
       role: "user",
       content: `Stage 1 of 3: simplify and standardize. Reply with
-{"ingredients": [{"line": <number or 0 if only the steps mention it>, "product": "<id>", "qty": "<quantity or empty>", "prep": "...", "optional": <true or false>}],
- "steps": [{"from_step": <number, or 0 for work only an ingredient line asks for>, "from_line": <that line, or 0>, "action": "<one verb>", "inputs": ["<product id or an earlier result's name>"], "result": "<name>", "text": "...", "optional": <true or false>}]}
+{"ingredients": [{"line": <number or 0 if only the steps mention it>, "product": "<slug>", "qty": "<quantity or empty>", "prep": "...", "optional": <true or false>}],
+ "steps": [{"from_step": <number, or 0 for work only an ingredient line asks for>, "from_line": <that line, or 0>, "action": "<one verb>", "inputs": ["<product slug or an earlier result's name>"], "result": "<name>", "text": "...", "optional": <true or false>}]}
 Split the steps into one piece of work each, and replace words like "it" or "the mixture" with what they refer to.
 ${PREP}
 ${STEPS}
 ${OPTIONAL}
 
-Name Products generically. Reuse these ids where they fit: ${knownProducts.join(", ") || "(none)"}.
+Name Products generically. Reuse these slugs where they fit: ${knownProducts.join(", ") || "(none)"}.
 
 ${renderSource(source)}`,
     },

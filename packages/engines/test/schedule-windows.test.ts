@@ -1,4 +1,5 @@
 // Target: packages/engines/test/schedule-windows.test.ts
+import { equipmentId, productId, techniqueId } from "./references.ts";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -18,7 +19,7 @@ const kitchen = (override: Readonly<Record<string, boolean>> = {}) =>
       id: "k",
       name: "K",
       items: ["oven", "pressure-cooker", "bowl"].map((type) => ({
-        type,
+        type: equipmentId(type),
         count: 1,
         ...(override[type] === undefined ? {} : { unattended: override[type] }),
       })),
@@ -29,7 +30,7 @@ const equipment = { kitchen: kitchen(), registry };
 
 const H = 3600;
 const M = 60;
-const op = (id: string, extra: object) => ({ id, kind: "op", technique: "mix", text: id, ...extra });
+const op = (id: string, extra: object) => ({ id, kind: "op", technique: techniqueId("mix"), text: id, ...extra });
 const active = (id: string, extra: object = {}) =>
   op(id, { time: { attention: "active", duration: "10 min" }, ...extra });
 const passive = (id: string, duration: string, extra: object) =>
@@ -39,9 +40,13 @@ const passive = (id: string, duration: string, extra: object) =>
 const build = (nodes: ReturnType<typeof op>[]) => {
   const impl = Implementation.parse({
     id: "windows",
-    produces: [{ port: "out", product: "water" }],
+    produces: [{ port: "out", product: productId("water") }],
     params: {},
-    equipment: { oven: { type: "oven" }, cooker: { type: "pressure-cooker" }, bowl: { type: "bowl" } },
+    equipment: {
+      oven: { type: equipmentId("oven") },
+      cooker: { type: equipmentId("pressure-cooker") },
+      bowl: { type: equipmentId("bowl") },
+    },
     nodes,
     outputs: { out: { from: nodes.at(-1)!.id } },
   });
@@ -101,7 +106,10 @@ describe("several availability windows (#310)", () => {
     expect(tl.issues.some((i) => /cook is away|outside the availability windows|, but keeps /.test(i))).toBe(true);
   });
 
-  const bake = [active("prep"), passive("bake", "25 min", { technique: "bake", in: ["prep"], uses: ["oven"] })];
+  const bake = [
+    active("prep"),
+    passive("bake", "25 min", { technique: techniqueId("bake"), in: ["prep"], uses: ["oven"] }),
+  ];
   const short = [
     [-2 * H, -105 * M],
     [-5 * M, 0],
@@ -119,7 +127,10 @@ describe("several availability windows (#310)", () => {
     expect(tl.issues.some((i) => i.includes("can't be left unattended"))).toBe(false);
   });
 
-  const braise = [active("prep"), passive("braise", "8 h", { technique: "braise", in: ["prep"], uses: ["cooker"] })];
+  const braise = [
+    active("prep"),
+    passive("braise", "8 h", { technique: techniqueId("braise"), in: ["prep"], uses: ["cooker"] }),
+  ];
   const workday = [
     [-9 * H, -(8 * H + 45 * M)],
     [-90 * M, 0],
@@ -135,7 +146,10 @@ describe("several availability windows (#310)", () => {
   });
 
   it("a technique that is never unattended can't run through it", () => {
-    const lexicon = { contentId: "sha256-x", techniques: new Map([["braise", { never_unattended: true as const }]]) };
+    const lexicon = {
+      contentId: "sha256-x",
+      techniques: new Map([[techniqueId("braise"), { never_unattended: true as const }]]),
+    };
     expect(plan(braise, { available: workday, lexicon }).issues).toContain(
       "braise: can't be left unattended, but runs while the cook is away",
     );

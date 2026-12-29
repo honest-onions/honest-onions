@@ -1,0 +1,48 @@
+{
+  "description": "Storage steps require Technique IDs.",
+  "kind": "bundle",
+  "bundle": {
+    "format": "recipe-graph/1.0",
+    "products": [
+      {
+        "id": "p-y5x55juqsqw",
+        "slug": "water",
+        "name": "Water",
+        "storage": [
+          {
+            "enter": {
+              "technique": "boil",
+              "text": "Boil."
+            }
+          }
+        ]
+      }
+    ],
+    "implementations": [
+      {
+        "id": "boil",
+        "params": {},
+        "produces": [
+          {
+            "port": "out",
+            "product": "p-y5x55juqsqw"
+          }
+        ],
+        "nodes": [
+          {
+            "kind": "op",
+            "id": "boil",
+            "technique": "t-4kgnm4g358z",
+            "text": "Boil."
+          }
+        ],
+        "outputs": {
+          "out": {
+            "from": "boil"
+          }
+        }
+      }
+    ]
+  },
+  "reject": "reference-id"
+}

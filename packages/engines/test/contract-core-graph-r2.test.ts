@@ -1,3 +1,4 @@
+import { productId, techniqueId } from "./references.ts";
 import { type ControlEdge, Implementation } from "@honestonions/recipe-schema";
 import { describe, expect, it } from "vitest";
 import { graphIssues } from "../src/core/index.ts";
@@ -6,11 +7,18 @@ function controlIssues(edge: ControlEdge) {
   const impl = Implementation.parse({
     id: "toast",
     params: {},
-    produces: [{ port: "out", product: "toast" }],
+    produces: [{ port: "out", product: productId("toast") }],
     nodes: [
-      { id: "bread", kind: "input", product: "bread" },
-      { id: "preheat", kind: "op", technique: "preheat", text: "Preheat the oven." },
-      { id: "bake", kind: "op", technique: "bake", text: "Bake the bread.", in: ["bread"], control: [edge] },
+      { id: "bread", kind: "input", product: productId("bread") },
+      { id: "preheat", kind: "op", technique: techniqueId("preheat"), text: "Preheat the oven." },
+      {
+        id: "bake",
+        kind: "op",
+        technique: techniqueId("bake"),
+        text: "Bake the bread.",
+        in: ["bread"],
+        control: [edge],
+      },
     ],
     outputs: { out: { from: "bake" } },
   });

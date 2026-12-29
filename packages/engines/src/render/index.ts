@@ -242,6 +242,7 @@ export function renderImplementation(
   authored: Implementation,
   lib: Library,
   conditions: readonly StorageCondition[] = [],
+  labels?: ReadonlyMap<string, string>,
 ): string {
   // The canonical form, so sets (tags, control edges, storage) print in one order.
   const impl = canonicalForm(authored);
@@ -308,7 +309,7 @@ export function renderImplementation(
       ...controlText(n.control),
       endpointText(n),
       ...endpointWarnings(n),
-      storageText(n.storage, conditions),
+      storageText(n.storage, conditions, labels),
     ].filter(Boolean);
     L.push(
       `     ${String(++i).padStart(2)}. ${fillText(n.text, impl, lib)}${timeText(n)}${n.optional ? " (optional)" : ""}`,
@@ -316,7 +317,7 @@ export function renderImplementation(
     for (const e of extra) L.push(`         ${e}`);
   }
   for (const [port, out] of Object.entries(impl.outputs)) {
-    const keeps = storageText(out.storage, conditions);
+    const keeps = storageText(out.storage, conditions, labels);
     L.push(`   output ${port} ← ${out.from}${keeps ? `; ${keeps}` : ""}`);
   }
   return L.join("\n");
@@ -338,12 +339,16 @@ function controlText(
   );
 }
 
-function storageText(storage: readonly StorageEntry[] | undefined, conditions: readonly StorageCondition[]): string {
+function storageText(
+  storage: readonly StorageEntry[] | undefined,
+  conditions: readonly StorageCondition[],
+  labels?: ReadonlyMap<string, string>,
+): string {
   return (storage ?? [])
     .map((s) => {
       const full = withDefaultSteps(s, conditions);
       const step = (label: string, own: StorageEntry["enter"], used: StorageEntry["enter"]) =>
-        used ? `${label}: ${used.technique}${own ? "" : " (default)"}` : "";
+        used ? `${label}: ${labels?.get(used.technique) ?? used.text}${own ? "" : " (default)"}` : "";
       const steps = [step("in", s.enter, full.enter), step("out", s.exit, full.exit)].filter(Boolean).join(", ");
       return `keeps ${s.max ? "≤ " + qtyText(s.max) : "(no limit given)"}${s.condition ? " " + s.condition : ""}${steps ? ` [${steps}]` : ""}`;
     })
@@ -683,8 +688,23 @@ export function focusSteps(
   timeline: { readonly tasks: readonly FocusTask[] },
   exp: Expansion,
   lib: Library,
+  labels?: ReadonlyMap<string, string>,
 ): FocusStep[] {
-  return buildFocusSteps(timeline, exp, lib, stepText);
+  return buildFocusSteps(timeline, exp, lib, stepText, labels);
+}
+
+/**
+ * Recipes reached through pins, showing each chain of Products by its current slugs.
+ * @experimental
+ */
+export function renderDependents(lib: Library, product: string): string[] {
+  return dependents(lib, product).map(({ impl, pin, via }) => {
+    const chain = via
+      .slice(1)
+      .map((id) => lib.products.get(id)?.slug ?? id)
+      .join(" → ");
+    return `${impl}  [${pin}]${chain ? `  (via ${chain})` : ""}`;
+  });
 }
 
 /**
@@ -715,8 +735,7 @@ export function renderReview(exp: Expansion, lib: Library): string {
     L.push("", "shared sub-recipe Products:");
     for (const [product, o] of shared) {
       L.push(`  ${productName(lib, product)} (${[...o].join(", ")}); depends on it:`);
-      for (const d of dependents(lib, product))
-        L.push(`    ${d.impl}  [${d.pin}]${d.via.length > 1 ? `  (via ${d.via.slice(1).join(" → ")})` : ""}`);
+      for (const line of renderDependents(lib, product)) L.push(`    ${line}`);
     }
   }
   return L.join("\n");

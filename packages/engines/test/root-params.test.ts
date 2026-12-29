@@ -1,4 +1,5 @@
 // Target: packages/engines/test/root-params.test.ts
+import { productId, techniqueId } from "./references.ts";
 import { Bundle, displayQuantity, type Implementation } from "@honestonions/recipe-schema";
 import { describe, expect, it } from "vitest";
 import { buildLibrary, expand } from "../src/core/index.ts";
@@ -6,25 +7,25 @@ import { buildLibrary, expand } from "../src/core/index.ts";
 const bundle = Bundle.parse({
   format: "recipe-graph/1.0",
   products: [
-    { id: "flour", name: "flour" },
-    { id: "salt", name: "salt" },
-    { id: "water", name: "water" },
-    { id: "brine", name: "brine" },
+    { id: productId("flour"), slug: "flour", name: "flour" },
+    { id: productId("salt"), slug: "salt", name: "salt" },
+    { id: productId("water"), slug: "water", name: "water" },
+    { id: productId("brine"), slug: "brine", name: "brine" },
   ],
   implementations: [
     {
       id: "brine",
-      produces: [{ port: "out", product: "brine" }],
+      produces: [{ port: "out", product: productId("brine") }],
       params: {
         a: { kind: "quantity", default: "100 g" },
         b: { kind: "quantity", default: "10 g" },
         doneness: { kind: "state", default: "firm" },
       },
       nodes: [
-        { id: "flour", kind: "input", product: "flour", qty: "$a" },
-        { id: "salt", kind: "input", product: "salt", qty: "$b" },
-        { id: "water", kind: "input", product: "water", qty: "100 g" },
-        { id: "mix", kind: "op", technique: "mix", text: "Mix.", in: ["flour", "salt", "water"] },
+        { id: "flour", kind: "input", product: productId("flour"), qty: "$a" },
+        { id: "salt", kind: "input", product: productId("salt"), qty: "$b" },
+        { id: "water", kind: "input", product: productId("water"), qty: "100 g" },
+        { id: "mix", kind: "op", technique: techniqueId("mix"), text: "Mix.", in: ["flour", "salt", "water"] },
       ],
       outputs: { out: { from: "mix" } },
     },

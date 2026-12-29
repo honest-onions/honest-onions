@@ -1,17 +1,18 @@
+import { productId, techniqueId } from "./references.ts";
 import { describe, expect, it } from "vitest";
 import { Implementation } from "@honestonions/recipe-schema";
 import { buildLibrary } from "../src/core/index.ts";
 import { lintImplementation } from "../src/lint/index.ts";
 
 const lib = buildLibrary([]);
-const op = (id: string, extra: object = {}) => ({ id, kind: "op", technique: "x", text: id, ...extra });
+const op = (id: string, extra: object = {}) => ({ id, kind: "op", technique: techniqueId("x"), text: id, ...extra });
 const timed = { time: { attention: "passive", duration: "1 min" } };
 
 const rules = (nodes: unknown[]) =>
   lintImplementation(
     Implementation.parse({
       id: "t",
-      produces: [{ port: "out", product: "p" }],
+      produces: [{ port: "out", product: productId("p") }],
       params: {},
       nodes,
       outputs: { out: { from: "last" } },

@@ -1,3 +1,4 @@
+import { productId, techniqueId } from "./references.ts";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -13,19 +14,22 @@ const lib = buildLibrary(
 );
 
 const totals = (root: string, product: string) =>
-  shoppingList(expand(lib, root), lib).lines.find((line) => line.product === product)?.totals;
+  shoppingList(expand(lib, root), lib).lines.find((line) => line.product === productId(product))?.totals;
 
 function buy(product: string, amounts: string[], onHand: string[] = []) {
-  const inputs = amounts.map((qty, i) => ({ id: "part" + String(i), kind: "input", product, qty }));
+  const inputs = amounts.map((qty, i) => ({ id: "part" + String(i), kind: "input", product: productId(product), qty }));
   const bundle = Bundle.parse({
     format: FORMAT,
-    products: [lib.products.get(product), { id: "mix", name: "Mix" }],
+    products: [lib.products.get(productId(product)), { id: productId("mix"), slug: "mix", name: "Mix" }],
     implementations: [
       {
         id: "mix-it",
-        produces: [{ port: "out", product: "mix" }],
+        produces: [{ port: "out", product: productId("mix") }],
         params: {},
-        nodes: [...inputs, { id: "combine", kind: "op", technique: "mix", text: "Mix.", in: inputs.map((i) => i.id) }],
+        nodes: [
+          ...inputs,
+          { id: "combine", kind: "op", technique: techniqueId("mix"), text: "Mix.", in: inputs.map((i) => i.id) },
+        ],
         outputs: { out: { from: "combine" } },
       },
     ],
@@ -37,7 +41,7 @@ function buy(product: string, amounts: string[], onHand: string[] = []) {
   return shoppingListForCooks(
     [{ cook: "home", exp }],
     store,
-    onHand.map((q) => ({ product, qty: parseQuantity(q) })),
+    onHand.map((q) => ({ product: productId(product), qty: parseQuantity(q) })),
   ).list.lines[0];
 }
 
@@ -51,7 +55,7 @@ describe("US staple packages (#42)", () => {
   });
   it("sums the inputs, deducts available stock and only then rounds to whole packages", () => {
     expect(buy("flour-all-purpose", ["3 [lb_av]", "3 [lb_av]"], ["16 [oz_av]"])).toEqual({
-      product: "flour-all-purpose",
+      product: productId("flour-all-purpose"),
       totals: ["1 × 5 lb bag (need 5 lb)"],
       parts: [
         { path: "part0", qty: "3 lb" },

@@ -1,3 +1,4 @@
+import { productId } from "./references.ts";
 import { Bundle, FORMAT, convertQuantity, parseQuantity } from "@honestonions/recipe-schema";
 import { describe, expect, it } from "vitest";
 import { buildLibrary, conversionsOf, expand } from "../src/core/index.ts";
@@ -8,15 +9,16 @@ const densities = [
   { state: { cut: "chopped" }, qty: cup, equals: "160 g" },
   { state: { cut: "minced" }, qty: cup, equals: "180 g" },
 ];
-const facts = new Map([["onion", densities]]);
+const facts = new Map([[productId("onion"), densities]]);
 const onion = {
-  id: "onion",
+  id: productId("onion"),
+  slug: "onion",
   name: "Onion",
   state: { cut: { values: ["diced", "chopped", "minced"] }, doneness: { values: ["raw", "sweated"] } },
   conversions: [{ qty: cup, equals: "150 g" }],
 };
 
-const yellow = { id: "yellow", name: "Yellow onion", is_a: ["onion"] };
+const yellow = { id: productId("yellow"), slug: "yellow", name: "Yellow onion", is_a: [productId("onion")] };
 
 function meal(
   cut?: string | string[],
@@ -29,24 +31,24 @@ function meal(
       {
         id: "prep",
         produces: options.subtype
-          ? [{ port: "out", product: "yellow" }]
-          : [{ port: "out", product: "onion", state: { cut: options.fixed ? "minced" : "$finish" } }],
+          ? [{ port: "out", product: productId("yellow") }]
+          : [{ port: "out", product: productId("onion"), state: { cut: options.fixed ? "minced" : "$finish" } }],
         params: {
           mass: { kind: "scale", default: "100 g" },
-          ...(!options.fixed && { finish: { kind: "state", of: "onion.cut", default: "chopped" } }),
+          ...(!options.fixed && { finish: { kind: "state", of: `${productId("onion")}.cut`, default: "chopped" } }),
         },
-        nodes: [{ id: "raw", kind: "input", product: "onion", qty: "100 g" }],
+        nodes: [{ id: "raw", kind: "input", product: productId("onion"), qty: "100 g" }],
         outputs: { out: { from: "raw", conversions: options.override ? [{ qty: cup, equals: "170 g" }] : [] } },
       },
       {
         id: "meal",
-        produces: [{ port: "out", product: "onion" }],
+        produces: [{ port: "out", product: productId("onion") }],
         params: {},
         nodes: [
           {
             id: "onions",
             kind: "use",
-            product: "onion",
+            product: productId("onion"),
             qty: cup,
             measured: "after",
             step: options.step,
@@ -105,9 +107,9 @@ describe("Product state conversions", () => {
     const lib = buildLibrary(
       [bundle],
       new Map([
-        ["garlic", densities],
+        [productId("garlic"), densities],
         [
-          "onion",
+          productId("onion"),
           [
             { state: { cut: "unlisted" }, qty: cup, equals: "180 g" },
             { state: { cut: "minced" }, qty: cup, equals: "some" },
@@ -116,11 +118,11 @@ describe("Product state conversions", () => {
       ]),
     );
     expect(lib.issues).toEqual([
-      "state conversions: unknown product garlic",
+      `state conversions: unknown product ${productId("garlic")}`,
       "product onion: invalid state in conversion 1",
       "product onion: invalid quantity in state conversion 2",
     ]);
-    expect(conversionsOf(lib, "onion", { cut: "minced" })).toEqual(onion.conversions);
+    expect(conversionsOf(lib, productId("onion"), { cut: "minced" })).toEqual(onion.conversions);
   });
 
   it("inherits facts, requiring every dimension to match, and takes the first applicable fact", () => {
@@ -131,7 +133,7 @@ describe("Product state conversions", () => {
     });
     const lib = buildLibrary([bundle], facts);
     const weight = (state: Record<string, string>) =>
-      convertQuantity(parseQuantity(cup), parseQuantity("1 g"), conversionsOf(lib, "yellow", state));
+      convertQuantity(parseQuantity(cup), parseQuantity("1 g"), conversionsOf(lib, productId("yellow"), state));
     expect(weight({})).toEqual(parseQuantity("~150 g"));
     expect(weight({ cut: "chopped" })).toEqual(parseQuantity("~160 g"));
     expect(weight({ cut: "chopped", doneness: "sweated" })).toEqual(parseQuantity("~130 g"));

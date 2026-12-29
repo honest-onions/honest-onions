@@ -1,9 +1,10 @@
+import { productId, techniqueId } from "./references.ts";
 import { describe, expect, it } from "vitest";
 import { Bundle, FORMAT, parseQuantity } from "@honestonions/recipe-schema";
 import { buildLibrary, expand } from "../src/core/index.ts";
 
 const dressing = {
-  product: "dressing",
+  product: productId("dressing"),
   qty: "100 g",
   measured: "after",
   select: { implementation: "make-dressing" },
@@ -20,27 +21,27 @@ describe.each([
 ])("bindings on a $kind", (node) => {
   const bundle = Bundle.parse({
     format: FORMAT,
-    products: ["oil", "vinegar", "dressing"].map((id) => ({ id, name: id })),
+    products: ["oil", "vinegar", "dressing"].map((id) => ({ id: productId(id), slug: id, name: id })),
     implementations: [
       {
         id: "make-dressing",
-        produces: [{ port: "out", product: "dressing" }],
+        produces: [{ port: "out", product: productId("dressing") }],
         params: { yield: { kind: "scale", default: "100 g" } },
         nodes: [
-          { id: "base", kind: "input", product: "oil", open: true },
-          { id: "acid", kind: "input", product: "vinegar", open: true },
-          { id: "finish", kind: "input", product: "oil", open: true },
-          { id: "mix", kind: "op", technique: "mix", text: "Mix.", in: ["base", "acid", "finish"] },
+          { id: "base", kind: "input", product: productId("oil"), open: true },
+          { id: "acid", kind: "input", product: productId("vinegar"), open: true },
+          { id: "finish", kind: "input", product: productId("oil"), open: true },
+          { id: "mix", kind: "op", technique: techniqueId("mix"), text: "Mix.", in: ["base", "acid", "finish"] },
         ],
         outputs: { out: { from: "mix" } },
       },
       {
         id: "parent",
-        produces: [{ port: "out", product: "dressing" }],
+        produces: [{ port: "out", product: productId("dressing") }],
         params: { guests: { kind: "scale", default: "2 {guest}" } },
         nodes: [
-          { id: "oil", kind: "input", product: "oil", qty: "80 g" },
-          { id: "vinegar", kind: "input", product: "vinegar", qty: "20 g" },
+          { id: "oil", kind: "input", product: productId("oil"), qty: "80 g" },
+          { id: "vinegar", kind: "input", product: productId("vinegar"), qty: "20 g" },
           { id: "dressing", ...node },
         ],
         outputs: { out: { from: "dressing" } },

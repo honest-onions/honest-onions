@@ -1,4 +1,5 @@
 // Target: packages/engines/test/bad-default.test.ts
+import { productId } from "./references.ts";
 import { FORMAT, Implementation } from "@honestonions/recipe-schema";
 import { describe, expect, test } from "vitest";
 import { buildLibrary, graphIssues } from "../src/core/index.ts";
@@ -6,9 +7,9 @@ import { buildLibrary, graphIssues } from "../src/core/index.ts";
 const impl = (kind: "scale" | "quantity" | "state", value: string) =>
   Implementation.parse({
     id: "soup",
-    produces: [{ port: "out", product: "soup" }],
+    produces: [{ port: "out", product: productId("soup") }],
     params: { pots: { kind, default: value } },
-    nodes: [{ id: "water", kind: "input", product: "water", qty: "1 g" }],
+    nodes: [{ id: "water", kind: "input", product: productId("water"), qty: "1 g" }],
     outputs: { out: { from: "water" } },
   });
 

@@ -1,5 +1,6 @@
 // Target: apps/web/test/focus-replan.test.tsx
 // @vitest-environment jsdom
+import { localReferenceId } from "@honestonions/recipe-schema";
 import { act, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { json, renderAt, type FakeApi } from "./render.tsx";
@@ -12,7 +13,7 @@ const task = (node: string, min: number, max?: number) => ({
   start: -600,
   end: 0,
   load: 0,
-  resources: ["oven"],
+  resources: [localReferenceId("e", "oven")],
   range: max === undefined ? { min } : { min, max },
 });
 const step = (node: string, text: string) => ({ node, text, ingredients: [], recipe: null });

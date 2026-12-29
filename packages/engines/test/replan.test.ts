@@ -1,4 +1,5 @@
 // Target: packages/engines/test/replan.test.ts
+import { equipmentId } from "./references.ts";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -31,7 +32,7 @@ const run = (progress: Progress) => replan(exp, lib, plan, progress, { equipment
 describe("replan (#173): the rest of a Cook, from now", () => {
   it("starts from the planned chain these tests assume", () => {
     expect(times(plan)).toEqual([
-      ["preheat@oven", -6780, -5880],
+      [`preheat@${equipmentId("oven")}`, -6780, -5880],
       ["roast", -5880, -2280],
       ["cool", -2280, -480],
       ["peel", -480, -180],
@@ -40,7 +41,7 @@ describe("replan (#173): the rest of a Cook, from now", () => {
   });
 
   it("on time, nothing moves and nothing is late", () => {
-    const tl = run({ now: -5880, done: [asDone(task("preheat@oven"))], running: [] });
+    const tl = run({ now: -5880, done: [asDone(task(`preheat@${equipmentId("oven")}`))], running: [] });
     expect(times(tl)).toEqual(times(plan));
     expect(tl.issues).toEqual([]);
     expect(tl.mode).toBe(plan.mode);
@@ -53,11 +54,11 @@ describe("replan (#173): the rest of a Cook, from now", () => {
   it("a step that finished 10 min late pushes the rest, and names the output that is now late", () => {
     const tl = run({
       now: -1680,
-      done: [asDone(task("preheat@oven")), asDone(task("roast"), 600)],
+      done: [asDone(task(`preheat@${equipmentId("oven")}`)), asDone(task("roast"), 600)],
       running: [],
     });
     expect(times(tl)).toEqual([
-      ["preheat@oven", -6780, -5880],
+      [`preheat@${equipmentId("oven")}`, -6780, -5880],
       ["roast", -5880, -1680],
       ["cool", -1680, 120],
       ["peel", 120, 420],
@@ -69,7 +70,7 @@ describe("replan (#173): the rest of a Cook, from now", () => {
   it("a step still running past its planned end ends now, and keeps its start", () => {
     const tl = run({
       now: -1680,
-      done: [asDone(task("preheat@oven"))],
+      done: [asDone(task(`preheat@${equipmentId("oven")}`))],
       running: [{ node: "roast", start: -5880 }],
     });
     expect(times(tl)).toContainEqual(["roast", -5880, -1680]);
@@ -80,7 +81,7 @@ describe("replan (#173): the rest of a Cook, from now", () => {
   it("a running step that started late keeps its duration", () => {
     const tl = run({
       now: -5000,
-      done: [asDone(task("preheat@oven"))],
+      done: [asDone(task(`preheat@${equipmentId("oven")}`))],
       running: [{ node: "roast", start: -5280 }],
     });
     expect(times(tl)).toContainEqual(["roast", -5280, -1680]);
@@ -90,7 +91,7 @@ describe("replan (#173): the rest of a Cook, from now", () => {
   it("a preheat not yet started moves to now, and the roast waits for it", () => {
     const tl = run({ now: -6180, done: [], running: [] });
     expect(times(tl)).toEqual([
-      ["preheat@oven", -6180, -5280],
+      [`preheat@${equipmentId("oven")}`, -6180, -5280],
       ["roast", -5280, -1680],
       ["cool", -1680, 120],
       ["peel", 120, 420],

@@ -1,5 +1,5 @@
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
-import { FORMAT, Version, versionId } from "@honestonions/recipe-schema";
+import { localReferenceId, FORMAT, Version, versionId } from "@honestonions/recipe-schema";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { z } from "zod";
 import { createApp } from "../src/app.ts";
@@ -24,8 +24,8 @@ function version(message: string, parents: string[] = [], lock: Record<string, s
     implementation: {
       id: "t",
       params: {},
-      produces: [{ port: "out", product: "p" }],
-      nodes: [{ id: "water", kind: "input", product: "water", qty: "1 g" }],
+      produces: [{ port: "out", product: localReferenceId("p", "p") }],
+      nodes: [{ id: "water", kind: "input", product: localReferenceId("p", "water"), qty: "1 g" }],
       outputs: { out: { from: "water" } },
     },
     parents,

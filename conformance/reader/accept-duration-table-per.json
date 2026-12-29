@@ -5,11 +5,13 @@
     "format": "recipe-graph/1.0",
     "products": [
       {
-        "id": "cream",
+        "id": "p-e8f6fm2kyqt",
+        "slug": "cream",
         "name": "cream"
       },
       {
-        "id": "whipped-cream",
+        "id": "p-9btxkeh88nw",
+        "slug": "whipped-cream",
         "name": "whipped cream",
         "state": {
           "peak": {
@@ -28,27 +30,27 @@
           },
           "peak": {
             "kind": "state",
-            "of": "whipped-cream.peak",
+            "of": "p-9btxkeh88nw.peak",
             "default": "soft"
           }
         },
         "produces": [
           {
             "port": "out",
-            "product": "whipped-cream"
+            "product": "p-9btxkeh88nw"
           }
         ],
         "nodes": [
           {
             "id": "c",
             "kind": "input",
-            "product": "cream",
+            "product": "p-e8f6fm2kyqt",
             "qty": "1 [cup_us]"
           },
           {
             "id": "beat",
             "kind": "op",
-            "technique": "whip",
+            "technique": "t-8vz4rvxqwjx",
             "in": ["c"],
             "text": "Whip.",
             "time": {

@@ -5,7 +5,7 @@ import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import { schema, withNamespace } from "@honestonions/db";
 import { type Expansion, type Library, expand, productName } from "@honestonions/engines/core";
 import { shoppingList } from "@honestonions/engines/scale";
-import { Ref } from "@honestonions/recipe-schema";
+import { ProductId, Ref } from "@honestonions/recipe-schema";
 import { and, asc, eq, ne, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { AppEnv } from "../context.ts";
@@ -18,7 +18,7 @@ import { paramFits, unusableRecipeIssues } from "./library.ts";
 export const GroceryItemSchema = z
   .object({
     id: z.string(),
-    product: z.string().nullable().openapi({ description: "The Product the item buys; null for a manual item." }),
+    product: ProductId.nullable().openapi({ description: "The Product the item buys; null for a manual item." }),
     text: z.string().openapi({ description: "What the list shows for it." }),
     checked: z.boolean(),
     totals: z.array(z.string()).openapi({ description: "One purchase amount per measure, as `shoppingList()` gives." }),

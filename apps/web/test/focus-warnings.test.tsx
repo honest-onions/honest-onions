@@ -1,5 +1,6 @@
 // Target: apps/web/test/focus-warnings.test.tsx
 // @vitest-environment jsdom
+import { localReferenceId } from "@honestonions/recipe-schema";
 import { screen } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
 import { json, renderAt, type FakeApi } from "./render.tsx";
@@ -11,7 +12,7 @@ const task = (node: string, load: number) => ({
   start: -600,
   end: 0,
   load,
-  resources: load > 0 ? ["cook"] : ["oven"],
+  resources: load > 0 ? ["cook"] : [localReferenceId("e", "oven")],
   range: { min: 600 },
 });
 

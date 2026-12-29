@@ -3,12 +3,14 @@ import { formatSuggestion, lintImplementation } from "@honestonions/engines/lint
 import {
   Bundle,
   FORMAT,
+  EquipmentTypeId,
   StrictJsonError,
   canonicalProblems,
   isCanonicalQuantity,
   parseStrictJson,
   type Implementation,
 } from "@honestonions/recipe-schema";
+import { assembleReferences } from "./references.ts";
 import { sourceRef, sourceSpans, type ConversionSource } from "./source.ts";
 
 /** A draft bundle that passed every check (with lint warnings for the reviewer), or what to repair. */
@@ -78,23 +80,6 @@ function timeProblems(impl: Implementation): string[] {
     .map((node) => `${impl.id}/${node.id}: needs time, with attention and duration`);
 }
 
-/** Products that nodes and outputs name but the bundle doesn't define. */
-function productProblems(bundle: Bundle): string[] {
-  const defined = new Set((bundle.products ?? []).map((product) => product.id));
-  const used = bundle.implementations.flatMap((impl) => [
-    ...impl.produces.map((port) => port.product),
-    ...impl.nodes.flatMap((node) => {
-      if (node.kind === "input" || node.kind === "use") return [node.product];
-      if (node.kind !== "choice") return [];
-      return Object.values(node.options).flatMap((option) => [
-        ...(option.product === undefined ? [] : [option.product]),
-        ...("inputs" in option ? (option.inputs ?? []).map((input) => input.product) : []),
-      ]);
-    }),
-  ]);
-  return [...new Set(used)].filter((id) => !defined.has(id)).map((id) => `products: "${id}" is used but not defined`);
-}
-
 /**
  * What goes wrong when the optional nodes are left out, given the recipe expanded without and with them: a
  * step left with no food, required food that no longer reaches what the recipe makes, a step nothing waits for
@@ -132,7 +117,20 @@ function omissionProblems(impl: Implementation, without: Expansion, withAll: Exp
 }
 
 /** Equipment that holds one job at a time on or in the heat; an oven or a burner may hold several. */
-const COOKING_VESSEL = /(^|-)(dutch-oven|\w*pot|\w*pan|skillet|wok|\w*cooker|casserole)$/;
+const COOKING_VESSELS = new Set(
+  EquipmentTypeId.array().parse([
+    "e-y9u2jmn4yah", // baking pan
+    "e-nxybegwmdan", // cast iron skillet
+    "e-2r7bb2z85mw", // Dutch oven
+    "e-bxkwj7y9g3n", // pot
+    "e-zp2pxj6epyb", // pressure cooker
+    "e-mqkccubg28h", // roasting pan
+    "e-8ctrdhpzcdr", // round cake pan
+    "e-j7zyyd9rh85", // saucepan
+    "e-jck88jxe2bc", // skillet
+    "e-qumt9m96t3z", // stockpot
+  ]),
+);
 
 /**
  * Pairs of steps that use the same pot or pan with no order between them. The scheduler would run them in any
@@ -165,7 +163,7 @@ function orderProblems(impl: Implementation): string[] {
     }),
   );
   return Object.entries(impl.equipment ?? {}).flatMap(([slot, item]) => {
-    if (!("type" in item) || typeof item.type !== "string" || !COOKING_VESSEL.test(item.type)) return [];
+    if (!item.type || !COOKING_VESSELS.has(item.type)) return [];
     const users = ops.filter((op) => op.uses?.includes(slot));
     const pairs = users.flatMap((a, i) =>
       users
@@ -182,7 +180,11 @@ function orderProblems(impl: Implementation): string[] {
 }
 
 /** Checks a model's reply as a one-recipe draft bundle: strict JSON, schema, graph, provenance, times, lint, expansion. */
-export function validateDraft(reply: string, source: ConversionSource): Validation {
+export function validateDraft(
+  reply: string,
+  source: ConversionSource,
+  knownProductIds: ReadonlyMap<string, string> = new Map(),
+): Validation {
   let value: unknown;
   try {
     value = parseStrictJson(jsonOf(reply));
@@ -193,6 +195,8 @@ export function validateDraft(reply: string, source: ConversionSource): Validati
   const stamped = stamp(value, source);
   const notCanonical = canonicalProblems(stamped);
   if (notCanonical.length > 0) return { ok: false, problems: notCanonical };
+  const unresolved = assembleReferences(stamped, knownProductIds);
+  if (unresolved.length > 0) return { ok: false, problems: unresolved };
   const parsed = Bundle.safeParse(stamped);
   if (!parsed.success) {
     return { ok: false, problems: parsed.error.issues.map((i) => `${i.path.join("/")}: ${i.message}`) };
@@ -203,12 +207,7 @@ export function validateDraft(reply: string, source: ConversionSource): Validati
     return { ok: false, problems: ["implementations: exactly one Implementation"] };
   }
   const library = buildLibrary([bundle]);
-  const problems = [
-    ...library.issues,
-    ...productProblems(bundle),
-    ...graphIssues(impl),
-    ...provenanceProblems(impl, source),
-  ];
+  const problems = [...library.issues, ...graphIssues(impl), ...provenanceProblems(impl, source)];
   // Lint and expansion assume a sound graph.
   if (problems.length > 0) return { ok: false, problems };
   const findings = lintImplementation(impl, library);

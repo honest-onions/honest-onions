@@ -1,3 +1,4 @@
+import { productId } from "./references.ts";
 import { ALLERGENS, type Bundle, FORMAT } from "@honestonions/recipe-schema";
 import { describe, expect, it } from "vitest";
 
@@ -5,7 +6,7 @@ import { buildLibrary } from "../src/core/index.ts";
 
 const bundle = (allergens: string[]): Bundle => ({
   format: FORMAT,
-  products: [{ id: "pecorino", name: "pecorino", allergens }],
+  products: [{ id: productId("pecorino"), slug: "pecorino", name: "pecorino", allergens }],
   implementations: [],
 });
 

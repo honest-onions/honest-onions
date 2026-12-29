@@ -1,3 +1,4 @@
+import { productId, techniqueId } from "./references.ts";
 import { describe, expect, it } from "vitest";
 import { Bundle, FORMAT, parseQuantity } from "@honestonions/recipe-schema";
 import { buildLibrary, expand } from "../src/core/index.ts";
@@ -14,14 +15,16 @@ function setup({ amounts = ["2 {egg}"], purchaseUnits = [], conversions = [], op
   const inputs = amounts.map((qty, i) => ({
     id: `part${i}`,
     kind: "input",
-    product: "egg",
+    product: productId("egg"),
     qty,
   }));
-  const extra = optional ? [{ id: "extra", kind: "input", product: "egg", qty: "3 {egg}", optional: true }] : [];
+  const extra = optional
+    ? [{ id: "extra", kind: "input", product: productId("egg"), qty: "3 {egg}", optional: true }]
+    : [];
   const crush = {
     id: "crush",
     kind: "op",
-    technique: "crush",
+    technique: techniqueId("crush"),
     text: "Crush.",
     in: [...inputs, ...extra].map((n) => n.id),
   };
@@ -30,17 +33,18 @@ function setup({ amounts = ["2 {egg}"], purchaseUnits = [], conversions = [], op
     format: FORMAT,
     products: [
       {
-        id: "egg",
+        id: productId("egg"),
+        slug: "egg",
         name: "Egg",
         ...(purchaseUnits.length ? { purchase_units: purchaseUnits } : {}),
         ...(conversions.length ? { conversions } : {}),
       },
-      { id: "mixture", name: "Mixture" },
+      { id: productId("mixture"), slug: "mixture", name: "Mixture" },
     ],
     implementations: [
       {
         id: "egg-mixture",
-        produces: [{ port: "out", product: "mixture" }],
+        produces: [{ port: "out", product: productId("mixture") }],
         params: {},
         nodes: [...inputs, ...extra, crush],
         outputs: { out: { from: "crush" } },
@@ -59,7 +63,7 @@ function setup({ amounts = ["2 {egg}"], purchaseUnits = [], conversions = [], op
 }
 
 function stock(qty: string, product = "egg"): PantryEntry {
-  return { product, qty: parseQuantity(qty) };
+  return { product: productId(product), qty: parseQuantity(qty) };
 }
 
 function term(qty: string) {
@@ -310,8 +314,8 @@ describe("shopping with an explicitly supplied pantry (#646)", () => {
     const result = shoppingListForCooks(two, lib, [stock("5 {egg}")]);
 
     expect(result.list.optional).toEqual([
-      { path: "extra", product: "egg" },
-      { path: "extra", product: "egg" },
+      { path: "extra", product: productId("egg") },
+      { path: "extra", product: productId("egg") },
     ]);
     expect(result.balances[0]?.contributions).toHaveLength(2);
     expect(result.balances[0]?.measures[0]?.demand).toEqual(term("4 {egg}"));

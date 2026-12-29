@@ -1,4 +1,5 @@
 // Target: apps/api/test/import-interrupted.test.ts
+import { privateProductId } from "@honestonions/recipe-schema";
 import { runDueJobs, schema, withNamespace } from "@honestonions/db";
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
 import { eq } from "drizzle-orm";
@@ -115,7 +116,7 @@ describe("an import that stops partway", () => {
     });
     expect(await refs()).toEqual(["toast"]);
     const products = await withNamespace(db, home, (tx) => tx.select({ id: schema.products.id }).from(schema.products));
-    expect(products).toEqual([{ id: "toast" }]);
+    expect(products).toEqual([{ id: privateProductId("toast") }]);
     const objects = await withNamespace(db, home, (tx) => tx.select({ id: schema.objects.id }).from(schema.objects));
     expect(objects).toHaveLength(1);
   });

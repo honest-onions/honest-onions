@@ -1,4 +1,5 @@
 // Target: apps/api/test/imports.test.ts
+import { privateProductId, localReferenceId } from "@honestonions/recipe-schema";
 import { runDueJobs, schema, withNamespace } from "@honestonions/db";
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
 import { gzipSync, strToU8, zipSync } from "fflate";
@@ -150,7 +151,12 @@ describe("import API", () => {
       sources: await tx.select().from(schema.sources),
       imports: await tx.select().from(schema.imports),
     }));
-    expect(rows.products).toMatchObject([{ id: "toast", body: { id: "toast", name: "Toast" } }]);
+    expect(rows.products).toMatchObject([
+      {
+        id: privateProductId("toast"),
+        body: { id: privateProductId("toast"), slug: "toast", name: "Toast" },
+      },
+    ]);
     expect(rows.sources).toMatchObject([
       {
         id: "src-toast",
@@ -204,6 +210,29 @@ describe("import API", () => {
     expect((await library()).map((r) => r.ref)).toEqual(["toast", "toast-2"]);
   });
 
+  test("import skips an ambiguous alias and an occupied private ID after a rename", async () => {
+    const { imported, database, mine, get } = await setup();
+    const held = [
+      { id: privateProductId("toast-2"), slug: "renamed", name: "Renamed", aliases: ["toast"] },
+      { id: privateProductId("another"), slug: "another", name: "Another", aliases: ["toast"] },
+    ];
+    await withNamespace(database.db, mine.id, (tx) =>
+      tx.insert(schema.products).values(held.map((body) => ({ namespaceId: mine.id, id: body.id, body }))),
+    );
+    expect(await imported(archive(recipe("Toast", "u1")))).toMatchObject({
+      status: "done",
+      imported: 1,
+      recipes: [{ ref: "toast-3" }],
+    });
+    expect(await (await get("/recipes/toast-3")).json()).toMatchObject({
+      version: { implementation: { produces: [{ product: privateProductId("toast-3") }] } },
+    });
+    const products = await withNamespace(database.db, mine.id, (tx) =>
+      tx.select({ body: schema.products.body }).from(schema.products),
+    );
+    expect(products.map((row) => row.body)).toEqual(expect.arrayContaining(held));
+  });
+
   test("a ref the household already made by hand is not taken over", async () => {
     const { imported, library, app, mine } = await setup();
     const mineVersion = {
@@ -212,8 +241,8 @@ describe("import API", () => {
         id: "mine",
         name: "Mine",
         params: {},
-        produces: [{ port: "out", product: "p" }],
-        nodes: [{ id: "water", kind: "input", product: "water", qty: "1 g" }],
+        produces: [{ port: "out", product: localReferenceId("p", "p") }],
+        nodes: [{ id: "water", kind: "input", product: localReferenceId("p", "water"), qty: "1 g" }],
         outputs: { out: { from: "water" } },
       },
       parents: [],

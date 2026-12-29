@@ -1,4 +1,5 @@
 // Target: packages/engines/test/split-arithmetic.test.ts
+import { productId, techniqueId } from "./references.ts";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -15,7 +16,7 @@ const lib = buildLibrary(
 
 const SPLIT = new Set(["split-overdraw", "partly-consumed"]);
 const impl = (nodes: unknown[], outputs: Record<string, unknown> = { out: { from: "last" } }) =>
-  Implementation.parse({ id: "t", produces: [{ port: "out", product: "p" }], params: {}, nodes, outputs });
+  Implementation.parse({ id: "t", produces: [{ port: "out", product: productId("p") }], params: {}, nodes, outputs });
 /** This issue's findings only, as "<rule> <at>: <message>". */
 const split = (i: Implementation) =>
   lintImplementation(i, lib)
@@ -24,12 +25,12 @@ const split = (i: Implementation) =>
 const op = (id: string, inputs: unknown[], extra: object = {}) => ({
   id,
   kind: "op",
-  technique: "x",
+  technique: techniqueId("x"),
   text: id,
   in: inputs,
   ...extra,
 });
-const oil = (qty: string) => ({ id: "oil", kind: "input", product: "oil-neutral", qty });
+const oil = (qty: string) => ({ id: "oil", kind: "input", product: productId("oil-neutral"), qty });
 const take = (qty: string, more: object = {}) => ({ from: "oil", qty, ...more });
 
 describe("split-overdraw", () => {
@@ -95,7 +96,7 @@ describe("split-overdraw", () => {
     const mayo = {
       id: "mayo",
       kind: "use",
-      product: "mayonnaise",
+      product: productId("mayonnaise"),
       qty: "40 g",
       measured: "after",
       select: { buy: {} },
@@ -108,7 +109,7 @@ describe("split-overdraw", () => {
   });
 
   it("skips amounts it can't compare exactly: other dimensions, '~', rates, compound amounts, and % shares", () => {
-    const butter = (qty: string) => ({ id: "oil", kind: "input", product: "butter-unsalted", qty });
+    const butter = (qty: string) => ({ id: "oil", kind: "input", product: productId("butter-unsalted"), qty });
     const cases = [
       // 300 g of butter is more than 1 cup (227 g), but only through an approximate fact.
       impl([butter("1 [cup_us]"), op("last", [take("300 g")])]),
@@ -125,7 +126,7 @@ describe("partly-consumed", () => {
   const dough = {
     id: "dough",
     kind: "use",
-    product: "pie-dough",
+    product: productId("pie-dough"),
     qty: "2 {crust}",
     measured: "after",
     select: { buy: {} },
@@ -139,7 +140,7 @@ describe("partly-consumed", () => {
   });
 
   it("flags an input the same way", () => {
-    const eggs = { id: "eggs", kind: "input", product: "egg", qty: "5" };
+    const eggs = { id: "eggs", kind: "input", product: productId("egg"), qty: "5" };
     const i = impl([eggs, op("last", [{ from: "eggs", qty: "3" }])]);
     expect(split(i)).toEqual([
       'partly-consumed t/eggs: measured draws take only 3 of its 5 (last), and nothing takes the rest: draw it with "remainder", discard it, or keep it as an output',

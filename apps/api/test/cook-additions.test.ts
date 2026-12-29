@@ -1,6 +1,7 @@
 // Target: apps/api/test/cook-additions.test.ts
+import { schema, withNamespace } from "@honestonions/db";
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
-import { FORMAT, Version, versionId } from "@honestonions/recipe-schema";
+import { localReferenceId, FORMAT, Version, versionId } from "@honestonions/recipe-schema";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createApp } from "../src/app.ts";
 import { createAuth, createInvite } from "../src/auth.ts";
@@ -37,7 +38,7 @@ interface Cook {
 const op = (id: string, duration: string, attention: string, extra: object = {}) => ({
   id,
   kind: "op",
-  technique: "simmer",
+  technique: localReferenceId("t", "simmer"),
   text: id,
   time: { attention, duration },
   ...extra,
@@ -49,12 +50,12 @@ const soup = Version.parse({
   implementation: {
     id: "soup",
     name: "Soup",
-    produces: [{ port: "out", product: "soup" }],
+    produces: [{ port: "out", product: localReferenceId("p", "soup") }],
     params: {},
     nodes: [
-      { id: "stock", kind: "input", product: "chicken-stock", qty: "3 [cup_us]" },
-      { id: "parsley", kind: "input", product: "parsley", qty: "2 [tbs_us]" },
-      { id: "lemon", kind: "input", product: "lemon-juice", qty: "2 [tbs_us]" },
+      { id: "stock", kind: "input", product: localReferenceId("p", "chicken-stock"), qty: "3 [cup_us]" },
+      { id: "parsley", kind: "input", product: localReferenceId("p", "parsley"), qty: "2 [tbs_us]" },
+      { id: "lemon", kind: "input", product: localReferenceId("p", "lemon-juice"), qty: "2 [tbs_us]" },
       op("chop", "2 min", "active", { in: ["parsley"] }),
       op("boil", "10 min", "passive"),
       op("simmer", "20 min", "passive", {
@@ -91,6 +92,14 @@ async function setup() {
     .getSetCookie()
     .map((cookie) => cookie.split(";")[0])
     .join("; ");
+  await withNamespace(database.db, household, async (tx) => {
+    for (const slug of ["soup", "chicken-stock", "parsley", "lemon-juice"]) {
+      const id = localReferenceId("p", slug);
+      await tx
+        .insert(schema.products)
+        .values({ namespaceId: household, id, body: { id, slug, name: slug.replace(/-/g, " ") } });
+    }
+  });
   const id = versionId(soup);
   expect(await putVersion(database.db, household, id, soup)).toEqual({ ok: true, id });
   expect(await moveRef(database.db, household, { name: "soup", expected: null, target: id })).toMatchObject({

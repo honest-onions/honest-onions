@@ -7,7 +7,8 @@
   },
   "products": [
     {
-      "id": "heavy-cream",
+      "id": "p-m2rjyvb2h7n",
+      "slug": "heavy-cream",
       "name": "heavy cream",
       "allergens": [
         "dairy"
@@ -17,23 +18,26 @@
       }
     },
     {
-      "id": "sugar-granulated",
+      "id": "p-b56wznxngqd",
+      "slug": "sugar-granulated",
       "name": "granulated sugar",
       "provenance": {
         "status": "original"
       }
     },
     {
-      "id": "strawberry",
+      "id": "p-uh4juypahby",
+      "slug": "strawberry",
       "name": "strawberry",
       "provenance": {
         "status": "original"
       }
     },
     {
-      "id": "whipped-cream",
+      "id": "p-9btxkeh88nw",
+      "slug": "whipped-cream",
       "name": "whipped cream",
-      "base": "heavy-cream",
+      "base": "p-m2rjyvb2h7n",
       "allergens": [
         "dairy"
       ],
@@ -51,7 +55,8 @@
       }
     },
     {
-      "id": "strawberry-fool",
+      "id": "p-62qrsnzm6rf",
+      "slug": "strawberry-fool",
       "name": "strawberry fool",
       "conversions": [
         {
@@ -77,14 +82,14 @@
           },
           "peak": {
             "kind": "state",
-            "of": "whipped-cream.peak",
+            "of": "p-9btxkeh88nw.peak",
             "default": "soft"
           }
         },
         "produces": [
           {
             "port": "out",
-            "product": "whipped-cream",
+            "product": "p-9btxkeh88nw",
             "qty": "2 [cup_us]",
             "state": {
               "peak": "$peak"
@@ -93,17 +98,17 @@
         ],
         "equipment": {
           "bowl": {
-            "type": "bowl"
+            "type": "e-xag44r7ghjv"
           },
           "hand-mixer": {
-            "type": "hand-mixer"
+            "type": "e-cn5d6wyhxzu"
           }
         },
         "nodes": [
           {
             "id": "cream",
             "kind": "input",
-            "product": "heavy-cream",
+            "product": "p-m2rjyvb2h7n",
             "state": {
               "temp": "cold"
             },
@@ -112,7 +117,7 @@
           {
             "id": "whip",
             "kind": "op",
-            "technique": "whip",
+            "technique": "t-8vz4rvxqwjx",
             "in": [
               "cream"
             ],
@@ -154,14 +159,14 @@
           },
           "peak": {
             "kind": "state",
-            "of": "whipped-cream.peak",
+            "of": "p-9btxkeh88nw.peak",
             "default": "soft"
           }
         },
         "produces": [
           {
             "port": "out",
-            "product": "whipped-cream",
+            "product": "p-9btxkeh88nw",
             "qty": "2 [cup_us]",
             "state": {
               "peak": "$peak"
@@ -170,17 +175,17 @@
         ],
         "equipment": {
           "bowl": {
-            "type": "bowl"
+            "type": "e-xag44r7ghjv"
           },
           "whisk": {
-            "type": "whisk"
+            "type": "e-8c76rkb3xth"
           }
         },
         "nodes": [
           {
             "id": "cream",
             "kind": "input",
-            "product": "heavy-cream",
+            "product": "p-m2rjyvb2h7n",
             "state": {
               "temp": "cold"
             },
@@ -189,7 +194,7 @@
           {
             "id": "whip",
             "kind": "op",
-            "technique": "whip",
+            "technique": "t-8vz4rvxqwjx",
             "in": [
               "cream"
             ],
@@ -233,32 +238,32 @@
         "produces": [
           {
             "port": "out",
-            "product": "strawberry-fool",
+            "product": "p-62qrsnzm6rf",
             "qty": "4 {serving}"
           }
         ],
         "equipment": {
           "bowl": {
-            "type": "bowl"
+            "type": "e-xag44r7ghjv"
           }
         },
         "nodes": [
           {
             "id": "berries",
             "kind": "input",
-            "product": "strawberry",
+            "product": "p-uh4juypahby",
             "qty": "500 g"
           },
           {
             "id": "sugar",
             "kind": "input",
-            "product": "sugar-granulated",
+            "product": "p-b56wznxngqd",
             "qty": "100 g"
           },
           {
             "id": "cream",
             "kind": "use",
-            "product": "whipped-cream",
+            "product": "p-9btxkeh88nw",
             "state": {
               "peak": "soft"
             },
@@ -271,7 +276,7 @@
           {
             "id": "mash",
             "kind": "op",
-            "technique": "mash",
+            "technique": "t-b68zvqde69r",
             "in": [
               "berries",
               "sugar"
@@ -288,7 +293,7 @@
           {
             "id": "fold",
             "kind": "op",
-            "technique": "fold",
+            "technique": "t-3d5p2cxq8ak",
             "in": [
               "mash",
               "cream"
@@ -317,7 +322,7 @@
       },
       "parents": [],
       "lock": {
-        "cream": "sha-256:bde4f9a6bbe667dd7311f370d4d4ac7e26f318a286675be47aeb231780a5e344"
+        "cream": "sha-256:d5d361f0755903007acb0e98060d6aedff8194605b70b0f8b78ad1e4c8e3d9d2"
       },
       "meta": {
         "message": "Strawberry fool"
@@ -337,32 +342,32 @@
         "produces": [
           {
             "port": "out",
-            "product": "strawberry-fool",
+            "product": "p-62qrsnzm6rf",
             "qty": "4 {serving}"
           }
         ],
         "equipment": {
           "bowl": {
-            "type": "bowl"
+            "type": "e-xag44r7ghjv"
           }
         },
         "nodes": [
           {
             "id": "berries",
             "kind": "input",
-            "product": "strawberry",
+            "product": "p-uh4juypahby",
             "qty": "500 g"
           },
           {
             "id": "sugar",
             "kind": "input",
-            "product": "sugar-granulated",
+            "product": "p-b56wznxngqd",
             "qty": "60 g"
           },
           {
             "id": "cream",
             "kind": "use",
-            "product": "whipped-cream",
+            "product": "p-9btxkeh88nw",
             "state": {
               "peak": "soft"
             },
@@ -375,7 +380,7 @@
           {
             "id": "mash",
             "kind": "op",
-            "technique": "mash",
+            "technique": "t-b68zvqde69r",
             "in": [
               "berries",
               "sugar"
@@ -392,7 +397,7 @@
           {
             "id": "fold",
             "kind": "op",
-            "technique": "fold",
+            "technique": "t-3d5p2cxq8ak",
             "in": [
               "mash",
               "cream"
@@ -420,10 +425,10 @@
         }
       },
       "parents": [
-        "sha-256:83a5459303159862b1d3d11c226692d29666d0a2d6eaa5c87c15177b387aa7db"
+        "sha-256:060583cb6cd0b980624bb49ff4423d8b2c3c3024820a6f0930404181dcf63e30"
       ],
       "lock": {
-        "cream": "sha-256:47ed71574ffd6282a5cf9ae30c73ec60d030f4400e1e9ad17667ef240ffcf798"
+        "cream": "sha-256:f441410fe9f36ccfe43e3eaa03a1a5a525dee27a481e5c548133b2420245836e"
       },
       "meta": {
         "message": "Less sugar, and whip the cream by hand"
@@ -443,32 +448,32 @@
         "produces": [
           {
             "port": "out",
-            "product": "strawberry-fool",
+            "product": "p-62qrsnzm6rf",
             "qty": "4 {serving}"
           }
         ],
         "equipment": {
           "bowl": {
-            "type": "bowl"
+            "type": "e-xag44r7ghjv"
           }
         },
         "nodes": [
           {
             "id": "berries",
             "kind": "input",
-            "product": "strawberry",
+            "product": "p-uh4juypahby",
             "qty": "500 g"
           },
           {
             "id": "sugar",
             "kind": "input",
-            "product": "sugar-granulated",
+            "product": "p-b56wznxngqd",
             "qty": "100 g"
           },
           {
             "id": "cream",
             "kind": "use",
-            "product": "whipped-cream",
+            "product": "p-9btxkeh88nw",
             "state": {
               "peak": "soft"
             },
@@ -481,7 +486,7 @@
           {
             "id": "mash",
             "kind": "op",
-            "technique": "mash",
+            "technique": "t-b68zvqde69r",
             "in": [
               "berries",
               "sugar"
@@ -498,7 +503,7 @@
           {
             "id": "fold",
             "kind": "op",
-            "technique": "fold",
+            "technique": "t-3d5p2cxq8ak",
             "in": [
               "mash",
               "cream"
@@ -526,10 +531,10 @@
         }
       },
       "parents": [
-        "sha-256:83a5459303159862b1d3d11c226692d29666d0a2d6eaa5c87c15177b387aa7db"
+        "sha-256:060583cb6cd0b980624bb49ff4423d8b2c3c3024820a6f0930404181dcf63e30"
       ],
       "lock": {
-        "cream": "sha-256:bde4f9a6bbe667dd7311f370d4d4ac7e26f318a286675be47aeb231780a5e344"
+        "cream": "sha-256:d5d361f0755903007acb0e98060d6aedff8194605b70b0f8b78ad1e4c8e3d9d2"
       },
       "meta": {
         "message": "Leave streaks; it keeps a little longer"
@@ -549,32 +554,32 @@
         "produces": [
           {
             "port": "out",
-            "product": "strawberry-fool",
+            "product": "p-62qrsnzm6rf",
             "qty": "6 {serving}"
           }
         ],
         "equipment": {
           "bowl": {
-            "type": "bowl"
+            "type": "e-xag44r7ghjv"
           }
         },
         "nodes": [
           {
             "id": "berries",
             "kind": "input",
-            "product": "strawberry",
+            "product": "p-uh4juypahby",
             "qty": "500 g"
           },
           {
             "id": "sugar",
             "kind": "input",
-            "product": "sugar-granulated",
+            "product": "p-b56wznxngqd",
             "qty": "120 g"
           },
           {
             "id": "cream",
             "kind": "use",
-            "product": "whipped-cream",
+            "product": "p-9btxkeh88nw",
             "state": {
               "peak": "soft"
             },
@@ -587,7 +592,7 @@
           {
             "id": "mash",
             "kind": "op",
-            "technique": "mash",
+            "technique": "t-b68zvqde69r",
             "in": [
               "berries",
               "sugar"
@@ -604,7 +609,7 @@
           {
             "id": "fold",
             "kind": "op",
-            "technique": "fold",
+            "technique": "t-3d5p2cxq8ak",
             "in": [
               "mash",
               "cream"
@@ -632,10 +637,10 @@
         }
       },
       "parents": [
-        "sha-256:83a5459303159862b1d3d11c226692d29666d0a2d6eaa5c87c15177b387aa7db"
+        "sha-256:060583cb6cd0b980624bb49ff4423d8b2c3c3024820a6f0930404181dcf63e30"
       ],
       "lock": {
-        "cream": "sha-256:bde4f9a6bbe667dd7311f370d4d4ac7e26f318a286675be47aeb231780a5e344"
+        "cream": "sha-256:d5d361f0755903007acb0e98060d6aedff8194605b70b0f8b78ad1e4c8e3d9d2"
       },
       "meta": {
         "message": "Sweeter, and written for six"
@@ -655,32 +660,32 @@
         "produces": [
           {
             "port": "out",
-            "product": "strawberry-fool",
+            "product": "p-62qrsnzm6rf",
             "qty": "4 {serving}"
           }
         ],
         "equipment": {
           "bowl": {
-            "type": "bowl"
+            "type": "e-xag44r7ghjv"
           }
         },
         "nodes": [
           {
             "id": "berries",
             "kind": "input",
-            "product": "strawberry",
+            "product": "p-uh4juypahby",
             "qty": "500 g"
           },
           {
             "id": "sugar",
             "kind": "input",
-            "product": "sugar-granulated",
+            "product": "p-b56wznxngqd",
             "qty": "60 g"
           },
           {
             "id": "cream",
             "kind": "use",
-            "product": "whipped-cream",
+            "product": "p-9btxkeh88nw",
             "state": {
               "peak": "soft"
             },
@@ -693,7 +698,7 @@
           {
             "id": "mash",
             "kind": "op",
-            "technique": "mash",
+            "technique": "t-b68zvqde69r",
             "in": [
               "berries",
               "sugar"
@@ -710,7 +715,7 @@
           {
             "id": "fold",
             "kind": "op",
-            "technique": "fold",
+            "technique": "t-3d5p2cxq8ak",
             "in": [
               "mash",
               "cream"
@@ -738,11 +743,11 @@
         }
       },
       "parents": [
-        "sha-256:4907dbe5b8b958d49276d4ef4b890c9dace8ed0efead9739e960632c0b6bf77d",
-        "sha-256:7e871f74b43af60ab07b34c2e956b969afe045ecb92729f2a3097738c712dae1"
+        "sha-256:d1bbfd01aa9a76bd5f80e6692a23a0e4e94ff51f1eb0c8a15bc276b8de84d22f",
+        "sha-256:dd9ba06340216890f430cb431e8fedd52fedf6d3fd2371d439f0d048798b3f2e"
       ],
       "lock": {
-        "cream": "sha-256:47ed71574ffd6282a5cf9ae30c73ec60d030f4400e1e9ad17667ef240ffcf798"
+        "cream": "sha-256:f441410fe9f36ccfe43e3eaa03a1a5a525dee27a481e5c548133b2420245836e"
       },
       "meta": {
         "message": "Take the upstream streaks"

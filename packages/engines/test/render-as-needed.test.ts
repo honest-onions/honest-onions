@@ -1,3 +1,4 @@
+import { productId, techniqueId } from "./references.ts";
 import { describe, expect, it } from "vitest";
 import { Bundle, FORMAT } from "@honestonions/recipe-schema";
 import { buildLibrary, expand } from "../src/core/index.ts";
@@ -8,24 +9,34 @@ const lib = buildLibrary([
   Bundle.parse({
     format: FORMAT,
     products: [
-      { id: "stock", name: "stock" },
-      { id: "oil", name: "oil" },
-      { id: "salt-table", name: "table salt", conversions: [{ qty: "1 {pinch}", equals: "1/16 [tsp_us]" }] },
-      { id: "soup", name: "soup", conversions: [{ qty: "1 {serving}", equals: "1 [cup_us]" }] },
+      { id: productId("stock"), slug: "stock", name: "stock" },
+      { id: productId("oil"), slug: "oil", name: "oil" },
+      {
+        id: productId("salt-table"),
+        slug: "salt-table",
+        name: "table salt",
+        conversions: [{ qty: "1 {pinch}", equals: "1/16 [tsp_us]" }],
+      },
+      {
+        id: productId("soup"),
+        slug: "soup",
+        name: "soup",
+        conversions: [{ qty: "1 {serving}", equals: "1 [cup_us]" }],
+      },
     ],
     implementations: [
       {
         id: "soup",
-        produces: [{ port: "out", product: "soup" }],
+        produces: [{ port: "out", product: productId("soup") }],
         params: { servings: { kind: "scale", default: "2 {serving}" } },
         nodes: [
-          { id: "oil", kind: "input", product: "oil", qty: "1 [tsp_us]" },
-          { id: "stock", kind: "input", product: "stock", qty: "2 [cup_us]" },
-          { id: "salt", kind: "input", product: "salt-table", qty: "2 {pinch}" },
+          { id: "oil", kind: "input", product: productId("oil"), qty: "1 [tsp_us]" },
+          { id: "stock", kind: "input", product: productId("stock"), qty: "2 [cup_us]" },
+          { id: "salt", kind: "input", product: productId("salt-table"), qty: "2 {pinch}" },
           {
             id: "heat",
             kind: "op",
-            technique: "heat",
+            technique: techniqueId("heat"),
             text: "Heat {stock}. Stir in {oil}.",
             in: [
               { from: "stock", qty: "1 [cup_us]" },
@@ -35,7 +46,7 @@ const lib = buildLibrary([
           {
             id: "thin",
             kind: "op",
-            technique: "stir",
+            technique: techniqueId("stir"),
             text: "Stir in {stock}. Season with {salt}.",
             in: [
               "heat",
@@ -46,7 +57,7 @@ const lib = buildLibrary([
           {
             id: "finish",
             kind: "op",
-            technique: "stir",
+            technique: techniqueId("stir"),
             text: "Add {stock}.",
             in: ["thin", { from: "stock", qty: "remainder", as_needed: true }],
           },
@@ -63,7 +74,7 @@ describe("as-needed draws in expanded instructions", () => {
     const text = renderExpansion(exp, lib);
     expect(text).toContain("Stir in up to 1 tsp oil.");
     expect(text).toContain("← 2 cups stock (1 cup), up to 1 tsp oil");
-    expect(shoppingList(exp, lib).lines.find((line) => line.product === "oil")?.totals).toEqual(["1 tsp"]);
+    expect(shoppingList(exp, lib).lines.find((line) => line.product === productId("oil"))?.totals).toEqual(["1 tsp"]);
   });
 
   it.each([
@@ -77,7 +88,7 @@ describe("as-needed draws in expanded instructions", () => {
     expect(text).toContain(`Heat ${fixed} of the stock.`);
     expect(text).toContain(`Stir in up to ${limit} of the stock.`);
     expect(text).toContain("Add up to the rest of the stock.");
-    expect(shoppingList(exp, lib).lines.find((line) => line.product === "stock")?.totals).toEqual([total]);
+    expect(shoppingList(exp, lib).lines.find((line) => line.product === productId("stock"))?.totals).toEqual([total]);
   });
 
   it.each([

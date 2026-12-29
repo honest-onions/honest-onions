@@ -1,17 +1,17 @@
 // Target: apps/api/test/param-refusal.test.ts
-import { Implementation } from "@honestonions/recipe-schema";
+import { localReferenceId, Implementation } from "@honestonions/recipe-schema";
 import { describe, expect, test } from "vitest";
 import { paramFits } from "../src/routes/library.ts";
 
 const impl = Implementation.parse({
   id: "brine",
-  produces: [{ port: "out", product: "water" }],
+  produces: [{ port: "out", product: localReferenceId("p", "water") }],
   params: {
     pies: { kind: "scale", default: "1 {pie}" },
     flour: { kind: "quantity", default: "100 g" },
     doneness: { kind: "state", default: "firm" },
   },
-  nodes: [{ id: "water", kind: "input", product: "water", qty: "1 g" }],
+  nodes: [{ id: "water", kind: "input", product: localReferenceId("p", "water"), qty: "1 g" }],
   outputs: { out: { from: "water" } },
 });
 

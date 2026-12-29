@@ -1,6 +1,6 @@
 import { schema, withNamespace } from "@honestonions/db";
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
-import { FORMAT, Version, versionId } from "@honestonions/recipe-schema";
+import { localReferenceId, FORMAT, Version, versionId } from "@honestonions/recipe-schema";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createApp } from "../src/app.ts";
 import { createAuth, createInvite } from "../src/auth.ts";
@@ -23,10 +23,10 @@ const stock = Version.parse({
     id: "stock",
     params: { amount: { kind: "scale", default: "100 g" } },
     produces: [
-      { port: "broth", product: "stock" },
-      { port: "solids", product: "vegetables" },
+      { port: "broth", product: localReferenceId("p", "stock") },
+      { port: "solids", product: localReferenceId("p", "vegetables") },
     ],
-    nodes: [{ id: "water", kind: "input", product: "water", qty: "100 g" }],
+    nodes: [{ id: "water", kind: "input", product: localReferenceId("p", "water"), qty: "100 g" }],
     outputs: { broth: { from: "water" } },
   },
   parents: [],
@@ -39,7 +39,7 @@ const soup = (product: string) =>
     implementation: {
       id: "soup",
       params: {},
-      produces: [{ port: "out", product: "soup" }],
+      produces: [{ port: "out", product: localReferenceId("p", "soup") }],
       nodes: [
         { id: "base", kind: "use", product, qty: "100 g", measured: "after", select: { implementation: "stock" } },
       ],
@@ -86,8 +86,8 @@ async function setup() {
 describe.each(["/cooks", "/grocery/from-recipe"])("POST %s", (path) => {
   test.each([
     { output: "a root output", product: undefined },
-    { output: "a locked sub-recipe's requested output", product: "vegetables" },
-    { output: "a locked sub-recipe's unused byproduct", product: "stock" },
+    { output: "a locked sub-recipe's requested output", product: localReferenceId("p", "vegetables") },
+    { output: "a locked sub-recipe's unused byproduct", product: localReferenceId("p", "stock") },
   ])("flags the ref and stores nothing when $output is missing", async ({ product }) => {
     const { db, household, post, store } = await setup();
     const ref = product === undefined ? "stock" : "soup";

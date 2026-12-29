@@ -1,3 +1,4 @@
+import { productId, techniqueId } from "./references.ts";
 import { describe, expect, it } from "vitest";
 import { Bundle, FORMAT, parseQuantity } from "@honestonions/recipe-schema";
 import { buildLibrary, expand } from "../src/core/index.ts";
@@ -7,23 +8,23 @@ const lib = buildLibrary([
   Bundle.parse({
     format: FORMAT,
     products: [
-      { id: "water", name: "water" },
-      { id: "garlic", name: "garlic" },
-      { id: "stock", name: "stock" },
+      { id: productId("water"), slug: "water", name: "water" },
+      { id: productId("garlic"), slug: "garlic", name: "garlic" },
+      { id: productId("stock"), slug: "stock", name: "stock" },
     ],
     implementations: [
       {
         id: "make-stock",
         name: "Stock",
-        produces: [{ port: "out", product: "stock" }],
+        produces: [{ port: "out", product: productId("stock") }],
         params: { batch: { kind: "scale", default: "100 g" } },
         nodes: [
-          { id: "first", kind: "input", product: "water", qty: "60 g" },
-          { id: "second", kind: "input", product: "water", qty: "40 g" },
+          { id: "first", kind: "input", product: productId("water"), qty: "60 g" },
+          { id: "second", kind: "input", product: productId("water"), qty: "40 g" },
           {
             id: "mix",
             kind: "op",
-            technique: "stir",
+            technique: techniqueId("stir"),
             text: "Combine {first} and {second}.",
             in: ["first", "second"],
           },
@@ -34,15 +35,15 @@ const lib = buildLibrary([
         id: "two-portions",
         name: "Two portions",
         produces: [
-          { port: "first", product: "stock" },
-          { port: "second", product: "stock" },
+          { port: "first", product: productId("stock") },
+          { port: "second", product: productId("stock") },
         ],
         params: {},
         nodes: [
           {
             id: "first",
             kind: "use",
-            product: "stock",
+            product: productId("stock"),
             qty: "40 g",
             measured: "after",
             select: { implementation: "make-stock" },
@@ -50,7 +51,7 @@ const lib = buildLibrary([
           {
             id: "second",
             kind: "use",
-            product: "stock",
+            product: productId("stock"),
             qty: "60 g",
             measured: "after",
             select: { implementation: "make-stock" },
@@ -61,20 +62,20 @@ const lib = buildLibrary([
       {
         id: "season",
         name: "Seasoned water",
-        produces: [{ port: "out", product: "stock" }],
+        produces: [{ port: "out", product: productId("stock") }],
         params: {},
         nodes: [
           {
             id: "water",
             kind: "input",
-            product: "water",
+            product: productId("water"),
             qty: "~9/10 [cup_us]",
           },
-          { id: "garlic", kind: "input", product: "garlic", qty: "3 {clove}" },
+          { id: "garlic", kind: "input", product: productId("garlic"), qty: "3 {clove}" },
           {
             id: "mix",
             kind: "op",
-            technique: "stir",
+            technique: techniqueId("stir"),
             text: "Stir {garlic} into {water}.",
             in: ["garlic", "water"],
           },

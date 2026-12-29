@@ -1,3 +1,4 @@
+import { Product, ProductId } from "@honestonions/recipe-schema";
 import { z } from "zod";
 
 const id = z
@@ -5,8 +6,10 @@ const id = z
   .min(1)
   .refine((value) => value.trim() === value);
 
+const reference = Product.pick({ id: true, slug: true, aliases: true }).shape;
+
 const privateProduct = z.strictObject({
-  id,
+  ...reference,
   householdId: id,
   visibility: z.literal("private"),
   label: id,
@@ -14,7 +17,7 @@ const privateProduct = z.strictObject({
 });
 
 const globalProduct = z.strictObject({
-  id,
+  ...reference,
   householdId: z.null(),
   visibility: z.literal("public"),
   label: id,
@@ -24,7 +27,7 @@ const implementation = z.strictObject({
   id,
   householdId: id,
   visibility: z.enum(["private", "household", "public"]),
-  produces: z.array(id),
+  produces: z.array(ProductId),
   recipeName: z.string().optional(),
   authorNotes: z.string().optional(),
 });
@@ -42,7 +45,7 @@ const pin = z.union([
 // Supplied dependency facts are already resolved upstream.
 const dependency = z.strictObject({
   householdId: id,
-  productId: id,
+  productId: ProductId,
   consumerId: id,
   useId: id,
   pin,
@@ -59,7 +62,7 @@ const promotionView = z.strictObject({
 
 const promotionIntent = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("review") }),
-  z.strictObject({ kind: z.literal("link"), globalProductId: id }),
+  z.strictObject({ kind: z.literal("link"), globalProductId: ProductId }),
   z.strictObject({ kind: z.literal("propose"), publicLabel: id }),
 ]);
 

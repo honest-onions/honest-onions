@@ -1,0 +1,49 @@
+{
+  "description": "An equipment choice requires an EquipmentType ID for each alternative.",
+  "kind": "bundle",
+  "bundle": {
+    "format": "recipe-graph/1.0",
+    "products": [
+      {
+        "id": "p-y5x55juqsqw",
+        "slug": "water",
+        "name": "Water"
+      }
+    ],
+    "implementations": [
+      {
+        "id": "boil",
+        "params": {},
+        "produces": [
+          {
+            "port": "out",
+            "product": "p-y5x55juqsqw"
+          }
+        ],
+        "nodes": [
+          {
+            "kind": "op",
+            "id": "boil",
+            "technique": "t-4kgnm4g358z",
+            "text": "Boil."
+          }
+        ],
+        "outputs": {
+          "out": {
+            "from": "boil"
+          }
+        },
+        "equipment": {
+          "pot": {
+            "choice": [
+              {
+                "type": "pot"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "reject": "reference-id"
+}

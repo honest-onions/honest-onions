@@ -4,10 +4,11 @@ Converters between other recipe formats and the recipe graph format (MIT).
 
 ## Cooklang
 
-`toCooklang(implementation, { products })` writes [Cooklang](https://cooklang.org/docs/spec/) with the
+`toCooklang(implementation, { products, equipmentTypes })` writes [Cooklang](https://cooklang.org/docs/spec/) with the
 [cooklang-rs](https://github.com/cooklang/cooklang-rs/blob/main/extensions.md) step references
 (`@&(~1)dough{}`) for the edges between steps. `fromCooklang(text, { retrieved })` reads Cooklang into an L1
 bundle. Both are written from the public syntax; nothing is borrowed from Cooklang's code.
+Pass Products for human-readable ingredient names. Both directions use the shipped equipment types by default. Supply `equipmentTypes` to use a different catalog. Import resolves slugs and aliases to stored IDs and keeps unfamiliar cookware local.
 
 ### What doesn't survive export
 

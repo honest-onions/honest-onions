@@ -1,9 +1,18 @@
 // The Zipf test (G5, #54): which named intermediates (base food × state) recipes use. A draft graph says
 // which results one step hands to another, but seldom what to call them, so a standardize pass names them.
-import { parseStrictJson, type Implementation } from "@honestonions/recipe-schema";
+import {
+  parseStrictJson,
+  ReferenceSlug,
+  TechniqueId,
+  type Implementation,
+  type Product,
+} from "@honestonions/recipe-schema";
 import * as z from "zod";
+import { lexicon } from "./references.ts";
 import { PROMPT_VERSION, type Message } from "./prompts.ts";
 import { jsonOf } from "./validate.ts";
+
+const SERVE = TechniqueId.parse("t-zu44s7j5uxg");
 
 /** States a name may use, so one intermediate gets one spelling. "none" is a mixture that is itself the food. */
 export const STATES = [
@@ -26,10 +35,11 @@ export interface Candidate {
  * The results one step hands to another: each op that a later op takes from, and each prepped ingredient.
  * Raw ingredients aren't intermediates, and what only a "serve" step takes is the finished dish.
  */
-export function candidates(impl: Implementation): Candidate[] {
+export function candidates(impl: Implementation, products: readonly Product[] = []): Candidate[] {
+  const slugs = new Map(products.map((p) => [p.id, p.slug]));
   const taken = new Set<string>();
   for (const node of impl.nodes) {
-    if (node.kind !== "op" || node.technique === "serve") continue;
+    if (node.kind !== "op" || node.technique === SERVE) continue;
     for (const item of node.in ?? []) {
       const from = typeof item === "string" ? item : "from" in item ? item.from : undefined;
       if (from !== undefined) taken.add(from.split(".")[0] ?? from);
@@ -38,7 +48,9 @@ export function candidates(impl: Implementation): Candidate[] {
   return impl.nodes.flatMap((node) => {
     if (node.kind === "input") {
       if (node.prep === undefined) return [];
-      return [{ node: node.id, description: `ingredient ${node.product}, prepared: ${node.prep}` }];
+      return [
+        { node: node.id, description: `ingredient ${slugs.get(node.product) ?? node.id}, prepared: ${node.prep}` },
+      ];
     }
     if (node.kind !== "op" || !taken.has(node.id)) return [];
     const inputs = (node.in ?? []).flatMap((item) =>
@@ -47,16 +59,24 @@ export function candidates(impl: Implementation): Candidate[] {
     return [
       {
         node: node.id,
-        description: `step "${node.technique}" of [${inputs.join(", ")}]: ${node.text}`,
+        description: `step "${lexicon.techniques.get(node.technique)?.slug ?? node.id}" of [${inputs.join(", ")}]: ${node.text}`,
       },
     ];
   });
 }
 
-/** Asks for each candidate's canonical name; `bases` are Product ids to reuse. */
-export function namePrompt(title: string, impl: Implementation, bases: readonly string[]): Message[] {
-  const ingredients = impl.nodes.flatMap((node) => (node.kind === "input" ? [`${node.id} = ${node.product}`] : []));
-  const lines = candidates(impl).map((candidate) => `${candidate.node}: ${candidate.description}`);
+/** Asks for each candidate's canonical name; `bases` are Product slugs to reuse. */
+export function namePrompt(
+  title: string,
+  impl: Implementation,
+  bases: readonly string[],
+  products: readonly Product[] = [],
+): Message[] {
+  const slugs = new Map(products.map((p) => [p.id, p.slug]));
+  const ingredients = impl.nodes.flatMap((node) =>
+    node.kind === "input" ? [`${node.id} = ${slugs.get(node.product) ?? node.id}`] : [],
+  );
+  const lines = candidates(impl, products).map((candidate) => `${candidate.node}: ${candidate.description}`);
   return [
     {
       role: "system",
@@ -65,14 +85,14 @@ export function namePrompt(title: string, impl: Implementation, bases: readonly 
     {
       role: "user",
       content: `Name the result of each listed node of the recipe "${title}" as a reusable food that other recipes could
-also use. Reply {"names": [{"node": "<node id>", "base": "<food id>", "state": "<state>"}]}.
+also use. Reply {"names": [{"node": "<node id>", "base": "<food slug>", "state": "<state>"}]}.
 
-"base" is a generic lowercase id with "-" between words: the food itself ("onion-yellow", "egg-white", "cream-heavy"),
+"base" is a generic lowercase slug with "-" between words: the food itself ("onion-yellow", "egg-white", "cream-heavy"),
 or for a mixture the common culinary name of what it is ("batter-cake", "sauce-white", "dough-bread", "filling-apple").
 Never put the dish's title, a brand, or a quantity in it. "state" is what was done to it, one of: ${STATES.join(", ")}.
 Use "none" for a mixture that is its own food, such as a batter or a sauce. A step that only moves food (removing
 it from the oven, transferring it) keeps the name of what it took.
-Reuse these ids where they fit: ${bases.join(", ")}.
+Reuse these slugs where they fit: ${bases.join(", ")}.
 
 Ingredients:
 ${ingredients.join("\n")}
@@ -94,7 +114,13 @@ export function parseNames(text: string, impl: Implementation): Map<string, stri
   const inputs = new Set(impl.nodes.flatMap((node) => (node.kind === "input" ? [node.id] : [])));
   const names = new Map<string, string>();
   for (const { node, base, state } of reply.parse(parseStrictJson(jsonOf(text))).names) {
-    if (!wanted.has(node) || !states.has(state) || !/^[a-z0-9]+([-_][a-z0-9]+)*$/.test(base)) continue;
+    if (
+      !wanted.has(node) ||
+      !ReferenceSlug.safeParse(base).success ||
+      !states.has(state) ||
+      !/^[a-z0-9]+([-_][a-z0-9]+)*$/.test(base)
+    )
+      continue;
     // An ingredient whose prep doesn't change it ("divided") is still raw.
     if (state === "none" && inputs.has(node)) continue;
     names.set(node, state === "none" ? base : `${base}, ${state}`);

@@ -1,3 +1,4 @@
+import { productId, techniqueId } from "./references.ts";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { Bundle, Implementation, canonicalForm, canonicalJson, parseStrictJson } from "@honestonions/recipe-schema";
@@ -43,11 +44,11 @@ const edited = fc.constantFrom(...recipes.filter((r) => r.implementation.maturit
 const bread = Implementation.parse({
   id: "bread",
   params: { servings: { kind: "scale", default: "4 {serving}" } },
-  produces: [{ port: "loaf", product: "bread" }],
+  produces: [{ port: "loaf", product: productId("bread") }],
   nodes: [
-    { id: "flour", kind: "input", product: "flour", qty: "500 g" },
-    { id: "water", kind: "input", product: "water", qty: "350 g" },
-    { id: "mix", kind: "op", technique: "mix", in: ["flour", "water"], text: "Mix." },
+    { id: "flour", kind: "input", product: productId("flour"), qty: "500 g" },
+    { id: "water", kind: "input", product: productId("water"), qty: "350 g" },
+    { id: "mix", kind: "op", technique: techniqueId("mix"), in: ["flour", "water"], text: "Mix." },
   ],
   outputs: { loaf: { from: "mix", storage: [{ condition: "fridge", max: "2 d" }] } },
 });
@@ -108,8 +109,8 @@ describe("diff", () => {
         .replace('"in":["flour","water"]', '"in":["water",{"from":"flour","qty":"remainder"}]')
         .replace('"condition":"fridge"', '"condition":"freezer"')
         .replace(
-          '"id":"water","kind":"input","product":"water","qty":"350 g"',
-          '"id":"water","kind":"op","technique":"boil","text":"Boil."',
+          `"id":"water","kind":"input","product":"${productId("water")}","qty":"350 g"`,
+          `"id":"water","kind":"op","technique":"${techniqueId("boil")}","text":"Boil."`,
         ),
     );
     expect(renderDiff(diff(plain, b)).split("\n").sort()).toEqual([
@@ -124,7 +125,10 @@ describe("diff", () => {
 
   it("counts a reorder only when entities in both moved", () => {
     const added = changed((s) =>
-      s.replace('{"id":"mix"', '{"id":"salt","kind":"input","product":"salt","qty":"10 g"},{"id":"mix"'),
+      s.replace(
+        '{"id":"mix"',
+        `{"id":"salt","kind":"input","product":"${productId("salt")}","qty":"10 g"},{"id":"mix"`,
+      ),
     );
     expect(diff(plain, added).order).toMatchObject([{ list: { list: "nodes" }, reordered: false }]);
     const swapped = changed((s) => s.replace('"in":["flour","water"]', '"in":["water","flour"]'));
@@ -135,12 +139,12 @@ describe("diff", () => {
     const implementation = Implementation.parse({
       id: "tart",
       params: {},
-      produces: [{ port: "out", product: "tart" }],
+      produces: [{ port: "out", product: productId("tart") }],
       nodes: [
         {
           id: "shell",
           kind: "use",
-          product: "shell",
+          product: productId("shell"),
           qty: "1",
           measured: "after",
           select: { implementation: "shell" },
@@ -156,7 +160,7 @@ describe("diff", () => {
   });
 
   it("keeps only the lineage records that explain a removed or added id", () => {
-    const b = changed((s) => s.replaceAll('"water"', '"liquid"').replace('"product":"liquid"', '"product":"water"'));
+    const b = changed((s) => s.replaceAll('"water"', '"liquid"'));
     const renamed = { kind: "split", from: ["water"], to: ["liquid"] } as const;
     const unrelated = { kind: "merge", from: ["x", "y"], to: ["x"] } as const;
     expect(diff(plain, b, [renamed, unrelated]).lineage).toEqual([renamed]);

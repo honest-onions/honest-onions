@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { buildLibrary, compareCodeUnits, expand } from "@honestonions/engines/core";
 import { shoppingList } from "@honestonions/engines/scale";
-import { Bundle, FORMAT } from "@honestonions/recipe-schema";
+import { localReferenceId, Bundle, FORMAT } from "@honestonions/recipe-schema";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { json, renderAt } from "./render.tsx";
@@ -13,16 +13,16 @@ const params = {
 const lib = buildLibrary([
   Bundle.parse({
     format: FORMAT,
-    products: ["flour", "salt", "dough"].map((id) => ({ id, name: id })),
+    products: ["flour", "salt", "dough"].map((id) => ({ id: localReferenceId("p", id), slug: id, name: id })),
     implementations: [
       {
         id: "dough",
-        produces: [{ port: "out", product: "dough" }],
+        produces: [{ port: "out", product: localReferenceId("p", "dough") }],
         params,
         nodes: [
-          { id: "flour", kind: "input", product: "flour", qty: "$flour" },
-          { id: "salt", kind: "input", product: "salt", qty: "$salt" },
-          { id: "mix", kind: "op", technique: "mix", text: "Mix.", in: ["flour", "salt"] },
+          { id: "flour", kind: "input", product: localReferenceId("p", "flour"), qty: "$flour" },
+          { id: "salt", kind: "input", product: localReferenceId("p", "salt"), qty: "$salt" },
+          { id: "mix", kind: "op", technique: localReferenceId("t", "mix"), text: "Mix.", in: ["flour", "salt"] },
         ],
         outputs: { out: { from: "mix" } },
       },
@@ -57,7 +57,10 @@ function renderDough(initial: string[] = []) {
         card: "Dough",
         expanded: "Mix.",
         graph: null,
-        shopping: shoppingList(expansion, lib).lines.map((line) => ({ ...line, name: line.product })),
+        shopping: shoppingList(expansion, lib).lines.map((line) => ({
+          ...line,
+          name: lib.products.get(line.product)?.name,
+        })),
         issues: expansion.issues,
       });
     },

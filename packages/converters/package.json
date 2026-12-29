@@ -27,6 +27,7 @@
   },
   "dependencies": {
     "@honestonions/recipe-schema": "workspace:*",
+    "@honestonions/reference-data": "workspace:*",
     "fflate": "^0.8.4"
   }
 }

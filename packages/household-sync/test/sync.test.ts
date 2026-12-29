@@ -1,3 +1,4 @@
+import { localReferenceId } from "@honestonions/recipe-schema";
 import { randomUUID } from "node:crypto";
 import { checkConventions } from "@honestonions/db";
 import { startTestServer, type TestDatabase, type TestServer } from "@honestonions/db/testing";
@@ -152,8 +153,8 @@ describe("limits of the design", () => {
     const database = await freshDatabase();
     const [phone, tablet] = [device(database), device(database)];
 
-    phone.put(randomUUID(), { product: "butter" });
-    tablet.put(randomUUID(), { product: "butter" });
+    phone.put(randomUUID(), { product: localReferenceId("p", "butter") });
+    tablet.put(randomUUID(), { product: localReferenceId("p", "butter") });
     await phone.sync();
     await tablet.sync();
 
@@ -211,11 +212,11 @@ describe("cursors and other state", () => {
     const [phone, tablet] = [device(database), device(database)];
     const flour = randomUUID();
 
-    phone.put(flour, { product: "flour", amount: "2 kg" }, "pantry");
+    phone.put(flour, { product: localReferenceId("p", "flour"), amount: "2 kg" }, "pantry");
     await phone.sync();
     await tablet.sync();
 
-    expect(tablet.list("pantry")).toEqual([{ id: flour, product: "flour", amount: "2 kg" }]);
+    expect(tablet.list("pantry")).toEqual([{ id: flour, product: localReferenceId("p", "flour"), amount: "2 kg" }]);
     expect(tablet.list()).toEqual([]);
   });
 });

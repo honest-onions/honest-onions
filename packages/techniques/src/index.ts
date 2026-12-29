@@ -16,6 +16,15 @@ export function parseLexicon(value: unknown): Lexicon {
   return { contentId: contentId(file), techniques: new Map(file.techniques.map((t) => [t.id, t])) };
 }
 
+/** Lookup for import and search. A recipe reference must still use the Technique ID. */
+export function techniqueNames(lexicon: Lexicon): ReadonlyMap<string, Technique> {
+  const names = new Map<string, Technique>();
+  for (const technique of lexicon.techniques.values())
+    for (const word of [technique.id, technique.slug, ...(technique.aliases ?? []), ...(technique.synonyms ?? [])])
+      names.set(word, technique);
+  return names;
+}
+
 /** The lexicon this package ships. */
 export function loadLexicon(): Lexicon {
   return parseLexicon(data);

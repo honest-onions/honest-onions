@@ -1,21 +1,28 @@
+import { productId, techniqueId } from "./references.ts";
 import { describe, expect, it } from "vitest";
 import { Bundle, FORMAT } from "@honestonions/recipe-schema";
 import { buildLibrary, expand } from "../src/core/index.ts";
 import { shoppingList } from "../src/scale/index.ts";
 
 function totals(amounts: string[], purchaseUnits: string[] = []) {
-  const inputs = amounts.map((qty, i) => ({ id: `part${i}`, kind: "input", product: "garlic", qty }));
-  const crush = { id: "crush", kind: "op", technique: "crush", text: "Crush.", in: inputs.map((n) => n.id) };
+  const inputs = amounts.map((qty, i) => ({ id: `part${i}`, kind: "input", product: productId("garlic"), qty }));
+  const crush = {
+    id: "crush",
+    kind: "op",
+    technique: techniqueId("crush"),
+    text: "Crush.",
+    in: inputs.map((n) => n.id),
+  };
   const bundle = Bundle.parse({
     format: FORMAT,
     products: [
-      { id: "garlic", name: "Garlic", purchase_units: purchaseUnits },
-      { id: "paste", name: "Garlic paste" },
+      { id: productId("garlic"), slug: "garlic", name: "Garlic", purchase_units: purchaseUnits },
+      { id: productId("paste"), slug: "paste", name: "Garlic paste" },
     ],
     implementations: [
       {
         id: "garlic-paste",
-        produces: [{ port: "out", product: "paste" }],
+        produces: [{ port: "out", product: productId("paste") }],
         params: {},
         nodes: [...inputs, crush],
         outputs: { out: { from: "crush" } },

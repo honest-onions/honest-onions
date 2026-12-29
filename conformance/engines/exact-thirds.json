@@ -7,15 +7,18 @@
       "format": "recipe-graph/1.0",
       "products": [
         {
-          "id": "water",
+          "id": "p-y5x55juqsqw",
+          "slug": "water",
           "name": "water"
         },
         {
-          "id": "stock",
+          "id": "p-hn6pgk7jxq7",
+          "slug": "stock",
           "name": "stock"
         },
         {
-          "id": "soup",
+          "id": "p-rsw7tcqazqs",
+          "slug": "soup",
           "name": "soup"
         }
       ],
@@ -31,20 +34,20 @@
           "produces": [
             {
               "port": "out",
-              "product": "stock"
+              "product": "p-hn6pgk7jxq7"
             }
           ],
           "nodes": [
             {
               "id": "w",
               "kind": "input",
-              "product": "water",
+              "product": "p-y5x55juqsqw",
               "qty": "1/3 [cup_us]"
             },
             {
               "id": "boil",
               "kind": "op",
-              "technique": "boil",
+              "technique": "t-4kgnm4g358z",
               "text": "Boil.",
               "in": ["w"]
             }
@@ -61,14 +64,14 @@
           "produces": [
             {
               "port": "out",
-              "product": "soup"
+              "product": "p-rsw7tcqazqs"
             }
           ],
           "nodes": [
             {
               "id": "s",
               "kind": "use",
-              "product": "stock",
+              "product": "p-hn6pgk7jxq7",
               "qty": "3 [cup_us]",
               "measured": "after",
               "select": {
@@ -78,7 +81,7 @@
             {
               "id": "boil",
               "kind": "op",
-              "technique": "boil",
+              "technique": "t-4kgnm4g358z",
               "text": "Boil.",
               "in": ["s"]
             }

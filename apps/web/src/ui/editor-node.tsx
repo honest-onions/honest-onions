@@ -2,13 +2,14 @@ import { dependencies } from "@honestonions/engines/core";
 import type { Node } from "@honestonions/recipe-schema";
 import type { Schemas } from "../api/client.ts";
 import type { Review } from "../pages/edit.tsx";
-import { amountOf, labelOf, productOf, type Finding } from "./draft.ts";
+import { actionOf, amountOf, labelOf, productOf, type Finding } from "./draft.ts";
 
 type Match = Schemas["ProductMatch"];
 
 /** One node's section of the editor: its boxes, actions, and findings. */
 export function EditorNode(props: {
   readonly node: Node;
+  readonly names: Readonly<Record<string, string>>;
   readonly nodes: readonly Node[];
   readonly settled: number;
   readonly bad: boolean;
@@ -33,7 +34,7 @@ export function EditorNode(props: {
     const index = steps.findIndex((step) => step.id === id);
     const step = steps[index];
     if (!step) return id;
-    const action = step.technique === "step" ? step.text.trim() : step.technique.replace(/[-_]+/gu, " ");
+    const action = actionOf(step);
     return `Step ${String(index + 1)}${action ? " (" + action + ")" : ""}`;
   };
   const name = nameOf(node.id);
@@ -80,7 +81,7 @@ export function EditorNode(props: {
       ) : null}
       {product === undefined ? null : (
         <>
-          <p className="editor-product">{product}</p>
+          <p className="editor-product">{labelOf(node, props.names)}</p>
           {amount === undefined ? null : (
             <label>
               {`Amount of ${node.id}`}
@@ -163,7 +164,7 @@ export function EditorNode(props: {
               .filter((other) => other.id !== node.id && !dependencies(node).includes(other.id))
               .map((other) => (
                 <option key={other.id} value={other.id}>
-                  {labelOf(other)}
+                  {labelOf(other, props.names)}
                 </option>
               ))}
           </select>

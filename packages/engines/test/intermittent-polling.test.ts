@@ -1,4 +1,5 @@
 // Target: packages/engines/test/intermittent-polling.test.ts
+import { productId, techniqueId } from "./references.ts";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -32,7 +33,7 @@ const lexicon = loadLexicon();
 const step = (id: string, technique: string, duration: string, attention: unknown, inputs: string[] = []) => ({
   id,
   kind: "op",
-  technique,
+  technique: techniqueId(technique),
   text: id,
   ...(inputs.length ? { in: inputs } : {}),
   time: { attention, duration },
@@ -52,7 +53,7 @@ function run(steps: { id: string }[], opts: Parameters<typeof schedule>[2] = { l
   ];
   const impl = Implementation.parse({
     id: "polling-case",
-    produces: [{ port: "out", product: "water" }],
+    produces: [{ port: "out", product: productId("water") }],
     params: {},
     nodes,
     outputs: { out: { from: "serve" } },
@@ -99,7 +100,7 @@ describe("intermittent load (#31)", () => {
   it("takes the whole cook, with an issue, for a Technique without polling defaults", () => {
     const { tl } = run([step("odd", "x", "10 min", "intermittent")]);
     expect(task(tl, "odd").load).toBe(100);
-    expect(tl.issues).toEqual(["odd: no polling defaults for x; taking all of the cook"]);
+    expect(tl.issues).toEqual([`odd: no polling defaults for ${techniqueId("x")}; taking all of the cook`]);
   });
 
   it("needs no Technique defaults when the step says both the interval and the time per check", () => {

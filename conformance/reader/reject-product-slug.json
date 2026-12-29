@@ -1,0 +1,40 @@
+{
+  "description": "A Product slug cannot stand in for an ID.",
+  "kind": "bundle",
+  "bundle": {
+    "format": "recipe-graph/1.0",
+    "products": [
+      {
+        "id": "water",
+        "slug": "water",
+        "name": "Water"
+      }
+    ],
+    "implementations": [
+      {
+        "id": "boil",
+        "params": {},
+        "produces": [
+          {
+            "port": "out",
+            "product": "p-y5x55juqsqw"
+          }
+        ],
+        "nodes": [
+          {
+            "kind": "op",
+            "id": "boil",
+            "technique": "t-4kgnm4g358z",
+            "text": "Boil."
+          }
+        ],
+        "outputs": {
+          "out": {
+            "from": "boil"
+          }
+        }
+      }
+    ]
+  },
+  "reject": "reference-id"
+}

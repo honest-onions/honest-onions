@@ -1,3 +1,4 @@
+import { productId, techniqueId } from "./references.ts";
 import { describe, expect, it } from "vitest";
 import { Bundle, FORMAT } from "@honestonions/recipe-schema";
 import { buildLibrary, expand } from "../src/core/index.ts";
@@ -7,20 +8,20 @@ const lib = buildLibrary([
   Bundle.parse({
     format: FORMAT,
     products: [
-      { id: "stock", name: "stock" },
-      { id: "sauce", name: "sauce" },
+      { id: productId("stock"), slug: "stock", name: "stock" },
+      { id: productId("sauce"), slug: "sauce", name: "sauce" },
     ],
     implementations: [
       {
         id: "sauce",
-        produces: [{ port: "out", product: "sauce" }],
+        produces: [{ port: "out", product: productId("sauce") }],
         params: { batch: { kind: "scale", default: "100 g" } },
         nodes: [
-          { id: "stock", kind: "input", product: "stock", qty: "100 g" },
+          { id: "stock", kind: "input", product: productId("stock"), qty: "100 g" },
           {
             id: "sauce",
             kind: "op",
-            technique: "simmer",
+            technique: techniqueId("simmer"),
             text: "Simmer {stock}.",
             in: ["stock"],
             out: { liquid: {} },
@@ -28,14 +29,14 @@ const lib = buildLibrary([
           {
             id: "reduce",
             kind: "op",
-            technique: "boil",
+            technique: techniqueId("boil"),
             text: "Boil {sauce}.",
             in: [{ from: "sauce.liquid", qty: "20 g" }],
           },
           {
             id: "finish",
             kind: "op",
-            technique: "stir",
+            technique: techniqueId("stir"),
             text: "Stir in {sauce}.",
             in: ["reduce", { from: "sauce.liquid", qty: "remainder" }],
           },

@@ -1,6 +1,6 @@
 // Target: apps/api/test/unusable-version.test.ts
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
-import { FORMAT, Version, versionId } from "@honestonions/recipe-schema";
+import { localReferenceId, FORMAT, Version, versionId } from "@honestonions/recipe-schema";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { z } from "zod";
 import { createApp } from "../src/app.ts";
@@ -24,8 +24,8 @@ const recipe = (implementation: Record<string, unknown>, lock: Record<string, st
     implementation: {
       id: "soup",
       params: {},
-      produces: [{ port: "out", product: "soup" }],
-      nodes: [{ id: "water", kind: "input", product: "water", qty: "1 g" }],
+      produces: [{ port: "out", product: localReferenceId("p", "soup") }],
+      nodes: [{ id: "water", kind: "input", product: localReferenceId("p", "water"), qty: "1 g" }],
       outputs: { out: { from: "water" } },
       ...implementation,
     },
@@ -39,13 +39,13 @@ const bindCycle = recipe({
     {
       id: "stock",
       kind: "use",
-      product: "stock",
+      product: localReferenceId("p", "stock"),
       qty: "1 g",
       measured: "after",
       select: { buy: {} },
       bind: { bones: { from: "mix" } },
     },
-    { id: "mix", kind: "op", technique: "stir", text: "Stir.", in: ["stock"] },
+    { id: "mix", kind: "op", technique: localReferenceId("t", "stir"), text: "Stir.", in: ["stock"] },
   ],
   outputs: { out: { from: "mix" } },
 });
@@ -55,7 +55,7 @@ const unheldLock = recipe(
       {
         id: "stock",
         kind: "use",
-        product: "stock",
+        product: localReferenceId("p", "stock"),
         qty: "1 g",
         measured: "after",
         select: { implementation: "stock" },

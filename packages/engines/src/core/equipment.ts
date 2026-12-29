@@ -1,3 +1,4 @@
+import { referenceIndex } from "./library.ts";
 import { compareCodeUnits } from "./order.ts";
 import {
   type EquipmentSnapshot,
@@ -11,37 +12,52 @@ import {
 export interface EquipmentRegistry {
   /** By canonical id. */
   readonly types: ReadonlyMap<string, EquipmentType>;
-  /** By id or alias. */
+  /** By id, slug or identifier alias. */
   readonly byName: ReadonlyMap<string, EquipmentType>;
   readonly issues: readonly string[];
+}
+
+/**
+ * The current slugs for showing Technique and EquipmentType references to cooks.
+ * @experimental
+ */
+export function referenceLabels(
+  lexicon: { readonly techniques: ReadonlyMap<string, { readonly slug: string }> },
+  registry: EquipmentRegistry,
+): ReadonlyMap<string, string> {
+  return new Map([...lexicon.techniques, ...registry.types].map(([id, record]) => [id, record.slug]));
+}
+
+/**
+ * The readable name of an equipment lane or inferred task, preserving item and task numbers.
+ * @experimental
+ */
+export function equipmentLabel(name: string, labels?: ReadonlyMap<string, string>): string {
+  return name.replace(
+    /^((?:clean@|preheat@)?)([^# ]+)(?=[# ]|$)/,
+    (_, prefix: string, id: string) => prefix + (labels?.get(id) ?? id),
+  );
 }
 
 /** @experimental */
 export function buildEquipmentRegistry(types: readonly EquipmentType[]): EquipmentRegistry {
   const byId = new Map<string, EquipmentType>();
-  const byName = new Map<string, EquipmentType>();
   const issues: string[] = [];
   for (const t of types) {
     if (byId.has(t.id)) issues.push(`duplicate equipment type ${t.id}`);
     else byId.set(t.id, t);
   }
-  for (const t of byId.values()) {
-    for (const name of [t.id, ...(t.aliases ?? [])]) {
-      const prev = byName.get(name);
-      if (prev && prev !== t) issues.push(`equipment ${name} names both ${prev.id} and ${t.id}`);
-      else byName.set(name, t);
-    }
-  }
+  const byName = referenceIndex(byId, "equipment", issues);
   for (const t of byId.values()) {
     for (const s of t.satisfies ?? [])
-      if (!byId.has(s)) issues.push(`equipment type ${t.id}: satisfies unknown type ${s}`);
+      if (!byId.has(s)) issues.push(`equipment type ${t.slug}: satisfies unknown type ${s}`);
     for (const k of ["preheat", "clean"] as const) {
       const q = t[k];
       if (q !== undefined && !parseQuantity(q).terms.every((x) => measureKey(x) === "time"))
-        issues.push(`equipment type ${t.id}: ${k} ${q} is not a duration`);
+        issues.push(`equipment type ${t.slug}: ${k} ${q} is not a duration`);
     }
     if (t.consumable && (t.holds !== undefined || t.preheat || t.clean))
-      issues.push(`equipment type ${t.id}: a consumable takes no holds, preheat, or clean`);
+      issues.push(`equipment type ${t.slug}: a consumable takes no holds, preheat, or clean`);
   }
   return { types: byId, byName, issues };
 }
@@ -90,7 +106,7 @@ export function equipmentIssues(impl: Implementation, reg: EquipmentRegistry): s
   return Object.entries(impl.equipment ?? {}).flatMap(([slot, spec]) => {
     const types = slotTypes(spec);
     if (!types.length) return [`${impl.id}: equipment ${slot} names no type`];
-    return types.flatMap((t) => (reg.byName.has(t) ? [] : [`${impl.id}: equipment ${slot}: unknown type ${t}`]));
+    return types.flatMap((t) => (reg.types.has(t) ? [] : [`${impl.id}: equipment ${slot}: unknown type ${t}`]));
   });
 }
 
@@ -113,20 +129,20 @@ export interface ResolvedEquipment {
 }
 
 /**
- * What a Cook binds: aliases resolved, and each item's count, holds, and `unattended` filled from the type unless the household overrides them.
+ * What a Cook binds: each item's count, holds, and `unattended` filled from the type unless the household overrides them.
  * @experimental
  */
 export function resolveEquipment(snapshot: EquipmentSnapshot, reg: EquipmentRegistry): ResolvedEquipment {
   const issues: string[] = [];
   const items: ResolvedItem[] = [];
   for (const item of snapshot.items) {
-    const t = reg.byName.get(item.type);
+    const t = reg.types.get(item.type);
     if (!t) {
       issues.push(`${snapshot.id}: unknown equipment type ${item.type}`);
       continue;
     }
     if (t.consumable) {
-      issues.push(`${snapshot.id}: ${item.type} is a consumable, not equipment`);
+      issues.push(`${snapshot.id}: ${t.slug} is a consumable, not equipment`);
       continue;
     }
     items.push({

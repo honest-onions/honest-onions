@@ -1,4 +1,5 @@
 // Target: packages/engines/test/schedule-pipeline.test.ts
+import { equipmentId, productId, techniqueId } from "./references.ts";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { EquipmentSnapshot, EquipmentTypes, Implementation } from "@honestonions/recipe-schema";
@@ -23,7 +24,7 @@ const PER = "1 {tortilla}";
 const perItem = (id: string, from: readonly (string | object)[], time: string, extra: object = {}) => ({
   id,
   kind: "op",
-  technique: "mix",
+  technique: techniqueId("mix"),
   text: id,
   in: from,
   time: { attention: "active", duration: { per: PER, batch: time } },
@@ -31,12 +32,12 @@ const perItem = (id: string, from: readonly (string | object)[], time: string, e
   ...extra,
 });
 const passive = (time: string) => ({ time: { attention: "passive", duration: { per: PER, batch: time } } });
-const balls = { id: "balls", kind: "input", product: "water", qty: "6 {tortilla}" };
+const balls = { id: "balls", kind: "input", product: productId("water"), qty: "6 {tortilla}" };
 
 const build = (nodes: readonly object[], last: string, slots: object = {}) => {
   const impl = Implementation.parse({
     id: "tortillas",
-    produces: [{ port: "out", product: "water" }],
+    produces: [{ port: "out", product: productId("water") }],
     params: {},
     equipment: slots,
     nodes,
@@ -96,7 +97,7 @@ describe("schedule: two per-item steps pipeline", () => {
   });
 
   it("overlaps steps that use different equipment, with or without station data", () => {
-    const slots = { board: { type: "cutting-board" }, pan: { type: "skillet" } };
+    const slots = { board: { type: equipmentId("cutting-board") }, pan: { type: equipmentId("skillet") } };
     const made = build(
       [
         balls,
@@ -177,7 +178,7 @@ describe("schedule: steps that don't pipeline run one after the other", () => {
   const lengths = (tl: Timeline) => Object.fromEntries(tl.tasks.map((t) => [t.node, t.end - t.start]));
 
   it("when their counts differ", () => {
-    const some = { id: "sheets", kind: "input", product: "water", qty: "4 {tortilla}" };
+    const some = { id: "sheets", kind: "input", product: productId("water"), qty: "4 {tortilla}" };
     const tl = plan(
       build(
         [balls, some, perItem("roll", ["balls"], "1 min"), perItem("cook", ["sheets", "roll.done"], "2 min")],
@@ -212,7 +213,7 @@ describe("schedule: steps that don't pipeline run one after the other", () => {
       {
         id: "wipe",
         kind: "op",
-        technique: "mix",
+        technique: techniqueId("mix"),
         text: "wipe",
         after: ["roll"],
         time: { attention: "active", duration: "1 min" },
@@ -220,7 +221,7 @@ describe("schedule: steps that don't pipeline run one after the other", () => {
       {
         id: "serve",
         kind: "op",
-        technique: "mix",
+        technique: techniqueId("mix"),
         text: "serve",
         in: ["cook.done"],
         after: ["wipe"],
@@ -240,7 +241,7 @@ describe("schedule: steps that don't pipeline run one after the other", () => {
         perItem("cook", ["press.done"], "2 min", { ...passive("2 min"), uses: ["pan"] }),
       ],
       "cook",
-      { pan: { type: "skillet" } },
+      { pan: { type: equipmentId("skillet") } },
     );
     const tl = plan(made, { equipment });
     sequential(tl, "press", "cook");

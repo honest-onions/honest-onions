@@ -1,3 +1,4 @@
+import { productId, techniqueId } from "./references.ts";
 import { Implementation, canonicalForm, canonicalJson } from "@honestonions/recipe-schema";
 import { expect, it } from "vitest";
 import { type Recipe, merge } from "../src/core/index.ts";
@@ -8,10 +9,10 @@ function bread(...additions: string[]): Recipe {
     implementation: Implementation.parse({
       id: "bread",
       params: {},
-      produces: [{ port: "loaf", product: "bread" }],
+      produces: [{ port: "loaf", product: productId("bread") }],
       nodes: [
-        ...inputs.map((id) => ({ id, kind: "input", product: id, qty: "10 g" })),
-        { id: "mix", kind: "op", technique: "mix", in: inputs, text: "Mix." },
+        ...inputs.map((id) => ({ id, kind: "input", product: productId(id), qty: "10 g" })),
+        { id: "mix", kind: "op", technique: techniqueId("mix"), in: inputs, text: "Mix." },
       ],
       outputs: { loaf: { from: "mix" } },
     }),

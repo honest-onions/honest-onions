@@ -1,3 +1,4 @@
+import { productId, techniqueId } from "./references.ts";
 import { Bundle, FORMAT, parseQuantity } from "@honestonions/recipe-schema";
 import { describe, expect, it } from "vitest";
 import { buildLibrary, expand } from "../src/core/index.ts";
@@ -6,31 +7,31 @@ function expandMeal(qty: string, steps: { child?: string; use?: string } = {}) {
   const bundle = Bundle.parse({
     format: FORMAT,
     products: [
-      { id: "salt", name: "Salt" },
-      { id: "soup", name: "Soup", conversions: [{ qty: "1 {serving}", equals: "100 g" }] },
-      { id: "meal", name: "Meal" },
+      { id: productId("salt"), slug: "salt", name: "Salt" },
+      { id: productId("soup"), slug: "soup", name: "Soup", conversions: [{ qty: "1 {serving}", equals: "100 g" }] },
+      { id: productId("meal"), slug: "meal", name: "Meal" },
     ],
     implementations: [
       {
         id: "season-soup",
-        produces: [{ port: "out", product: "soup" }],
+        produces: [{ port: "out", product: productId("soup") }],
         params: { servings: { kind: "scale", default: "4 {serving}", step: steps.child } },
         nodes: [
-          { id: "base", kind: "input", product: "soup", qty: "$servings" },
-          { id: "salt", kind: "input", product: "salt", qty: "3 g per {serving}" },
-          { id: "mix", kind: "op", technique: "mix", text: "Season.", in: ["base", "salt"] },
+          { id: "base", kind: "input", product: productId("soup"), qty: "$servings" },
+          { id: "salt", kind: "input", product: productId("salt"), qty: "3 g per {serving}" },
+          { id: "mix", kind: "op", technique: techniqueId("mix"), text: "Season.", in: ["base", "salt"] },
         ],
         outputs: { out: { from: "mix" } },
       },
       {
         id: "meal",
-        produces: [{ port: "out", product: "meal" }],
+        produces: [{ port: "out", product: productId("meal") }],
         params: {},
         nodes: [
           {
             id: "soup",
             kind: "use",
-            product: "soup",
+            product: productId("soup"),
             qty,
             step: steps.use,
             measured: "after",

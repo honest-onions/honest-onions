@@ -25,6 +25,9 @@ import {
   type Implementation,
   MaturityLevel,
   Product,
+  ProductId,
+  ReferenceSlug,
+  privateProductId,
   Ref,
   Version,
   ZERO,
@@ -41,6 +44,7 @@ import { type CommitResult, commitVersions } from "../commit.ts";
 import { getRef, getVersion, listRefs } from "../objects.ts";
 import { problem, problemResponses, toValidationErrors } from "../problems.ts";
 import { type LoadedRecipe, loadDraft, loadRecipe } from "../recipes.ts";
+import { labels } from "../references.ts";
 import { optionalChoices } from "../optional-choices.ts";
 import { householdOf, jsonOf } from "../request.ts";
 
@@ -88,6 +92,9 @@ export const RecipeHistorySchema = z
 export const CheckedDraftSchema = z
   .object({
     issues: z.array(z.string()),
+    productNames: z
+      .record(ProductId, z.string())
+      .openapi({ description: "Names for the draft’s input and use nodes, keyed by Product ID." }),
     findings: z.array(
       z.object({
         rule: z.string(),
@@ -102,7 +109,7 @@ export const CheckedDraftSchema = z
   });
 
 export const ProductMatchSchema = z
-  .object({ id: z.string(), name: z.string() })
+  .object({ id: ProductId, slug: ReferenceSlug, name: z.string() })
   .openapi("ProductMatch", { description: "One of the household's Products." });
 
 export const ProductMatchesSchema = z
@@ -140,7 +147,7 @@ export const RecipeViewSchema = z
     optionalShopping: z.array(z.object({ path: z.string(), name: z.string() })).optional(),
     shopping: z.array(
       z.object({
-        product: z.string(),
+        product: ProductId,
         name: z.string(),
         totals: z.array(z.string()),
         unquantified: z
@@ -328,7 +335,7 @@ export const inlineSubRecipeRoute = createRoute({
 
 const ProductQuery = z.object({
   q: z.string().optional().openapi({
-    description: "Text a Product's id, name, or an alias contains, ignoring case; one letter matches many.",
+    description: "Text a Product's id, slug, name, or an alias contains, ignoring case; one letter matches many.",
   }),
 });
 
@@ -339,11 +346,11 @@ export const searchProducts = createRoute({
   tags: ["library"],
   summary: "Search the household's Products",
   description:
-    "The household's Products whose id, name, or an alias contains `q`, ignoring case, by name then id, at most 20.",
+    "The household's Products whose id, slug, name, or an alias contains `q`, ignoring case, by name then id, at most 20.",
   request: { query: ProductQuery },
   responses: {
     200: {
-      description: "The Products whose id, name, or an alias contains `q`.",
+      description: "The Products whose id, slug, name, or an alias contains `q`.",
       content: { "application/json": { schema: ProductMatchesSchema } },
     },
     ...problemResponses,
@@ -396,7 +403,7 @@ export const getRecipeHistory = createRoute({
   },
 });
 
-/** A Product name's id: marks dropped, lowercased, every run outside `a-z0-9` as `-`, edges trimmed. */
+/** A Product name's slug: marks dropped, lowercased, every run outside `a-z0-9` as `-`, edges trimmed. */
 function productSlugOf(name: string): string {
   return name
     .normalize("NFKD")
@@ -428,20 +435,23 @@ function lockNodeOf(key: string): string {
   return at < 0 ? key : key.slice(0, at);
 }
 
-/** The id of the household Product that is `slug` or whose name is `name`, ignoring case; else `undefined`. */
-async function productIdOf(
-  db: NodePgDatabase,
-  householdId: string,
-  slug: string,
-  name: string,
-): Promise<string | undefined> {
+/** Reuse the household's stored identity, even after a rename. Avoid reissuing an ID for a different Product. */
+async function extractionProduct(db: NodePgDatabase, householdId: string, slug: string, name: string) {
   const rows = await withNamespace(db, householdId, (tx) =>
     tx.select({ body: schema.products.body }).from(schema.products).where(eq(schema.products.namespaceId, householdId)),
   );
+  const products = rows.map((row) => Product.parse(row.body));
   const wanted = name.toLowerCase();
-  return rows
-    .map((row) => Product.parse(row.body))
-    .find((product) => product.id === slug || product.name.toLowerCase() === wanted)?.id;
+  const matches = products.filter(
+    (product) => product.slug === slug || product.name.toLowerCase() === wanted || product.aliases?.includes(slug),
+  );
+  if (matches.length > 1) return undefined;
+  const held = matches[0];
+  if (held) return { product: held, create: false };
+  const taken = new Set(products.map((product) => product.id));
+  let id = privateProductId(slug);
+  for (let n = 2; taken.has(id); n++) id = privateProductId(`${slug}#${n}`);
+  return { product: { id, slug, name }, create: true };
 }
 
 /** The first free ref for `name`: the name itself, then `-2`, `-3`, and so on. */
@@ -691,7 +701,7 @@ export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
         issues: [...loaded.issues, ...unusable],
         graph: null,
       });
-    const card = renderImplementation(impl, loaded.library);
+    const card = renderImplementation(impl, loaded.library, [], labels);
     // An L0 recipe has no graph to expand: the card's raw lines are all there is to show.
     if (impl.maturity === "L0")
       return c.json({
@@ -792,6 +802,13 @@ export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
     if (issues.length === 0 && impl.maturity !== "L0") issues.push(...expand(loaded.library, loaded.root).issues);
     return c.json({
       issues,
+      productNames: Object.fromEntries(
+        impl.nodes.flatMap((node) => {
+          if (node.kind !== "input" && node.kind !== "use") return [];
+          const product = loaded.library.products.get(node.product);
+          return product ? [[product.id, product.name]] : [];
+        }),
+      ),
       findings: lintImplementation(impl, loaded.library).map(({ rule, severity, at, message }) => ({
         rule,
         severity,
@@ -821,17 +838,18 @@ export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
 
     const name = product.trim();
     const slug = productSlugOf(name);
-    if (slug === "") return problem(c, "validation-failed", { errors: [{ pointer: "/body/product", code: "custom" }] });
+    if (!ReferenceSlug.safeParse(slug).success)
+      return problem(c, "validation-failed", { errors: [{ pointer: "/body/product", code: "custom" }] });
 
-    const held = await productIdOf(db, householdId, slug, name);
-    const productId = held ?? slug;
+    const match = await extractionProduct(db, householdId, slug, name);
+    if (!match) return unstorable(c, "/body/product");
     const head = await getVersion(db, householdId, ref.target);
     if (head === undefined) return problem(c, "not-found");
 
-    const childId = await freeNameOf(db, householdId, productId);
+    const childId = await freeNameOf(db, householdId, match.product.slug);
     let made: { parent: Implementation; child: Implementation; lineage: Version["lineage"] } | undefined;
     try {
-      made = extractSubRecipe(head.implementation, nodes, productId, childId);
+      made = extractSubRecipe(head.implementation, nodes, match.product.id, childId);
     } catch {
       return problem(c, "validation-failed", { errors: [{ pointer: "/body/nodes", code: "custom" }] });
     }
@@ -876,7 +894,7 @@ export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
         { name: ref.name, expected, target: parentId },
         { name: childId, expected: null, target: childVersionId },
       ],
-      products: held === undefined ? [{ id: productId, name }] : [],
+      products: match.create ? [match.product] : [],
     });
     if (!saved.ok) return refusedCommit(c, saved, false);
     return c.json({ ref: childId, id: parentId, seq: saved.seqs[0] }, 201);
@@ -964,11 +982,13 @@ export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
     const products = rows
       .map((row) => Product.parse(row.body))
       .filter((product) =>
-        [product.id, product.name, ...(product.aliases ?? [])].some((text) => text.toLowerCase().includes(needle)),
+        [product.id, product.slug, product.name, ...(product.aliases ?? [])].some((text) =>
+          text.toLowerCase().includes(needle),
+        ),
       )
       .sort((a, b) => compareCodeUnits(a.name, b.name) || compareCodeUnits(a.id, b.id))
       .slice(0, 20)
-      .map((product) => ({ id: product.id, name: product.name }));
+      .map((product) => ({ id: product.id, slug: product.slug, name: product.name }));
     return c.json({ products });
   });
 }

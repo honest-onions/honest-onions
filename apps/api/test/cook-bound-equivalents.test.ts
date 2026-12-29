@@ -1,22 +1,30 @@
 import { buildLibrary, expand } from "@honestonions/engines/core";
 import { schedule } from "@honestonions/engines/schedule";
-import { Bundle, FORMAT, Version } from "@honestonions/recipe-schema";
+import { localReferenceId, Bundle, FORMAT, Version } from "@honestonions/recipe-schema";
 import { expect, test } from "vitest";
 import { CookTimelineSchema, cookSteps } from "../src/routes/cooks.ts";
 
 const recipe = {
-  produces: [{ port: "out", product: "dressing" }],
+  produces: [{ port: "out", product: localReferenceId("p", "dressing") }],
   params: { yield: { kind: "scale", default: "100 g" } },
 };
 const time = { attention: "active", duration: "1 min" };
-const use = { id: "batch", kind: "use", product: "dressing", qty: "100 g", measured: "after" };
+const use = { id: "batch", kind: "use", product: localReferenceId("p", "dressing"), qty: "100 g", measured: "after" };
 
 test.each(["bound", "nested", "mixed"])("Cook shows the parent oil total once across %s draws", (scenario) => {
-  const inputs = ["base", "finish"].map((id) => ({ id, kind: "input", product: "oil", open: true }));
+  const inputs = ["base", "finish"].map((id) => ({
+    id,
+    kind: "input",
+    product: localReferenceId("p", "oil"),
+    open: true,
+  }));
   const child = {
     ...recipe,
     id: "make-dressing",
-    nodes: [...inputs, { id: "mix", kind: "op", technique: "mix", text: "Mix.", time, in: ["base", "finish"] }],
+    nodes: [
+      ...inputs,
+      { id: "mix", kind: "op", technique: localReferenceId("t", "mix"), text: "Mix.", time, in: ["base", "finish"] },
+    ],
     outputs: { out: { from: "mix" } },
   };
   const wrapper = {
@@ -39,7 +47,13 @@ test.each(["bound", "nested", "mixed"])("Cook shows the parent oil total once ac
       ...recipe,
       id: "parent",
       nodes: [
-        { id: "oil", kind: "input", product: "oil", qty: "80 g", equivalent: { qty: "6 [tbs_us]" } },
+        {
+          id: "oil",
+          kind: "input",
+          product: localReferenceId("p", "oil"),
+          qty: "80 g",
+          equivalent: { qty: "6 [tbs_us]" },
+        },
         {
           ...use,
           select: { implementation: scenario === "nested" ? wrapper.id : child.id },
@@ -53,7 +67,7 @@ test.each(["bound", "nested", "mixed"])("Cook shows the parent oil total once ac
               {
                 id: "stir",
                 kind: "op",
-                technique: "stir",
+                technique: localReferenceId("t", "stir"),
                 text: "Stir in {oil}.",
                 time,
                 in: ["batch", { from: "oil", qty: "remainder" }],
@@ -80,8 +94,8 @@ test.each([
     ...recipe,
     id: "make-dressing",
     nodes: [
-      { id: "base", kind: "input", product: "oil", open: true },
-      { id: "mix", kind: "op", technique: "mix", text: "Mix {base}.", time, in: ["base"] },
+      { id: "base", kind: "input", product: localReferenceId("p", "oil"), open: true },
+      { id: "mix", kind: "op", technique: localReferenceId("t", "mix"), text: "Mix {base}.", time, in: ["base"] },
     ],
     outputs: { out: { from: "mix" } },
   };
@@ -91,7 +105,7 @@ test.each([
       ...recipe,
       id: "parent",
       nodes: [
-        { id: "oil", kind: "input", product: "oil", equivalent: { qty: "6 [tbs_us]" } },
+        { id: "oil", kind: "input", product: localReferenceId("p", "oil"), equivalent: { qty: "6 [tbs_us]" } },
         { ...use, select: { implementation: child.id }, bind: { base } },
       ],
       outputs: { out: { from: "batch" } },
@@ -106,7 +120,7 @@ function stepTexts(version: Version, ...children: unknown[]): string[] {
   const library = buildLibrary([
     Bundle.parse({
       format: FORMAT,
-      products: ["oil", "dressing"].map((id) => ({ id, name: id })),
+      products: ["oil", "dressing"].map((id) => ({ id: localReferenceId("p", id), slug: id, name: id })),
       implementations: [...children, version.implementation],
     }),
   ]);

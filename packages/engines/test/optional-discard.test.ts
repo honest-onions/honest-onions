@@ -1,3 +1,4 @@
+import { productId, techniqueId } from "./references.ts";
 import { describe, expect, it } from "vitest";
 import { Implementation } from "@honestonions/recipe-schema";
 import { buildLibrary, expand } from "../src/core/index.ts";
@@ -5,14 +6,14 @@ import { renderExpansion } from "../src/render/index.ts";
 
 const juice = Implementation.parse({
   id: "juice",
-  produces: [{ port: "out", product: "juice" }],
+  produces: [{ port: "out", product: productId("juice") }],
   params: { amount: { kind: "scale", default: "100 mL" } },
   nodes: [
-    { id: "fruit", kind: "input", product: "orange", qty: "200 g" },
+    { id: "fruit", kind: "input", product: productId("orange"), qty: "200 g" },
     {
       id: "press",
       kind: "op",
-      technique: "press",
+      technique: techniqueId("press"),
       text: "Press the fruit.",
       in: ["fruit"],
       out: { juice: {}, seeds: {}, pulp: {} },
@@ -25,13 +26,13 @@ const juice = Implementation.parse({
 
 const drink = Implementation.parse({
   id: "drink",
-  produces: [{ port: "out", product: "drink" }],
+  produces: [{ port: "out", product: productId("drink") }],
   params: {},
   nodes: [
     {
       id: "base",
       kind: "use",
-      product: "juice",
+      product: productId("juice"),
       qty: "100 mL",
       measured: "after",
       select: { implementation: "juice" },

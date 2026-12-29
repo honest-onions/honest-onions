@@ -1,4 +1,5 @@
 // Target: packages/engines/test/inline-bind.test.ts
+import { productId, techniqueId } from "./references.ts";
 import { Implementation } from "@honestonions/recipe-schema";
 import { describe, expect, it } from "vitest";
 import { buildLibrary, graphIssues, inlineSubRecipe } from "../src/core/index.ts";
@@ -8,17 +9,23 @@ import { buildLibrary, graphIssues, inlineSubRecipe } from "../src/core/index.ts
 const recipe = (id: string, nodes: unknown[], from: string, product: string = id) =>
   Implementation.parse({
     id,
-    produces: [{ port: "out", product }],
+    produces: [{ port: "out", product: productId(product) }],
     params: { batch: { kind: "scale", default: "1 {recipe}" } },
     nodes,
     outputs: { out: { from } },
   });
-const op = (id: string, ...inputs: string[]) => ({ id, kind: "op", technique: "mix", in: inputs, text: "Mix." });
-const input = (id: string) => ({ id, kind: "input", product: id, qty: "10 g" });
+const op = (id: string, ...inputs: string[]) => ({
+  id,
+  kind: "op",
+  technique: techniqueId("mix"),
+  in: inputs,
+  text: "Mix.",
+});
+const input = (id: string) => ({ id, kind: "input", product: productId(id), qty: "10 g" });
 const use = (id: string, implementation: string, bind?: Record<string, { from: string }>) => ({
   id,
   kind: "use",
-  product: implementation,
+  product: productId(implementation),
   qty: "1 {recipe}",
   measured: "after",
   select: { implementation },
@@ -47,13 +54,13 @@ describe("inlining a use that another node binds from", () => {
       kind: "choice",
       options: {
         baked: {
-          product: "pie",
+          product: productId("pie"),
           qty: "1 {recipe}",
           measured: "after",
           select: { implementation: "pie" },
           bind: { fat: { from: "gravy" } },
         },
-        bought: { product: "pie", qty: "1 {recipe}", measured: "after", select: { buy: {} } },
+        bought: { product: productId("pie"), qty: "1 {recipe}", measured: "after", select: { buy: {} } },
       },
       default: "baked",
     };

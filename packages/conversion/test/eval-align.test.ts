@@ -1,15 +1,18 @@
-import { Bundle } from "@honestonions/recipe-schema";
+import { Bundle, localReferenceId } from "@honestonions/recipe-schema";
+import { loadLexicon, techniqueNames } from "@honestonions/techniques";
 import { describe, expect, test } from "vitest";
 import { bundleGraph, score } from "../src/eval.ts";
 import { EXAMPLE_BUNDLE, EXAMPLE_SOURCE } from "../src/example.ts";
 import { validateDraft } from "../src/validate.ts";
+
+const verbs = techniqueNames(loadLexicon());
 
 const cites = (what: string) => ({ spans: [`src-garlic-toast ${what}`] });
 
 const salt = (id: string, line: number, prep?: string) => ({
   id,
   kind: "input",
-  product: "salt",
+  product: localReferenceId("p", "salt"),
   qty: "1 [tsp_us]",
   ...(prep === undefined ? {} : { prep }),
   provenance: cites(`ingredient ${String(line)}`),
@@ -18,7 +21,7 @@ const salt = (id: string, line: number, prep?: string) => ({
 const mix = (id: string, from: readonly string[]) => ({
   id,
   kind: "op",
-  technique: "mix",
+  technique: verbs.get("mix")!.id,
   in: from,
   text: "Mix.",
   provenance: cites("step 1"),

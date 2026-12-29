@@ -1,3 +1,4 @@
+import { Bundle, localReferenceId, privateProductId } from "@honestonions/recipe-schema";
 import { describe, expect, test } from "vitest";
 import {
   convert,
@@ -9,6 +10,7 @@ import {
   type Complete,
   type Completion,
 } from "../src/index.ts";
+import { productBindings } from "../src/references.ts";
 import { EXAMPLE_BUNDLE, EXAMPLE_SOURCE } from "../src/example.ts";
 
 const good = JSON.stringify(EXAMPLE_BUNDLE);
@@ -43,6 +45,7 @@ describe("validateDraft", () => {
     const result = validateDraft(`\`\`\`json\n${good}\n\`\`\``, EXAMPLE_SOURCE);
     expect(result).toMatchObject({ ok: true });
     if (!result.ok) return;
+    expect(result.bundle.products?.[0]?.id).toBe(privateProductId("bread"));
     expect(result.bundle.format).toBe("recipe-graph/1.0");
     expect(result.bundle.implementations[0]?.maturity).toBe("L2");
     expect(result.bundle.sources?.[0]).toMatchObject({ id: "src-garlic-toast" });
@@ -77,6 +80,72 @@ describe("convert", () => {
     const result = await convert(EXAMPLE_SOURCE, { complete: model.complete });
     expect(result).toMatchObject({ calls: 3, costUsd: 1.5, failures: [] });
     expect(result.bundle?.implementations[0]?.id).toBe("garlic-toast");
+  });
+
+  test("reuses a renamed Product's persisted ID and keeps local node and slot names", async () => {
+    const id = localReferenceId("p", "former-bread-slug");
+    const knownProductIds = new Map([["bread", id]]);
+    const prompts: string[] = [];
+    const result = await convert(EXAMPLE_SOURCE, {
+      knownProducts: ["bread"],
+      knownProductIds,
+      complete: (messages) => {
+        prompts.push(messages.map((m) => m.content).join("\n"));
+        return Promise.resolve({ text: good, costUsd: 0 });
+      },
+    });
+    expect(prompts).toHaveLength(3);
+    expect(prompts[0]).toContain("Reuse these slugs where they fit: bread.");
+    expect(prompts[2]).toContain(good);
+    expect(prompts.join("")).not.toContain(id);
+    expect(Bundle.safeParse(EXAMPLE_BUNDLE).success).toBe(false);
+    const bundle = Bundle.parse(result.bundle);
+    expect(bundle.products?.[0]).toEqual({ id, slug: "bread", name: "bread" });
+    const impl = bundle.implementations[0]!;
+    expect(impl.nodes[0]).toMatchObject({ id: "bread", product: id });
+    expect(impl.nodes[4]).toMatchObject({ id: "mix", uses: ["bowl"], technique: expect.stringMatching(/^t-/) });
+    expect(impl.equipment?.["bowl"]).toMatchObject({ type: expect.stringMatching(/^e-/), size: "small" });
+  });
+
+  test("rejects attempts to assign identities and collisions with reserved Product ids", () => {
+    const copy = structuredClone(EXAMPLE_BUNDLE);
+    Object.assign(copy.products[0]!, { id: localReferenceId("p", "other") });
+    expect(problemsOf(JSON.stringify(copy))).toContain("omit the id");
+    const known = new Map([["renamed", privateProductId("bread")]]);
+    expect(validateDraft(good, EXAMPLE_SOURCE, known)).toMatchObject({
+      ok: false,
+      problems: ['products: conflicting slug "bread"'],
+    });
+  });
+
+  test("recognizes registered aliases but suggests only the current slug", () => {
+    const id = privateProductId("celery-root");
+    const { knownProductIds, knownProducts } = productBindings([
+      { id, slug: "celery-root", name: "Celery root", aliases: ["celeriac", "turnip-rooted celery"] },
+    ]);
+    expect(knownProducts).toEqual(["celery-root"]);
+    expect(knownProductIds.get("celery-root")).toBe(id);
+    expect(knownProductIds.get("celeriac")).toBe(id);
+    expect(knownProductIds.has("turnip-rooted celery")).toBe(false);
+  });
+
+  test("rejects model-assigned aliases, including names held outside this draft", () => {
+    const copy = structuredClone(EXAMPLE_BUNDLE);
+    Object.assign(copy.products[0]!, { aliases: ["celeriac"] });
+    const known = new Map([["celeriac", privateProductId("celery-root")]]);
+    expect(validateDraft(JSON.stringify(copy), EXAMPLE_SOURCE, known)).toMatchObject({
+      ok: false,
+      problems: [expect.stringContaining("aliases")],
+    });
+  });
+
+  test("asks for repair instead of inventing unknown technique or equipment ids", () => {
+    const copy = structuredClone(EXAMPLE_BUNDLE);
+    copy.implementations[0]!.equipment.bowl.type = "unknown-bowl";
+    Object.assign(copy.implementations[0]!.nodes[4]!, { technique: "unknown-verb" });
+    const problems = problemsOf(JSON.stringify(copy));
+    expect(problems).toContain("unknown-bowl");
+    expect(problems).toContain("unknown-verb");
   });
 
   test("repairs a failed reply with the problems appended to the conversation", async () => {

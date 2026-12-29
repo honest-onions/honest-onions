@@ -42,9 +42,10 @@
     }
   ],
   "products": [
-    { "id": "flank-steak", "name": "flank steak", "state": { "treatment": { "values": ["marinated"] } }, "allergens": ["beef"] },
+    { "id": "p-gudqd3kxd9x", "slug": "flank-steak", "name": "flank steak", "state": { "treatment": { "values": ["marinated"] } }, "allergens": ["beef"] },
     {
-      "id": "thai-steak-salad",
+      "id": "p-8wyju93rztr",
+      "slug": "thai-steak-salad",
       "name": "Thai-style flank steak herb salad",
       "state": { "doneness": { "values": ["medium-rare", "medium"], "doc": "the steak's doneness by internal temperature" } },
       "conversions": [
@@ -55,47 +56,48 @@
         }
       ]
     },
-    { "id": "thai-marinade", "name": "palm sugar, fish sauce, and lime marinade" },
-    { "id": "spent-marinade", "name": "spent marinade" },
-    { "id": "palm-sugar", "name": "palm sugar" },
-    { "id": "sugar-brown", "name": "brown sugar" },
-    { "id": "fish-sauce", "name": "fish sauce", "allergens": ["fish"] },
-    { "id": "lime-juice", "name": "lime juice" },
-    { "id": "thai-chili-powder", "name": "Thai chili powder" },
-    { "id": "oil-vegetable", "name": "vegetable oil", "is_a": ["oil-neutral"] },
-    { "id": "charcoal", "name": "charcoal" },
-    { "id": "mint", "name": "fresh mint" },
-    { "id": "cilantro", "name": "fresh cilantro" },
-    { "id": "chives", "name": "fresh chives", "state": { "size": { "values": ["small"] } } },
-    { "id": "basil", "name": "fresh basil" },
-    { "id": "bean-sprouts", "name": "mung bean sprouts" },
+    { "id": "p-2vq7nf6pbrn", "slug": "thai-marinade", "name": "palm sugar, fish sauce, and lime marinade" },
+    { "id": "p-dt7qkwan2xf", "slug": "spent-marinade", "name": "spent marinade" },
+    { "id": "p-xhzg57t7grw", "slug": "palm-sugar", "name": "palm sugar" },
+    { "id": "p-fdq883qs24g", "slug": "sugar-brown", "name": "brown sugar" },
+    { "id": "p-zrz5q6bmc85", "slug": "fish-sauce", "name": "fish sauce", "allergens": ["fish"] },
+    { "id": "p-qwemeexe8ur", "slug": "lime-juice", "name": "lime juice" },
+    { "id": "p-awqzzqq76zh", "slug": "thai-chili-powder", "name": "Thai chili powder" },
+    { "id": "p-v5jqdmqebr7", "slug": "oil-vegetable", "name": "vegetable oil", "is_a": ["p-mv7rraqzhys"] },
+    { "id": "p-k6ynkvpfrvh", "slug": "charcoal", "name": "charcoal" },
+    { "id": "p-5xg65ussvgj", "slug": "mint", "name": "fresh mint" },
+    { "id": "p-48nx7rfy38d", "slug": "cilantro", "name": "fresh cilantro" },
+    { "id": "p-4j7d7p9ex4w", "slug": "chives", "name": "fresh chives", "state": { "size": { "values": ["small"] } } },
+    { "id": "p-rbybeu5ypvm", "slug": "basil", "name": "fresh basil" },
+    { "id": "p-g9dvr83svfx", "slug": "bean-sprouts", "name": "mung bean sprouts" },
     {
-      "id": "chili-con-carne",
+      "id": "p-vpv455e8b2u",
+      "slug": "chili-con-carne",
       "name": "chili con carne",
       "conversions": [{ "qty": "6 {serving}", "equals": "1 {batch}", "provenance": { "spans": ["src-chili-con-carne yield"] } }]
     },
-    { "id": "beef-chuck-roast", "name": "beef chuck roast", "state": { "cut": { "values": ["diced"] } }, "allergens": ["beef"] },
-    { "id": "beef-fat-trim", "name": "trimmed beef fat" },
-    { "id": "chili-powder-ancho", "name": "ancho chili powder" },
-    { "id": "chili-powder-new-mexico", "name": "New Mexico chili powder" },
-    { "id": "chile-ancho-dried", "name": "dried ancho chile", "state": { "size": { "values": ["medium"] }, "doneness": { "values": ["toasted"] }, "cut": { "values": ["ground"] } } },
-    { "id": "chile-new-mexico-dried", "name": "dried New Mexico chile", "state": { "size": { "values": ["medium"] }, "doneness": { "values": ["toasted"] }, "cut": { "values": ["ground"] } } },
-    { "id": "cumin-seed", "name": "cumin seed" },
-    { "id": "oregano-dried", "name": "dried oregano" },
-    { "id": "chile-paste", "name": "chile and spice paste" },
-    { "id": "jalapeno", "name": "jalapeño", "state": { "size": { "values": ["small"] } } },
-    { "id": "tomatoes-crushed-canned", "name": "canned crushed tomatoes" },
-    { "id": "tomato-sauce", "name": "plain tomato sauce" },
-    { "id": "masa-harina", "name": "masa harina" }
+    { "id": "p-ebq3ywhzk8v", "slug": "beef-chuck-roast", "name": "beef chuck roast", "state": { "cut": { "values": ["diced"] } }, "allergens": ["beef"] },
+    { "id": "p-q2h36ag324k", "slug": "beef-fat-trim", "name": "trimmed beef fat" },
+    { "id": "p-d3qeqhfhw7q", "slug": "chili-powder-ancho", "name": "ancho chili powder" },
+    { "id": "p-ugx4uhdyf95", "slug": "chili-powder-new-mexico", "name": "New Mexico chili powder" },
+    { "id": "p-f4yhca4p8dw", "slug": "chile-ancho-dried", "name": "dried ancho chile", "state": { "size": { "values": ["medium"] }, "doneness": { "values": ["toasted"] }, "cut": { "values": ["ground"] } } },
+    { "id": "p-myurg3b8jbg", "slug": "chile-new-mexico-dried", "name": "dried New Mexico chile", "state": { "size": { "values": ["medium"] }, "doneness": { "values": ["toasted"] }, "cut": { "values": ["ground"] } } },
+    { "id": "p-nmt2a5t6mhd", "slug": "cumin-seed", "name": "cumin seed" },
+    { "id": "p-xnxd7nq76te", "slug": "oregano-dried", "name": "dried oregano" },
+    { "id": "p-yjuecjwmfq6", "slug": "chile-paste", "name": "chile and spice paste" },
+    { "id": "p-grwv9byrkrr", "slug": "jalapeno", "name": "jalapeño", "state": { "size": { "values": ["small"] } } },
+    { "id": "p-wkcqdnc37vp", "slug": "tomatoes-crushed-canned", "name": "canned crushed tomatoes" },
+    { "id": "p-wdqmudw3ed2", "slug": "tomato-sauce", "name": "plain tomato sauce" },
+    { "id": "p-rrvh2psphjc", "slug": "masa-harina", "name": "masa harina" }
   ],
   "implementations": [
     {
       "id": "thai-flank-steak-herb-salad",
       "name": "Thai-style marinated flank steak and herb salad",
-      "produces": [{ "port": "salad", "product": "thai-steak-salad", "qty": "6 {serving}" }],
+      "produces": [{ "port": "salad", "product": "p-8wyju93rztr", "qty": "6 {serving}" }],
       "params": {
         "servings": { "kind": "scale", "default": "6 {serving}" },
-        "doneness": { "kind": "state", "of": "thai-steak-salad.doneness", "default": "medium-rare" }
+        "doneness": { "kind": "state", "of": "p-8wyju93rztr.doneness", "default": "medium-rare" }
       },
       "provenance": {
         "status": "paraphrased",
@@ -104,17 +106,17 @@
         "note": "The source lists medium-rare first; the fixture makes it the default."
       },
       "equipment": {
-        "saucepan": { "type": "saucepan", "size": "small" },
-        "burner": { "type": "burner" },
-        "bowl": { "type": "mixing-bowl", "size": "small" },
-        "container": { "type": "storage-container", "size": "small" },
-        "bag": { "type": "zipper-lock-bag", "size": "1 [gal_us]" },
-        "chimney": { "type": "chimney-starter", "size": "large" },
-        "grill": { "type": "charcoal-grill", "lid": true },
-        "thermometer": { "type": "instant-read-thermometer" },
-        "board": { "type": "cutting-board" },
-        "knife": { "type": "chef-knife" },
-        "serving_bowl": { "type": "mixing-bowl", "size": "large" }
+        "saucepan": { "type": "e-j7zyyd9rh85", "size": "small" },
+        "burner": { "type": "e-f3fs3b725qd" },
+        "bowl": { "type": "e-xag44r7ghjv", "size": "small" },
+        "container": { "type": "e-qsn5ue8ew3q", "size": "small" },
+        "bag": { "type": "e-2jvy7pr3eqh", "size": "1 [gal_us]" },
+        "chimney": { "type": "e-gwnyswssepx", "size": "large" },
+        "grill": { "type": "e-7h7vvts94my", "lid": true },
+        "thermometer": { "type": "e-xunvux7q4ys" },
+        "board": { "type": "e-8r2p5jx8vvc" },
+        "knife": { "type": "e-tp23uaymb8j" },
+        "serving_bowl": { "type": "e-xag44r7ghjv", "size": "large" }
       },
       "nodes": [
         {
@@ -122,37 +124,37 @@
           "kind": "choice",
           "default": "palm",
           "options": {
-            "palm": { "product": "palm-sugar", "qty": "1/2 [cup_us]" },
-            "brown": { "product": "sugar-brown", "qty": "1/2 [cup_us]" }
+            "palm": { "product": "p-xhzg57t7grw", "qty": "1/2 [cup_us]" },
+            "brown": { "product": "p-fdq883qs24g", "qty": "1/2 [cup_us]" }
           },
           "provenance": { "spans": ["src-thai-steak-salad ing marinade 1"] }
         },
-        { "id": "water", "kind": "input", "product": "water", "utility": true, "qty": "1/4 [cup_us]", "provenance": { "spans": ["src-thai-steak-salad ing marinade 2"] } },
-        { "id": "fish_sauce", "kind": "input", "product": "fish-sauce", "qty": "3 [tbs_us]", "provenance": { "spans": ["src-thai-steak-salad ing marinade 3"] } },
-        { "id": "lime_juice", "kind": "input", "product": "lime-juice", "qty": "1/3 [cup_us]", "provenance": { "spans": ["src-thai-steak-salad ing marinade 4"] } },
-        { "id": "garlic", "kind": "input", "product": "garlic", "qty": "2 {clove}", "prep": "grated on a rasp", "provenance": { "spans": ["src-thai-steak-salad ing marinade 5"] } },
+        { "id": "water", "kind": "input", "product": "p-y5x55juqsqw", "utility": true, "qty": "1/4 [cup_us]", "provenance": { "spans": ["src-thai-steak-salad ing marinade 2"] } },
+        { "id": "fish_sauce", "kind": "input", "product": "p-zrz5q6bmc85", "qty": "3 [tbs_us]", "provenance": { "spans": ["src-thai-steak-salad ing marinade 3"] } },
+        { "id": "lime_juice", "kind": "input", "product": "p-qwemeexe8ur", "qty": "1/3 [cup_us]", "provenance": { "spans": ["src-thai-steak-salad ing marinade 4"] } },
+        { "id": "garlic", "kind": "input", "product": "p-vttw52qu4hg", "qty": "2 {clove}", "prep": "grated on a rasp", "provenance": { "spans": ["src-thai-steak-salad ing marinade 5"] } },
         {
           "id": "chili",
           "kind": "choice",
           "default": "thai",
           "options": {
-            "thai": { "product": "thai-chili-powder", "qty": "1 [tbs_us]" },
-            "flakes": { "product": "red-pepper-flakes", "qty": "1 [tbs_us]" }
+            "thai": { "product": "p-awqzzqq76zh", "qty": "1 [tbs_us]" },
+            "flakes": { "product": "p-sgfmcqnwwcm", "qty": "1 [tbs_us]" }
           },
           "provenance": { "spans": ["src-thai-steak-salad ing marinade 6"] }
         },
-        { "id": "oil", "kind": "input", "product": "oil-vegetable", "qty": "1/4 [cup_us]", "provenance": { "spans": ["src-thai-steak-salad ing marinade 7"] } },
-        { "id": "steak", "kind": "input", "product": "flank-steak", "qty": "~2 [lb_av]", "note": "one whole flank steak", "provenance": { "spans": ["src-thai-steak-salad ing marinade 8"] } },
-        { "id": "mint", "kind": "input", "product": "mint", "qty": "1/2 [cup_us]", "prep": "leaves, loosely packed", "provenance": { "spans": ["src-thai-steak-salad ing salad 1"] } },
-        { "id": "cilantro", "kind": "input", "product": "cilantro", "qty": "1/2 [cup_us]", "prep": "leaves, loosely packed", "provenance": { "spans": ["src-thai-steak-salad ing salad 2"] } },
-        { "id": "chives", "kind": "input", "product": "chives", "state": { "size": "small" }, "qty": "1 {bunch}", "prep": "cut into 1 1/2-inch lengths", "provenance": { "spans": ["src-thai-steak-salad ing salad 3"] } },
-        { "id": "basil", "kind": "input", "product": "basil", "qty": "1/2 [cup_us]", "prep": "loosely packed", "provenance": { "spans": ["src-thai-steak-salad ing salad 4"] } },
-        { "id": "shallots", "kind": "input", "product": "shallot", "qty": "4", "prep": "thinly sliced", "provenance": { "spans": ["src-thai-steak-salad ing salad 5"] } },
-        { "id": "sprouts", "kind": "input", "product": "bean-sprouts", "qty": "1-2 [cup_us]", "provenance": { "spans": ["src-thai-steak-salad ing salad 6"] } },
+        { "id": "oil", "kind": "input", "product": "p-v5jqdmqebr7", "qty": "1/4 [cup_us]", "provenance": { "spans": ["src-thai-steak-salad ing marinade 7"] } },
+        { "id": "steak", "kind": "input", "product": "p-gudqd3kxd9x", "qty": "~2 [lb_av]", "note": "one whole flank steak", "provenance": { "spans": ["src-thai-steak-salad ing marinade 8"] } },
+        { "id": "mint", "kind": "input", "product": "p-5xg65ussvgj", "qty": "1/2 [cup_us]", "prep": "leaves, loosely packed", "provenance": { "spans": ["src-thai-steak-salad ing salad 1"] } },
+        { "id": "cilantro", "kind": "input", "product": "p-48nx7rfy38d", "qty": "1/2 [cup_us]", "prep": "leaves, loosely packed", "provenance": { "spans": ["src-thai-steak-salad ing salad 2"] } },
+        { "id": "chives", "kind": "input", "product": "p-4j7d7p9ex4w", "state": { "size": "small" }, "qty": "1 {bunch}", "prep": "cut into 1 1/2-inch lengths", "provenance": { "spans": ["src-thai-steak-salad ing salad 3"] } },
+        { "id": "basil", "kind": "input", "product": "p-rbybeu5ypvm", "qty": "1/2 [cup_us]", "prep": "loosely packed", "provenance": { "spans": ["src-thai-steak-salad ing salad 4"] } },
+        { "id": "shallots", "kind": "input", "product": "p-wp3jjkwdj8u", "qty": "4", "prep": "thinly sliced", "provenance": { "spans": ["src-thai-steak-salad ing salad 5"] } },
+        { "id": "sprouts", "kind": "input", "product": "p-g9dvr83svfx", "qty": "1-2 [cup_us]", "provenance": { "spans": ["src-thai-steak-salad ing salad 6"] } },
         {
           "id": "charcoal",
           "kind": "input",
-          "product": "charcoal",
+          "product": "p-k6ynkvpfrvh",
           "utility": true,
           "scaling": "fixed",
           "qty": "1 {chimney}",
@@ -162,7 +164,7 @@
         {
           "id": "dissolve_sugar",
           "kind": "op",
-          "technique": "dissolve",
+          "technique": "t-cxzdupvrgzb",
           "in": ["water", "sugar"],
           "uses": ["saucepan", "burner"],
           "settings": { "burner": "medium" },
@@ -173,18 +175,18 @@
         {
           "id": "mix_marinade",
           "kind": "op",
-          "technique": "mix",
+          "technique": "t-k3jm76sry3y",
           "in": ["dissolve_sugar", "fish_sauce", "lime_juice", "garlic", "chili"],
           "uses": ["bowl"],
           "text": "Move the syrup to a small bowl and stir in {fish_sauce}, {lime_juice}, {garlic}, and {chili}.",
           "time": { "attention": "active" },
-          "out": { "out": { "product": "thai-marinade", "vessel": "bowl" } },
+          "out": { "out": { "product": "p-2vq7nf6pbrn", "vessel": "bowl" } },
           "provenance": { "spans": ["src-thai-steak-salad step 1"] }
         },
         {
           "id": "reserve_marinade",
           "kind": "op",
-          "technique": "portion",
+          "technique": "t-kw5y6ap9yxw",
           "in": [{ "from": "mix_marinade", "qty": "50 %" }],
           "uses": ["container"],
           "text": "Pour half the marinade into a small container and set it aside for the salad.",
@@ -194,16 +196,16 @@
             {
               "condition": "fridge",
               "note": "for a long marinade",
-              "enter": { "technique": "cool", "text": "Cover the reserved marinade and refrigerate." }
+              "enter": { "technique": "t-gwx9redp23e", "text": "Cover the reserved marinade and refrigerate." }
             }
           ],
-          "out": { "out": { "product": "thai-marinade", "vessel": "container" } },
+          "out": { "out": { "product": "p-2vq7nf6pbrn", "vessel": "container" } },
           "provenance": { "spans": ["src-thai-steak-salad step 1"], "authored": ["storage"] }
         },
         {
           "id": "add_oil",
           "kind": "op",
-          "technique": "whisk",
+          "technique": "t-aupg9e2zv3v",
           "in": [{ "from": "mix_marinade", "qty": "remainder" }, "oil"],
           "after": ["reserve_marinade"],
           "uses": ["bowl"],
@@ -214,22 +216,22 @@
         {
           "id": "marinate",
           "kind": "op",
-          "technique": "marinate",
+          "technique": "t-agzjvsjcnqg",
           "actor": "food",
           "in": ["steak", "add_oil"],
           "uses": ["bag"],
           "text": "Seal {steak} in the bag with the oiled marinade, pressing out the air, and let it marinate, turning it now and then.",
           "time": { "attention": { "class": "intermittent", "polls": "1-3" }, "duration": "1-12 h" },
           "out": {
-            "steak": { "product": "flank-steak", "state": { "treatment": "marinated" }, "vessel": "bag" },
-            "spent": { "product": "spent-marinade", "vessel": "bag" }
+            "steak": { "product": "p-gudqd3kxd9x", "state": { "treatment": "marinated" }, "vessel": "bag" },
+            "spent": { "product": "p-dt7qkwan2xf", "vessel": "bag" }
           },
           "provenance": { "spans": ["src-thai-steak-salad step 1"], "authored": ["time.attention.polls"] }
         },
         {
           "id": "pat_dry",
           "kind": "op",
-          "technique": "pat-dry",
+          "technique": "t-zg52jcb4nrg",
           "in": ["marinate.steak"],
           "text": "Take the steak out of the marinade and pat it dry with paper towels.",
           "time": { "attention": "active" },
@@ -246,7 +248,7 @@
         {
           "id": "light_coals",
           "kind": "op",
-          "technique": "light",
+          "technique": "t-8u53wpmmnjq",
           "actor": "appliance",
           "in": ["charcoal"],
           "uses": ["chimney"],
@@ -257,7 +259,7 @@
         {
           "id": "preheat_grill",
           "kind": "op",
-          "technique": "preheat",
+          "technique": "t-hj5jtmsvqtk",
           "actor": "appliance",
           "in": ["light_coals"],
           "uses": ["grill"],
@@ -269,7 +271,7 @@
         {
           "id": "char_first_side",
           "kind": "op",
-          "technique": "grill",
+          "technique": "t-z44ejbk2sfa",
           "in": ["pat_dry", "preheat_grill"],
           "uses": ["grill"],
           "text": "Grill the steak over the hot side until well charred.",
@@ -279,7 +281,7 @@
         {
           "id": "char_second_side",
           "kind": "op",
-          "technique": "grill",
+          "technique": "t-z44ejbk2sfa",
           "in": ["char_first_side"],
           "uses": ["grill"],
           "text": "Flip it and char the second side the same way.",
@@ -289,7 +291,7 @@
         {
           "id": "finish_cool_side",
           "kind": "op",
-          "technique": "grill",
+          "technique": "t-z44ejbk2sfa",
           "in": ["char_second_side"],
           "uses": ["grill", "thermometer"],
           "text": "Move the steak to the cooler side, cover, and cook until the center reaches {doneness}.",
@@ -303,7 +305,7 @@
         {
           "id": "rest",
           "kind": "op",
-          "technique": "rest",
+          "technique": "t-xu32nutpadz",
           "actor": "food",
           "in": ["finish_cool_side"],
           "uses": ["board"],
@@ -314,7 +316,7 @@
         {
           "id": "slice",
           "kind": "op",
-          "technique": "slice",
+          "technique": "t-zukhhjw2hau",
           "in": ["rest"],
           "uses": ["board", "knife"],
           "text": "Slice the steak thinly across the grain.",
@@ -324,12 +326,12 @@
         {
           "id": "toss",
           "kind": "op",
-          "technique": "toss",
+          "technique": "t-3dxbjtftaw4",
           "in": ["slice", "mint", "cilantro", "chives", "basil", "shallots", "sprouts", "reserve_marinade"],
           "uses": ["serving_bowl"],
           "text": "Toss the sliced beef in the large bowl with {mint}, {cilantro}, {chives}, {basil}, {shallots}, {sprouts}, and the reserved marinade.",
           "time": { "attention": "active" },
-          "out": { "out": { "product": "thai-steak-salad", "vessel": "serving_bowl" } },
+          "out": { "out": { "product": "p-8wyju93rztr", "vessel": "serving_bowl" } },
           "provenance": { "spans": ["src-thai-steak-salad step 4"] }
         }
       ],
@@ -346,8 +348,8 @@
       "id": "chili-con-carne-batched",
       "name": "Chili con carne with batch-seared beef",
       "produces": [
-        { "port": "out", "product": "chili-con-carne", "qty": "6 {serving}" },
-        { "port": "fat", "product": "bacon-fat" }
+        { "port": "out", "product": "p-vpv455e8b2u", "qty": "6 {serving}" },
+        { "port": "fat", "product": "p-9twfefnstw7" }
       ],
       "params": { "servings": { "kind": "scale", "default": "6 {serving}" } },
       "provenance": {
@@ -356,18 +358,18 @@
         "authored": ["nodes.sear_beef.time.duration.per"]
       },
       "equipment": {
-        "board": { "type": "cutting-board" },
-        "knife": { "type": "chef-knife" },
-        "skillet": { "type": "skillet" },
-        "burner_b": { "type": "burner" },
-        "grinder": { "type": "spice-grinder" },
-        "paste_bowl": { "type": "mixing-bowl", "size": "small" },
-        "pot": { "type": "dutch-oven", "note": "or a large, heavy soup kettle" },
-        "burner": { "type": "burner" },
-        "spoon": { "type": "slotted-spoon" },
-        "plate": { "type": "plate", "note": "lined with paper towels" },
-        "fat_bowl": { "type": "mixing-bowl", "size": "small" },
-        "slurry_bowl": { "type": "mixing-bowl", "size": "small" }
+        "board": { "type": "e-8r2p5jx8vvc" },
+        "knife": { "type": "e-tp23uaymb8j" },
+        "skillet": { "type": "e-jck88jxe2bc" },
+        "burner_b": { "type": "e-f3fs3b725qd" },
+        "grinder": { "type": "e-pj7da7yptax" },
+        "paste_bowl": { "type": "e-xag44r7ghjv", "size": "small" },
+        "pot": { "type": "e-2r7bb2z85mw", "note": "or a large, heavy soup kettle" },
+        "burner": { "type": "e-f3fs3b725qd" },
+        "spoon": { "type": "e-e6vh8n3yzvr" },
+        "plate": { "type": "e-qe6n4pduu48", "note": "lined with paper towels" },
+        "fat_bowl": { "type": "e-xag44r7ghjv", "size": "small" },
+        "slurry_bowl": { "type": "e-xag44r7ghjv", "size": "small" }
       },
       "nodes": [
         {
@@ -375,8 +377,8 @@
           "kind": "choice",
           "default": "powder",
           "options": {
-            "powder": { "product": "chili-powder-ancho", "qty": "3 [tbs_us]" },
-            "pods": { "product": "chile-ancho-dried", "state": { "size": "medium", "doneness": "toasted", "cut": "ground" }, "qty": "3" }
+            "powder": { "product": "p-d3qeqhfhw7q", "qty": "3 [tbs_us]" },
+            "pods": { "product": "p-f4yhca4p8dw", "state": { "size": "medium", "doneness": "toasted", "cut": "ground" }, "qty": "3" }
           },
           "note": "Pods weigh about 1/2 oz together. To toast: about 6 min in a 350 °F oven until puffed and fragrant; once cool, stem, seed, tear, and grind to a powder (30-45 s). The pods' steps are not modeled as ops (a choice between op sequences, #74).",
           "provenance": { "spans": ["src-chili-con-carne ing 1", "src-chili-con-carne chiles 1-2"] }
@@ -386,49 +388,49 @@
           "kind": "choice",
           "default": "powder",
           "options": {
-            "powder": { "product": "chili-powder-new-mexico", "qty": "3 [tbs_us]" },
-            "pods": { "product": "chile-new-mexico-dried", "state": { "size": "medium", "doneness": "toasted", "cut": "ground" }, "qty": "3" }
+            "powder": { "product": "p-ugx4uhdyf95", "qty": "3 [tbs_us]" },
+            "pods": { "product": "p-myurg3b8jbg", "state": { "size": "medium", "doneness": "toasted", "cut": "ground" }, "qty": "3" }
           },
           "note": "Pods weigh about 3/4 oz together; toast and grind them as for the ancho.",
           "provenance": { "spans": ["src-chili-con-carne ing 2", "src-chili-con-carne chiles 1-2"] }
         },
-        { "id": "cumin", "kind": "input", "product": "cumin-seed", "qty": "2 [tbs_us]", "provenance": { "spans": ["src-chili-con-carne ing 3"] } },
-        { "id": "oregano", "kind": "input", "product": "oregano-dried", "qty": "2 [tsp_us]", "note": "Mexican oregano preferred", "provenance": { "spans": ["src-chili-con-carne ing 4"] } },
+        { "id": "cumin", "kind": "input", "product": "p-nmt2a5t6mhd", "qty": "2 [tbs_us]", "provenance": { "spans": ["src-chili-con-carne ing 3"] } },
+        { "id": "oregano", "kind": "input", "product": "p-xnxd7nq76te", "qty": "2 [tsp_us]", "note": "Mexican oregano preferred", "provenance": { "spans": ["src-chili-con-carne ing 4"] } },
         {
           "id": "water",
           "kind": "input",
-          "product": "water",
+          "product": "p-y5x55juqsqw",
           "utility": true,
           "qty": "15/2 [cup_us]",
           "note": "divided: 1/2 cup for the paste, 7 cups for the simmer",
           "provenance": { "spans": ["src-chili-con-carne ing 5", "src-chili-con-carne step 1", "src-chili-con-carne step 2"] }
         },
-        { "id": "beef", "kind": "input", "product": "beef-chuck-roast", "qty": "4 [lb_av]", "note": "one roast", "provenance": { "spans": ["src-chili-con-carne ing 6", "src-chili-con-carne headnote"] } },
-        { "id": "salt", "kind": "input", "product": "salt-table", "qty": "2 [tsp_us]", "note": "plus more to season at the end", "provenance": { "spans": ["src-chili-con-carne ing 7"] } },
-        { "id": "bacon", "kind": "input", "product": "bacon", "qty": "8 [oz_av]", "note": "7 or 8 slices", "provenance": { "spans": ["src-chili-con-carne ing 8"] } },
+        { "id": "beef", "kind": "input", "product": "p-ebq3ywhzk8v", "qty": "4 [lb_av]", "note": "one roast", "provenance": { "spans": ["src-chili-con-carne ing 6", "src-chili-con-carne headnote"] } },
+        { "id": "salt", "kind": "input", "product": "p-njrcquwuz7y", "qty": "2 [tsp_us]", "note": "plus more to season at the end", "provenance": { "spans": ["src-chili-con-carne ing 7"] } },
+        { "id": "bacon", "kind": "input", "product": "p-g9ujczxd49s", "qty": "8 [oz_av]", "note": "7 or 8 slices", "provenance": { "spans": ["src-chili-con-carne ing 8"] } },
         {
           "id": "onion",
           "kind": "input",
-          "product": "onion-yellow",
+          "product": "p-6jrddhj9j2k",
           "qty": "1 {medium-onion}",
           "measured": "before",
           "prep": "minced",
           "equivalent": { "qty": "~1 [cup_us]", "measured": "after" },
           "provenance": { "spans": ["src-chili-con-carne ing 9"], "note": "the source: 1 medium onion, minced (about 1 cup)" }
         },
-        { "id": "garlic", "kind": "input", "product": "garlic", "state": { "size": "medium" }, "qty": "5 {clove}", "prep": "minced", "provenance": { "spans": ["src-chili-con-carne ing 10"] } },
-        { "id": "jalapenos", "kind": "input", "product": "jalapeno", "state": { "size": "small" }, "qty": "4-5", "prep": "cored, seeded, and minced", "provenance": { "spans": ["src-chili-con-carne ing 11"] } },
+        { "id": "garlic", "kind": "input", "product": "p-vttw52qu4hg", "state": { "size": "medium" }, "qty": "5 {clove}", "prep": "minced", "provenance": { "spans": ["src-chili-con-carne ing 10"] } },
+        { "id": "jalapenos", "kind": "input", "product": "p-grwv9byrkrr", "state": { "size": "small" }, "qty": "4-5", "prep": "cored, seeded, and minced", "provenance": { "spans": ["src-chili-con-carne ing 11"] } },
         {
           "id": "tomatoes",
           "kind": "choice",
           "default": "crushed",
           "options": {
-            "crushed": { "product": "tomatoes-crushed-canned", "qty": "1 [cup_us]" },
-            "sauce": { "product": "tomato-sauce", "qty": "1 [cup_us]" }
+            "crushed": { "product": "p-wkcqdnc37vp", "qty": "1 [cup_us]" },
+            "sauce": { "product": "p-wdqmudw3ed2", "qty": "1 [cup_us]" }
           },
           "provenance": { "spans": ["src-chili-con-carne ing 12"] }
         },
-        { "id": "lime_juice", "kind": "input", "product": "lime-juice", "qty": "2 [tbs_us]", "note": "from 1 medium lime", "provenance": { "spans": ["src-chili-con-carne ing 13"] } },
+        { "id": "lime_juice", "kind": "input", "product": "p-qwemeexe8ur", "qty": "2 [tbs_us]", "note": "from 1 medium lime", "provenance": { "spans": ["src-chili-con-carne ing 13"] } },
         {
           "id": "thickener",
           "kind": "choice",
@@ -436,24 +438,24 @@
           "options": {
             "masa": {
               "inputs": [
-                { "product": "masa-harina", "qty": "5 [tbs_us]" },
-                { "product": "water", "qty": "2/3 [cup_us]", "utility": true }
+                { "product": "p-rrvh2psphjc", "qty": "5 [tbs_us]" },
+                { "product": "p-y5x55juqsqw", "qty": "2/3 [cup_us]", "utility": true }
               ]
             },
             "cornstarch": {
               "inputs": [
-                { "product": "cornstarch", "qty": "3 [tbs_us]" },
-                { "product": "water", "qty": "3 [tbs_us]", "utility": true }
+                { "product": "p-ru597qhvm9x", "qty": "3 [tbs_us]" },
+                { "product": "p-y5x55juqsqw", "qty": "3 [tbs_us]", "utility": true }
               ]
             }
           },
           "provenance": { "spans": ["src-chili-con-carne ing 14", "src-chili-con-carne step 3"] }
         },
-        { "id": "pepper", "kind": "input", "product": "pepper-black", "state": { "cut": "ground" }, "note": "to taste", "provenance": { "spans": ["src-chili-con-carne ing 15"] } },
+        { "id": "pepper", "kind": "input", "product": "p-ng65k9wr9z7", "state": { "cut": "ground" }, "note": "to taste", "provenance": { "spans": ["src-chili-con-carne ing 15"] } },
         {
           "id": "toast_cumin",
           "kind": "op",
-          "technique": "toast",
+          "technique": "t-pvmdvrg4aeu",
           "in": ["cumin"],
           "uses": ["skillet", "burner_b"],
           "settings": { "burner_b": "medium" },
@@ -464,7 +466,7 @@
         {
           "id": "grind_cumin",
           "kind": "op",
-          "technique": "grind",
+          "technique": "t-v6pdtye6x4s",
           "in": ["toast_cumin"],
           "uses": ["grinder"],
           "text": "Grind the toasted cumin.",
@@ -474,25 +476,25 @@
         {
           "id": "make_paste",
           "kind": "op",
-          "technique": "mix",
+          "technique": "t-k3jm76sry3y",
           "in": ["ancho", "new_mexico", "grind_cumin", "oregano", { "from": "water", "qty": "1/2 [cup_us]" }],
           "uses": ["paste_bowl"],
           "text": "Combine {ancho}, {new_mexico}, the cumin, and {oregano} in a small bowl, then stir in {water} to make a thick paste.",
           "time": { "attention": "active" },
-          "out": { "out": { "product": "chile-paste", "vessel": "paste_bowl" } },
+          "out": { "out": { "product": "p-yjuecjwmfq6", "vessel": "paste_bowl" } },
           "provenance": { "spans": ["src-chili-con-carne step 1"] }
         },
         {
           "id": "trim_beef",
           "kind": "op",
-          "technique": "trim",
+          "technique": "t-z2cnv4bdqja",
           "in": ["beef"],
           "uses": ["board", "knife"],
           "text": "Trim the excess fat from {beef} and cut the meat into 1-inch cubes.",
           "time": { "attention": "active" },
           "out": {
-            "cubes": { "product": "beef-chuck-roast", "state": { "cut": "diced" }, "qty": "3-7/2 [lb_av]" },
-            "trim": { "product": "beef-fat-trim", "qty": "1/2-1 [lb_av]" }
+            "cubes": { "product": "p-ebq3ywhzk8v", "state": { "cut": "diced" }, "qty": "3-7/2 [lb_av]" },
+            "trim": { "product": "p-q2h36ag324k", "qty": "1/2-1 [lb_av]" }
           },
           "provenance": { "spans": ["src-chili-con-carne ing 6", "src-chili-con-carne headnote"] }
         },
@@ -505,7 +507,7 @@
         {
           "id": "salt_beef",
           "kind": "op",
-          "technique": "toss",
+          "technique": "t-3dxbjtftaw4",
           "in": ["trim_beef.cubes", "salt"],
           "text": "Toss the cubes with {salt} and set aside.",
           "time": { "attention": "active" },
@@ -514,7 +516,7 @@
         {
           "id": "cut_bacon",
           "kind": "op",
-          "technique": "cut",
+          "technique": "t-fvcjf35r8m3",
           "in": ["bacon"],
           "uses": ["board", "knife"],
           "text": "Cut {bacon} into 1/4-inch pieces.",
@@ -524,22 +526,22 @@
         {
           "id": "fry_bacon",
           "kind": "op",
-          "technique": "fry",
+          "technique": "t-7ynady4wkgq",
           "in": ["cut_bacon"],
           "uses": ["pot", "burner", "spoon", "plate", "fat_bowl"],
           "settings": { "burner": "medium-low" },
           "text": "Cook the bacon in the pot until the fat renders and the bacon is crisp. Lift the bacon onto the lined plate, then pour the fat into a small bowl, leaving a little in the pot.",
           "time": { "attention": "intermittent", "duration": "~10 min", "endpoint": { "sensory": "fat rendered; bacon crisp" } },
           "out": {
-            "bacon": { "product": "bacon", "state": { "doneness": "crisp" }, "vessel": "plate" },
-            "fat": { "product": "bacon-fat", "vessel": "fat_bowl" }
+            "bacon": { "product": "p-g9ujczxd49s", "state": { "doneness": "crisp" }, "vessel": "plate" },
+            "fat": { "product": "p-9twfefnstw7", "vessel": "fat_bowl" }
           },
           "provenance": { "spans": ["src-chili-con-carne step 2"] }
         },
         {
           "id": "sear_beef",
           "kind": "op",
-          "technique": "sear",
+          "technique": "t-fcxk5u8cu4b",
           "in": [
             "salt_beef",
             { "from": "fry_bacon.fat", "qty": "2 [tsp_us]" },
@@ -562,7 +564,7 @@
         {
           "id": "saute_onion",
           "kind": "op",
-          "technique": "saute",
+          "technique": "t-ddwt7gfbb3v",
           "in": [{ "from": "fry_bacon.fat", "qty": "3 [tbs_us]" }, "onion"],
           "after": ["sear_beef"],
           "uses": ["pot", "burner"],
@@ -574,7 +576,7 @@
         {
           "id": "saute_aromatics",
           "kind": "op",
-          "technique": "saute",
+          "technique": "t-ddwt7gfbb3v",
           "in": ["saute_onion", "garlic", "jalapenos"],
           "uses": ["pot", "burner"],
           "text": "Add {garlic} and {jalapenos} and cook until fragrant.",
@@ -584,7 +586,7 @@
         {
           "id": "bloom_paste",
           "kind": "op",
-          "technique": "saute",
+          "technique": "t-ddwt7gfbb3v",
           "in": ["saute_aromatics", "make_paste"],
           "uses": ["pot", "burner"],
           "text": "Add the chile paste and cook until fragrant.",
@@ -594,7 +596,7 @@
         {
           "id": "simmer",
           "kind": "op",
-          "technique": "simmer",
+          "technique": "t-xaabh42arpj",
           "in": ["bloom_paste", "fry_bacon.bacon", "sear_beef", "tomatoes", "lime_juice", { "from": "water", "qty": "7 [cup_us]" }],
           "uses": ["pot", "burner"],
           "text": "Return the bacon and beef to the pot with {tomatoes}, {lime_juice}, and {water}. Bring it up to a simmer and hold it there until the beef is tender and the liquid has darkened and begun to thicken.",
@@ -608,7 +610,7 @@
         {
           "id": "make_slurry",
           "kind": "op",
-          "technique": "mix",
+          "technique": "t-k3jm76sry3y",
           "in": ["thickener"],
           "uses": ["slurry_bowl"],
           "text": "Stir {thickener} into a smooth paste in a small bowl.",
@@ -618,7 +620,7 @@
         {
           "id": "thicken",
           "kind": "op",
-          "technique": "simmer",
+          "technique": "t-xaabh42arpj",
           "in": ["simmer", "make_slurry"],
           "uses": ["pot", "burner"],
           "settings": { "burner": "medium" },
@@ -629,7 +631,7 @@
         {
           "id": "season",
           "kind": "op",
-          "technique": "season",
+          "technique": "t-89dkz26ydug",
           "in": ["thicken", "pepper"],
           "uses": ["pot"],
           "text": "Season generously with more salt and with {pepper}.",
@@ -647,8 +649,8 @@
               "condition": "fridge",
               "max": "5 d",
               "note": "preferred: refrigerate overnight",
-              "enter": { "technique": "cool", "text": "Let the chili cool slightly, then cover and refrigerate." },
-              "exit": { "technique": "reheat", "text": "Reheat before serving." }
+              "enter": { "technique": "t-gwx9redp23e", "text": "Let the chili cool slightly, then cover and refrigerate." },
+              "exit": { "technique": "t-987zqwpsfsv", "text": "Reheat before serving." }
             }
           ],
           "provenance": { "spans": ["src-chili-con-carne step 3"] }

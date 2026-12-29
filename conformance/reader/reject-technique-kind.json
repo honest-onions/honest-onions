@@ -1,0 +1,40 @@
+{
+  "description": "An op requires a Technique ID, even when the Product ID has a valid checksum.",
+  "kind": "bundle",
+  "bundle": {
+    "format": "recipe-graph/1.0",
+    "products": [
+      {
+        "id": "p-y5x55juqsqw",
+        "slug": "water",
+        "name": "Water"
+      }
+    ],
+    "implementations": [
+      {
+        "id": "boil",
+        "params": {},
+        "produces": [
+          {
+            "port": "out",
+            "product": "p-y5x55juqsqw"
+          }
+        ],
+        "nodes": [
+          {
+            "kind": "op",
+            "id": "boil",
+            "technique": "p-y5x55juqsqw",
+            "text": "Boil."
+          }
+        ],
+        "outputs": {
+          "out": {
+            "from": "boil"
+          }
+        }
+      }
+    ]
+  },
+  "reject": "reference-id"
+}

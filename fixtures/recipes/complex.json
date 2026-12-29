@@ -161,13 +161,15 @@
   ],
   "products": [
     {
-      "id": "boeuf-bourguignon",
+      "id": "p-pybnvkd7mru",
+      "slug": "boeuf-bourguignon",
       "name": "boeuf bourguignon (sous vide, scallion ash)",
       "conversions": [{ "qty": "1 {serving}", "equals": "1 {plate}", "provenance": { "spans": ["src-bourguignon yield"], "note": "one plate" } }],
       "provenance": { "status": "paraphrased", "spans": ["src-bourguignon"] }
     },
     {
-      "id": "baby-root-vegetables",
+      "id": "p-48fchgvg9bj",
+      "slug": "baby-root-vegetables",
       "name": "baby root vegetables",
       "state": {
         "stage": {
@@ -187,45 +189,52 @@
       "provenance": { "status": "paraphrased", "spans": ["src-baby-roots step 2"] }
     },
     {
-      "id": "scallion-ash",
+      "id": "p-39j3eem36qe",
+      "slug": "scallion-ash",
       "name": "scallion ash",
       "provenance": { "status": "original", "note": "Charred dried scallions ground 1:1 with salt; counted in grams." }
     },
     {
-      "id": "cheese-sauce-cheddar",
+      "id": "p-kjpeawwyyvj",
+      "slug": "cheese-sauce-cheddar",
       "name": "cheddar cheese sauce",
       "provenance": { "status": "original", "note": "Counted in grams, as ChefSteps writes it." }
     },
-    { "id": "fries-thin-cut", "name": "thin-cut French fries", "provenance": { "status": "original", "note": "Fully fried and seasoned; counted in grams." } },
+    { "id": "p-2gmkn3e4p4j", "slug": "fries-thin-cut", "name": "thin-cut French fries", "provenance": { "status": "original", "note": "Fully fried and seasoned; counted in grams." } },
     {
-      "id": "poutine",
+      "id": "p-jwqckjdgtpw",
+      "slug": "poutine",
       "name": "poutine",
       "conversions": [{ "qty": "1 {serving}", "equals": "450 g", "provenance": { "spans": ["src-poutine yield"] } }],
       "provenance": { "status": "paraphrased", "spans": ["src-poutine"] }
     },
-    { "id": "beets-pickled", "name": "pickled beet slices", "provenance": { "status": "original", "note": "Counted in slices; held in the pickling liquid." } },
-    { "id": "beets-roasted", "name": "roasted beet pieces", "provenance": { "status": "original", "note": "Counted in grams." } },
+    { "id": "p-je759mktkwu", "slug": "beets-pickled", "name": "pickled beet slices", "provenance": { "status": "original", "note": "Counted in slices; held in the pickling liquid." } },
+    { "id": "p-8aqp96kadx6", "slug": "beets-roasted", "name": "roasted beet pieces", "provenance": { "status": "original", "note": "Counted in grams." } },
     {
-      "id": "duck-breast-cooked",
+      "id": "p-eqkzgdd3e5d",
+      "slug": "duck-breast-cooked",
       "name": "duck breast, cooked sous vide",
       "conversions": [{ "qty": "1 {serving}", "equals": "110 g", "provenance": { "spans": ["src-duck yield"] } }],
       "provenance": { "status": "original" }
     },
     {
-      "id": "duck-skin-crumble",
+      "id": "p-wdk6dvfwrjf",
+      "slug": "duck-skin-crumble",
       "name": "duck skin crumble",
       "provenance": { "status": "original", "note": "Crisp rendered duck skin with thyme and flake salt." }
     },
     {
-      "id": "duck-beet-chocolate",
+      "id": "p-uwgpagtv3yp",
+      "slug": "duck-beet-chocolate",
       "name": "duck breast, beet, and chocolate",
       "conversions": [{ "qty": "1 {serving}", "equals": "1 {plate}", "provenance": { "spans": ["src-duck-plate yield"], "note": "one plate" } }],
       "provenance": { "status": "paraphrased", "spans": ["src-duck-plate"] }
     },
-    { "id": "blini-buckwheat", "name": "buckwheat blini", "provenance": { "status": "original", "note": "Counted in {blini}." } },
-    { "id": "beet-fluid-gel", "name": "beet fluid gel", "provenance": { "status": "original", "note": "Counted in milliliters, as the source yields it." } },
+    { "id": "p-rxxvk6tjpma", "slug": "blini-buckwheat", "name": "buckwheat blini", "provenance": { "status": "original", "note": "Counted in {blini}." } },
+    { "id": "p-qkaqnbqtqzd", "slug": "beet-fluid-gel", "name": "beet fluid gel", "provenance": { "status": "original", "note": "Counted in milliliters, as the source yields it." } },
     {
-      "id": "beet-caviar-blini",
+      "id": "p-wepnada995y",
+      "slug": "beet-caviar-blini",
       "name": "beet-caviar blini",
       "provenance": { "status": "paraphrased", "spans": ["src-blini-plate"], "note": "A canapé, counted in {blini}." }
     }
@@ -234,28 +243,28 @@
     {
       "id": "scallion-ash",
       "name": "Scallion ash",
-      "produces": [{ "port": "out", "product": "scallion-ash", "qty": "100 g" }],
+      "produces": [{ "port": "out", "product": "p-39j3eem36qe", "qty": "100 g" }],
       "params": { "ash": { "kind": "scale", "default": "100 g" } },
       "provenance": { "status": "paraphrased", "hadPrimarySource": [{ "ref": "src-ash" }], "authored": ["equipment"] },
       "equipment": {
-        "oven": { "type": "oven" },
-        "sheet": { "type": "rimmed-baking-sheet", "note": "lined with parchment" },
-        "grinder": { "type": "spice-grinder" },
-        "container": { "type": "storage-container", "note": "airtight" }
+        "oven": { "type": "e-jpjd4fvmnj6" },
+        "sheet": { "type": "e-v8gtyw32zg9", "note": "lined with parchment" },
+        "grinder": { "type": "e-pj7da7yptax" },
+        "container": { "type": "e-qsn5ue8ew3q", "note": "airtight" }
       },
       "nodes": [
-        { "id": "scallions", "kind": "input", "product": "scallions", "qty": "~3 {bunch}", "provenance": { "spans": ["src-ash ing 1"] } },
+        { "id": "scallions", "kind": "input", "product": "p-3paud4tmpbg", "qty": "~3 {bunch}", "provenance": { "spans": ["src-ash ing 1"] } },
         {
           "id": "salt",
           "kind": "input",
-          "product": "salt-black-lava",
+          "product": "p-57cr6xfybwc",
           "note": "an equal weight to the dried scallions; any salt works, lava salt keeps the ash black",
           "provenance": { "spans": ["src-ash ing 2", "src-ash step 4"] }
         },
         {
           "id": "arrange",
           "kind": "op",
-          "technique": "arrange",
+          "technique": "t-gqwppvka9pt",
           "in": ["scallions"],
           "uses": ["sheet"],
           "text": "Rinse {scallions} well in cold water, dry them, and lay them on the lined tray without overlapping.",
@@ -265,7 +274,7 @@
         {
           "id": "dehydrate",
           "kind": "op",
-          "technique": "dehydrate",
+          "technique": "t-qjceutc5538",
           "in": ["arrange"],
           "uses": ["oven", "sheet"],
           "settings": { "oven": "150 [degF]" },
@@ -276,7 +285,7 @@
         {
           "id": "char",
           "kind": "op",
-          "technique": "roast",
+          "technique": "t-ddbxxfx3se5",
           "in": ["dehydrate"],
           "uses": ["oven", "sheet"],
           "settings": { "oven": "350 [degF]" },
@@ -288,7 +297,7 @@
         {
           "id": "grind",
           "kind": "op",
-          "technique": "grind",
+          "technique": "t-v6pdtye6x4s",
           "in": ["char", "salt"],
           "uses": ["grinder"],
           "text": "Weigh the charred scallions and an equal weight of {salt}, then grind them together in batches to a fine powder.",
@@ -308,10 +317,10 @@
     {
       "id": "baby-root-vegetables-chefsteps",
       "name": "Baby root vegetables",
-      "produces": [{ "port": "out", "product": "baby-root-vegetables", "qty": "4 {serving}", "state": { "stage": "$stage" } }],
+      "produces": [{ "port": "out", "product": "p-48fchgvg9bj", "qty": "4 {serving}", "state": { "stage": "$stage" } }],
       "params": {
         "servings": { "kind": "scale", "default": "4 {serving}" },
-        "stage": { "kind": "state", "of": "baby-root-vegetables.stage", "default": "steamed" }
+        "stage": { "kind": "state", "of": "p-48fchgvg9bj.stage", "default": "steamed" }
       },
       "provenance": {
         "status": "paraphrased",
@@ -319,17 +328,17 @@
         "note": "Step 3's text was lost from the clip; the operator transcribed steps 2 and 3 (#125)."
       },
       "equipment": {
-        "pot": { "type": "pot" },
-        "burner": { "type": "burner" },
-        "ice_bowl": { "type": "bowl", "size": "large", "note": "ice bath" },
-        "towels": { "type": "paper-towel" },
-        "pan": { "type": "skillet", "note": "a sauté pan" }
+        "pot": { "type": "e-bxkwj7y9g3n" },
+        "burner": { "type": "e-f3fs3b725qd" },
+        "ice_bowl": { "type": "e-xag44r7ghjv", "size": "large", "note": "ice bath" },
+        "towels": { "type": "e-gt754tdrje8" },
+        "pan": { "type": "e-jck88jxe2bc", "note": "a sauté pan" }
       },
       "nodes": [
         {
           "id": "roots",
           "kind": "input",
-          "product": "baby-roots-raw",
+          "product": "p-qaxjb33zn6h",
           "qty": "60",
           "note": "whatever is in season: baby carrots, turnips, purple onions",
           "provenance": { "spans": ["src-baby-roots ing 1"] }
@@ -338,21 +347,21 @@
           "id": "mushrooms",
           "kind": "input",
           "optional": true,
-          "product": "mushrooms-buna-shimeji",
+          "product": "p-uh2778jk3v9",
           "qty": "60",
           "provenance": { "spans": ["src-baby-roots ing 2"] }
         },
-        { "id": "ice", "kind": "input", "product": "ice", "utility": true, "provenance": { "spans": ["src-baby-roots ing 3"] } },
-        { "id": "blanch_water", "kind": "input", "product": "water", "utility": true, "provenance": { "spans": ["src-baby-roots step 2"] } },
-        { "id": "steam_water", "kind": "input", "product": "water", "utility": true, "provenance": { "spans": ["src-baby-roots step 3"] } },
-        { "id": "lemon", "kind": "input", "optional": true, "product": "lemon-juice", "provenance": { "spans": ["src-baby-roots ing 4"] } },
-        { "id": "oil", "kind": "input", "optional": true, "product": "olive-oil-extra-virgin", "provenance": { "spans": ["src-baby-roots ing 5"] } },
-        { "id": "salt", "kind": "input", "product": "salt-kosher", "note": "the source: Salt", "provenance": { "spans": ["src-baby-roots ing 6"] } },
-        { "id": "pepper", "kind": "input", "product": "pepper-black", "provenance": { "spans": ["src-baby-roots ing 7"] } },
+        { "id": "ice", "kind": "input", "product": "p-hz7xmzqgzga", "utility": true, "provenance": { "spans": ["src-baby-roots ing 3"] } },
+        { "id": "blanch_water", "kind": "input", "product": "p-y5x55juqsqw", "utility": true, "provenance": { "spans": ["src-baby-roots step 2"] } },
+        { "id": "steam_water", "kind": "input", "product": "p-y5x55juqsqw", "utility": true, "provenance": { "spans": ["src-baby-roots step 3"] } },
+        { "id": "lemon", "kind": "input", "optional": true, "product": "p-k55wn9bwtpk", "provenance": { "spans": ["src-baby-roots ing 4"] } },
+        { "id": "oil", "kind": "input", "optional": true, "product": "p-jz4enwd2cth", "provenance": { "spans": ["src-baby-roots ing 5"] } },
+        { "id": "salt", "kind": "input", "product": "p-fqwgy98474x", "note": "the source: Salt", "provenance": { "spans": ["src-baby-roots ing 6"] } },
+        { "id": "pepper", "kind": "input", "product": "p-ng65k9wr9z7", "provenance": { "spans": ["src-baby-roots ing 7"] } },
         {
           "id": "clean",
           "kind": "op",
-          "technique": "trim",
+          "technique": "t-z2cnv4bdqja",
           "in": ["roots"],
           "text": "Gently clean the dirt and stray bits off {roots}, leaving the tops on; they're delicate.",
           "time": { "attention": "active", "duration": "~15 min" },
@@ -361,7 +370,7 @@
         {
           "id": "boil",
           "kind": "op",
-          "technique": "boil",
+          "technique": "t-4kgnm4g358z",
           "in": ["blanch_water"],
           "uses": ["pot", "burner"],
           "text": "Bring a pot of {blanch_water} to a boil, and set up an ice bath.",
@@ -371,7 +380,7 @@
         {
           "id": "blanch",
           "kind": "op",
-          "technique": "blanch",
+          "technique": "t-jdhjhf4jgwe",
           "in": ["clean", "boil"],
           "uses": ["pot", "burner"],
           "text": "Working 6 to 8 at a time, dip only the roots into the boiling water, keeping the tops out. Test a couple first: most need 1 to 2 minutes.",
@@ -381,7 +390,7 @@
         {
           "id": "shock",
           "kind": "op",
-          "technique": "chill",
+          "technique": "t-g9ehepnny8g",
           "in": ["blanch", "ice"],
           "uses": ["ice_bowl", "towels"],
           "text": "Plunge each batch into the {ice} bath to stop the cooking; once cold, lift out and pat dry.",
@@ -392,7 +401,7 @@
         {
           "id": "steam",
           "kind": "op",
-          "technique": "steam",
+          "technique": "t-mypnfqvpfa2",
           "when": { "stage": "steamed" },
           "in": ["shock", "mushrooms", "steam_water"],
           "uses": ["pan", "burner"],
@@ -404,7 +413,7 @@
         {
           "id": "season",
           "kind": "op",
-          "technique": "season",
+          "technique": "t-89dkz26ydug",
           "when": { "stage": "steamed" },
           "in": ["steam", "lemon", "oil", "salt", "pepper"],
           "text": "Season to taste with a squeeze of {lemon}, a drizzle of {oil}, {salt}, and {pepper}.",
@@ -417,29 +426,29 @@
     {
       "id": "boeuf-bourguignon-chefsteps",
       "name": "Boeuf bourguignon (ChefSteps)",
-      "produces": [{ "port": "out", "product": "boeuf-bourguignon", "qty": "4 {serving}" }, { "port": "ash_left", "product": "scallion-ash" }],
+      "produces": [{ "port": "out", "product": "p-pybnvkd7mru", "qty": "4 {serving}" }, { "port": "ash_left", "product": "p-39j3eem36qe" }],
       "params": { "servings": { "kind": "scale", "default": "4 {serving}" } },
       "provenance": { "status": "paraphrased", "hadPrimarySource": [{ "ref": "src-bourguignon" }], "authored": ["outputs.ash_left"] },
       "equipment": {
-        "board": { "type": "cutting-board" },
-        "knife": { "type": "chef-knife" },
-        "bags": { "type": "plastic-bag", "count": "3", "note": "sous vide bags, one per piece" },
-        "bath": { "type": "sous-vide-circulator" },
-        "plate": { "type": "plate" },
-        "towels": { "type": "paper-towel" },
-        "strainer": { "type": "fine-mesh-strainer", "note": "a tea strainer" },
-        "pan": { "type": "skillet", "note": "a sauté pan" },
-        "saucepan": { "type": "saucepan", "size": "small" },
-        "burner_a": { "type": "burner" },
-        "burner_b": { "type": "burner" },
-        "plates": { "type": "plate", "count": "1 per {serving}" }
+        "board": { "type": "e-8r2p5jx8vvc" },
+        "knife": { "type": "e-tp23uaymb8j" },
+        "bags": { "type": "e-wsb34tw9pnr", "count": "3", "note": "sous vide bags, one per piece" },
+        "bath": { "type": "e-jhcm9beyrbe" },
+        "plate": { "type": "e-qe6n4pduu48" },
+        "towels": { "type": "e-gt754tdrje8" },
+        "strainer": { "type": "e-cr2buhabrww", "note": "a tea strainer" },
+        "pan": { "type": "e-jck88jxe2bc", "note": "a sauté pan" },
+        "saucepan": { "type": "e-j7zyyd9rh85", "size": "small" },
+        "burner_a": { "type": "e-f3fs3b725qd" },
+        "burner_b": { "type": "e-f3fs3b725qd" },
+        "plates": { "type": "e-qe6n4pduu48", "count": "1 per {serving}" }
       },
       "nodes": [
-        { "id": "beef", "kind": "input", "product": "beef-chuck-roast", "qty": "3/2 kg", "provenance": { "spans": ["src-bourguignon ing 1"] } },
+        { "id": "beef", "kind": "input", "product": "p-ebq3ywhzk8v", "qty": "3/2 kg", "provenance": { "spans": ["src-bourguignon ing 1"] } },
         {
           "id": "demi",
           "kind": "use",
-          "product": "demi-glace-beef",
+          "product": "p-by6y6ng5wxs",
           "qty": "225 g",
           "measured": "after",
           "select": { "implementation": "demi-glace-beef" },
@@ -449,7 +458,7 @@
         {
           "id": "ash",
           "kind": "use",
-          "product": "scallion-ash",
+          "product": "p-39j3eem36qe",
           "qty": "100 g",
           "measured": "after",
           "select": { "implementation": "scallion-ash" },
@@ -459,7 +468,7 @@
         {
           "id": "roots",
           "kind": "use",
-          "product": "baby-root-vegetables",
+          "product": "p-48fchgvg9bj",
           "state": { "stage": "parcooked" },
           "qty": "4 {serving}",
           "measured": "after",
@@ -467,19 +476,19 @@
           "note": "the source: 1 recipe, followed through its step 2; this recipe steams them itself",
           "provenance": { "spans": ["src-bourguignon ing 4", "src-bourguignon step 7"] }
         },
-        { "id": "steam_water", "kind": "input", "product": "water", "utility": true, "provenance": { "spans": ["src-bourguignon step 13"] } },
-        { "id": "flake_salt", "kind": "input", "product": "salt-black-lava", "provenance": { "spans": ["src-bourguignon ing 5", "src-bourguignon step 20"] } },
+        { "id": "steam_water", "kind": "input", "product": "p-y5x55juqsqw", "utility": true, "provenance": { "spans": ["src-bourguignon step 13"] } },
+        { "id": "flake_salt", "kind": "input", "product": "p-57cr6xfybwc", "provenance": { "spans": ["src-bourguignon ing 5", "src-bourguignon step 20"] } },
         {
           "id": "greens",
           "kind": "input",
           "optional": true,
-          "product": "greens-fresh",
+          "product": "p-uz7nqvqgb79",
           "provenance": { "spans": ["src-bourguignon step 19"], "note": "not in the ingredient list; optional per the operator 2026-11-01" }
         },
         {
           "id": "trim",
           "kind": "op",
-          "technique": "trim",
+          "technique": "t-z2cnv4bdqja",
           "in": ["beef"],
           "uses": ["board", "knife"],
           "text": "Trim {beef} of stringy connective tissue and big pieces of fat; don't fuss, since the long cook melts the rest.",
@@ -489,7 +498,7 @@
         {
           "id": "carve",
           "kind": "op",
-          "technique": "cut",
+          "technique": "t-fvcjf35r8m3",
           "in": ["trim"],
           "uses": ["board", "knife"],
           "text": "Cut the meat into three even pieces, each about the size of a filet mignon, so they slice neatly and take the ash evenly.",
@@ -499,7 +508,7 @@
         {
           "id": "bag",
           "kind": "op",
-          "technique": "seal",
+          "technique": "t-txqugusg3fb",
           "in": ["carve"],
           "uses": ["bags"],
           "text": "Bag each piece on its own.",
@@ -509,7 +518,7 @@
         {
           "id": "cook",
           "kind": "op",
-          "technique": "cook",
+          "technique": "t-4sxv9kut8fe",
           "in": ["bag"],
           "uses": ["bath"],
           "settings": { "bath": "135 [degF]" },
@@ -520,7 +529,7 @@
         {
           "id": "pat_dry",
           "kind": "op",
-          "technique": "pat-dry",
+          "technique": "t-zg52jcb4nrg",
           "in": ["cook"],
           "uses": ["plate", "towels"],
           "text": "Unbag the beef onto a plate and pat it dry with paper towels so the ash will stick.",
@@ -530,7 +539,7 @@
         {
           "id": "dust",
           "kind": "op",
-          "technique": "coat",
+          "technique": "t-su8psjxayfr",
           "in": ["pat_dry", { "from": "ash", "as_needed": true }],
           "uses": ["strainer"],
           "text": "Dust the meat all over with {ash} through a tea strainer, for an even crust.",
@@ -540,7 +549,7 @@
         {
           "id": "slice",
           "kind": "op",
-          "technique": "slice",
+          "technique": "t-zukhhjw2hau",
           "in": ["dust"],
           "uses": ["board", "knife"],
           "text": "Slice into even portions, wiping the knife between slices; handle the slices only by their uncoated sides.",
@@ -550,7 +559,7 @@
         {
           "id": "finish_roots",
           "kind": "op",
-          "technique": "steam",
+          "technique": "t-mypnfqvpfa2",
           "in": ["roots", "steam_water"],
           "uses": ["pan", "burner_a"],
           "settings": { "burner_a": "low" },
@@ -561,7 +570,7 @@
         {
           "id": "reheat_demi",
           "kind": "op",
-          "technique": "heat",
+          "technique": "t-3xdygnumczg",
           "in": ["demi"],
           "uses": ["saucepan", "burner_b"],
           "text": "Reheat {demi} just before serving.",
@@ -571,7 +580,7 @@
         {
           "id": "plate_up",
           "kind": "op",
-          "technique": "plate",
+          "technique": "t-rjnhskm9udr",
           "in": ["slice", "finish_roots", "greens", "reheat_demi", "flake_salt"],
           "uses": ["plates"],
           "text": "Plate the beef with the vegetables (tossed at the last minute with {greens}, if using, so they don't wilt) and the demi-glace, adding one component to every plate before the next, and finish with {flake_salt} to taste.",
@@ -587,35 +596,35 @@
     {
       "id": "cheese-sauce-cheddar-sous-vide",
       "name": "Cheddar cheese sauce",
-      "produces": [{ "port": "out", "product": "cheese-sauce-cheddar", "qty": "600 g" }],
+      "produces": [{ "port": "out", "product": "p-kjpeawwyyvj", "qty": "600 g" }],
       "params": { "sauce": { "kind": "scale", "default": "600 g" } },
       "provenance": { "status": "paraphrased", "hadPrimarySource": [{ "ref": "src-cheese-sauce" }] },
       "equipment": {
-        "bath": { "type": "sous-vide-circulator" },
-        "board": { "type": "cutting-board" },
-        "knife": { "type": "chef-knife" },
-        "bag": { "type": "plastic-bag", "note": "vacuum bag" },
-        "sealer": { "type": "vacuum-sealer" },
-        "blender": { "type": "blender" }
+        "bath": { "type": "e-jhcm9beyrbe" },
+        "board": { "type": "e-8r2p5jx8vvc" },
+        "knife": { "type": "e-tp23uaymb8j" },
+        "bag": { "type": "e-wsb34tw9pnr", "note": "vacuum bag" },
+        "sealer": { "type": "e-dfbdnkfeyye" },
+        "blender": { "type": "e-w3ksu3z5pss" }
       },
       "nodes": [
-        { "id": "emmental", "kind": "input", "product": "emmental", "qty": "213 g", "provenance": { "spans": ["src-cheese-sauce ing 1"] } },
-        { "id": "cheddar", "kind": "input", "product": "cheddar-white-aged", "qty": "87 g", "provenance": { "spans": ["src-cheese-sauce ing 2"] } },
+        { "id": "emmental", "kind": "input", "product": "p-rcqgdvxmbbe", "qty": "213 g", "provenance": { "spans": ["src-cheese-sauce ing 1"] } },
+        { "id": "cheddar", "kind": "input", "product": "p-khx54r4kxrs", "qty": "87 g", "provenance": { "spans": ["src-cheese-sauce ing 2"] } },
         {
           "id": "milk",
           "kind": "input",
-          "product": "milk-whole",
+          "product": "p-f77erbxzcty",
           "qty": "300 g",
           "note": "the source: Milk",
           "provenance": { "spans": ["src-cheese-sauce ing 3"] }
         },
-        { "id": "citrate", "kind": "input", "product": "sodium-citrate", "qty": "9 g", "provenance": { "spans": ["src-cheese-sauce ing 4"] } },
-        { "id": "salt", "kind": "input", "product": "salt-kosher", "qty": "3 g", "provenance": { "spans": ["src-cheese-sauce ing 5"] } },
-        { "id": "shmp", "kind": "input", "product": "sodium-hexametaphosphate", "qty": "3/4 g", "provenance": { "spans": ["src-cheese-sauce ing 6"] } },
+        { "id": "citrate", "kind": "input", "product": "p-sn32kpxbaya", "qty": "9 g", "provenance": { "spans": ["src-cheese-sauce ing 4"] } },
+        { "id": "salt", "kind": "input", "product": "p-fqwgy98474x", "qty": "3 g", "provenance": { "spans": ["src-cheese-sauce ing 5"] } },
+        { "id": "shmp", "kind": "input", "product": "p-6d2cm749wdw", "qty": "3/4 g", "provenance": { "spans": ["src-cheese-sauce ing 6"] } },
         {
           "id": "slice",
           "kind": "op",
-          "technique": "slice",
+          "technique": "t-zukhhjw2hau",
           "in": ["emmental", "cheddar"],
           "uses": ["board", "knife"],
           "text": "Slice {emmental} and {cheddar} thin, about 3 mm.",
@@ -625,7 +634,7 @@
         {
           "id": "bag",
           "kind": "op",
-          "technique": "seal",
+          "technique": "t-txqugusg3fb",
           "in": ["slice", "milk", "citrate", "salt", "shmp"],
           "uses": ["bag", "sealer"],
           "text": "Bag the cheese with {milk}, {citrate}, {salt}, and {shmp}, shake briefly to mix, and vacuum-seal.",
@@ -635,7 +644,7 @@
         {
           "id": "cook",
           "kind": "op",
-          "technique": "cook",
+          "technique": "t-4sxv9kut8fe",
           "in": ["bag"],
           "uses": ["bath"],
           "settings": { "bath": "75 Cel" },
@@ -646,7 +655,7 @@
         {
           "id": "blend",
           "kind": "op",
-          "technique": "blend",
+          "technique": "t-rdrnekdms3w",
           "in": ["cook"],
           "uses": ["blender"],
           "text": "Blend until thick, glossy, and smooth: the sauce turns whiter as it emulsifies and stops changing color when it's done.",
@@ -665,7 +674,7 @@
     {
       "id": "fries-thin-cut-sous-vide",
       "name": "Thin-cut French fries",
-      "produces": [{ "port": "out", "product": "fries-thin-cut", "qty": "330 g" }],
+      "produces": [{ "port": "out", "product": "p-2gmkn3e4p4j", "qty": "330 g" }],
       "params": { "fries": { "kind": "scale", "default": "330 g" } },
       "provenance": {
         "status": "paraphrased",
@@ -673,43 +682,43 @@
         "note": "Steps 8 and 11 each heat a large pot of frying oil; the source doesn't say the second reuses the first's, so each draws on the oil."
       },
       "equipment": {
-        "bath": { "type": "sous-vide-circulator" },
-        "peeler": { "type": "vegetable-peeler" },
-        "board": { "type": "cutting-board" },
-        "knife": { "type": "chef-knife" },
-        "hold_bowl": { "type": "bowl", "size": "large", "note": "water to keep the potatoes from browning" },
-        "brine_bowl": { "type": "bowl" },
-        "bags": { "type": "plastic-bag", "note": "about 500 g of fries per bag" },
-        "sealer": { "type": "vacuum-sealer", "note": "or clip the open bags over the bath's edge" },
-        "rack": { "type": "wire-rack" },
-        "pot": { "type": "pot", "size": "large", "note": "half full of oil" },
-        "burner": { "type": "burner" },
-        "thermometer": { "type": "thermometer" },
-        "spider": { "type": "slotted-spoon" },
-        "freezer": { "type": "freezer" },
-        "towels": { "type": "paper-towel" }
+        "bath": { "type": "e-jhcm9beyrbe" },
+        "peeler": { "type": "e-s3wtd9mt8g5" },
+        "board": { "type": "e-8r2p5jx8vvc" },
+        "knife": { "type": "e-tp23uaymb8j" },
+        "hold_bowl": { "type": "e-xag44r7ghjv", "size": "large", "note": "water to keep the potatoes from browning" },
+        "brine_bowl": { "type": "e-xag44r7ghjv" },
+        "bags": { "type": "e-wsb34tw9pnr", "note": "about 500 g of fries per bag" },
+        "sealer": { "type": "e-dfbdnkfeyye", "note": "or clip the open bags over the bath's edge" },
+        "rack": { "type": "e-24694e7kwjw" },
+        "pot": { "type": "e-bxkwj7y9g3n", "size": "large", "note": "half full of oil" },
+        "burner": { "type": "e-f3fs3b725qd" },
+        "thermometer": { "type": "e-s2pnmmasyb6" },
+        "spider": { "type": "e-e6vh8n3yzvr" },
+        "freezer": { "type": "e-cv7f9kx7c3b" },
+        "towels": { "type": "e-gt754tdrje8" }
       },
       "nodes": [
         {
           "id": "potatoes",
           "kind": "input",
-          "product": "potatoes-russet",
+          "product": "p-6cfvqcz3yah",
           "qty": "1200 g",
           "note": "Burbank russets, about 3 large, unpeeled",
           "provenance": { "spans": ["src-fries ing 1"] }
         },
-        { "id": "water", "kind": "input", "product": "water", "qty": "1000 g", "provenance": { "spans": ["src-fries ing 2"] } },
-        { "id": "salt", "kind": "input", "product": "salt-table", "qty": "15 g", "note": "the source: Salt", "provenance": { "spans": ["src-fries ing 3"] } },
-        { "id": "glucose", "kind": "input", "product": "glucose-syrup", "qty": "10 g", "note": "DE 42", "provenance": { "spans": ["src-fries ing 4"] } },
-        { "id": "soda", "kind": "input", "product": "baking-soda", "qty": "5/2 g", "provenance": { "spans": ["src-fries ing 5"] } },
-        { "id": "oil", "kind": "input", "product": "oil-neutral", "note": "for frying", "provenance": { "spans": ["src-fries ing 6"] } },
-        { "id": "hold_water", "kind": "input", "product": "water", "utility": true, "provenance": { "spans": ["src-fries step 2"] } },
-        { "id": "salt_fine", "kind": "input", "product": "salt-kosher", "prep": "ground fine", "provenance": { "spans": ["src-fries ing 7"] } },
-        { "id": "pepper", "kind": "input", "product": "pepper-black", "prep": "ground fine", "provenance": { "spans": ["src-fries ing 8"] } },
+        { "id": "water", "kind": "input", "product": "p-y5x55juqsqw", "qty": "1000 g", "provenance": { "spans": ["src-fries ing 2"] } },
+        { "id": "salt", "kind": "input", "product": "p-njrcquwuz7y", "qty": "15 g", "note": "the source: Salt", "provenance": { "spans": ["src-fries ing 3"] } },
+        { "id": "glucose", "kind": "input", "product": "p-cwb4xkybcef", "qty": "10 g", "note": "DE 42", "provenance": { "spans": ["src-fries ing 4"] } },
+        { "id": "soda", "kind": "input", "product": "p-eqfbgtek8jk", "qty": "5/2 g", "provenance": { "spans": ["src-fries ing 5"] } },
+        { "id": "oil", "kind": "input", "product": "p-mv7rraqzhys", "note": "for frying", "provenance": { "spans": ["src-fries ing 6"] } },
+        { "id": "hold_water", "kind": "input", "product": "p-y5x55juqsqw", "utility": true, "provenance": { "spans": ["src-fries step 2"] } },
+        { "id": "salt_fine", "kind": "input", "product": "p-fqwgy98474x", "prep": "ground fine", "provenance": { "spans": ["src-fries ing 7"] } },
+        { "id": "pepper", "kind": "input", "product": "p-ng65k9wr9z7", "prep": "ground fine", "provenance": { "spans": ["src-fries ing 8"] } },
         {
           "id": "peel",
           "kind": "op",
-          "technique": "peel",
+          "technique": "t-ge25wu33h2f",
           "in": ["potatoes", "hold_water"],
           "uses": ["peeler", "hold_bowl"],
           "text": "Peel {potatoes} and keep them in {hold_water} so they don't brown.",
@@ -719,7 +728,7 @@
         {
           "id": "cut",
           "kind": "op",
-          "technique": "cut",
+          "technique": "t-fvcjf35r8m3",
           "in": ["peel"],
           "uses": ["board", "knife", "hold_bowl"],
           "text": "Cut into batons 9 mm thick, keeping them under water.",
@@ -729,7 +738,7 @@
         {
           "id": "brine",
           "kind": "op",
-          "technique": "stir",
+          "technique": "t-sbxvmg8wa9v",
           "in": ["water", "salt", "glucose", "soda"],
           "uses": ["brine_bowl"],
           "text": "Stir {water}, {salt}, {glucose}, and {soda} into a brine.",
@@ -739,7 +748,7 @@
         {
           "id": "bag",
           "kind": "op",
-          "technique": "seal",
+          "technique": "t-txqugusg3fb",
           "in": ["cut", "brine"],
           "uses": ["bags", "sealer"],
           "text": "Bag the fries in one even layer with an equal weight of brine (bags of about 500 g are easier to handle), then vacuum-seal, or clip the open bags over the side.",
@@ -749,7 +758,7 @@
         {
           "id": "cook",
           "kind": "op",
-          "technique": "cook",
+          "technique": "t-4sxv9kut8fe",
           "in": ["bag"],
           "uses": ["bath"],
           "settings": { "bath": "90 Cel" },
@@ -760,7 +769,7 @@
         {
           "id": "dry",
           "kind": "op",
-          "technique": "cool",
+          "technique": "t-gwx9redp23e",
           "in": ["cook"],
           "uses": ["rack"],
           "text": "Lift the fries out gently and lay them on a wire rack, not touching, to cool and dry on the surface.",
@@ -770,7 +779,7 @@
         {
           "id": "heat_oil",
           "kind": "op",
-          "technique": "heat",
+          "technique": "t-3xdygnumczg",
           "in": ["oil"],
           "uses": ["pot", "burner", "thermometer"],
           "text": "Heat {oil}, about half the depth of a large pot, to 130 °C.",
@@ -780,7 +789,7 @@
         {
           "id": "blanch_fry",
           "kind": "op",
-          "technique": "fry",
+          "technique": "t-7ynady4wkgq",
           "in": ["dry", "heat_oil"],
           "uses": ["pot", "burner", "spider"],
           "text": "Fry the fries in small batches until the surface feels dry and firm, about 5 minutes a batch.",
@@ -791,7 +800,7 @@
         {
           "id": "freeze",
           "kind": "op",
-          "technique": "freeze",
+          "technique": "t-26u6taw7m98",
           "in": ["blanch_fry"],
           "uses": ["rack", "freezer"],
           "text": "Cool and dry the fries on a rack, then freeze them. Once frozen they keep for months; vacuum-pack them gently to keep them from going rancid.",
@@ -802,7 +811,7 @@
         {
           "id": "reheat_oil",
           "kind": "op",
-          "technique": "heat",
+          "technique": "t-3xdygnumczg",
           "in": ["oil"],
           "uses": ["pot", "burner", "thermometer"],
           "text": "Heat a large pot of {oil} to 190 °C.",
@@ -812,7 +821,7 @@
         {
           "id": "finish_fry",
           "kind": "op",
-          "technique": "fry",
+          "technique": "t-7ynady4wkgq",
           "in": ["freeze", "reheat_oil"],
           "uses": ["pot", "burner", "spider"],
           "text": "Fry from frozen until golden and the bubbling slows to a trickle, about 1 3/4 minutes.",
@@ -830,7 +839,7 @@
         {
           "id": "season",
           "kind": "op",
-          "technique": "season",
+          "technique": "t-89dkz26ydug",
           "in": ["finish_fry.fries", "salt_fine", "pepper"],
           "uses": ["towels"],
           "text": "Drain on paper towels, then season with {salt_fine} and {pepper}.",
@@ -844,10 +853,10 @@
       "id": "poutine-modern",
       "name": "Poutine (modern)",
       "produces": [
-        { "port": "out", "product": "poutine", "qty": "1 {serving}" },
-        { "port": "demi_left", "product": "demi-glace-beef" },
-        { "port": "sauce_left", "product": "cheese-sauce-cheddar" },
-        { "port": "fries_left", "product": "fries-thin-cut" }
+        { "port": "out", "product": "p-jwqckjdgtpw", "qty": "1 {serving}" },
+        { "port": "demi_left", "product": "p-by6y6ng5wxs" },
+        { "port": "sauce_left", "product": "p-kjpeawwyyvj" },
+        { "port": "fries_left", "product": "p-2gmkn3e4p4j" }
       ],
       "params": { "servings": { "kind": "scale", "default": "1 {serving}" } },
       "provenance": {
@@ -856,12 +865,12 @@
         "authored": ["outputs.demi_left", "outputs.sauce_left", "outputs.fries_left"],
         "note": "Each sub-recipe is '1 recipe' for one 450 g plate that uses part of it: a per-plate draw made in whole batches (use.step). What the plate doesn't take is left over."
       },
-      "equipment": { "dish": { "type": "plate", "count": "1 per {serving}", "note": "warmed" } },
+      "equipment": { "dish": { "type": "e-qe6n4pduu48", "count": "1 per {serving}", "note": "warmed" } },
       "nodes": [
         {
           "id": "demi",
           "kind": "use",
-          "product": "demi-glace-beef",
+          "product": "p-by6y6ng5wxs",
           "qty": "100 g per {serving}",
           "step": "225 g",
           "measured": "after",
@@ -872,7 +881,7 @@
         {
           "id": "sauce",
           "kind": "use",
-          "product": "cheese-sauce-cheddar",
+          "product": "p-kjpeawwyyvj",
           "qty": "75 g per {serving}",
           "step": "600 g",
           "measured": "after",
@@ -884,7 +893,7 @@
         {
           "id": "fries",
           "kind": "use",
-          "product": "fries-thin-cut",
+          "product": "p-2gmkn3e4p4j",
           "qty": "275 g per {serving}",
           "step": "330 g",
           "measured": "after",
@@ -895,7 +904,7 @@
         {
           "id": "plate_up",
           "kind": "op",
-          "technique": "plate",
+          "technique": "t-rjnhskm9udr",
           "in": [
             { "from": "fries", "qty": "275 g per {serving}" },
             { "from": "sauce", "qty": "75 g per {serving}" },
@@ -918,7 +927,7 @@
     {
       "id": "beets-pickled-quick",
       "name": "Pickled beets",
-      "produces": [{ "port": "out", "product": "beets-pickled", "qty": "~12 {slice}" }],
+      "produces": [{ "port": "out", "product": "p-je759mktkwu", "qty": "~12 {slice}" }],
       "params": { "slices": { "kind": "scale", "default": "12 {slice}" } },
       "provenance": {
         "status": "paraphrased",
@@ -927,21 +936,21 @@
         "note": "The source gives no yield; the duck plate's 'about 12 slices' from its one beet."
       },
       "equipment": {
-        "board": { "type": "cutting-board" },
-        "knife": { "type": "paring-knife" },
-        "mandoline": { "type": "mandoline" },
-        "bowl": { "type": "bowl" },
-        "whisk": { "type": "whisk" },
-        "container": { "type": "storage-container" }
+        "board": { "type": "e-8r2p5jx8vvc" },
+        "knife": { "type": "e-vcs63vzk9p5" },
+        "mandoline": { "type": "e-qmjr4qgujmr" },
+        "bowl": { "type": "e-xag44r7ghjv" },
+        "whisk": { "type": "e-8c76rkb3xth" },
+        "container": { "type": "e-qsn5ue8ew3q" }
       },
       "nodes": [
-        { "id": "beet", "kind": "input", "product": "beets", "qty": "1", "provenance": { "spans": ["src-pickled-beets ing 1"] } },
-        { "id": "vinegar", "kind": "input", "product": "vinegar-champagne", "qty": "175 g", "provenance": { "spans": ["src-pickled-beets ing 2"] } },
-        { "id": "water", "kind": "input", "product": "water", "qty": "75 g", "provenance": { "spans": ["src-pickled-beets ing 3"] } },
+        { "id": "beet", "kind": "input", "product": "p-udh35wj6jfj", "qty": "1", "provenance": { "spans": ["src-pickled-beets ing 1"] } },
+        { "id": "vinegar", "kind": "input", "product": "p-pk8ptmyfwcr", "qty": "175 g", "provenance": { "spans": ["src-pickled-beets ing 2"] } },
+        { "id": "water", "kind": "input", "product": "p-y5x55juqsqw", "qty": "75 g", "provenance": { "spans": ["src-pickled-beets ing 3"] } },
         {
           "id": "sugar",
           "kind": "input",
-          "product": "sugar-granulated",
+          "product": "p-b56wznxngqd",
           "qty": "50 g",
           "note": "the source: Sugar",
           "provenance": { "spans": ["src-pickled-beets ing 4"] }
@@ -949,7 +958,7 @@
         {
           "id": "salt",
           "kind": "input",
-          "product": "salt-table",
+          "product": "p-njrcquwuz7y",
           "qty": "5 g",
           "note": "the source: Salt",
           "provenance": { "spans": ["src-pickled-beets ing 5"] }
@@ -957,7 +966,7 @@
         {
           "id": "peel",
           "kind": "op",
-          "technique": "peel",
+          "technique": "t-ge25wu33h2f",
           "in": ["beet"],
           "uses": ["board", "knife"],
           "text": "Trim and peel the beet; gloves and a sheet of parchment keep the mess down.",
@@ -967,7 +976,7 @@
         {
           "id": "slice",
           "kind": "op",
-          "technique": "slice",
+          "technique": "t-zukhhjw2hau",
           "in": ["peel"],
           "uses": ["mandoline"],
           "text": "Slice it on the mandoline's thinnest setting.",
@@ -977,7 +986,7 @@
         {
           "id": "brine",
           "kind": "op",
-          "technique": "whisk",
+          "technique": "t-aupg9e2zv3v",
           "in": ["vinegar", "water", "sugar", "salt"],
           "uses": ["bowl", "whisk"],
           "text": "Whisk {vinegar}, {water}, {sugar}, and {salt} until the sugar and salt dissolve.",
@@ -987,7 +996,7 @@
         {
           "id": "pickle",
           "kind": "op",
-          "technique": "marinate",
+          "technique": "t-agzjvsjcnqg",
           "in": ["slice", "brine"],
           "uses": ["container"],
           "text": "Cover the slices with the pickling liquid in a covered container and leave at least an hour.",
@@ -1001,22 +1010,22 @@
     {
       "id": "beets-roasted-whole",
       "name": "Roasted beets",
-      "produces": [{ "port": "out", "product": "beets-roasted", "qty": "120 g" }],
+      "produces": [{ "port": "out", "product": "p-8aqp96kadx6", "qty": "120 g" }],
       "params": { "beets": { "kind": "scale", "default": "120 g" } },
       "provenance": { "status": "paraphrased", "hadPrimarySource": [{ "ref": "src-roasted-beets" }] },
       "equipment": {
-        "oven": { "type": "oven" },
-        "sheet": { "type": "rimmed-baking-sheet", "note": "lined with parchment" },
-        "board": { "type": "cutting-board" },
-        "knife": { "type": "paring-knife" }
+        "oven": { "type": "e-jpjd4fvmnj6" },
+        "sheet": { "type": "e-v8gtyw32zg9", "note": "lined with parchment" },
+        "board": { "type": "e-8r2p5jx8vvc" },
+        "knife": { "type": "e-vcs63vzk9p5" }
       },
       "nodes": [
-        { "id": "beets", "kind": "input", "product": "beets", "qty": "2", "provenance": { "spans": ["src-roasted-beets ing 1"] } },
-        { "id": "salt", "kind": "input", "product": "salt-flake", "provenance": { "spans": ["src-roasted-beets ing 2"] } },
+        { "id": "beets", "kind": "input", "product": "p-udh35wj6jfj", "qty": "2", "provenance": { "spans": ["src-roasted-beets ing 1"] } },
+        { "id": "salt", "kind": "input", "product": "p-xdgnzcap3pg", "provenance": { "spans": ["src-roasted-beets ing 2"] } },
         {
           "id": "roast",
           "kind": "op",
-          "technique": "roast",
+          "technique": "t-ddbxxfx3se5",
           "in": ["beets"],
           "uses": ["oven", "sheet"],
           "settings": { "oven": "325 [degF]" },
@@ -1027,7 +1036,7 @@
         {
           "id": "cool",
           "kind": "op",
-          "technique": "cool",
+          "technique": "t-gwx9redp23e",
           "in": ["roast"],
           "text": "Let the beets cool.",
           "time": { "attention": "passive", "duration": "~30 min", "endpoint": { "sensory": "cool enough to handle" } },
@@ -1036,7 +1045,7 @@
         {
           "id": "peel",
           "kind": "op",
-          "technique": "peel",
+          "technique": "t-ge25wu33h2f",
           "in": ["cool"],
           "uses": ["board", "knife"],
           "text": "Trim the ends and peel off the skins (gloves and parchment help).",
@@ -1046,7 +1055,7 @@
         {
           "id": "cut",
           "kind": "op",
-          "technique": "cut",
+          "technique": "t-fvcjf35r8m3",
           "in": ["peel", "salt"],
           "uses": ["board", "knife"],
           "text": "Cut into bite-sized pieces and season with a little {salt}.",
@@ -1060,34 +1069,34 @@
     {
       "id": "duck-breast-sous-vide-crumble",
       "name": "Duck breast 135 °F and duck skin crumble",
-      "produces": [{ "port": "out", "product": "duck-breast-cooked", "qty": "4 {serving}" }, { "port": "crumble", "product": "duck-skin-crumble" }],
+      "produces": [{ "port": "out", "product": "p-eqkzgdd3e5d", "qty": "4 {serving}" }, { "port": "crumble", "product": "p-wdk6dvfwrjf" }],
       "params": { "servings": { "kind": "scale", "default": "4 {serving}" } },
       "provenance": { "status": "paraphrased", "hadPrimarySource": [{ "ref": "src-duck" }] },
       "equipment": {
-        "board": { "type": "cutting-board" },
-        "knife": { "type": "paring-knife" },
-        "bag": { "type": "plastic-bag", "note": "vacuum bag" },
-        "sealer": { "type": "vacuum-sealer" },
-        "bath": { "type": "sous-vide-circulator" },
-        "dewar": { "type": "bowl", "note": "insulated, for liquid nitrogen" },
-        "processor": { "type": "food-processor" },
-        "pan": { "type": "skillet" },
-        "burner": { "type": "burner" },
-        "strainer": { "type": "fine-mesh-strainer" },
-        "towels": { "type": "paper-towel" },
-        "container": { "type": "storage-container", "note": "airtight" }
+        "board": { "type": "e-8r2p5jx8vvc" },
+        "knife": { "type": "e-vcs63vzk9p5" },
+        "bag": { "type": "e-wsb34tw9pnr", "note": "vacuum bag" },
+        "sealer": { "type": "e-dfbdnkfeyye" },
+        "bath": { "type": "e-jhcm9beyrbe" },
+        "dewar": { "type": "e-xag44r7ghjv", "note": "insulated, for liquid nitrogen" },
+        "processor": { "type": "e-yq7fg54eukh" },
+        "pan": { "type": "e-jck88jxe2bc" },
+        "burner": { "type": "e-f3fs3b725qd" },
+        "strainer": { "type": "e-cr2buhabrww" },
+        "towels": { "type": "e-gt754tdrje8" },
+        "container": { "type": "e-qsn5ue8ew3q", "note": "airtight" }
       },
       "nodes": [
-        { "id": "duck", "kind": "input", "product": "duck-breast", "qty": "450 g", "note": "Mallard, skin on", "provenance": { "spans": ["src-duck ing 1"] } },
-        { "id": "oil", "kind": "input", "product": "olive-oil-extra-virgin", "qty": "30 g", "provenance": { "spans": ["src-duck ing 2"] } },
-        { "id": "thyme_sprigs", "kind": "input", "product": "thyme", "qty": "4 g", "prep": "sprigs", "provenance": { "spans": ["src-duck ing 3"] } },
-        { "id": "salt", "kind": "input", "product": "salt-flake", "qty": "8/5 g", "provenance": { "spans": ["src-duck ing 4"] } },
-        { "id": "thyme_leaves", "kind": "input", "product": "thyme", "qty": "1/2 g", "prep": "picked leaves", "provenance": { "spans": ["src-duck ing 5"] } },
-        { "id": "ln2", "kind": "input", "product": "liquid-nitrogen", "utility": true, "provenance": { "spans": ["src-duck step 4", "src-duck step 5"] } },
+        { "id": "duck", "kind": "input", "product": "p-zabmv4ckn8m", "qty": "450 g", "note": "Mallard, skin on", "provenance": { "spans": ["src-duck ing 1"] } },
+        { "id": "oil", "kind": "input", "product": "p-jz4enwd2cth", "qty": "30 g", "provenance": { "spans": ["src-duck ing 2"] } },
+        { "id": "thyme_sprigs", "kind": "input", "product": "p-sg8c5fece8r", "qty": "4 g", "prep": "sprigs", "provenance": { "spans": ["src-duck ing 3"] } },
+        { "id": "salt", "kind": "input", "product": "p-xdgnzcap3pg", "qty": "8/5 g", "provenance": { "spans": ["src-duck ing 4"] } },
+        { "id": "thyme_leaves", "kind": "input", "product": "p-sg8c5fece8r", "qty": "1/2 g", "prep": "picked leaves", "provenance": { "spans": ["src-duck ing 5"] } },
+        { "id": "ln2", "kind": "input", "product": "p-qqekhda8hp7", "utility": true, "provenance": { "spans": ["src-duck step 4", "src-duck step 5"] } },
         {
           "id": "skin",
           "kind": "op",
-          "technique": "remove",
+          "technique": "t-f7n57y6spa5",
           "in": ["duck"],
           "uses": ["board", "knife"],
           "text": "Pull the skin off {duck}, mostly with your fingers and a knife where needed; keep the skin.",
@@ -1098,7 +1107,7 @@
         {
           "id": "bag",
           "kind": "op",
-          "technique": "seal",
+          "technique": "t-txqugusg3fb",
           "in": ["skin.breast", "oil", "thyme_sprigs"],
           "uses": ["bag", "sealer"],
           "text": "Bag the breast with {oil} and {thyme_sprigs} and vacuum-seal.",
@@ -1108,7 +1117,7 @@
         {
           "id": "cook",
           "kind": "op",
-          "technique": "cook",
+          "technique": "t-4sxv9kut8fe",
           "in": ["bag"],
           "uses": ["bath"],
           "settings": { "bath": "135 [degF]" },
@@ -1123,7 +1132,7 @@
         {
           "id": "freeze_skin",
           "kind": "op",
-          "technique": "freeze",
+          "technique": "t-26u6taw7m98",
           "in": ["skin.skin", "ln2"],
           "uses": ["dewar"],
           "text": "While the breast cooks, submerge the skin in {ln2}; lift it out when the boil settles to a steady roll.",
@@ -1133,7 +1142,7 @@
         {
           "id": "crumble",
           "kind": "op",
-          "technique": "pulse",
+          "technique": "t-3n8rrpw9mbs",
           "in": ["freeze_skin", { "from": "ln2", "as_needed": true }],
           "uses": ["processor"],
           "text": "Process the frozen skin to even crumbs, adding a splash of liquid nitrogen if the fat starts to melt.",
@@ -1143,7 +1152,7 @@
         {
           "id": "render",
           "kind": "op",
-          "technique": "fry",
+          "technique": "t-7ynady4wkgq",
           "in": ["crumble"],
           "uses": ["pan", "burner"],
           "settings": { "burner": "low" },
@@ -1154,7 +1163,7 @@
         {
           "id": "drain",
           "kind": "op",
-          "technique": "strain",
+          "technique": "t-eqzxy2wwayx",
           "in": ["render"],
           "uses": ["strainer", "towels"],
           "text": "Strain the crumbs and spread them on paper towels to drain.",
@@ -1172,7 +1181,7 @@
         {
           "id": "season",
           "kind": "op",
-          "technique": "toss",
+          "technique": "t-3dxbjtftaw4",
           "in": ["drain.crumbs", "thyme_leaves", "salt"],
           "uses": ["container"],
           "text": "Toss the crisp crumbs with {thyme_leaves} and {salt}; keep them airtight in the fridge.",
@@ -1189,7 +1198,7 @@
     {
       "id": "duck-beet-chocolate-chefsteps",
       "name": "Duck breast, beet, and chocolate",
-      "produces": [{ "port": "out", "product": "duck-beet-chocolate", "qty": "4 {serving}" }],
+      "produces": [{ "port": "out", "product": "p-uwgpagtv3yp", "qty": "4 {serving}" }],
       "params": { "servings": { "kind": "scale", "default": "4 {serving}" } },
       "provenance": {
         "status": "paraphrased",
@@ -1197,21 +1206,21 @@
         "note": "The duck recipe's two outputs feed this plate through one use: the breast as 'duck', the crumble as 'duck.crumble'."
       },
       "equipment": {
-        "bath": { "type": "sous-vide-circulator", "note": "a second bath at 95 °F, or a pot on the stove with a thermometer" },
-        "piping_bag": { "type": "piping-bag" },
-        "sealer": { "type": "vacuum-sealer" },
-        "board": { "type": "cutting-board" },
-        "knife": { "type": "chef-knife" },
-        "towels": { "type": "paper-towel" },
-        "strainer": { "type": "strainer" },
-        "scissors": { "type": "kitchen-shears" },
-        "plates": { "type": "plate", "count": "1 per {serving}", "note": "warmed" }
+        "bath": { "type": "e-jhcm9beyrbe", "note": "a second bath at 95 °F, or a pot on the stove with a thermometer" },
+        "piping_bag": { "type": "e-2rc33jxmtvp" },
+        "sealer": { "type": "e-dfbdnkfeyye" },
+        "board": { "type": "e-8r2p5jx8vvc" },
+        "knife": { "type": "e-tp23uaymb8j" },
+        "towels": { "type": "e-gt754tdrje8" },
+        "strainer": { "type": "e-7vnnvzetb5k" },
+        "scissors": { "type": "e-kd7fzmwjp9b" },
+        "plates": { "type": "e-qe6n4pduu48", "count": "1 per {serving}", "note": "warmed" }
       },
       "nodes": [
         {
           "id": "pickled",
           "kind": "use",
-          "product": "beets-pickled",
+          "product": "p-je759mktkwu",
           "qty": "12 {slice}",
           "measured": "after",
           "select": { "implementation": "beets-pickled-quick" },
@@ -1221,7 +1230,7 @@
         {
           "id": "roasted",
           "kind": "use",
-          "product": "beets-roasted",
+          "product": "p-8aqp96kadx6",
           "qty": "120 g",
           "measured": "after",
           "select": { "implementation": "beets-roasted-whole" },
@@ -1231,7 +1240,7 @@
         {
           "id": "duck",
           "kind": "use",
-          "product": "duck-breast-cooked",
+          "product": "p-eqkzgdd3e5d",
           "qty": "4 {serving}",
           "measured": "after",
           "select": { "implementation": "duck-breast-sous-vide-crumble" },
@@ -1239,13 +1248,13 @@
           "note": "the source: 1 recipe; its crumble comes along as duck.crumble",
           "provenance": { "spans": ["src-duck-plate ing 3", "src-duck-plate step 3"] }
         },
-        { "id": "chocolate", "kind": "input", "product": "chocolate-dark", "qty": "45 g", "provenance": { "spans": ["src-duck-plate ing 4"] } },
-        { "id": "blush", "kind": "input", "product": "microgreens-beet-blush", "qty": "8", "provenance": { "spans": ["src-duck-plate ing 5"] } },
-        { "id": "spinach", "kind": "input", "product": "microgreens-tropical-spinach", "qty": "8", "provenance": { "spans": ["src-duck-plate ing 6"] } },
+        { "id": "chocolate", "kind": "input", "product": "p-r8555gcrpsx", "qty": "45 g", "provenance": { "spans": ["src-duck-plate ing 4"] } },
+        { "id": "blush", "kind": "input", "product": "p-u8659wbtekr", "qty": "8", "provenance": { "spans": ["src-duck-plate ing 5"] } },
+        { "id": "spinach", "kind": "input", "product": "p-37msrhfc9b5", "qty": "8", "provenance": { "spans": ["src-duck-plate ing 6"] } },
         {
           "id": "melt",
           "kind": "op",
-          "technique": "melt",
+          "technique": "t-c3ppf2m48jb",
           "in": ["chocolate"],
           "uses": ["piping_bag", "sealer", "bath"],
           "settings": { "bath": "95 [degF]" },
@@ -1256,7 +1265,7 @@
         {
           "id": "dry",
           "kind": "op",
-          "technique": "pat-dry",
+          "technique": "t-zg52jcb4nrg",
           "in": ["duck"],
           "uses": ["towels"],
           "text": "Take the duck out of its bath, pat it dry gently, and remove the tender.",
@@ -1266,7 +1275,7 @@
         {
           "id": "portion",
           "kind": "op",
-          "technique": "slice",
+          "technique": "t-zukhhjw2hau",
           "in": ["dry"],
           "uses": ["board", "knife"],
           "text": "Cut the breast lengthwise into one portion per serving.",
@@ -1276,7 +1285,7 @@
         {
           "id": "strain_beets",
           "kind": "op",
-          "technique": "strain",
+          "technique": "t-eqzxy2wwayx",
           "in": ["pickled"],
           "uses": ["strainer"],
           "text": "Drain {pickled} of their liquid.",
@@ -1288,7 +1297,7 @@
         {
           "id": "plate_up",
           "kind": "op",
-          "technique": "plate",
+          "technique": "t-rjnhskm9udr",
           "in": ["portion", "roasted", "strain_beets.beets", "melt", "duck.crumble", "blush", "spinach"],
           "uses": ["plates", "scissors"],
           "text": "Put a slice of duck on each warm plate with {roasted} and the pickled beets around it. Cut the tip off the piping bag, pipe small dots of chocolate beside the duck, scatter the skin crumble over it, and line {blush} and {spinach} up along the breast.",
@@ -1304,40 +1313,40 @@
     {
       "id": "blini-buckwheat-potato",
       "name": "Buckwheat blini",
-      "produces": [{ "port": "out", "product": "blini-buckwheat", "qty": "30 {blini}" }],
+      "produces": [{ "port": "out", "product": "p-rxxvk6tjpma", "qty": "30 {blini}" }],
       "params": { "blini": { "kind": "scale", "default": "30 {blini}" } },
       "provenance": { "status": "paraphrased", "hadPrimarySource": [{ "ref": "src-blini" }] },
       "equipment": {
-        "pot": { "type": "pot" },
-        "burner": { "type": "burner" },
-        "sieve": { "type": "fine-mesh-strainer", "note": "a #40 drum sieve" },
-        "spatula": { "type": "rubber-spatula" },
-        "bowl": { "type": "bowl", "size": "medium" },
-        "whisk": { "type": "whisk" },
-        "pan": { "type": "skillet", "surface": "nonstick" },
-        "offset": { "type": "offset-spatula" },
-        "tray": { "type": "rimmed-baking-sheet" }
+        "pot": { "type": "e-bxkwj7y9g3n" },
+        "burner": { "type": "e-f3fs3b725qd" },
+        "sieve": { "type": "e-cr2buhabrww", "note": "a #40 drum sieve" },
+        "spatula": { "type": "e-yvfqghbqybh" },
+        "bowl": { "type": "e-xag44r7ghjv", "size": "medium" },
+        "whisk": { "type": "e-8c76rkb3xth" },
+        "pan": { "type": "e-jck88jxe2bc", "surface": "nonstick" },
+        "offset": { "type": "e-epg6c26w947" },
+        "tray": { "type": "e-v8gtyw32zg9" }
       },
       "nodes": [
         {
           "id": "potatoes",
           "kind": "input",
-          "product": "potatoes-yukon-gold",
+          "product": "p-4hqvq6nkezj",
           "qty": "200 g",
           "note": "about 3, unpeeled",
           "provenance": { "spans": ["src-blini ing 1"] }
         },
-        { "id": "buckwheat", "kind": "input", "product": "flour-buckwheat", "qty": "8 g", "provenance": { "spans": ["src-blini ing 2"] } },
-        { "id": "pastry_flour", "kind": "input", "product": "flour-pastry", "qty": "8 g", "provenance": { "spans": ["src-blini ing 3"] } },
-        { "id": "salt", "kind": "input", "product": "salt-table", "qty": "4 g", "note": "the source: Salt", "provenance": { "spans": ["src-blini ing 4"] } },
-        { "id": "baking_powder", "kind": "input", "product": "baking-powder", "qty": "2 g", "provenance": { "spans": ["src-blini ing 5"] } },
-        { "id": "creme", "kind": "input", "product": "creme-fraiche", "qty": "56 g", "provenance": { "spans": ["src-blini ing 6"] } },
-        { "id": "eggs", "kind": "input", "product": "egg", "qty": "100 g", "note": "about 2 large", "provenance": { "spans": ["src-blini ing 7"] } },
-        { "id": "water", "kind": "input", "product": "water", "utility": true, "provenance": { "spans": ["src-blini step 1"] } },
+        { "id": "buckwheat", "kind": "input", "product": "p-z2t5rq3hmdq", "qty": "8 g", "provenance": { "spans": ["src-blini ing 2"] } },
+        { "id": "pastry_flour", "kind": "input", "product": "p-jkrr97u5tc4", "qty": "8 g", "provenance": { "spans": ["src-blini ing 3"] } },
+        { "id": "salt", "kind": "input", "product": "p-njrcquwuz7y", "qty": "4 g", "note": "the source: Salt", "provenance": { "spans": ["src-blini ing 4"] } },
+        { "id": "baking_powder", "kind": "input", "product": "p-mvf3jpfxc2v", "qty": "2 g", "provenance": { "spans": ["src-blini ing 5"] } },
+        { "id": "creme", "kind": "input", "product": "p-ysaghxc4ekm", "qty": "56 g", "provenance": { "spans": ["src-blini ing 6"] } },
+        { "id": "eggs", "kind": "input", "product": "p-833cxdk9ruw", "qty": "100 g", "note": "about 2 large", "provenance": { "spans": ["src-blini ing 7"] } },
+        { "id": "water", "kind": "input", "product": "p-y5x55juqsqw", "utility": true, "provenance": { "spans": ["src-blini step 1"] } },
         {
           "id": "temper",
           "kind": "op",
-          "technique": "rest",
+          "technique": "t-xu32nutpadz",
           "in": ["creme", "eggs"],
           "text": "Weigh {eggs} and {creme} separately and leave them out to lose their chill; cold crème fraîche won't emulsify into the potato.",
           "time": { "attention": "passive", "duration": "~30 min", "endpoint": { "sensory": "room temperature" } },
@@ -1347,7 +1356,7 @@
         {
           "id": "simmer",
           "kind": "op",
-          "technique": "simmer",
+          "technique": "t-xaabh42arpj",
           "in": ["potatoes", "water"],
           "uses": ["pot", "burner"],
           "text": "Cover the unpeeled {potatoes} with {water}, bring to a boil, then simmer covered until a fork slides out without resistance.",
@@ -1357,7 +1366,7 @@
         {
           "id": "rice",
           "kind": "op",
-          "technique": "press",
+          "technique": "t-7khpujhna5z",
           "in": ["simmer"],
           "uses": ["sieve"],
           "text": "Peel the potatoes while hot and pass the flesh through the sieve.",
@@ -1367,7 +1376,7 @@
         {
           "id": "enrich",
           "kind": "op",
-          "technique": "mix",
+          "technique": "t-k3jm76sry3y",
           "in": ["rice", "temper.creme"],
           "uses": ["spatula"],
           "text": "While the potato is still hot, work in the crème fraîche with a spatula until smooth.",
@@ -1377,7 +1386,7 @@
         {
           "id": "dry_mix",
           "kind": "op",
-          "technique": "whisk",
+          "technique": "t-aupg9e2zv3v",
           "in": ["buckwheat", "pastry_flour", "salt", "baking_powder"],
           "uses": ["bowl", "whisk"],
           "text": "Gently mix {buckwheat}, {pastry_flour}, {salt}, and {baking_powder} in a bowl.",
@@ -1387,7 +1396,7 @@
         {
           "id": "batter",
           "kind": "op",
-          "technique": "mix",
+          "technique": "t-k3jm76sry3y",
           "in": ["enrich", "dry_mix"],
           "uses": ["spatula"],
           "text": "Mix the dry ingredients into the potato by hand until smooth.",
@@ -1397,7 +1406,7 @@
         {
           "id": "add_eggs",
           "kind": "op",
-          "technique": "mix",
+          "technique": "t-k3jm76sry3y",
           "in": ["batter", "temper.eggs"],
           "uses": ["spatula"],
           "text": "Mix in the eggs one at a time until fully incorporated.",
@@ -1407,7 +1416,7 @@
         {
           "id": "cook",
           "kind": "op",
-          "technique": "griddle",
+          "technique": "t-cnzxtr8jaha",
           "in": ["add_eggs"],
           "uses": ["pan", "burner", "offset"],
           "settings": { "burner": "medium-high" },
@@ -1418,7 +1427,7 @@
         {
           "id": "rest",
           "kind": "op",
-          "technique": "rest",
+          "technique": "t-xu32nutpadz",
           "in": ["cook"],
           "uses": ["tray"],
           "text": "Rest the blini 10 minutes so the starch sets; warm, they're mushy.",
@@ -1432,49 +1441,49 @@
     {
       "id": "beet-fluid-gel-gellan",
       "name": "Beet fluid gel",
-      "produces": [{ "port": "out", "product": "beet-fluid-gel", "qty": "500 mL" }],
+      "produces": [{ "port": "out", "product": "p-qkaqnbqtqzd", "qty": "500 mL" }],
       "params": { "gel": { "kind": "scale", "default": "500 mL" } },
       "provenance": { "status": "paraphrased", "hadPrimarySource": [{ "ref": "src-beet-gel" }] },
       "equipment": {
-        "board": { "type": "cutting-board" },
-        "knife": { "type": "chef-knife" },
-        "juicer": { "type": "juicer" },
-        "sieve": { "type": "fine-mesh-strainer" },
-        "bowl": { "type": "bowl" },
-        "whisk": { "type": "whisk" },
-        "pot": { "type": "pot", "size": "large", "note": "bigger than you'd think: it foams" },
-        "burner": { "type": "burner" },
-        "thermometer": { "type": "thermometer" },
-        "ice_bowl": { "type": "bowl", "size": "large", "note": "ice bath" },
-        "blender": { "type": "blender" },
-        "fine_sieve": { "type": "fine-mesh-strainer", "note": "#120" },
-        "container": { "type": "storage-container" }
+        "board": { "type": "e-8r2p5jx8vvc" },
+        "knife": { "type": "e-tp23uaymb8j" },
+        "juicer": { "type": "e-v5xjkpvfb9b" },
+        "sieve": { "type": "e-cr2buhabrww" },
+        "bowl": { "type": "e-xag44r7ghjv" },
+        "whisk": { "type": "e-8c76rkb3xth" },
+        "pot": { "type": "e-bxkwj7y9g3n", "size": "large", "note": "bigger than you'd think: it foams" },
+        "burner": { "type": "e-f3fs3b725qd" },
+        "thermometer": { "type": "e-s2pnmmasyb6" },
+        "ice_bowl": { "type": "e-xag44r7ghjv", "size": "large", "note": "ice bath" },
+        "blender": { "type": "e-w3ksu3z5pss" },
+        "fine_sieve": { "type": "e-cr2buhabrww", "note": "#120" },
+        "container": { "type": "e-qsn5ue8ew3q" }
       },
       "nodes": [
         {
           "id": "beets",
           "kind": "input",
-          "product": "beets",
+          "product": "p-udh35wj6jfj",
           "qty": "15",
           "note": "or enough for 400 g of juice; you may need fewer",
           "provenance": { "spans": ["src-beet-gel ing 1"] }
         },
-        { "id": "balsamic", "kind": "input", "product": "vinegar-balsamic", "qty": "100 g", "provenance": { "spans": ["src-beet-gel ing 2"] } },
+        { "id": "balsamic", "kind": "input", "product": "p-wb82n6ccwqp", "qty": "100 g", "provenance": { "spans": ["src-beet-gel ing 2"] } },
         {
           "id": "gellan",
           "kind": "input",
-          "product": "gellan-gum-low-acyl",
+          "product": "p-qhmpv8p4ake",
           "qty": "5 g",
           "note": "Kelcogel F",
           "provenance": { "spans": ["src-beet-gel ing 3"] }
         },
-        { "id": "salt", "kind": "input", "product": "salt-table", "qty": "5 g", "note": "the source: Salt", "provenance": { "spans": ["src-beet-gel ing 4"] } },
-        { "id": "xanthan", "kind": "input", "product": "xanthan-gum", "qty": "1/2 g", "provenance": { "spans": ["src-beet-gel ing 5"] } },
-        { "id": "ice", "kind": "input", "product": "ice", "utility": true, "provenance": { "spans": ["src-beet-gel ing 6"] } },
+        { "id": "salt", "kind": "input", "product": "p-njrcquwuz7y", "qty": "5 g", "note": "the source: Salt", "provenance": { "spans": ["src-beet-gel ing 4"] } },
+        { "id": "xanthan", "kind": "input", "product": "p-caug53cghhg", "qty": "1/2 g", "provenance": { "spans": ["src-beet-gel ing 5"] } },
+        { "id": "ice", "kind": "input", "product": "p-hz7xmzqgzga", "utility": true, "provenance": { "spans": ["src-beet-gel ing 6"] } },
         {
           "id": "cube",
           "kind": "op",
-          "technique": "cut",
+          "technique": "t-fvcjf35r8m3",
           "in": ["beets"],
           "uses": ["board", "knife"],
           "text": "Peel {beets} (on parchment, to save cleanup) and cut them into 1-inch cubes.",
@@ -1484,7 +1493,7 @@
         {
           "id": "juice",
           "kind": "op",
-          "technique": "juice",
+          "technique": "t-wbzeuvfj9zs",
           "in": ["cube"],
           "uses": ["juicer"],
           "text": "Juice the beets.",
@@ -1494,7 +1503,7 @@
         {
           "id": "strain",
           "kind": "op",
-          "technique": "strain",
+          "technique": "t-eqzxy2wwayx",
           "in": ["juice"],
           "uses": ["sieve"],
           "text": "Pass the juice through a fine-mesh sieve.",
@@ -1511,7 +1520,7 @@
         {
           "id": "liquid",
           "kind": "op",
-          "technique": "whisk",
+          "technique": "t-aupg9e2zv3v",
           "in": [{ "from": "strain", "qty": "400 g" }, "balsamic"],
           "uses": ["bowl", "whisk"],
           "text": "Whisk 400 g of the juice with {balsamic}.",
@@ -1521,7 +1530,7 @@
         {
           "id": "dry_mix",
           "kind": "op",
-          "technique": "mix",
+          "technique": "t-k3jm76sry3y",
           "in": ["gellan", "salt", "xanthan"],
           "text": "Mix {gellan}, {salt}, and {xanthan} by hand so the gellan won't clump.",
           "time": { "attention": "active", "duration": "~1 min" },
@@ -1530,7 +1539,7 @@
         {
           "id": "disperse",
           "kind": "op",
-          "technique": "whisk",
+          "technique": "t-aupg9e2zv3v",
           "in": ["liquid", "dry_mix"],
           "uses": ["bowl", "whisk"],
           "text": "Whisk the dry mix into the liquid, taking your time to disperse it well.",
@@ -1540,7 +1549,7 @@
         {
           "id": "hydrate",
           "kind": "op",
-          "technique": "heat",
+          "technique": "t-3xdygnumczg",
           "in": ["disperse"],
           "uses": ["pot", "burner", "thermometer"],
           "settings": { "burner": "medium" },
@@ -1551,7 +1560,7 @@
         {
           "id": "set",
           "kind": "op",
-          "technique": "chill",
+          "technique": "t-g9ehepnny8g",
           "in": ["hydrate", "ice"],
           "uses": ["ice_bowl"],
           "text": "Pour into a bowl over an {ice} bath and stir slowly until cold (or chill it in the fridge), until set firm and brittle.",
@@ -1561,7 +1570,7 @@
         {
           "id": "blend",
           "kind": "op",
-          "technique": "blend",
+          "technique": "t-rdrnekdms3w",
           "in": ["set"],
           "uses": ["blender"],
           "text": "Blend, starting on low and pushing the gel down until it catches; blend slowly to keep air out.",
@@ -1571,7 +1580,7 @@
         {
           "id": "pass",
           "kind": "op",
-          "technique": "strain",
+          "technique": "t-eqzxy2wwayx",
           "in": ["blend"],
           "uses": ["fine_sieve"],
           "text": "Pass the gel through a very fine sieve.",
@@ -1591,7 +1600,7 @@
     {
       "id": "beet-caviar-blini-chefsteps",
       "name": "Beet-caviar blini",
-      "produces": [{ "port": "out", "product": "beet-caviar-blini", "qty": "30 {blini}" }, { "port": "gel_left", "product": "beet-fluid-gel" }],
+      "produces": [{ "port": "out", "product": "p-wepnada995y", "qty": "30 {blini}" }, { "port": "gel_left", "product": "p-qkaqnbqtqzd" }],
       "params": { "blini": { "kind": "scale", "default": "30 {blini}" } },
       "provenance": {
         "status": "paraphrased",
@@ -1600,18 +1609,18 @@
         "note": "'1 recipe' of beet gel (500 mL) for 30 small rings: most of it is left over."
       },
       "equipment": {
-        "squeeze_bottle": { "type": "squeeze-bottle", "note": "fine tip" },
-        "bowl": { "type": "bowl", "size": "small" },
-        "spatula": { "type": "rubber-spatula" },
-        "piping_bag": { "type": "piping-bag", "note": "#5 round tip" },
-        "towels": { "type": "paper-towel" },
-        "platter": { "type": "platter" }
+        "squeeze_bottle": { "type": "e-2a6z6ju5da5", "note": "fine tip" },
+        "bowl": { "type": "e-xag44r7ghjv", "size": "small" },
+        "spatula": { "type": "e-yvfqghbqybh" },
+        "piping_bag": { "type": "e-2rc33jxmtvp", "note": "#5 round tip" },
+        "towels": { "type": "e-gt754tdrje8" },
+        "platter": { "type": "e-zjyqysnrgm6" }
       },
       "nodes": [
         {
           "id": "blini",
           "kind": "use",
-          "product": "blini-buckwheat",
+          "product": "p-rxxvk6tjpma",
           "qty": "30 {blini}",
           "measured": "after",
           "select": { "implementation": "blini-buckwheat-potato" },
@@ -1621,7 +1630,7 @@
         {
           "id": "gel",
           "kind": "use",
-          "product": "beet-fluid-gel",
+          "product": "p-qkaqnbqtqzd",
           "qty": "500 mL",
           "step": "500 mL",
           "measured": "after",
@@ -1629,14 +1638,14 @@
           "note": "the source: 1 recipe, in a fine-tipped squeeze bottle",
           "provenance": { "spans": ["src-blini-plate ing 2", "src-blini-plate step 4"] }
         },
-        { "id": "creme", "kind": "input", "product": "creme-fraiche", "qty": "200 g", "provenance": { "spans": ["src-blini-plate ing 3"] } },
-        { "id": "chervil", "kind": "input", "product": "chervil", "provenance": { "spans": ["src-blini-plate ing 4"] } },
-        { "id": "ikura", "kind": "input", "product": "ikura", "qty": "57 g", "note": "or as needed", "provenance": { "spans": ["src-blini-plate ing 5"] } },
-        { "id": "salt", "kind": "input", "product": "salt-black-lava", "note": "or Maldon flake salt", "provenance": { "spans": ["src-blini-plate ing 6"] } },
+        { "id": "creme", "kind": "input", "product": "p-ysaghxc4ekm", "qty": "200 g", "provenance": { "spans": ["src-blini-plate ing 3"] } },
+        { "id": "chervil", "kind": "input", "product": "p-7pzxsskqgk9", "provenance": { "spans": ["src-blini-plate ing 4"] } },
+        { "id": "ikura", "kind": "input", "product": "p-vw433mw683m", "qty": "57 g", "note": "or as needed", "provenance": { "spans": ["src-blini-plate ing 5"] } },
+        { "id": "salt", "kind": "input", "product": "p-57cr6xfybwc", "note": "or Maldon flake salt", "provenance": { "spans": ["src-blini-plate ing 6"] } },
         {
           "id": "smooth",
           "kind": "op",
-          "technique": "stir",
+          "technique": "t-sbxvmg8wa9v",
           "in": ["creme"],
           "uses": ["bowl", "spatula", "piping_bag"],
           "text": "Stir {creme} smooth in a small bowl, gently (overworking thins it), and load it into the piping bag.",
@@ -1646,7 +1655,7 @@
         {
           "id": "pick",
           "kind": "op",
-          "technique": "pick",
+          "technique": "t-2pjq6hne6sq",
           "in": ["chervil"],
           "uses": ["towels"],
           "text": "Pick the brightest {chervil} leaves and keep them between damp paper towels somewhere cool.",
@@ -1656,7 +1665,7 @@
         {
           "id": "assemble",
           "kind": "op",
-          "technique": "assemble",
+          "technique": "t-cuhztzx23zt",
           "in": ["blini", { "from": "gel", "as_needed": true }, "smooth", "ikura", "salt", "pick"],
           "uses": ["squeeze_bottle", "piping_bag", "platter"],
           "text": "Only moments before serving, pipe a small ring of beet gel in the middle of each blini, fill the ring with crème fraîche, and top each with a few eggs of {ikura}, a light sprinkle of {salt}, and one chervil leaf.",
@@ -1674,10 +1683,10 @@
       "id": "menu-chefsteps-tasting",
       "name": "ChefSteps tasting menu",
       "produces": [
-        { "port": "canape", "product": "beet-caviar-blini", "qty": "3 {blini} per {guest}" },
-        { "port": "duck", "product": "duck-beet-chocolate", "qty": "1 {serving} per {guest}" },
-        { "port": "beef", "product": "boeuf-bourguignon", "qty": "1 {serving} per {guest}" },
-        { "port": "poutine", "product": "poutine", "qty": "1/2 {serving} per {guest}" }
+        { "port": "canape", "product": "p-wepnada995y", "qty": "3 {blini} per {guest}" },
+        { "port": "duck", "product": "p-uwgpagtv3yp", "qty": "1 {serving} per {guest}" },
+        { "port": "beef", "product": "p-pybnvkd7mru", "qty": "1 {serving} per {guest}" },
+        { "port": "poutine", "product": "p-jwqckjdgtpw", "qty": "1/2 {serving} per {guest}" }
       ],
       "params": { "guests": { "kind": "scale", "default": "4 {guest}" } },
       "provenance": { "status": "original", "hadPrimarySource": [{ "ref": "src-menu-tasting" }] },
@@ -1686,7 +1695,7 @@
         {
           "id": "canape",
           "kind": "use",
-          "product": "beet-caviar-blini",
+          "product": "p-wepnada995y",
           "qty": "3 {blini} per {guest}",
           "measured": "after",
           "select": { "implementation": "beet-caviar-blini-chefsteps" },
@@ -1695,7 +1704,7 @@
         {
           "id": "duck",
           "kind": "use",
-          "product": "duck-beet-chocolate",
+          "product": "p-uwgpagtv3yp",
           "qty": "1 {serving} per {guest}",
           "measured": "after",
           "select": { "implementation": "duck-beet-chocolate-chefsteps" },
@@ -1704,7 +1713,7 @@
         {
           "id": "beef",
           "kind": "use",
-          "product": "boeuf-bourguignon",
+          "product": "p-pybnvkd7mru",
           "qty": "1 {serving} per {guest}",
           "measured": "after",
           "select": { "implementation": "boeuf-bourguignon-chefsteps" },
@@ -1713,7 +1722,7 @@
         {
           "id": "poutine",
           "kind": "use",
-          "product": "poutine",
+          "product": "p-jwqckjdgtpw",
           "qty": "1/2 {serving} per {guest}",
           "measured": "after",
           "select": { "implementation": "poutine-modern" },

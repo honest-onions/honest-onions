@@ -1,15 +1,22 @@
 // Target: packages/engines/test/inline-params.test.ts
+import { productId, techniqueId } from "./references.ts";
 import { describe, expect, it } from "vitest";
 import { Bundle, FORMAT, Implementation } from "@honestonions/recipe-schema";
 import { buildLibrary, graphIssues, inlineWithLineage } from "../src/core/index.ts";
 
 // #484: what inlining copies from a sub-recipe is a recipe on its own, at every factor.
 
-const input = (id: string, qty: string, extra: object = {}) => ({ id, kind: "input", product: id, qty, ...extra });
+const input = (id: string, qty: string, extra: object = {}) => ({
+  id,
+  kind: "input",
+  product: productId(id),
+  qty,
+  ...extra,
+});
 const op = (id: string, inputs: unknown[], extra: object = {}) => ({
   id,
   kind: "op",
-  technique: "mix",
+  technique: techniqueId("mix"),
   in: inputs,
   text: id,
   ...extra,
@@ -17,7 +24,7 @@ const op = (id: string, inputs: unknown[], extra: object = {}) => ({
 const kid = (nodes: unknown[], from: string, extra: object = {}, scale = "500 g") =>
   Implementation.parse({
     id: "kid",
-    produces: [{ port: "out", product: "kid" }],
+    produces: [{ port: "out", product: productId("kid") }],
     params: { w: { kind: "scale", default: scale } },
     nodes,
     outputs: { out: { from, ...extra } },
@@ -25,10 +32,10 @@ const kid = (nodes: unknown[], from: string, extra: object = {}, scale = "500 g"
 const parent = (qty: string, more: unknown[] = []) =>
   Implementation.parse({
     id: "parent",
-    produces: [{ port: "out", product: "parent" }],
+    produces: [{ port: "out", product: productId("parent") }],
     params: {},
     nodes: [
-      { id: "k", kind: "use", product: "kid", qty, measured: "after", select: { implementation: "kid" } },
+      { id: "k", kind: "use", product: productId("kid"), qty, measured: "after", select: { implementation: "kid" } },
       ...more,
       op("bake", ["k", ...more.map((n) => (n as { id: string }).id)]),
     ],

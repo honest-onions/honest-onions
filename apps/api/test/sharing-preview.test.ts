@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FORMAT, Version, versionId } from "@honestonions/recipe-schema";
+import { localReferenceId, FORMAT, Version, versionId } from "@honestonions/recipe-schema";
 import { type ContentReview, type ReviewSource, type VersionReview, sharingPreview } from "../src/sharing-preview.ts";
 
 const secret = "private-source-marker";
@@ -20,15 +20,15 @@ function recipe(id: string, child?: Version): Version {
       name: secret,
       maturity: "L3",
       provenance: { ...provenance, note: secret, url: secret },
-      produces: [{ port: "out", product: "result" }],
+      produces: [{ port: "out", product: localReferenceId("p", "result") }],
       params: {},
       nodes: [
         child === undefined
-          ? { kind: "op", id: "component", technique: "mix", text: secret, provenance }
+          ? { kind: "op", id: "component", technique: localReferenceId("t", "mix"), text: secret, provenance }
           : {
               kind: "use",
               id: "component",
-              product: "result",
+              product: localReferenceId("p", "result"),
               qty: "1 g",
               measured: "after",
               select: { implementation: child.implementation.id },
@@ -67,7 +67,7 @@ describe("household sharing preview", () => {
       ...root,
       implementation: {
         ...root.implementation,
-        nodes: [{ kind: "op", id: "component", technique: "mix", text: secret }],
+        nodes: [{ kind: "op", id: "component", technique: localReferenceId("t", "mix"), text: secret }],
       },
     });
     const report = sharingPreview(selected, {
@@ -111,7 +111,7 @@ describe("household sharing preview", () => {
           {
             kind: "op",
             id: "component",
-            technique: "mix",
+            technique: localReferenceId("t", "mix"),
             text: secret,
             provenance: { status: "private-source", spans: [secret], note: secret },
           },
@@ -200,8 +200,13 @@ it("withholds even an unselected private option and never reads its contents", (
           kind: "choice",
           default: "basic",
           options: {
-            basic: { product: "result" },
-            other: { product: "result", qty: "1 g", measured: "after", select: { implementation: "hidden" } },
+            basic: { product: localReferenceId("p", "result") },
+            other: {
+              product: localReferenceId("p", "result"),
+              qty: "1 g",
+              measured: "after",
+              select: { implementation: "hidden" },
+            },
           },
           provenance: { status: "original", spans: [secret] },
         },

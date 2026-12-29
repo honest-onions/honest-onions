@@ -1,4 +1,4 @@
-import type { Expansion } from "../core/index.ts";
+import { equipmentLabel, type Expansion } from "../core/index.ts";
 import { fmt, setting } from "./fmt.ts";
 import type { Task, Timeline } from "./index.ts";
 
@@ -28,17 +28,23 @@ function inferredAction(node: string): string {
  * A text timeline: each step with its time, the cook's load, and its lanes; then each lane's busy times; then the goals. `serveBy` is minutes after midnight.
  * @experimental
  */
-export function renderTimeline(tl: Timeline, exp: Expansion, serveBy: number): string {
+export function renderTimeline(
+  tl: Timeline,
+  exp: Expansion,
+  serveBy: number,
+  labels?: ReadonlyMap<string, string>,
+): string {
+  const show = (name: string) => equipmentLabel(name, labels);
   const nodes = new Map(exp.nodes.map((n) => [n.path, n]));
   const label = (t: Task) => {
-    if (t.inferred) return `${t.node} (${inferredAction(t.node)}; inferred)`;
+    if (t.inferred) return `${show(t.node)} (${inferredAction(t.node)}; inferred)`;
     const n = nodes.get(t.node)?.node;
-    return n?.kind === "op" ? `${t.node} (${n.technique})` : t.node;
+    return n?.kind === "op" ? `${t.node} (${labels?.get(n.technique) ?? n.text})` : t.node;
   };
   const lanesOf = (t: Task) =>
     t.resources
       .filter((r) => r !== "cook")
-      .map((r) => (t.settings?.[r] !== undefined ? `${r} @ ${setting(t.settings[r])}` : r));
+      .map((r) => (t.settings?.[r] !== undefined ? `${show(r)} @ ${setting(t.settings[r])}` : show(r)));
   let first = Infinity;
   for (const t of tl.tasks) {
     if (t.load > 0 && t.end > t.start) first = Math.min(first, t.start);
@@ -65,7 +71,10 @@ export function renderTimeline(tl: Timeline, exp: Expansion, serveBy: number): s
   for (const lane of lanes) {
     const busy = tl.tasks.filter((t) => t.resources.includes(lane) && t.end > t.start);
     L.push(
-      `  ${lane}: ` + busy.map((t) => `${clock(t.start, serveBy)}–${clock(t.end, serveBy)} ${t.node}`).join(" · "),
+      `  ${show(lane)}: ` +
+        busy
+          .map((t) => `${clock(t.start, serveBy)}–${clock(t.end, serveBy)} ${t.inferred ? show(t.node) : t.node}`)
+          .join(" · "),
     );
   }
   L.push(

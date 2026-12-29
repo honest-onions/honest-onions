@@ -1,4 +1,5 @@
 // Target: packages/engines/test/state-unused.test.ts
+import { productId, techniqueId } from "./references.ts";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -64,18 +65,18 @@ describe("inputs only skipped steps use", () => {
 
 const impl = Implementation.parse({
   id: "guarded",
-  produces: [{ port: "out", product: "dish" }],
+  produces: [{ port: "out", product: productId("dish") }],
   params: { stage: { kind: "state", default: "raw" } },
   nodes: [
-    { id: "food", kind: "input", product: "food", qty: "100 g" },
-    { id: "shared", kind: "input", product: "salt", qty: "2 g" },
-    { id: "extra", kind: "input", product: "oil", qty: "3 g" },
-    { id: "loose", kind: "input", product: "parsley", qty: "4 g" },
-    { id: "mix", kind: "op", technique: "mix", text: "mix", in: ["food", "shared"] },
+    { id: "food", kind: "input", product: productId("food"), qty: "100 g" },
+    { id: "shared", kind: "input", product: productId("salt"), qty: "2 g" },
+    { id: "extra", kind: "input", product: productId("oil"), qty: "3 g" },
+    { id: "loose", kind: "input", product: productId("parsley"), qty: "4 g" },
+    { id: "mix", kind: "op", technique: techniqueId("mix"), text: "mix", in: ["food", "shared"] },
     {
       id: "finish",
       kind: "op",
-      technique: "mix",
+      technique: techniqueId("mix"),
       text: "finish",
       in: ["mix", "shared", "extra"],
       when: { stage: "done" },
@@ -99,11 +100,11 @@ describe("a state guard's inputs", () => {
   it("keeps the input a skipped step passes through", () => {
     const through = Implementation.parse({
       id: "through",
-      produces: [{ port: "out", product: "dish" }],
+      produces: [{ port: "out", product: productId("dish") }],
       params: { stage: { kind: "state", default: "raw" } },
       nodes: [
-        { id: "food", kind: "input", product: "food", qty: "100 g" },
-        { id: "cook", kind: "op", technique: "cook", text: "cook", in: ["food"], when: { stage: "done" } },
+        { id: "food", kind: "input", product: productId("food"), qty: "100 g" },
+        { id: "cook", kind: "op", technique: techniqueId("cook"), text: "cook", in: ["food"], when: { stage: "done" } },
       ],
       outputs: { out: { from: "cook" } },
     });

@@ -3,7 +3,7 @@ import { schema, withNamespace } from "@honestonions/db";
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
 import { buildLibrary, expand, productName, wrapLibrary } from "@honestonions/engines/core";
 import { renderExpansion } from "@honestonions/engines/render";
-import { Bundle, FORMAT, Version, versionId } from "@honestonions/recipe-schema";
+import { localReferenceId, Bundle, FORMAT, Version, versionId } from "@honestonions/recipe-schema";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createApp } from "../src/app.ts";
@@ -135,7 +135,7 @@ describe("a cook's steps", () => {
     const { cook, expanded } = await setup();
     const pie = await cook("apple-pie");
     const { library } = await expanded();
-    const name = (product: string) => productName(library, product);
+    const name = (product: string) => productName(library, localReferenceId("p", product));
     expect(stepAt(pie, "peel").ingredients).toEqual([{ name: name("apples-baking"), amount: "3½ lb" }]);
     expect(stepAt(pie, "acidulate").ingredients).toEqual([{ name: name("lemon-juice"), amount: "4 fl oz" }]);
     expect(stepAt(pie, "slice").ingredients).toEqual([]);
@@ -147,7 +147,7 @@ describe("a cook's steps", () => {
     const { cook, expanded } = await setup();
     const pie = await cook("apple-pie");
     const { library } = await expanded();
-    const flour = productName(library, "flour-all-purpose");
+    const flour = productName(library, localReferenceId("p", "flour-all-purpose"));
     expect(stepAt(pie, "dough/base").ingredients[0]).toEqual({ name: flour, amount: "about ⅞ cup" });
     expect(stepAt(pie, "dough/break_up").ingredients).toEqual([{ name: flour, amount: "the rest" }]);
     expect(stepAt(pie, "dough/base").recipe).toBe("Easy pie dough (food processor)");
@@ -163,14 +163,14 @@ describe("a cook's steps", () => {
         implementation: {
           id: "roast",
           name: "Roast",
-          produces: [{ port: "out", product: "water" }],
+          produces: [{ port: "out", product: localReferenceId("p", "water") }],
           params: {},
-          equipment: { oven: { type: "oven" } },
+          equipment: { oven: { type: localReferenceId("e", "oven") } },
           nodes: [
             {
               id: "bake",
               kind: "op",
-              technique: "bake",
+              technique: localReferenceId("t", "bake"),
               text: "Bake.",
               uses: ["oven"],
               settings: { oven: "350 [degF]" },
@@ -185,8 +185,8 @@ describe("a cook's steps", () => {
     );
     const roast = await cook("roast");
     expect(roast.timeline.tasks.filter((task) => task.inferred)).toHaveLength(1);
-    expect(stepAt(roast, "preheat@oven")).toEqual({
-      node: "preheat@oven",
+    expect(stepAt(roast, `preheat@${localReferenceId("e", "oven")}`)).toEqual({
+      node: `preheat@${localReferenceId("e", "oven")}`,
       text: "Set the oven to 350 °F.",
       ingredients: [],
       recipe: null,
@@ -204,11 +204,17 @@ describe("a cook's steps", () => {
           name: "Toast",
           maturity: "L0",
           raw_ingredients: ["2 slices bread"],
-          produces: [{ port: "out", product: "toast" }],
+          produces: [{ port: "out", product: localReferenceId("p", "toast") }],
           params: {},
           nodes: [
-            { id: "step-1", kind: "op", technique: "step", text: "Toast the bread." },
-            { id: "step-2", kind: "op", technique: "step", text: "Butter it.", after: ["step-1"] },
+            { id: "step-1", kind: "op", technique: localReferenceId("t", "step"), text: "Toast the bread." },
+            {
+              id: "step-2",
+              kind: "op",
+              technique: localReferenceId("t", "step"),
+              text: "Butter it.",
+              after: ["step-1"],
+            },
           ],
           outputs: { out: { from: "step-2" } },
         },

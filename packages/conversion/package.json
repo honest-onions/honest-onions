@@ -17,6 +17,8 @@
     "@honestonions/corpora": "workspace:*",
     "@honestonions/engines": "workspace:*",
     "@honestonions/recipe-schema": "workspace:*",
+    "@honestonions/reference-data": "workspace:*",
+    "@honestonions/techniques": "workspace:*",
     "zod": "^4.6.5"
   }
 }

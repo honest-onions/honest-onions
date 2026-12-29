@@ -1,6 +1,6 @@
 import { schema, withNamespace } from "@honestonions/db";
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
-import { FORMAT, Version, versionId } from "@honestonions/recipe-schema";
+import { localReferenceId, FORMAT, Version, versionId } from "@honestonions/recipe-schema";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { createApp } from "../src/app.ts";
@@ -25,8 +25,8 @@ function recipe(message: string, parents: string[] = []) {
     implementation: {
       id: "soup",
       params: {},
-      produces: [{ port: "out", product: "soup" }],
-      nodes: [{ id: "water", kind: "input", product: "water", qty: "1 g" }],
+      produces: [{ port: "out", product: localReferenceId("p", "soup") }],
+      nodes: [{ id: "water", kind: "input", product: localReferenceId("p", "water"), qty: "1 g" }],
       outputs: { out: { from: "water" } },
     },
     parents,

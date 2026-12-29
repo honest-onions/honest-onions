@@ -7,6 +7,7 @@ import {
   type UseNode,
   type Version,
 } from "@honestonions/recipe-schema";
+import { loadLexicon } from "@honestonions/techniques";
 import type { Schemas } from "../api/client.ts";
 
 /** One finding from a draft's check: a recipe lint finding or an issue. */
@@ -52,10 +53,19 @@ export function withProduct(version: Version, id: string, product: string): Vers
   return editNode(version, id, (node) => (node.kind === "input" || node.kind === "use" ? { ...node, product } : node));
 }
 
-/** The words a node is drawn and listed under: a step's text (its id when empty), an ingredient's Product, else the id. */
-export function labelOf(node: Node): string {
-  if (node.kind === "op") return node.text.trim() || node.technique.replace(/[-_]+/gu, " ");
-  if (node.kind === "input" || node.kind === "use") return node.product;
+const lexicon = loadLexicon();
+const STAGED_STEP = "t-fqp67cexthu";
+
+/** Use a Technique's current slug for short labels, or the author's own words for staged imports. */
+export function actionOf(step: OpNode): string {
+  const technique = lexicon.techniques.get(step.technique);
+  return !technique || step.technique === STAGED_STEP ? step.text.trim() : technique.slug.replace(/[-_]+/gu, " ");
+}
+
+/** Prefer human-readable labels, falling back to a local node ID when the registry has no entry. */
+export function labelOf(node: Node, names: Readonly<Record<string, string>>): string {
+  if (node.kind === "op") return node.text.trim() || actionOf(node) || node.id;
+  if (node.kind === "input" || node.kind === "use") return names[node.product] ?? node.id;
   return node.id;
 }
 

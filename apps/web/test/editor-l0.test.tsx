@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { isDeepStrictEqual } from "node:util";
-import { FORMAT, Version } from "@honestonions/recipe-schema";
+import { localReferenceId, FORMAT, Version } from "@honestonions/recipe-schema";
 import { configure, getConfig, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 import { json, renderAt } from "./render.tsx";
@@ -12,11 +12,11 @@ const version = Version.parse({
     name: "Toast",
     maturity: "L0",
     raw_ingredients: ["2 slices bread", "Butter to taste"],
-    produces: [{ port: "out", product: "toast" }],
+    produces: [{ port: "out", product: localReferenceId("p", "toast") }],
     params: {},
     nodes: [
-      { id: "step-1", kind: "op", technique: "step", text: "Toast the bread." },
-      { id: "step-2", kind: "op", technique: "step", text: "Butter it.", after: ["step-1"] },
+      { id: "step-1", kind: "op", technique: localReferenceId("t", "step"), text: "Toast the bread." },
+      { id: "step-2", kind: "op", technique: localReferenceId("t", "step"), text: "Butter it.", after: ["step-1"] },
     ],
     outputs: { out: { from: "step-2" } },
   },

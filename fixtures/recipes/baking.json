@@ -31,19 +31,20 @@
   ],
   "products": [
     {
-      "id": "devils-food-cake",
+      "id": "p-2s4vsg92wbc",
+      "slug": "devils-food-cake",
       "name": "Devil's food cake",
       "allergens": ["dairy", "egg", "gluten", "wheat"],
       "conversions": [{ "qty": "1 {serving}", "equals": "1/16 {cake}", "provenance": { "authored": ["qty", "equals"], "note": "The archived page gives no yield; 16 slices is the fixture's estimate." } }]
     },
-    { "id": "cake-frosting", "name": "cake frosting" },
-    { "id": "chocolate-wafer-crumbs", "name": "chocolate wafer crumbs", "allergens": ["gluten", "wheat"] }
+    { "id": "p-5x6bddx5jem", "slug": "cake-frosting", "name": "cake frosting" },
+    { "id": "p-2snuhmf9ek2", "slug": "chocolate-wafer-crumbs", "name": "chocolate wafer crumbs", "allergens": ["gluten", "wheat"] }
   ],
   "implementations": [
     {
       "id": "devils-food-cake-bravetart",
       "name": "BraveTart Devil's food cake",
-      "produces": [{ "port": "out", "product": "devils-food-cake", "qty": "16 {serving}" }],
+      "produces": [{ "port": "out", "product": "p-2s4vsg92wbc", "qty": "16 {serving}" }],
       "params": { "servings": { "kind": "scale", "default": "16 {serving}" } },
       "provenance": {
         "status": "paraphrased",
@@ -51,11 +52,11 @@
         "authored": ["equipment.cake_pans.shape", "products.devils-food-cake.conversions", "fixture.panAreaExample"]
       },
       "equipment": {
-        "oven": { "type": "oven" },
-        "pot": { "type": "stainless-steel-pot", "capacity": "5 [qt_us]" },
-        "burner": { "type": "burner" },
+        "oven": { "type": "e-jpjd4fvmnj6" },
+        "pot": { "type": "e-bxkwj7y9g3n", "capacity": "5 [qt_us]" },
+        "burner": { "type": "e-f3fs3b725qd" },
         "cake_pans": {
-          "type": "round-cake-pan",
+          "type": "e-8ctrdhpzcdr",
           "shape": "round",
           "count": "3",
           "diameter": "8 [in_i]",
@@ -63,27 +64,27 @@
           "lining": "parchment, greased with pan spray",
           "note": "The source allows 2-inch-deep pans but reports more doming and less rise; three-inch depth is preferred."
         },
-        "rack": { "type": "wire-rack" },
-        "cake_turntable": { "type": "cake-turntable" },
-        "spatula": { "type": "offset-spatula" },
-        "fridge": { "type": "refrigerator" }
+        "rack": { "type": "e-24694e7kwjw" },
+        "cake_turntable": { "type": "e-sge2wr9dp6b" },
+        "spatula": { "type": "e-epg6c26w947" },
+        "fridge": { "type": "e-txqkck64zgm" }
       },
       "nodes": [
-        { "id": "butter", "kind": "input", "product": "butter-unsalted", "qty": "340 g", "provenance": { "spans": ["src-devils-food ing 1"] } },
-        { "id": "coffee", "kind": "input", "product": "coffee-brewed", "qty": "340 g", "provenance": { "spans": ["src-devils-food ing 2"] } },
-        { "id": "cocoa", "kind": "input", "product": "cocoa-powder", "note": "Dutch-process", "qty": "85 g", "provenance": { "spans": ["src-devils-food ing 3"] } },
-        { "id": "chocolate", "kind": "input", "product": "chocolate-bittersweet", "note": "about 72% cacao", "qty": "170 g", "provenance": { "spans": ["src-devils-food ing 4"] } },
-        { "id": "brown_sugar", "kind": "input", "product": "sugar-brown-light", "qty": "455 g", "provenance": { "spans": ["src-devils-food ing 5"] } },
-        { "id": "vanilla", "kind": "input", "product": "vanilla-extract", "qty": "15 g", "provenance": { "spans": ["src-devils-food ing 6"] } },
-        { "id": "salt", "kind": "input", "product": "salt-kosher", "qty": "4 g", "provenance": { "spans": ["src-devils-food ing 7"] } },
-        { "id": "eggs", "kind": "input", "product": "egg", "state": { "size": "large", "temp": "cold" }, "qty": "295 g", "provenance": { "spans": ["src-devils-food ing 8"] } },
-        { "id": "yolks", "kind": "input", "product": "egg-yolk", "state": { "size": "large", "temp": "cold" }, "qty": "45 g", "provenance": { "spans": ["src-devils-food ing 9"] } },
-        { "id": "flour", "kind": "input", "product": "flour-all-purpose", "qty": "255 g", "provenance": { "spans": ["src-devils-food ing 10"] } },
-        { "id": "baking_soda", "kind": "input", "product": "baking-soda", "qty": "13 g", "provenance": { "spans": ["src-devils-food ing 11"] } },
+        { "id": "butter", "kind": "input", "product": "p-s5n6zst43dr", "qty": "340 g", "provenance": { "spans": ["src-devils-food ing 1"] } },
+        { "id": "coffee", "kind": "input", "product": "p-ad2ddj89u33", "qty": "340 g", "provenance": { "spans": ["src-devils-food ing 2"] } },
+        { "id": "cocoa", "kind": "input", "product": "p-6ghq3mrw2nr", "note": "Dutch-process", "qty": "85 g", "provenance": { "spans": ["src-devils-food ing 3"] } },
+        { "id": "chocolate", "kind": "input", "product": "p-tumkjaw2hzg", "note": "about 72% cacao", "qty": "170 g", "provenance": { "spans": ["src-devils-food ing 4"] } },
+        { "id": "brown_sugar", "kind": "input", "product": "p-txq55b3esy6", "qty": "455 g", "provenance": { "spans": ["src-devils-food ing 5"] } },
+        { "id": "vanilla", "kind": "input", "product": "p-csfamq9477x", "qty": "15 g", "provenance": { "spans": ["src-devils-food ing 6"] } },
+        { "id": "salt", "kind": "input", "product": "p-fqwgy98474x", "qty": "4 g", "provenance": { "spans": ["src-devils-food ing 7"] } },
+        { "id": "eggs", "kind": "input", "product": "p-833cxdk9ruw", "state": { "size": "large", "temp": "cold" }, "qty": "295 g", "provenance": { "spans": ["src-devils-food ing 8"] } },
+        { "id": "yolks", "kind": "input", "product": "p-rqmywf6vjsd", "state": { "size": "large", "temp": "cold" }, "qty": "45 g", "provenance": { "spans": ["src-devils-food ing 9"] } },
+        { "id": "flour", "kind": "input", "product": "p-cmpqg2v3yud", "qty": "255 g", "provenance": { "spans": ["src-devils-food ing 10"] } },
+        { "id": "baking_soda", "kind": "input", "product": "p-eqfbgtek8jk", "qty": "13 g", "provenance": { "spans": ["src-devils-food ing 11"] } },
         {
           "id": "melt",
           "kind": "op",
-          "technique": "melt",
+          "technique": "t-c3ppf2m48jb",
           "in": ["butter", "coffee"],
           "uses": ["pot", "burner"],
           "settings": { "burner": "low" },
@@ -94,7 +95,7 @@
         {
           "id": "mix",
           "kind": "op",
-          "technique": "mix",
+          "technique": "t-k3jm76sry3y",
           "in": ["melt", "cocoa", "chocolate", "brown_sugar", "vanilla", "salt", "eggs", "yolks", "flour", "baking_soda"],
           "uses": ["pot"],
           "text": "Whisk in the cocoa and chocolate, then the sugar, vanilla, salt, eggs, yolks, flour, and baking soda until smooth.",
@@ -103,7 +104,7 @@
         {
           "id": "portion",
           "kind": "op",
-          "technique": "portion",
+          "technique": "t-kw5y6ap9yxw",
           "in": ["mix"],
           "uses": ["cake_pans"],
           "text": "Divide the batter evenly among the prepared pans, about 23 ounces in each. Batter waiting for a free pan keeps up to 90 minutes at room temperature, though it rises a little less.",
@@ -113,7 +114,7 @@
         {
           "id": "bake",
           "kind": "op",
-          "technique": "bake",
+          "technique": "t-zj9nmb6x73s",
           "in": ["portion"],
           "uses": ["cake_pans", "oven"],
           "settings": { "oven": "350 [degF]", "rack": "lower-middle" },
@@ -124,7 +125,7 @@
         {
           "id": "cool",
           "kind": "op",
-          "technique": "cool",
+          "technique": "t-gwx9redp23e",
           "actor": "food",
           "in": ["bake"],
           "uses": ["cake_pans", "rack"],
@@ -135,7 +136,7 @@
         {
           "id": "frosting",
           "kind": "use",
-          "product": "cake-frosting",
+          "product": "p-5x6bddx5jem",
           "qty": "6-7 [cup_us]",
           "measured": "after",
           "select": { "buy": {} },
@@ -145,7 +146,7 @@
         {
           "id": "crumbs",
           "kind": "input",
-          "product": "chocolate-wafer-crumbs",
+          "product": "p-2snuhmf9ek2",
           "optional": true,
           "qty": "140 g",
           "prep": "finely ground",
@@ -154,7 +155,7 @@
         {
           "id": "frost",
           "kind": "op",
-          "technique": "frost",
+          "technique": "t-uzv9u9v9cwt",
           "in": ["cool", "frosting"],
           "uses": ["cake_turntable", "spatula"],
           "text": "Level the layers. Stack them on the turntable with exactly 1 cup of frosting spread edge to edge on each, then coat the sides with another cup, as smoothly as you can.",
@@ -164,7 +165,7 @@
         {
           "id": "chill",
           "kind": "op",
-          "technique": "chill",
+          "technique": "t-g9ehepnny8g",
           "actor": "food",
           "in": ["frost"],
           "uses": ["fridge"],
@@ -175,7 +176,7 @@
         {
           "id": "coat_crumbs",
           "kind": "op",
-          "technique": "coat",
+          "technique": "t-su8psjxayfr",
           "optional": true,
           "in": ["chill", "crumbs"],
           "text": "Press the cookie crumbs over the outside of the chilled cake.",
@@ -185,7 +186,7 @@
         {
           "id": "temper",
           "kind": "op",
-          "technique": "rest",
+          "technique": "t-xu32nutpadz",
           "actor": "food",
           "in": ["coat_crumbs"],
           "text": "Let the cake come back to cool room temperature before serving.",

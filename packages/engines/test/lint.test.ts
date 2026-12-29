@@ -1,3 +1,4 @@
+import { productId, techniqueId } from "./references.ts";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -13,13 +14,13 @@ const bundles = readdirSync(dir)
 const lib = buildLibrary(bundles);
 
 const impl = (nodes: unknown[], outputs: Record<string, unknown> = { out: { from: "last" } }) =>
-  Implementation.parse({ id: "t", produces: [{ port: "out", product: "p" }], params: {}, nodes, outputs });
+  Implementation.parse({ id: "t", produces: [{ port: "out", product: productId("p") }], params: {}, nodes, outputs });
 const rules = (i: Implementation) => lintImplementation(i, lib).map((s) => `${s.rule} ${s.at}`);
-const water = { id: "water", kind: "input", product: "water", qty: "2 [qt_us]" };
+const water = { id: "water", kind: "input", product: productId("water"), qty: "2 [qt_us]" };
 const op = (id: string, inputs: unknown[], extra: object = {}) => ({
   id,
   kind: "op",
-  technique: "x",
+  technique: techniqueId("x"),
   text: id,
   in: inputs,
   ...extra,
@@ -81,7 +82,7 @@ describe("double-use", () => {
   });
 
   it("lets an unquantified input be drawn on by several steps (bench flour)", () => {
-    const flour = { id: "flour", kind: "input", product: "flour" };
+    const flour = { id: "flour", kind: "input", product: productId("flour") };
     expect(rules(impl([flour, op("knead", ["flour"]), op("last", ["knead", "flour"])]))).toEqual([]);
   });
 });
@@ -142,7 +143,7 @@ describe("equivalent-mismatch", () => {
   const onion = (qty: string, equivalent: string) => ({
     id: "onion",
     kind: "input",
-    product: "onion-yellow",
+    product: productId("onion-yellow"),
     qty,
     prep: "chopped",
     equivalent: { qty: equivalent, measured: "after" },
@@ -175,9 +176,9 @@ describe("hidden-sub-recipe suggestions", () => {
       ),
     );
     const evidence = new Map([
-      ["thinly sliced", { product: "onion-yellow", technique: "slice" }],
-      ["toasted", { product: "pecans", technique: "toast" }],
-      ["chopped fine", { product: "chocolate-bittersweet", technique: "chop" }],
+      ["thinly sliced", { product: productId("onion-yellow"), technique: techniqueId("slice") }],
+      ["toasted", { product: productId("pecans"), technique: techniqueId("toast") }],
+      ["chopped fine", { product: productId("chocolate-bittersweet"), technique: techniqueId("chop") }],
     ]);
     expect(expected.map((e) => e.suggest!.split(", ")[1]).sort()).toEqual([...evidence.keys()].sort());
     const found = [...lib.implementations.values()].flatMap((i) => refactorSuggestions(i, lib, lexicon));
@@ -191,35 +192,38 @@ describe("hidden-sub-recipe suggestions", () => {
 
   it("keeps the preparation and measurement note, in node order, without adding warnings", () => {
     const i = impl([
-      { id: "z", kind: "input", product: "onion-yellow", prep: "thinly sliced (about 1 1/2 cups)" },
-      { id: "a", kind: "input", product: "pecans", prep: "toasted" },
+      { id: "z", kind: "input", product: productId("onion-yellow"), prep: "thinly sliced (about 1 1/2 cups)" },
+      { id: "a", kind: "input", product: productId("pecans"), prep: "toasted" },
       op("last", ["z", "a"]),
     ]);
     expect(refactorSuggestions(i, lib, lexicon)).toMatchObject([
       {
         at: "t/z",
-        product: "onion-yellow",
-        technique: "slice",
+        product: productId("onion-yellow"),
+        technique: techniqueId("slice"),
         postcondition: "sliced",
         suggest: expect.stringContaining("thinly sliced (about 1 1/2 cups)"),
       },
-      { at: "t/a", product: "pecans", technique: "toast", postcondition: "toasted" },
+      { at: "t/a", product: productId("pecans"), technique: techniqueId("toast"), postcondition: "toasted" },
     ]);
     expect(rules(i)).toEqual([]);
   });
 
   it("matches only a declared Product state and a unique Technique postcondition", () => {
     const product = {
-      id: "root",
+      id: productId("root"),
+      slug: "root",
       name: "root",
       state: { cut: { values: ["chopped", "sliced"] }, texture: { values: ["melted"] } },
     };
     const library = buildLibrary([
       Bundle.parse({ format: "recipe-graph/1.0", products: [product], implementations: [] }),
     ]);
-    const input = { id: "a", kind: "input", product: "root" };
+    const input = { id: "a", kind: "input", product: productId("root") };
     const i = impl([{ ...input, state: { cut: "chopped" } }]);
-    expect(refactorSuggestions(i, library, lexicon)).toMatchObject([{ technique: "chop", postcondition: "chopped" }]);
+    expect(refactorSuggestions(i, library, lexicon)).toMatchObject([
+      { technique: techniqueId("chop"), postcondition: "chopped" },
+    ]);
     for (const state of [
       { cut: "diced" },
       { size: "chopped" },
@@ -229,21 +233,25 @@ describe("hidden-sub-recipe suggestions", () => {
     ])
       expect(refactorSuggestions(impl([{ ...input, state }]), library, lexicon)).toEqual([]);
     const techniques = new Map([
-      ["one", { postconditions: ["chopped"] }],
-      ["two", { postconditions: ["chopped"] }],
+      [techniqueId("one"), { postconditions: ["chopped"] }],
+      [techniqueId("two"), { postconditions: ["chopped"] }],
     ]);
     expect(refactorSuggestions(i, library, { techniques })).toEqual([]);
     expect(refactorSuggestions(i, library, { techniques: new Map() })).toEqual([]);
   });
 
   it("skips negated or compound prep, utilities, unknown Products and mixed or pinned choices", () => {
-    const input = { id: "a", kind: "input", product: "pecans", prep: "chopped" };
+    const input = { id: "a", kind: "input", product: productId("pecans"), prep: "chopped" };
     for (const prep of ["not chopped", "chopped and toasted", "unchopped", "chopped or sliced"])
       expect(hints([{ ...input, prep }])).toEqual([]);
     expect(hints([{ ...input, utility: true }])).toEqual([]);
-    expect(hints([{ ...input, product: "missing" }])).toEqual([]);
-    const a = { product: "pecans", qty: "1 g" };
-    for (const b of [{ product: "water" }, { ...a, select: { buy: {} }, measured: "after" }, { inputs: [a] }])
+    expect(hints([{ ...input, product: productId("missing") }])).toEqual([]);
+    const a = { product: productId("pecans"), qty: "1 g" };
+    for (const b of [
+      { product: productId("water") },
+      { ...a, select: { buy: {} }, measured: "after" },
+      { inputs: [a] },
+    ])
       expect(hints([{ id: "nuts", kind: "choice", default: "a", options: { a, b }, prep: "chopped" }])).toEqual([]);
   });
 });

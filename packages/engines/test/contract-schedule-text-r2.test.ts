@@ -1,3 +1,4 @@
+import { productId, techniqueId } from "./references.ts";
 import { describe, expect, it } from "vitest";
 import { Implementation, type Interjection } from "@honestonions/recipe-schema";
 import { buildLibrary, expand } from "../src/core/index.ts";
@@ -7,14 +8,20 @@ function render(interject: Interjection, heat: "active" | "passive" = "passive")
   const impl = Implementation.parse({
     id: "soup",
     params: {},
-    produces: [{ port: "out", product: "soup" }],
+    produces: [{ port: "out", product: productId("soup") }],
     nodes: [
-      { id: "salt", kind: "use", product: "salt", select: { buy: {} }, qty: "2 g", measured: "after" },
-      { id: "heat", kind: "op", technique: "heat", text: "Heat.", time: { attention: heat, duration: "5 min" } },
+      { id: "salt", kind: "use", product: productId("salt"), select: { buy: {} }, qty: "2 g", measured: "after" },
+      {
+        id: "heat",
+        kind: "op",
+        technique: techniqueId("heat"),
+        text: "Heat.",
+        time: { attention: heat, duration: "5 min" },
+      },
       {
         id: "simmer",
         kind: "op",
-        technique: "simmer",
+        technique: techniqueId("simmer"),
         text: "Simmer.",
         in: ["heat", { from: "salt", interject }],
         time: { attention: "passive", duration: "20 min" },
@@ -26,8 +33,8 @@ function render(interject: Interjection, heat: "active" | "passive" = "passive")
     {
       format: "recipe-graph/1.0",
       products: [
-        { id: "salt", name: "Salt" },
-        { id: "soup", name: "Soup" },
+        { id: productId("salt"), slug: "salt", name: "Salt" },
+        { id: productId("soup"), slug: "soup", name: "Soup" },
       ],
       implementations: [impl],
     },

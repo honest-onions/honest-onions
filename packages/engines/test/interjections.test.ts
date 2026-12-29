@@ -1,4 +1,5 @@
 // Target: packages/engines/test/interjections.test.ts
+import { productId, techniqueId } from "./references.ts";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -23,7 +24,7 @@ const task = (tl: Timeline, node: string) => {
 const op = (id: string, duration: string, attention: string, extra: object = {}) => ({
   id,
   kind: "op",
-  technique: "simmer",
+  technique: techniqueId("simmer"),
   text: id,
   time: { attention, duration },
   ...extra,
@@ -34,7 +35,7 @@ const soup = (interject: unknown, attention = "passive", chop = "5 min") =>
   Implementation.parse({
     id: "soup",
     params: {},
-    produces: [{ port: "out", product: "water" }],
+    produces: [{ port: "out", product: productId("water") }],
     nodes: [
       op("boil", "10 min", "passive"),
       op("chop", chop, "active"),

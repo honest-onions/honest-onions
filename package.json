@@ -8,6 +8,7 @@
   },
   "type": "module",
   "scripts": {
+    "reference-id": "tsx scripts/reference-ids.ts",
     "test": "vitest run",
     "api:client": "tsx tooling/openapi/generate.ts",
     "build": "turbo run build",

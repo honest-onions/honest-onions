@@ -1,3 +1,4 @@
+import { productId, techniqueId } from "./references.ts";
 import { Bundle, parseQuantity } from "@honestonions/recipe-schema";
 import { describe, expect, it } from "vitest";
 import { buildLibrary, expand } from "../src/core/index.ts";
@@ -6,23 +7,23 @@ function dough(params: Record<string, string>, step?: string) {
   const bundle = Bundle.parse({
     format: "recipe-graph/1.0",
     products: [
-      { id: "flour", name: "flour" },
-      { id: "water", name: "water" },
-      { id: "dough", name: "dough" },
+      { id: productId("flour"), slug: "flour", name: "flour" },
+      { id: productId("water"), slug: "water", name: "water" },
+      { id: productId("dough"), slug: "dough", name: "dough" },
     ],
     implementations: [
       {
         id: "dough",
-        produces: [{ port: "out", product: "dough" }],
+        produces: [{ port: "out", product: productId("dough") }],
         params: {
           flour: { kind: "quantity", default: "200 g", step },
           portions: { kind: "scale", default: "4 {portion}" },
         },
         applies: { flour: { min: "100 g", max: "250 g" } },
         nodes: [
-          { id: "flour", kind: "input", product: "flour", qty: "$flour" },
-          { id: "water", kind: "input", product: "water", qty: "120 g" },
-          { id: "mix", kind: "op", technique: "mix", text: "Mix.", in: ["flour", "water"] },
+          { id: "flour", kind: "input", product: productId("flour"), qty: "$flour" },
+          { id: "water", kind: "input", product: productId("water"), qty: "120 g" },
+          { id: "mix", kind: "op", technique: techniqueId("mix"), text: "Mix.", in: ["flour", "water"] },
         ],
         outputs: { out: { from: "mix" } },
       },

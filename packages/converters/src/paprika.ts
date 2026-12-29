@@ -1,7 +1,7 @@
 // A Paprika `.paprikarecipes` archive (a zip of gzipped JSON, one recipe per entry) to L0: one bundle
 // per recipe, built on the schema.org converter. Unparsed lines, the recipe's other facts as notes, and
 // private-source provenance; photos and every field not listed here are dropped.
-import type { Bundle } from "@honestonions/recipe-schema";
+import { privateProductId, type Bundle } from "@honestonions/recipe-schema";
 import { Gunzip, strFromU8, unzipSync } from "fflate";
 import { isRecord, textField } from "./record.ts";
 import type { SkippedRecipe } from "./recipesage.ts";
@@ -117,6 +117,7 @@ export function fromPaprika(
     readonly takenStems?: Iterable<string>;
     /** Stems from earlier attempts at this import, reserved for replay with the same uid (null for none). */
     readonly savedUids?: ReadonlyMap<string, string | null>;
+    readonly takenProductIds?: Iterable<string>;
     /** A retry can rebuild the whole bundle under a fresh stem after comparing the stored Version. */
     readonly onUidless?: (bundle: Bundle, base: string, rebuild: (stem: string) => Bundle) => void;
     /** Paprika uids the household already holds; an entry with one is counted and left out. */
@@ -145,6 +146,7 @@ export function fromPaprika(
   const uids: (string | undefined)[] = [];
   const skipped: SkippedRecipe[] = [];
   const taken = new Set<string>(source.takenStems ?? []);
+  const takenProductIds = new Set(source.takenProductIds);
   const skip = new Set<string>(source.skipUids ?? []);
   let duplicates = 0;
   let gunzippedTotal = 0;
@@ -163,7 +165,10 @@ export function fromPaprika(
       }
       const occupied = (candidate: string) => {
         const saved = source.savedUids?.get(candidate);
-        return taken.has(candidate) || (saved !== undefined && saved !== (uid ?? null));
+        return (
+          taken.has(candidate) ||
+          (saved === undefined ? takenProductIds.has(privateProductId(candidate)) : saved !== (uid ?? null))
+        );
       };
       const base = idStemOf(name);
       const stem = nextFree({ has: occupied }, base);
@@ -180,6 +185,7 @@ export function fromPaprika(
       const bundle = rebuild(stem);
       if (uid === undefined) source.onUidless?.(bundle, base, rebuild);
       taken.add(stem);
+      takenProductIds.add(privateProductId(stem));
       bundles.push(bundle);
       uids.push(uid);
     } catch (error) {

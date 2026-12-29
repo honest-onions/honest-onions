@@ -11,6 +11,7 @@ import {
   eq,
   formatQuantity,
   ONE,
+  ProductId,
   parseQuantity,
   parseRate,
   quantityRatio,
@@ -175,6 +176,7 @@ export function extractSubRecipe(
   product: string,
   childId: string = product,
 ): { parent: Implementation; child: Implementation; lineage: LineageRecord[] } {
+  if (!ProductId.safeParse(product).success) throw new Error("extract: invalid Product ID");
   const nodes = impl.nodes;
   const byId = new Map(nodes.map((n) => [n.id, n]));
   if (nodeIds.length === 0) throw new Error("extract: choose at least one node");

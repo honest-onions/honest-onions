@@ -1,3 +1,4 @@
+import { productId } from "./references.ts";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { Bundle, FORMAT, Implementation, implementationId, parseStrictJson } from "@honestonions/recipe-schema";
@@ -15,14 +16,14 @@ const recipe = (id: string, uses: Record<string, unknown>[] = []) =>
   Implementation.parse({
     id,
     params: {},
-    produces: [{ port: "out", product: id }],
+    produces: [{ port: "out", product: productId(id) }],
     nodes: uses,
     outputs: {},
   });
 const use = (id: string, implementation: string, version?: string) => ({
   id,
   kind: "use",
-  product: implementation,
+  product: productId(implementation),
   qty: "1",
   measured: "after",
   select: { implementation, ...(version ? { version } : {}) },
@@ -59,7 +60,7 @@ describe("wrapLibrary", () => {
   });
 
   it("locks an option that is a use as choice:option, and leaves a bought one out", () => {
-    const option = (select: unknown) => ({ product: "child", qty: "1", measured: "after", select });
+    const option = (select: unknown) => ({ product: productId("child"), qty: "1", measured: "after", select });
     const parent = recipe("parent", [
       {
         id: "c",

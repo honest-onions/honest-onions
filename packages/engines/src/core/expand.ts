@@ -1080,7 +1080,7 @@ class ExpansionBuilder {
   ): { text: string; fatal: boolean }[] {
     const fatal = (text: string) => [{ text, fatal: true }];
     const port = portFor(this.lib, impl, use.product);
-    if (!port) return fatal(`does not produce ${use.product}`);
+    if (!port) return fatal(`does not produce ${this.lib.products.get(use.product)?.slug ?? use.product}`);
     if (f.stack.includes(impl.id)) return fatal("cycle");
     if (f.stack.length >= MAX_DEPTH) return fatal("too deep");
     const dp = demandParam(impl, use.measured);

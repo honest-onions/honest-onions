@@ -5,8 +5,8 @@
 import { convert, EmptyReplyError, type Complete, type ConversionSource } from "@honestonions/conversion";
 import { enqueueJob, schema, tasks, withNamespace } from "@honestonions/db";
 import type { runDueJobs } from "@honestonions/db";
-import { compareCodeUnits } from "@honestonions/engines/core";
-import { versionId } from "@honestonions/recipe-schema";
+import { compareCodeUnits, referenceIndex } from "@honestonions/engines/core";
+import { Product, ReferenceSlug, versionId } from "@honestonions/recipe-schema";
 import type { Implementation, Version } from "@honestonions/recipe-schema";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
@@ -97,12 +97,18 @@ async function sourceRowOf(
   return rows[0];
 }
 
-/** The household's Product ids in code-unit order: the ones the pipeline offers the model to reuse. */
-async function knownProductsOf(db: NodePgDatabase, namespaceId: string): Promise<string[]> {
+/** Offer current slugs to the model and resolve its replies against the household's stored IDs. */
+async function knownProductsOf(db: NodePgDatabase, namespaceId: string) {
   const rows = await withNamespace(db, namespaceId, (tx) =>
-    tx.select({ id: schema.products.id }).from(schema.products),
+    tx.select({ body: schema.products.body }).from(schema.products),
   );
-  return rows.map(({ id }) => id).sort(compareCodeUnits);
+  const products = rows.map(({ body }) => Product.parse(body));
+  const issues: string[] = [];
+  const names = referenceIndex(new Map(products.map((product) => [product.id, product])), "product", issues);
+  if (issues.length) throw new Error("Ambiguous household Product slugs");
+  const knownProductIds = new Map<string, string>();
+  for (const [name, product] of names) if (ReferenceSlug.safeParse(name).success) knownProductIds.set(name, product.id);
+  return { knownProducts: products.map((product) => product.slug).sort(compareCodeUnits), knownProductIds };
 }
 
 /** The L0 provenance without its note, which only said the recipe was unparsed. */
@@ -171,7 +177,7 @@ async function runConversion(db: NodePgDatabase, options: ConversionOptions, pay
       return;
     }
     const source = conversionSourceOf(sourceRow, head.implementation, SourceBody.parse(sourceRow.body));
-    const knownProducts = await knownProductsOf(db, namespaceId);
+    const known = await knownProductsOf(db, namespaceId);
 
     const model = options.complete(namespaceId, row.model);
     // Before each model call, mark the running row as still heard from, so an interruption can be told from work in progress.
@@ -179,7 +185,7 @@ async function runConversion(db: NodePgDatabase, options: ConversionOptions, pay
       if (!(await update({}))) throw new SupersededConversion();
       return model(messages);
     };
-    const conversion = await convert(source, { complete, knownProducts });
+    const conversion = await convert(source, { complete, ...known });
 
     const failures = conversion.failures.map(({ stage, problems }) => ({ stage, problems: [...problems] }));
     const [implementation] = conversion.bundle?.implementations ?? [];

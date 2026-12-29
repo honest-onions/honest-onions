@@ -1,3 +1,4 @@
+import { productId, techniqueId } from "./references.ts";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -26,17 +27,17 @@ describe("schedule: a split batch's continuing step (#340)", () => {
   it("each later share counts from the last state reached, per amount, and never below zero", () => {
     const whipped = Implementation.parse({
       id: "whisked",
-      produces: [{ port: "out", product: "whipped-cream", state: { peak: "$peak" } }],
+      produces: [{ port: "out", product: productId("whipped-cream"), state: { peak: "$peak" } }],
       params: {
-        peak: { kind: "state", of: "whipped-cream.peak", default: "soft" },
+        peak: { kind: "state", of: `${productId("whipped-cream")}.peak`, default: "soft" },
         cream: { kind: "quantity", default: "1 [cup_us]" },
       },
       nodes: [
-        { id: "cream", kind: "input", product: "heavy-cream", qty: "$cream" },
+        { id: "cream", kind: "input", product: productId("heavy-cream"), qty: "$cream" },
         {
           id: "whisk",
           kind: "op",
-          technique: "whip",
+          technique: techniqueId("whip"),
           in: ["cream"],
           text: "Whisk to {peak}.",
           time: {
@@ -50,7 +51,7 @@ describe("schedule: a split batch's continuing step (#340)", () => {
     const use = (id: string, peak: string) => ({
       id,
       kind: "use",
-      product: "whipped-cream",
+      product: productId("whipped-cream"),
       state: { peak },
       qty: "1 [cup_us]",
       measured: "before",
@@ -58,13 +59,13 @@ describe("schedule: a split batch's continuing step (#340)", () => {
     });
     const three = Implementation.parse({
       id: "three-creams",
-      produces: [{ port: "out", product: "whipped-cream" }],
+      produces: [{ port: "out", product: productId("whipped-cream") }],
       params: { n: { kind: "scale", default: "1" } },
       nodes: [
         use("p", "pourable"),
         use("s", "soft"),
         use("t", "stiff"),
-        { id: "mix", kind: "op", technique: "combine", in: ["p", "s", "t"], text: "Serve." },
+        { id: "mix", kind: "op", technique: techniqueId("combine"), in: ["p", "s", "t"], text: "Serve." },
       ],
       outputs: { out: { from: "mix" } },
     });

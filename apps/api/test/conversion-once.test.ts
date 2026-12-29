@@ -94,7 +94,9 @@ describe("a conversion costs one run of the model", () => {
   test("a failure after the model replied leaves it failed, and a retry doesn't ask again", async () => {
     const { database, db, home, rows, deliver } = await setup();
     // Storing the draft's new Products now fails, after the model has been paid.
-    await database.migrator.query("alter table products add constraint no_bread check (id <> 'bread') not valid");
+    await database.migrator.query(
+      "alter table products add constraint no_bread check (body->>'slug' <> 'bread') not valid",
+    );
     const { id } = await queueConversion(db, home, { ref: "garlic-toast", model: MODEL });
     const model = counted();
 

@@ -7,11 +7,13 @@
       "format": "recipe-graph/1.0",
       "products": [
         {
-          "id": "water",
+          "id": "p-y5x55juqsqw",
+          "slug": "water",
           "name": "water"
         },
         {
-          "id": "stock",
+          "id": "p-hn6pgk7jxq7",
+          "slug": "stock",
           "name": "stock"
         }
       ],
@@ -22,14 +24,14 @@
           "produces": [
             {
               "port": "out",
-              "product": "stock"
+              "product": "p-hn6pgk7jxq7"
             }
           ],
           "nodes": [
             {
               "id": "boil",
               "kind": "op",
-              "technique": "boil",
+              "technique": "t-4kgnm4g358z",
               "text": "Boil."
             }
           ],

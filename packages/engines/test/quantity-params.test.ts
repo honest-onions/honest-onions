@@ -1,3 +1,4 @@
+import { productId, techniqueId } from "./references.ts";
 import { Implementation } from "@honestonions/recipe-schema";
 import { describe, expect, it } from "vitest";
 import { graphIssues } from "../src/core/index.ts";
@@ -10,11 +11,11 @@ function ingredientIssues(qty: string) {
       batch: { kind: "scale", default: "500 g" },
       amount: { kind: "quantity", default: "250 g" },
     },
-    produces: [{ port: "out", product: "soup" }],
+    produces: [{ port: "out", product: productId("soup") }],
     nodes: [
-      { id: "peas", kind: "input", product: "peas", qty },
-      { id: "broth", kind: "use", product: "broth", qty, measured: "after", select: { buy: {} } },
-      { id: "mix", kind: "op", technique: "mix", text: "Mix.", in: ["peas", "broth"] },
+      { id: "peas", kind: "input", product: productId("peas"), qty },
+      { id: "broth", kind: "use", product: productId("broth"), qty, measured: "after", select: { buy: {} } },
+      { id: "mix", kind: "op", technique: techniqueId("mix"), text: "Mix.", in: ["peas", "broth"] },
     ],
     outputs: { out: { from: "mix" } },
   });

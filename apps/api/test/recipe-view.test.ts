@@ -2,7 +2,7 @@
 import { schema, withNamespace } from "@honestonions/db";
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
 import { buildLibrary, wrapLibrary } from "@honestonions/engines/core";
-import { Bundle, FORMAT, Version, versionId } from "@honestonions/recipe-schema";
+import { localReferenceId, Bundle, FORMAT, Version, versionId } from "@honestonions/recipe-schema";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createApp } from "../src/app.ts";
@@ -107,7 +107,7 @@ describe("loadRecipe", () => {
     expect(loaded?.root).toBe(PIE);
     expect(loaded?.version.implementation.id).toBe(PIE);
     expect([...(loaded?.library.implementations.keys() ?? [])].sort()).toEqual([PIE, DOUGH].sort());
-    expect(loaded?.library.products.get("pie-dough")).toBeDefined();
+    expect(loaded?.library.products.get(localReferenceId("p", "pie-dough"))).toBeDefined();
   });
 
   test("takes a sub-recipe's locked Version, not the head of its ref", async () => {
@@ -158,7 +158,7 @@ describe("the recipe view", () => {
     expect(body.card).toContain(PIE);
     expect(body.expanded).toContain("expanded (scale ×1)");
     expect(body.shopping.length).toBeGreaterThan(0);
-    expect(body.shopping.map((line) => line.product)).toContain("butter-unsalted");
+    expect(body.shopping.map((line) => line.product)).toContain(localReferenceId("p", "butter-unsalted"));
   });
 
   test("scales to a param and takes the cook's choice", async () => {
@@ -169,7 +169,8 @@ describe("the recipe view", () => {
     expect(two.expanded).toContain("expanded (scale ×2)");
     expect(two.params).toEqual([{ name: "pies", kind: "scale", default: "1 {pie}", value: "2 {pie}" }]);
     expect(two.choices).toEqual([{ path: "syrup", options: ["maple", "sorghum"], option: "sorghum", by: "cook" }]);
-    const butter = (body: View) => body.shopping.find((line) => line.product === "butter-unsalted")?.totals;
+    const butter = (body: View) =>
+      body.shopping.find((line) => line.product === localReferenceId("p", "butter-unsalted"))?.totals;
     expect(butter(two)).not.toEqual(butter(one));
     // The card is the recipe as written, at any scale.
     expect(two.card).toBe(one.card);
@@ -202,9 +203,9 @@ describe("the recipe view", () => {
         name: "Toast",
         maturity: "L0",
         raw_ingredients: ["2 slices bread"],
-        produces: [{ port: "out", product: "toast" }],
+        produces: [{ port: "out", product: localReferenceId("p", "toast") }],
         params: {},
-        nodes: [{ id: "step-1", kind: "op", technique: "step", text: "Toast the bread." }],
+        nodes: [{ id: "step-1", kind: "op", technique: localReferenceId("t", "step"), text: "Toast the bread." }],
         outputs: { out: { from: "step-1" } },
       },
       parents: [],

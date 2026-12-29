@@ -1,9 +1,12 @@
 import { Bundle } from "@honestonions/recipe-schema";
+import { loadLexicon, techniqueNames } from "@honestonions/techniques";
 import { describe, expect, test } from "vitest";
 import { bundleGraph, score, total, type ScoredGraph } from "../src/eval.ts";
 import { EXAMPLE_BUNDLE, EXAMPLE_SOURCE } from "../src/example.ts";
 import { validateDraft } from "../src/validate.ts";
 import { f1, resultsTable } from "../src/report.ts";
+
+const verbs = techniqueNames(loadLexicon());
 
 function example(): Bundle {
   const result = validateDraft(JSON.stringify(EXAMPLE_BUNDLE), EXAMPLE_SOURCE);
@@ -75,7 +78,7 @@ describe("score", () => {
             {
               id: "carry",
               kind: "op",
-              technique: "transfer",
+              technique: verbs.get("transfer")!.id,
               text: "Carry it over.",
               in: ["spread"],
               provenance: { inferred: true },

@@ -1,5 +1,6 @@
+import { schema, withNamespace } from "@honestonions/db";
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
-import { FORMAT, Version, versionId } from "@honestonions/recipe-schema";
+import { localReferenceId, FORMAT, Version, versionId } from "@honestonions/recipe-schema";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createApp } from "../src/app.ts";
 import { createAuth, createInvite } from "../src/auth.ts";
@@ -23,12 +24,12 @@ const stock = (outputs: Version["implementation"]["outputs"], primary = "broth")
       id: "stock",
       params: { amount: { kind: "scale", default: "100 g" } },
       produces: [
-        { port: primary, product: "stock" },
-        { port: "solids", product: "vegetables" },
+        { port: primary, product: localReferenceId("p", "stock") },
+        { port: "solids", product: localReferenceId("p", "vegetables") },
       ],
       nodes: [
-        { id: "water", kind: "input", product: "water", qty: "100 g" },
-        { id: "carrot", kind: "input", product: "carrot", qty: "10 g" },
+        { id: "water", kind: "input", product: localReferenceId("p", "water"), qty: "100 g" },
+        { id: "carrot", kind: "input", product: localReferenceId("p", "carrot"), qty: "10 g" },
       ],
       outputs,
     },
@@ -43,12 +44,12 @@ const parent = Version.parse({
   implementation: {
     id: "soup",
     params: {},
-    produces: [{ port: "out", product: "soup" }],
+    produces: [{ port: "out", product: localReferenceId("p", "soup") }],
     nodes: [
       {
         id: "veg",
         kind: "use",
-        product: "vegetables",
+        product: localReferenceId("p", "vegetables"),
         qty: "10 g",
         measured: "after",
         select: { implementation: "stock" },
@@ -65,6 +66,12 @@ async function setup() {
   const auth = createAuth({ db: database.db, secret: "test-secret-that-is-at-least-32-characters", baseURL: ORIGIN });
   const app = createApp({ logger: { error: () => undefined }, auth, db: database.db });
   const household = await createHousehold(database.db, "mine");
+  await withNamespace(database.db, household, async (tx) => {
+    for (const slug of ["stock", "vegetables", "water", "carrot"]) {
+      const id = localReferenceId("p", slug);
+      await tx.insert(schema.products).values({ namespaceId: household, id, body: { id, slug, name: slug } });
+    }
+  });
   const expiresAt = new Date(Date.now() + 3_600_000);
   const invite = await createInvite(database.db, { expiresAt, householdId: household, role: "owner" });
   const signUp = await app.request("/api/auth/sign-up/email", {

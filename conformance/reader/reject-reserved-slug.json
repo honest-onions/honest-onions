@@ -1,0 +1,40 @@
+{
+  "description": "Checked ID syntax is reserved for IDs.",
+  "kind": "bundle",
+  "bundle": {
+    "format": "recipe-graph/1.0",
+    "products": [
+      {
+        "id": "p-y5x55juqsqw",
+        "slug": "p-y5x55juqsqw",
+        "name": "Water"
+      }
+    ],
+    "implementations": [
+      {
+        "id": "boil",
+        "params": {},
+        "produces": [
+          {
+            "port": "out",
+            "product": "p-y5x55juqsqw"
+          }
+        ],
+        "nodes": [
+          {
+            "kind": "op",
+            "id": "boil",
+            "technique": "t-4kgnm4g358z",
+            "text": "Boil."
+          }
+        ],
+        "outputs": {
+          "out": {
+            "from": "boil"
+          }
+        }
+      }
+    ]
+  },
+  "reject": "reference-id"
+}

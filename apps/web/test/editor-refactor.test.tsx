@@ -1,6 +1,6 @@
 // Target: apps/web/test/editor-refactor.test.tsx
 // @vitest-environment jsdom
-import { Version } from "@honestonions/recipe-schema";
+import { localReferenceId, Version } from "@honestonions/recipe-schema";
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
 import { json, renderAt, type FakeApi } from "./render.tsx";
@@ -12,20 +12,33 @@ const version = Version.parse({
     id: "toast",
     name: "Toast",
     params: {},
-    produces: [{ port: "out", product: "toast" }],
+    produces: [{ port: "out", product: localReferenceId("p", "toast") }],
     nodes: [
-      { id: "bread", kind: "input", product: "bread", qty: "2 {slice}" },
+      { id: "bread", kind: "input", product: localReferenceId("p", "bread"), qty: "2 {slice}" },
       {
         id: "butter",
         kind: "use",
-        product: "butter",
+        product: localReferenceId("p", "butter"),
         qty: "1 {recipe}",
         measured: "after",
         select: { implementation: "butter" },
       },
-      { id: "soft", kind: "use", product: "jam", qty: "10 g", measured: "before", select: { buy: {} } },
-      { id: "brown", kind: "op", technique: "toast", in: ["bread"], text: "Toast the bread." },
-      { id: "spread", kind: "op", technique: "spread", in: ["brown", "butter", "soft"], text: "Butter it." },
+      {
+        id: "soft",
+        kind: "use",
+        product: localReferenceId("p", "jam"),
+        qty: "10 g",
+        measured: "before",
+        select: { buy: {} },
+      },
+      { id: "brown", kind: "op", technique: localReferenceId("t", "toast"), in: ["bread"], text: "Toast the bread." },
+      {
+        id: "spread",
+        kind: "op",
+        technique: localReferenceId("t", "spread"),
+        in: ["brown", "butter", "soft"],
+        text: "Butter it.",
+      },
     ],
     outputs: { out: { from: "spread" } },
   },

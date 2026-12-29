@@ -83,14 +83,14 @@ describe("time", () => {
     expect(result.bundle).toBeDefined();
   });
 
-  test("a cached prompt-1 bundle with an untimed step still parses and scores", () => {
-    const cached = JSON.parse(
-      reply((impl, nodes) => {
-        impl["params"] = { slices: { kind: "scale", default: "2 {slice}" } };
-        delete nodes[4]?.["time"];
-      }),
-    ) as Json;
-    const bundle = Bundle.parse({ format: "recipe-graph/1.0", ...cached });
+  test("a cached bundle with an untimed step still parses and scores", () => {
+    const result = validateDraft(JSON.stringify(EXAMPLE_BUNDLE), EXAMPLE_SOURCE);
+    if (!result.ok) throw new Error(result.problems.join("\n"));
+    const bundle = Bundle.parse(result.bundle);
+    const mix = bundle.implementations[0]?.nodes[4];
+    if (mix?.kind !== "op") throw new Error("no mix step");
+    delete mix.time;
+    expect(Bundle.parse(bundle)).toEqual(bundle);
     expect(score(bundleGraph(bundle), bundle).time).toEqual({ hit: 5, total: 6 });
   });
 });
@@ -175,7 +175,7 @@ describe("prompts", () => {
 });
 
 test("a prompt version caches apart, and another version's directory can still be read", () => {
-  expect(PROMPT_VERSION).toBe("5");
-  expect(conversionsDirectory("data/", "some-model")).toBe("data/conversions/some-model/prompt-5");
+  expect(PROMPT_VERSION).toBe("6");
+  expect(conversionsDirectory("data/", "some-model")).toBe("data/conversions/some-model/prompt-6");
   expect(conversionsDirectory("data/", "some-model", "1")).toBe("data/conversions/some-model/prompt-1");
 });

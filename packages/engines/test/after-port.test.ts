@@ -1,4 +1,5 @@
 // Target: packages/engines/test/after-port.test.ts
+import { productId, techniqueId } from "./references.ts";
 import { describe, expect, it } from "vitest";
 import { Bundle, FORMAT, Implementation } from "@honestonions/recipe-schema";
 import { buildLibrary, expand } from "../src/core/index.ts";
@@ -6,18 +7,30 @@ import { schedule, validateTimeline } from "../src/schedule/index.ts";
 
 // #489: an order written on a use, or on a dropped step, holds when what it resolves to is a named port.
 
-const op = (id: string, extra: object = {}) => ({ id, kind: "op", technique: "simmer", text: id, ...extra });
+const op = (id: string, extra: object = {}) => ({
+  id,
+  kind: "op",
+  technique: techniqueId("simmer"),
+  text: id,
+  ...extra,
+});
 const timed = (duration: string) => ({ time: { attention: "passive", duration } });
 const recipe = (id: string, nodes: unknown[], from: string) =>
   Implementation.parse({
     id,
-    produces: [{ port: "out", product: "water" }],
+    produces: [{ port: "out", product: productId("water") }],
     params: { batch: { kind: "scale", default: "100 g" } },
     nodes,
     outputs: { out: { from } },
   });
 const library = (...implementations: Implementation[]) =>
-  buildLibrary([Bundle.parse({ format: FORMAT, products: [{ id: "water", name: "water" }], implementations })]);
+  buildLibrary([
+    Bundle.parse({
+      format: FORMAT,
+      products: [{ id: productId("water"), slug: "water", name: "water" }],
+      implementations,
+    }),
+  ]);
 
 describe("order edges and named output ports", () => {
   it("makes a step wait for a sub-recipe whose output is a named port", () => {
@@ -25,7 +38,7 @@ describe("order edges and named output ports", () => {
     const use = {
       id: "u",
       kind: "use",
-      product: "water",
+      product: productId("water"),
       qty: "100 g",
       measured: "after",
       select: { implementation: "child" },

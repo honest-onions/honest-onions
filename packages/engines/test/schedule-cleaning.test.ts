@@ -1,3 +1,4 @@
+import { equipmentId } from "./references.ts";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -26,13 +27,13 @@ describe("inferred cleaning steps (#348)", () => {
     const exp = expand(lib, "pancakes-dairy-free");
     const tl = schedule(exp, lib, { equipment });
     const wash = cleans(tl);
-    expect(wash.map((t) => t.node)).toEqual(["clean@whisk"]);
+    expect(wash.map((t) => t.node)).toEqual([`clean@${equipmentId("whisk")}`]);
     const [w] = wash;
-    expect(w).toMatchObject({ inferred: true, load: 100, resources: ["cook", "whisk"] });
+    expect(w).toMatchObject({ inferred: true, load: 100, resources: ["cook", equipmentId("whisk")] });
     // The type's `clean` time, "~30 s".
     expect(w!.end - w!.start).toBe(30);
     // It sits between the two uses: the step before it ends by its start, and a step after it starts at or after its end.
-    const whisks = tl.tasks.filter((t) => t.resources.includes("whisk") && t !== w);
+    const whisks = tl.tasks.filter((t) => t.resources.includes(equipmentId("whisk")) && t !== w);
     expect(whisks.some((t) => t.end <= w!.start)).toBe(true);
     expect(whisks.some((t) => t.start >= w!.end)).toBe(true);
     expect(tl.issues.filter((i) => /over-books|starts before/.test(i))).toEqual([]);

@@ -1,6 +1,6 @@
 // Target: apps/web/test/editor.test.tsx
 // @vitest-environment jsdom
-import { Version } from "@honestonions/recipe-schema";
+import { localReferenceId, Version } from "@honestonions/recipe-schema";
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
 import { json, renderAt, type FakeApi } from "./render.tsx";
@@ -13,12 +13,25 @@ const version = Version.parse({
     id: "toast",
     name: "Toast",
     params: {},
-    produces: [{ port: "out", product: "toast" }],
+    produces: [{ port: "out", product: localReferenceId("p", "toast") }],
     nodes: [
-      { id: "bread", kind: "input", product: "bread", qty: "2 {slice}" },
-      { id: "butter", kind: "use", product: "butter", qty: "10 g", measured: "before", select: { buy: {} } },
-      { id: "brown", kind: "op", technique: "toast", in: ["bread"], text: "Toast the bread." },
-      { id: "spread", kind: "op", technique: "spread", in: ["brown", "butter"], text: "Butter it." },
+      { id: "bread", kind: "input", product: localReferenceId("p", "bread"), qty: "2 {slice}" },
+      {
+        id: "butter",
+        kind: "use",
+        product: localReferenceId("p", "butter"),
+        qty: "10 g",
+        measured: "before",
+        select: { buy: {} },
+      },
+      { id: "brown", kind: "op", technique: localReferenceId("t", "toast"), in: ["bread"], text: "Toast the bread." },
+      {
+        id: "spread",
+        kind: "op",
+        technique: localReferenceId("t", "spread"),
+        in: ["brown", "butter"],
+        text: "Butter it.",
+      },
     ],
     outputs: { out: { from: "spread" } },
   },
@@ -45,7 +58,10 @@ function fake(options: { check?: (draft: Sent) => Checked; saveStatus?: number }
     "POST /api/v1/recipes/toast/check": async (request) => {
       const draft = Version.parse(await request.json());
       checked.push(draft);
-      return json(options.check?.(draft) ?? CLEAN);
+      return json({
+        productNames: { [localReferenceId("p", "bread")]: "Sourdough loaf" },
+        ...(options.check?.(draft) ?? CLEAN),
+      });
     },
     "POST /api/v1/recipes/toast/versions": async (request) => {
       saved.push(Version.parse(await request.json()));
@@ -54,7 +70,7 @@ function fake(options: { check?: (draft: Sent) => Checked; saveStatus?: number }
     },
     "GET /api/v1/products": (request) => {
       queries.push(new URL(request.url).searchParams.get("q") ?? "");
-      return json({ products: [{ id: "rye-bread", name: "Rye bread" }] });
+      return json({ products: [{ id: localReferenceId("p", "rye-bread"), slug: "rye-bread", name: "Rye bread" }] });
     },
   };
   return { routes, checked, saved, queries };
@@ -177,18 +193,19 @@ describe("the editor", () => {
 
   test("searches Products and puts the one picked on the ingredient", async () => {
     const { edit, user, queries, checked, saved } = await open();
+    expect(await within(await part("bread")).findByText("Sourdough loaf")).toBeDefined();
     await edit("Search products for bread", "rye");
     await user.click(await within(await part("bread")).findByRole("button", { name: "Rye bread" }));
     await waitFor(() => {
-      expect(nodeOf(checked.at(-1), "bread")).toMatchObject({ product: "rye-bread" });
+      expect(nodeOf(checked.at(-1), "bread")).toMatchObject({ product: localReferenceId("p", "rye-bread") });
     });
     expect(queries.at(-1)).toBe("rye");
-    expect((await part("bread")).textContent).toContain("rye-bread");
+    expect((await part("bread")).textContent).toContain("Rye bread");
     await user.click(await button("Save"));
     await waitFor(() => {
       expect(saved).toHaveLength(1);
     });
-    expect(nodeOf(saved[0], "bread")).toMatchObject({ product: "rye-bread", qty: "2 {slice}" });
+    expect(nodeOf(saved[0], "bread")).toMatchObject({ product: localReferenceId("p", "rye-bread"), qty: "2 {slice}" });
   });
 
   test("undoes one change at a time", async () => {

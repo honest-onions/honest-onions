@@ -39,7 +39,19 @@ describe("the checked-in JSON Schema", () => {
     expect(schema["$id"]).toBe(JSON_SCHEMA_ID);
     expect(JSON_SCHEMA_ID).toBe("https://honestonions.org/schema/recipe-graph-1.schema.json");
     for (const rule of UNEXPRESSED_RULES) expect(schema["$comment"]).toContain(rule);
-    expect(UNEXPRESSED_RULES).toHaveLength(4);
+    expect(UNEXPRESSED_RULES).toHaveLength(5);
+  });
+
+  it("checks the kind and alphabet of a reference and leaves the checksum to the Reader", () => {
+    const bundle = (id: string) => ({
+      format: "recipe-graph/1.0",
+      products: [{ id, slug: "stock", name: "Stock" }],
+      implementations: [],
+    });
+    for (const invalid of ["stock", "t-42nz8uvsa7p", "p-7q3k5rh2nu0"]) expect(validate(bundle(invalid))).toBe(false);
+    const mistyped = bundle("p-7q3k5rh2nu8");
+    expect(validate(mistyped)).toBe(true);
+    expect(Bundle.safeParse(mistyped).success).toBe(false);
   });
 
   it("gives every fixture the same verdict as Zod", () => {

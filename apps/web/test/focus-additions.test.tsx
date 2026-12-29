@@ -1,5 +1,6 @@
 // Target: apps/web/test/focus-additions.test.tsx
 // @vitest-environment jsdom
+import { localReferenceId } from "@honestonions/recipe-schema";
 import { screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { json, renderAt, type FakeApi } from "./render.tsx";
@@ -13,7 +14,7 @@ const simmer = (start = -1200) => ({
   start,
   end: start + 1200,
   load: 0,
-  resources: ["burner"],
+  resources: [localReferenceId("e", "burner")],
   range: { min: 1200 },
   additions: [added("stock", start + 300), added("chop", start + 480), added("stock", start + 600)],
 });

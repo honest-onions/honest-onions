@@ -1,6 +1,6 @@
 import { buildLibrary, expand } from "@honestonions/engines/core";
 import { schedule } from "@honestonions/engines/schedule";
-import { Bundle, FORMAT, Version } from "@honestonions/recipe-schema";
+import { localReferenceId, Bundle, FORMAT, Version } from "@honestonions/recipe-schema";
 import { expect, test } from "vitest";
 import { CookTimelineSchema, cookSteps } from "../src/routes/cooks.ts";
 
@@ -8,22 +8,28 @@ const soup = Version.parse({
   format: FORMAT,
   implementation: {
     id: "soup",
-    produces: [{ port: "out", product: "soup" }],
+    produces: [{ port: "out", product: localReferenceId("p", "soup") }],
     params: { volume: { kind: "scale", default: "1 [cup_us]" } },
     nodes: [
       {
         id: "onion",
         kind: "input",
-        product: "onion",
+        product: localReferenceId("p", "onion"),
         qty: "1 {onion}",
         equivalent: { qty: "~1 [cup_us]", measured: "after" },
       },
-      { id: "basil", kind: "input", product: "basil", equivalent: { qty: "1 [tbs_us]" } },
-      { id: "stock", kind: "input", product: "stock", qty: "1 [cup_us]", equivalent: { qty: "240 mL" } },
+      { id: "basil", kind: "input", product: localReferenceId("p", "basil"), equivalent: { qty: "1 [tbs_us]" } },
+      {
+        id: "stock",
+        kind: "input",
+        product: localReferenceId("p", "stock"),
+        qty: "1 [cup_us]",
+        equivalent: { qty: "240 mL" },
+      },
       {
         id: "simmer",
         kind: "op",
-        technique: "simmer",
+        technique: localReferenceId("t", "simmer"),
         text: "Simmer {onion} with {stock}. Add {basil}.",
         time: { attention: "passive", duration: "5 min" },
         in: ["onion", { from: "stock", qty: "1/2 [cup_us]" }, { from: "basil", interject: { at: "2 min" } }],
@@ -39,7 +45,11 @@ test("Cook shows the equivalent even without a primary quantity and keeps explic
   const library = buildLibrary([
     Bundle.parse({
       format: FORMAT,
-      products: ["soup", "onion", "basil", "stock"].map((id) => ({ id, name: id })),
+      products: ["soup", "onion", "basil", "stock"].map((id) => ({
+        id: localReferenceId("p", id),
+        slug: id,
+        name: id,
+      })),
       implementations: [soup.implementation],
     }),
   ]);
@@ -73,11 +83,11 @@ test.each([
       ...soup.implementation,
       nodes: [
         ...soup.implementation.nodes,
-        { id: "salt", kind: "input", product: "salt-table", equivalent: { qty: "1/2 {pinch}" } },
+        { id: "salt", kind: "input", product: localReferenceId("p", "salt-table"), equivalent: { qty: "1/2 {pinch}" } },
         {
           id: "finish",
           kind: "op",
-          technique: "stir",
+          technique: localReferenceId("t", "stir"),
           text: "Stir in {basil} and {salt}.",
           time: { attention: "active", duration: "1 min" },
           in: ["simmer", "basil", "salt"],
@@ -90,8 +100,13 @@ test.each([
     Bundle.parse({
       format: FORMAT,
       products: [
-        ...["soup", "onion", "basil", "stock"].map((id) => ({ id, name: id })),
-        { id: "salt-table", name: "table salt", conversions: [{ qty: "1 {pinch}", equals: "1/16 [tsp_us]" }] },
+        ...["soup", "onion", "basil", "stock"].map((id) => ({ id: localReferenceId("p", id), slug: id, name: id })),
+        {
+          id: localReferenceId("p", "salt-table"),
+          slug: "salt-table",
+          name: "table salt",
+          conversions: [{ qty: "1 {pinch}", equals: "1/16 [tsp_us]" }],
+        },
       ],
       implementations: [version.implementation],
     }),
@@ -130,7 +145,7 @@ test.each([
         {
           id: "finish",
           kind: "op",
-          technique: "simmer",
+          technique: localReferenceId("t", "simmer"),
           text: "Add {stock}.",
           time: { attention: "passive", duration: "5 min" },
           in: ["simmer", { from: "stock", ...draw, interject: { at: "2 min" } }],
@@ -142,7 +157,11 @@ test.each([
   const library = buildLibrary([
     Bundle.parse({
       format: FORMAT,
-      products: ["soup", "onion", "basil", "stock"].map((id) => ({ id, name: id })),
+      products: ["soup", "onion", "basil", "stock"].map((id) => ({
+        id: localReferenceId("p", id),
+        slug: id,
+        name: id,
+      })),
       implementations: [version.implementation],
     }),
   ]);

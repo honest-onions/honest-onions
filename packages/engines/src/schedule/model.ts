@@ -21,6 +21,7 @@ export interface PollingLexicon {
   readonly techniques: ReadonlyMap<
     string,
     {
+      readonly slug?: string;
       readonly polling?: { readonly every: string; readonly cost: string } | undefined;
       readonly never_unattended?: true | undefined;
       readonly attention?: "active" | "passive" | "intermittent" | undefined;

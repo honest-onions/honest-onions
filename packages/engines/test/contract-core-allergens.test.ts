@@ -1,3 +1,4 @@
+import { productId } from "./references.ts";
 import { Bundle, FORMAT } from "@honestonions/recipe-schema";
 import { describe, expect, it } from "vitest";
 import { allergens, buildLibrary, expand, graphIssues } from "../src/core/index.ts";
@@ -5,14 +6,14 @@ import { allergens, buildLibrary, expand, graphIssues } from "../src/core/index.
 const bundle = Bundle.parse({
   format: FORMAT,
   products: [
-    { id: "peanut-butter", name: "Peanut butter", allergens: ["peanut"] },
-    { id: "oil", name: "Oil" },
-    { id: "dressing", name: "Dressing" },
+    { id: productId("peanut-butter"), slug: "peanut-butter", name: "Peanut butter", allergens: ["peanut"] },
+    { id: productId("oil"), slug: "oil", name: "Oil" },
+    { id: productId("dressing"), slug: "dressing", name: "Dressing" },
   ],
   implementations: [
     {
       id: "dressing",
-      produces: [{ port: "out", product: "dressing" }],
+      produces: [{ port: "out", product: productId("dressing") }],
       params: {},
       nodes: [
         {
@@ -20,8 +21,8 @@ const bundle = Bundle.parse({
           kind: "choice",
           default: "",
           options: {
-            "": { product: "peanut-butter", qty: "10 g" },
-            oil: { product: "oil", qty: "10 g" },
+            "": { product: productId("peanut-butter"), qty: "10 g" },
+            oil: { product: productId("oil"), qty: "10 g" },
           },
         },
       ],
@@ -41,14 +42,14 @@ describe("allergens of a plain choice with an empty option key", () => {
     const exp = expand(lib, "dressing", opts);
     expect(exp.issues).toEqual([]);
     expect(exp.decisions).toMatchObject([{ path: "base", option: "", by }]);
-    expect(exp.nodes).toMatchObject([{ path: "base", option: "", product: "peanut-butter" }]);
-    expect([...allergens(exp, lib)]).toEqual([["peanut", ["peanut-butter"]]]);
+    expect(exp.nodes).toMatchObject([{ path: "base", option: "", product: productId("peanut-butter") }]);
+    expect([...allergens(exp, lib)]).toEqual([["peanut", [productId("peanut-butter")]]]);
   });
 
   it("leaves out peanut when the cook picks oil", () => {
     const exp = expand(lib, "dressing", { choose: { base: "oil" } });
     expect(exp.issues).toEqual([]);
-    expect(exp.nodes).toMatchObject([{ path: "base", option: "oil", product: "oil" }]);
+    expect(exp.nodes).toMatchObject([{ path: "base", option: "oil", product: productId("oil") }]);
     expect([...allergens(exp, lib)]).toEqual([]);
   });
 

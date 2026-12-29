@@ -1,7 +1,7 @@
 // Target: apps/api/test/objects.test.ts
 import { withNamespace } from "@honestonions/db";
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
-import { FORMAT, Version, versionId } from "@honestonions/recipe-schema";
+import { localReferenceId, FORMAT, Version, versionId } from "@honestonions/recipe-schema";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createHousehold } from "../src/household.ts";
@@ -19,7 +19,13 @@ afterAll(async () => {
 const version = (message: string, extra: Record<string, unknown> = {}) =>
   Version.parse({
     format: FORMAT,
-    implementation: { id: "t", params: {}, produces: [{ port: "out", product: "p" }], nodes: [], outputs: {} },
+    implementation: {
+      id: "t",
+      params: {},
+      produces: [{ port: "out", product: localReferenceId("p", "p") }],
+      nodes: [],
+      outputs: {},
+    },
     parents: [],
     lock: {},
     meta: { message },

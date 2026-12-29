@@ -1,4 +1,4 @@
-import { FORMAT, Version, versionId } from "@honestonions/recipe-schema";
+import { localReferenceId, FORMAT, Version, versionId } from "@honestonions/recipe-schema";
 import { scopeKey } from "./library.ts";
 import type { Device, Entry, Head, Scope, Transport } from "./library.ts";
 
@@ -26,8 +26,8 @@ export function fixtureVersion(
     implementation: {
       id,
       params: {},
-      produces: [{ port: "out", product }],
-      nodes: [{ id: ingredient, kind: "input", product: ingredient, qty: "100 g" }],
+      produces: [{ port: "out", product: localReferenceId("p", product) }],
+      nodes: [{ id: ingredient, kind: "input", product: localReferenceId("p", ingredient), qty: "100 g" }],
       outputs: { out: { from: ingredient } },
     },
     parents,

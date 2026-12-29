@@ -34,7 +34,7 @@
         "1 1/4 US cups chilled buttermilk",
         "All-purpose flour for the work surface and handling"
       ],
-      "produces": [{ "port": "out", "product": "biscuits", "qty": "9 {biscuit}" }],
+      "produces": [{ "port": "out", "product": "p-fwytgf774vq", "qty": "9 {biscuit}" }],
       "params": {},
       "provenance": {
         "status": "paraphrased",
@@ -45,14 +45,14 @@
         {
           "id": "dry",
           "kind": "op",
-          "technique": "step",
+          "technique": "t-fqp67cexthu",
           "text": "Whisk together the flour, sugar, baking powder, baking soda, and salt.",
           "provenance": { "spans": ["src-biscuits-raw step 1"] }
         },
         {
           "id": "butter",
           "kind": "op",
-          "technique": "step",
+          "technique": "t-fqp67cexthu",
           "after": ["dry"],
           "text": "Coat the frozen butter in the flour mixture, grate most of it into the bowl, and toss gently.",
           "provenance": { "spans": ["src-biscuits-raw step 1"] }
@@ -60,7 +60,7 @@
         {
           "id": "dough",
           "kind": "op",
-          "technique": "step",
+          "technique": "t-fqp67cexthu",
           "after": ["butter"],
           "text": "Fold in the chilled buttermilk just until a rough dough forms; avoid adding more liquid.",
           "provenance": { "spans": ["src-biscuits-raw step 2"] }
@@ -68,7 +68,7 @@
         {
           "id": "laminate",
           "kind": "op",
-          "technique": "step",
+          "technique": "t-fqp67cexthu",
           "after": ["dough"],
           "text": "Press and fold the dough repeatedly, then roll it into a thick square.",
           "provenance": { "spans": ["src-biscuits-raw step 3"] }
@@ -76,7 +76,7 @@
         {
           "id": "chill",
           "kind": "op",
-          "technique": "step",
+          "technique": "t-fqp67cexthu",
           "after": ["laminate"],
           "text": "Cover and chill the dough while heating the oven to 400 °F.",
           "time": { "attention": "passive", "duration": "30 min" },
@@ -85,7 +85,7 @@
         {
           "id": "cut",
           "kind": "op",
-          "technique": "step",
+          "technique": "t-fqp67cexthu",
           "after": ["chill"],
           "text": "Trim the edges, cut the dough into nine squares, and arrange them on a lined baking sheet.",
           "provenance": { "spans": ["src-biscuits-raw step 4"] }
@@ -93,7 +93,7 @@
         {
           "id": "bake",
           "kind": "op",
-          "technique": "step",
+          "technique": "t-fqp67cexthu",
           "after": ["cut"],
           "text": "Brush with the reserved melted butter and bake until the tops are golden brown, turning the sheet halfway through.",
           "time": { "attention": "passive", "duration": "22-25 min" },

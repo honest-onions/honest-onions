@@ -62,7 +62,9 @@ No member this format defines takes `null`, and a Hasher MUST reject `null` anyw
 
 A node id SHOULD stay the same across edits of a recipe, so that diffs and timing data can follow it through history. Only a refactor that extracts, splits, or merges nodes SHOULD mint new ids.
 
-The [reference ID contract](reference-ids.md) sets the required spelling and migration for prerelease 1.0. The corresponding schema, member lists and conformance cases change together in the implementation PR.
+Product, Technique and EquipmentType ids MUST follow the [reference ID contract](reference-ids.md). A Reader MUST check the kind (`p`, `t` or `e` respectively), length, alphabet and check symbol at every definition and typed reference. Slugs and aliases MUST NOT stand in for ids. A required `slug` follows the general id grammar. Slugs and aliases MUST NOT have the reserved shape of a reference id, even with a wrong check symbol.
+
+This covers Product `base` and `is_a`, every `product` member defined by this spec (including op output products), the Product in a state param's `of`, op and storage step techniques, slot and choice types, `satisfies` and snapshot item types. Local names keep the general grammar.
 
 ## 5. Quantities and units
 
@@ -310,7 +312,7 @@ A Product carries the defaults. An output's `storage` and a use's `hold` MUST on
 
 ## 13. Products
 
-`{ id, name, base?, is_a?, aliases?, state?, conversions?, round_to?, allergens?, purchase_units?, storage?, provenance? }`
+`{ id, slug, name, base?, is_a?, aliases?, state?, conversions?, round_to?, allergens?, purchase_units?, storage?, provenance? }`
 
 - `is_a` lists Products this one is a subtype of. It MUST NOT form a cycle, and every entry MUST exist. A subtype inherits its parents' conversion facts and storage unless it has its own, and has the union of their allergens.
 - `state` maps a state name to `{ values, doc?, progressive? }`. `progressive` means each value is reached on the way to the next, in the order listed.
@@ -329,7 +331,7 @@ A Product carries the defaults. An output's `storage` and a use's `hold` MUST on
 
 An Implementation's `equipment` maps a slot name to an open object naming a `type` (or a `choice` of types), with an optional `count`: a canonical quantity, or `<n> per {unit}`.
 
-An **EquipmentType** is `{ id, name, aliases?, satisfies?, consumable?, holds?, vessel?, unattended, preheat?, clean?, note? }`. `holds` is how many ops one item serves at once (default 1; `"unlimited"`). `vessel: true` says it holds food between steps, so it stays occupied until the next step takes over. `unattended` says it is safe to leave running. `satisfies` is transitive and never reversed.
+An **EquipmentType** is `{ id, slug, name, aliases?, satisfies?, consumable?, holds?, vessel?, unattended, preheat?, clean?, note? }`. `holds` is how many ops one item serves at once (default 1; `"unlimited"`). `vessel: true` says it holds food between steps, so it stays occupied until the next step takes over. `unattended` says it is safe to leave running. `satisfies` is transitive and never reversed.
 
 An **EquipmentSnapshot** is `{ format, id, name, provenance?, items }`, each item `{ type, count?, holds?, unattended?, attributes?, note? }`, overriding the type's values.
 

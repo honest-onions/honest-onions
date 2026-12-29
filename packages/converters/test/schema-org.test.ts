@@ -1,5 +1,5 @@
 // Target: packages/converters/test/schema-org.test.ts
-import { Bundle, canonicalProblems } from "@honestonions/recipe-schema";
+import { Bundle, canonicalProblems, privateProductId } from "@honestonions/recipe-schema";
 import { describe, expect, test } from "vitest";
 import { fromSchemaOrg, isoDurationToQuantity } from "../src/index.ts";
 
@@ -30,12 +30,20 @@ const texts = (instructions: unknown) =>
   );
 
 describe("fromSchemaOrg", () => {
+  test("keeps reference ID syntax out of imported slugs", () => {
+    const bundle = Bundle.parse(fromSchemaOrg(recipe({ name: "p-7q3k5rh2nu9" }), source));
+    expect(bundle.products?.[0]?.slug).toBe("recipe-p-7q3k5rh2nu9");
+    expect(() => fromSchemaOrg(recipe(), { ...source, slug: "p-7q3k5rh2nu9" })).toThrow(/reserved/);
+  });
+
   test("makes a valid, canonical L0 bundle: unparsed lines, a chain of steps, and provenance", () => {
     const bundle = fromSchemaOrg(recipe(), source);
     expect(Bundle.parse(bundle)).toEqual(bundle);
     expect(canonicalProblems(bundle)).toEqual([]);
     expect(bundle.format).toBe("recipe-graph/1.0");
-    expect(bundle.products).toEqual([{ id: "cinnamon-toast", name: "Cinnamon Toast" }]);
+    expect(bundle.products).toEqual([
+      { id: privateProductId("cinnamon-toast"), slug: "cinnamon-toast", name: "Cinnamon Toast" },
+    ]);
     expect(bundle.sources).toEqual([
       {
         id: "src-cinnamon-toast",
@@ -51,7 +59,7 @@ describe("fromSchemaOrg", () => {
       name: "Cinnamon Toast",
       maturity: "L0",
       raw_ingredients: ["2 slices bread", "1 tablespoon butter", "1 teaspoon cinnamon sugar"],
-      produces: [{ port: "out", product: "cinnamon-toast" }],
+      produces: [{ port: "out", product: privateProductId("cinnamon-toast") }],
       params: {},
       provenance: {
         status: "private-source",
@@ -62,14 +70,14 @@ describe("fromSchemaOrg", () => {
         {
           id: "step-1",
           kind: "op",
-          technique: "step",
+          technique: "t-fqp67cexthu",
           text: "Toast the bread.",
           provenance: { spans: ["src-cinnamon-toast step 1"] },
         },
         {
           id: "step-2",
           kind: "op",
-          technique: "step",
+          technique: "t-fqp67cexthu",
           after: ["step-1"],
           text: "Spread on the butter.",
           provenance: { spans: ["src-cinnamon-toast step 2"] },
@@ -77,7 +85,7 @@ describe("fromSchemaOrg", () => {
         {
           id: "step-3",
           kind: "op",
-          technique: "step",
+          technique: "t-fqp67cexthu",
           after: ["step-2"],
           text: "Sprinkle the sugar.",
           provenance: { spans: ["src-cinnamon-toast step 3"] },
@@ -179,7 +187,7 @@ describe("fromSchemaOrg", () => {
     [["one loaf", "8 portions"], "8 {serving}"],
   ])("recipeYield %j is %s", (recipeYield, qty) => {
     const bundle = fromSchemaOrg(recipe({ recipeYield }), source);
-    expect(only(bundle).produces).toEqual([{ port: "out", product: "cinnamon-toast", qty }]);
+    expect(only(bundle).produces).toEqual([{ port: "out", product: privateProductId("cinnamon-toast"), qty }]);
     expect(only(bundle)).not.toHaveProperty("notes");
     expect(Bundle.safeParse(bundle).success).toBe(true);
   });
@@ -188,7 +196,7 @@ describe("fromSchemaOrg", () => {
     "recipeYield %j isn't guessed: it stays in the notes",
     (recipeYield) => {
       const impl = only(fromSchemaOrg(recipe({ recipeYield }), source));
-      expect(impl.produces).toEqual([{ port: "out", product: "cinnamon-toast" }]);
+      expect(impl.produces).toEqual([{ port: "out", product: privateProductId("cinnamon-toast") }]);
       expect(impl.notes).toEqual([`recipeYield: ${recipeYield}`]);
     },
   );

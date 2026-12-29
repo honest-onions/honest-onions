@@ -1,14 +1,15 @@
+import { productId, techniqueId } from "./references.ts";
 import { describe, expect, it } from "vitest";
 import { Implementation, type UseOption } from "@honestonions/recipe-schema";
 import { buildLibrary } from "../src/core/index.ts";
 import { lintImplementation } from "../src/lint/index.ts";
 
 const lib = buildLibrary([]);
-const water = { id: "water", kind: "input", product: "water", qty: "1 L" };
+const water = { id: "water", kind: "input", product: productId("water"), qty: "1 L" };
 const whole = { from: "water" };
 const measured = { from: "water", qty: "500 mL" };
 const option = (implementation: string, bind: UseOption["bind"]) => ({
-  product: "stock",
+  product: productId("stock"),
   qty: "1 L",
   measured: "after",
   select: { implementation },
@@ -24,9 +25,9 @@ const choice = (light: UseOption["bind"], dark: UseOption["bind"], id = "stock")
 function doubleUse(nodes: unknown[], inputs = ["stock"]) {
   const impl = Implementation.parse({
     id: "soup",
-    produces: [{ port: "out", product: "soup" }],
+    produces: [{ port: "out", product: productId("soup") }],
     params: {},
-    nodes: [...nodes, { id: "finish", kind: "op", technique: "mix", text: "Mix", in: inputs }],
+    nodes: [...nodes, { id: "finish", kind: "op", technique: techniqueId("mix"), text: "Mix", in: inputs }],
     outputs: { out: { from: "finish" } },
   });
   return lintImplementation(impl, lib).filter((s) => s.rule === "double-use");
@@ -44,7 +45,7 @@ describe("double-use across choice bindings", () => {
 
   it("still flags an independent step that takes the input alongside either option", () => {
     const stock = choice({ base: whole }, { base: whole });
-    const heat = { id: "heat", kind: "op", technique: "heat", text: "Heat", in: ["water"] };
+    const heat = { id: "heat", kind: "op", technique: techniqueId("heat"), text: "Heat", in: ["water"] };
     expect(doubleUse([water, stock, heat], ["stock", "heat"])).toMatchObject([
       { at: "soup/water", message: "taken whole by more than one step: stock, heat" },
     ]);
@@ -66,7 +67,7 @@ describe("double-use across choice bindings", () => {
   });
 
   it("checks whole and measured draws of a single port within each option", () => {
-    const strain = { id: "strain", kind: "op", technique: "strain", text: "Strain", out: { liquid: {} } };
+    const strain = { id: "strain", kind: "op", technique: techniqueId("strain"), text: "Strain", out: { liquid: {} } };
     const liquid = { from: "strain.liquid" };
     const half = { ...liquid, qty: "500 mL" };
     expect(doubleUse([strain, choice({ base: liquid }, { base: half })])).toEqual([]);

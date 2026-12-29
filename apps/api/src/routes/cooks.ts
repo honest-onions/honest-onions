@@ -1,19 +1,16 @@
 // The cook routes: starting a Cook of a recipe's current Version at chosen params and choices for a serve-by
 // time, reading it back with `schedule()`'s timeline, and recording what happened as events. Every read and
 // write runs inside `withNamespace`, so a household sees only its own cooks.
-import { createRequire } from "node:module";
-import { readFileSync } from "node:fs";
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import { schema, withNamespace } from "@honestonions/db";
 import {
   type Expansion,
   type Library,
   type XNode,
-  buildEquipmentRegistry,
+  equipmentLabel,
   expand,
   nodeOfRef,
   productName,
-  resolveEquipment,
 } from "@honestonions/engines/core";
 import {
   displayDraw,
@@ -24,10 +21,9 @@ import {
   isWholeDraw,
   stepText,
 } from "@honestonions/engines/render";
-import { type Progress, type Timeline, replan, schedule, setting, stationDataOf } from "@honestonions/engines/schedule";
+import { type Progress, type Timeline, replan, schedule, setting } from "@honestonions/engines/schedule";
 import {
-  EquipmentSnapshot,
-  EquipmentTypes,
+  EquipmentTypeId,
   type Implementation,
   Ref,
   Version,
@@ -35,7 +31,6 @@ import {
   isCanonicalQuantity,
   parseQuantity,
 } from "@honestonions/recipe-schema";
-import { loadLexicon } from "@honestonions/techniques";
 import { and, eq, gte, lt } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { AppEnv } from "../context.ts";
@@ -44,21 +39,7 @@ import { problem, problemResponses, toValidationErrors } from "../problems.ts";
 import { type LoadedRecipe, loadRecipe } from "../recipes.ts";
 import { householdOf, invalidField, jsonOf } from "../request.ts";
 import { paramFits, unusableRecipeIssues } from "./library.ts";
-
-// The sample kitchen every cook uses until households have their own (#110). A JSON `import` doesn't typecheck
-// here, so the files are read from the package by path.
-const require = createRequire(import.meta.url);
-const readReference = (path: string): unknown =>
-  JSON.parse(readFileSync(require.resolve(`@honestonions/reference-data/${path}`), "utf8"));
-const registry = buildEquipmentRegistry(EquipmentTypes.parse(readReference("equipment-types.json")).equipment_types);
-const kitchen = resolveEquipment(
-  EquipmentSnapshot.parse(readReference("kitchens/typical-us-apartment.json")),
-  registry,
-);
-// The Technique lexicon the scheduler takes an intermittent step's polling defaults from.
-const lexicon = loadLexicon();
-// The station data the scheduler takes moves and hand-washes from.
-const stations = stationDataOf(readReference("stations.json"));
+import { registry, kitchen, lexicon, stations, labels } from "../references.ts";
 
 export const CookModeSchema = z
   .enum(["jit", "relaxed"])
@@ -68,15 +49,22 @@ export const CookEventTypeSchema = z
   .enum(["step-start", "step-done", "timer-start", "timer-stop", "note", "deviation"])
   .openapi("CookEventType", { description: "What a cook recorded." });
 
+// Stateful lanes include the one-based item number in kitchens that own several of a type.
+const equipmentResource = z
+  .string()
+  .refine((resource) => EquipmentTypeId.safeParse(resource.replace(/ [1-9][0-9]*$/u, "")).success);
+
 export const CookTaskSchema = z
   .object({
     node: z.string().openapi({ description: "The expanded node path." }),
     start: z.number().int().openapi({ description: "Seconds relative to serving; before it is negative." }),
     end: z.number().int(),
     load: z.number().openapi({ description: "Share of the cook's attention, 0–100." }),
-    resources: z.array(z.string()).openapi({ description: "`cook`, and each equipment type the task uses." }),
+    resources: z
+      .array(z.union([z.literal("cook"), equipmentResource]))
+      .openapi({ description: "`cook`, and each equipment type the task uses." }),
     range: z.object({ min: z.number().int(), max: z.number().int().optional() }),
-    settings: z.record(z.string(), z.string()).optional(),
+    settings: z.record(equipmentResource, z.string()).optional(),
     inferred: z
       .literal(true)
       .optional()
@@ -376,7 +364,8 @@ function eventNodes(timeline: z.infer<typeof CookTimelineSchema>, impl: Implemen
 
 /** What an inferred task the scheduler added says: a preheat's equipment type and state, a cleaning, a move, or a hand-wash. */
 function inferredStep(task: z.infer<typeof CookTaskSchema>): z.infer<typeof CookStepSchema> {
-  const name = task.node.replace(/^(preheat|clean|move|wash)@/, "").replace(/#\d+$/, "");
+  const resource = task.node.replace(/^(preheat|clean|move|wash)@/, "").replace(/#\d+$/, "");
+  const name = equipmentLabel(resource, labels);
   if (task.node.startsWith("clean@"))
     return { node: task.node, text: `Clean the ${name.replace(/-/g, " ")}.`, ingredients: [], recipe: null };
   if (task.node.startsWith("move@"))
@@ -389,7 +378,7 @@ function inferredStep(task: z.infer<typeof CookTaskSchema>): z.infer<typeof Cook
       recipe: null,
     };
   const settings = task.settings ?? {};
-  const state = settings[name] ?? Object.values(settings)[0];
+  const state = settings[resource] ?? Object.values(settings)[0];
   const to = state === undefined ? "" : ` to ${setting(state)}`;
   return { node: task.node, text: `Set the ${name.replace(/-/g, " ")}${to}.`, ingredients: [], recipe: null };
 }

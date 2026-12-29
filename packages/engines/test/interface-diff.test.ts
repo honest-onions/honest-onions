@@ -1,5 +1,6 @@
 // Target: packages/engines/test/interface-diff.test.ts
 // Interface diff: can every parent that used `a` use `b`? (domain model › Versioning › Interface diff, #331).
+import { productId, techniqueId } from "./references.ts";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { Bundle, parseStrictJson } from "@honestonions/recipe-schema";
@@ -20,16 +21,16 @@ interface Parts {
   raw: string[];
 }
 const BASE: Parts = {
-  produces: [{ port: "out", product: "sauce", state: { heat: ["mild", "hot"] } }],
+  produces: [{ port: "out", product: productId("sauce"), state: { heat: ["mild", "hot"] } }],
   params: {
     servings: { kind: "scale", default: "4 {serving}" },
-    peak: { kind: "state", of: "sauce.peak", default: "soft" },
+    peak: { kind: "state", of: `${productId("sauce")}.peak`, default: "soft" },
   },
   applies: { servings: { min: "2 {serving}", max: "8 {serving}" } },
   nodes: [
-    { id: "cream", kind: "input", product: "cream", qty: "1 [cup_us]" },
-    { id: "stock", kind: "input", product: "stock", open: true },
-    { id: "simmer", kind: "op", technique: "simmer", in: ["cream", "stock"], text: "Simmer." },
+    { id: "cream", kind: "input", product: productId("cream"), qty: "1 [cup_us]" },
+    { id: "stock", kind: "input", product: productId("stock"), open: true },
+    { id: "simmer", kind: "op", technique: techniqueId("simmer"), in: ["cream", "stock"], text: "Simmer." },
   ],
   storage: [{ condition: "fridge", max: "3 d" }],
   conversions: [{ qty: "1 [cup_us]", equals: "240 g" }],
@@ -40,7 +41,12 @@ const BASE: Parts = {
 
 function resolved(edit: Partial<Parts> = {}): Resolved {
   const p = { ...BASE, ...edit };
-  const product = (id: string, more: Record<string, unknown> = {}) => ({ id, name: id, ...more });
+  const product = (id: string, more: Record<string, unknown> = {}) => ({
+    id: productId(id),
+    slug: id,
+    name: id,
+    ...more,
+  });
   const lib = buildLibrary([
     Bundle.parse({
       format: "recipe-graph/1.0",
@@ -49,11 +55,11 @@ function resolved(edit: Partial<Parts> = {}): Resolved {
           state: { peak: { values: p.peakValues }, heat: { values: ["mild", "hot", "fiery"] } },
           conversions: [{ qty: "1 {serving}", equals: "100 g" }],
         }),
-        product("hot-sauce", { is_a: ["sauce"] }),
+        product("hot-sauce", { is_a: [productId("sauce")] }),
         product("gravy"),
         product("cream", { allergens: ["dairy"] }),
         product("stock"),
-        product("brown-stock", { is_a: ["stock"] }),
+        product("brown-stock", { is_a: [productId("stock")] }),
         product("pecan", { allergens: ["tree-nut"] }),
         product("oil"),
       ],
@@ -106,16 +112,18 @@ describe("interfaceDiff", () => {
   });
 
   it("leaves steps, text, and ingredients a parent can't name compatible", () => {
-    keeps({ nodes: nodes({ id: "simmer", kind: "op", technique: "boil", in: ["cream", "stock"], text: "Boil." }) });
-    keeps({ nodes: nodes({ id: "cream", kind: "input", product: "cream", qty: "2 [cup_us]" }) });
+    keeps({
+      nodes: nodes({ id: "simmer", kind: "op", technique: techniqueId("boil"), in: ["cream", "stock"], text: "Boil." }),
+    });
+    keeps({ nodes: nodes({ id: "cream", kind: "input", product: productId("cream"), qty: "2 [cup_us]" }) });
   });
 
   it("Products and ports", () => {
     breaks({ produces: output({ port: "other" }) }, "products");
-    breaks({ produces: output({ product: "gravy" }) }, "products");
-    breaks({ produces: [...BASE.produces, { port: "second", product: "sauce" }] }, "products");
-    keeps({ produces: output({ product: "hot-sauce" }) });
-    keeps({ produces: [...BASE.produces, { port: "second", product: "gravy" }] });
+    breaks({ produces: output({ product: productId("gravy") }) }, "products");
+    breaks({ produces: [...BASE.produces, { port: "second", product: productId("sauce") }] }, "products");
+    keeps({ produces: output({ product: productId("hot-sauce") }) });
+    keeps({ produces: [...BASE.produces, { port: "second", product: productId("gravy") }] });
   });
 
   it("Output states", () => {
@@ -139,10 +147,13 @@ describe("interfaceDiff", () => {
 
   it("State params", () => {
     breaks({ params: { servings: BASE.params["servings"] } }, "state-param");
-    breaks({ params: params({ peak: { kind: "state", of: "sauce.peak", default: "stiff" } }) }, "state-param");
+    breaks(
+      { params: params({ peak: { kind: "state", of: `${productId("sauce")}.peak`, default: "stiff" } }) },
+      "state-param",
+    );
     breaks({ peakValues: ["soft"] }, "state-param");
     keeps({ peakValues: ["soft", "stiff", "firm"] });
-    keeps({ params: params({ heat: { kind: "state", of: "sauce.heat", default: "mild" } }) });
+    keeps({ params: params({ heat: { kind: "state", of: `${productId("sauce")}.heat`, default: "mild" } }) });
   });
 
   it("applies", () => {
@@ -157,13 +168,13 @@ describe("interfaceDiff", () => {
     id: "fat",
     kind: "choice",
     default: dflt,
-    options: Object.fromEntries(options.map((o) => [o, { product: o, qty: "1 [tbs_us]" }])),
+    options: Object.fromEntries(options.map((o) => [o, { product: productId(o), qty: "1 [tbs_us]" }])),
   });
   const withFat = (node: Record<string, unknown>) => ({
     nodes: nodes(node, {
       id: "simmer",
       kind: "op",
-      technique: "simmer",
+      technique: techniqueId("simmer"),
       in: ["cream", "stock", "fat"],
       text: "Simmer.",
     }),
@@ -173,32 +184,36 @@ describe("interfaceDiff", () => {
     const two = resolved(withFat(fat("oil", ["oil", "cream"])));
     breaks(withFat(fat("oil", ["oil"])), "choice", two);
     breaks(withFat(fat("cream", ["oil", "cream"])), "choice", two);
-    breaks(withFat({ id: "fat", kind: "input", product: "oil", qty: "1 [tbs_us]" }), "choice", two);
+    breaks(withFat({ id: "fat", kind: "input", product: productId("oil"), qty: "1 [tbs_us]" }), "choice", two);
     keeps(withFat(fat("oil", ["oil", "cream", "stock"])), two);
-    const one = resolved(withFat({ id: "fat", kind: "input", product: "oil", qty: "1 [tbs_us]" }));
+    const one = resolved(withFat({ id: "fat", kind: "input", product: productId("oil"), qty: "1 [tbs_us]" }));
     keeps(withFat(fat("oil", ["oil", "cream"])), one);
     breaks(withFat(fat("cream", ["oil", "cream"])), "choice", one);
-    breaks(withFat({ id: "fat", kind: "input", product: "oil", qty: "1 [tbs_us]", optional: true }), "choice", one);
-    keeps(withFat({ id: "fat", kind: "input", product: "oil", qty: "1 [tbs_us]", optional: true }));
+    breaks(
+      withFat({ id: "fat", kind: "input", product: productId("oil"), qty: "1 [tbs_us]", optional: true }),
+      "choice",
+      one,
+    );
+    keeps(withFat({ id: "fat", kind: "input", product: productId("oil"), qty: "1 [tbs_us]", optional: true }));
   });
 
   it("Open inputs", () => {
     const stock = (patch: Record<string, unknown>) =>
-      nodes({ id: "stock", kind: "input", product: "stock", open: true, ...patch });
+      nodes({ id: "stock", kind: "input", product: productId("stock"), open: true, ...patch });
     breaks(
       {
         nodes: nodes(
-          { id: "broth", kind: "input", product: "stock", open: true },
-          { id: "simmer", kind: "op", technique: "simmer", in: ["cream", "broth"], text: "Simmer." },
+          { id: "broth", kind: "input", product: productId("stock"), open: true },
+          { id: "simmer", kind: "op", technique: techniqueId("simmer"), in: ["cream", "broth"], text: "Simmer." },
         ).filter((n) => n["id"] !== "stock"),
       },
       "open-input",
     );
-    breaks({ nodes: stock({ product: "gravy" }) }, "open-input");
-    breaks({ nodes: stock({ product: "brown-stock" }) }, "open-input");
-    keeps({ nodes: stock({}) }, resolved({ nodes: stock({ product: "brown-stock" }) }));
-    breaks({ nodes: nodes({ id: "herbs", kind: "input", product: "oil", open: true }) }, "open-input");
-    keeps({ nodes: nodes({ id: "herbs", kind: "input", product: "oil", open: true, optional: true }) });
+    breaks({ nodes: stock({ product: productId("gravy") }) }, "open-input");
+    breaks({ nodes: stock({ product: productId("brown-stock") }) }, "open-input");
+    keeps({ nodes: stock({}) }, resolved({ nodes: stock({ product: productId("brown-stock") }) }));
+    breaks({ nodes: nodes({ id: "herbs", kind: "input", product: productId("oil"), open: true }) }, "open-input");
+    keeps({ nodes: nodes({ id: "herbs", kind: "input", product: productId("oil"), open: true, optional: true }) });
   });
 
   it("Storage of an output", () => {
@@ -225,10 +240,10 @@ describe("interfaceDiff", () => {
   });
 
   it("Allergens of the default resolution and of every choice and optional node", () => {
-    const nut = { id: "nut", kind: "input", product: "pecan", qty: "10 g" };
+    const nut = { id: "nut", kind: "input", product: productId("pecan"), qty: "10 g" };
     breaks({ nodes: nodes(nut) }, "allergens");
     breaks({ nodes: nodes({ ...nut, optional: true }) }, "allergens");
-    const simmer = { id: "simmer", kind: "op", technique: "simmer", in: ["stock"], text: "Simmer." };
+    const simmer = { id: "simmer", kind: "op", technique: techniqueId("simmer"), in: ["stock"], text: "Simmer." };
     keeps({ nodes: nodes(simmer).filter((n) => n["id"] !== "cream") });
   });
 
@@ -239,7 +254,7 @@ describe("interfaceDiff", () => {
         raw: ["cream"],
         params: {},
         applies: {},
-        nodes: [{ id: "simmer", kind: "op", technique: "simmer", text: "Simmer." }],
+        nodes: [{ id: "simmer", kind: "op", technique: techniqueId("simmer"), text: "Simmer." }],
       },
       "maturity",
     );
@@ -265,9 +280,9 @@ describe("interfaceDiff", () => {
       {},
       { applies: {} },
       { applies: { servings: { min: "1 {serving}", max: "12 {serving}" } } },
-      { produces: output({ product: "hot-sauce" }) },
+      { produces: output({ product: productId("hot-sauce") }) },
       { produces: output({ state: { heat: ["mild", "hot", "fiery"] } }) },
-      { produces: [...BASE.produces, { port: "second", product: "gravy" }] },
+      { produces: [...BASE.produces, { port: "second", product: productId("gravy") }] },
       { storage: [{ condition: "fridge", max: "4 d" }] },
       { peakValues: ["soft"] },
       { storage: [{ condition: "fridge", max: "2 d" }] },

@@ -249,7 +249,7 @@ export interface paths {
         };
         /**
          * Search the household's Products
-         * @description The household's Products whose id, name, or an alias contains `q`, ignoring case, by name then id, at most 20.
+         * @description The household's Products whose id, slug, name, or an alias contains `q`, ignoring case, by name then id, at most 20.
          */
         get: operations["searchProducts"];
         put?: never;
@@ -810,6 +810,10 @@ export interface components {
         /** @description A draft Version's library, lock, and expansion issues, and its recipe lint findings. */
         CheckedDraft: {
             issues: string[];
+            /** @description Names for the draft’s input and use nodes, keyed by Product ID. */
+            productNames: {
+                [key: string]: string;
+            };
             findings: {
                 rule: string;
                 /** @enum {string} */
@@ -851,6 +855,7 @@ export interface components {
         /** @description One of the household's Products. */
         ProductMatch: {
             id: string;
+            slug: string;
             name: string;
         };
         /** @description The common base at creation and the current upstream and fork heads. */
@@ -977,7 +982,7 @@ export interface components {
             /** @description Share of the cook's attention, 0–100. */
             load: number;
             /** @description `cook`, and each equipment type the task uses. */
-            resources: string[];
+            resources: ("cook" | string)[];
             range: {
                 min: number;
                 max?: number;
@@ -1806,7 +1811,7 @@ export interface operations {
     searchProducts: {
         parameters: {
             query?: {
-                /** @description Text a Product's id, name, or an alias contains, ignoring case; one letter matches many. */
+                /** @description Text a Product's id, slug, name, or an alias contains, ignoring case; one letter matches many. */
                 q?: string;
             };
             header?: never;
@@ -1815,7 +1820,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The Products whose id, name, or an alias contains `q`. */
+            /** @description The Products whose id, slug, name, or an alias contains `q`. */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -1,4 +1,5 @@
 // Target: packages/engines/test/metrics.test.ts
+import { productId, techniqueId } from "./references.ts";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -17,7 +18,7 @@ const lib = buildLibrary(bundles);
 function expandInline(nodes: unknown[]) {
   const impl = Implementation.parse({
     id: "t",
-    produces: [{ port: "out", product: "p" }],
+    produces: [{ port: "out", product: productId("p") }],
     params: {},
     nodes,
     outputs: { out: { from: "last" } },
@@ -27,13 +28,13 @@ function expandInline(nodes: unknown[]) {
 const op = (id: string, inputs: unknown[], minutes?: number) => ({
   id,
   kind: "op",
-  technique: "x",
+  technique: techniqueId("x"),
   text: id,
   in: inputs,
   ...(minutes !== undefined ? { time: { attention: "active", duration: `${minutes} min` } } : {}),
 });
-const salt = { id: "salt", kind: "input", product: "salt-kosher", qty: "1 [tsp_us]" };
-const egg = { id: "egg", kind: "input", product: "egg", qty: "2" };
+const salt = { id: "salt", kind: "input", product: productId("salt-kosher"), qty: "1 [tsp_us]" };
+const egg = { id: "egg", kind: "input", product: productId("egg"), qty: "2" };
 
 describe("structure metrics (Peterson 2025)", () => {
   it("counts one branch for a linear recipe, and one per chain where parallel work starts", () => {
@@ -44,8 +45,8 @@ describe("structure metrics (Peterson 2025)", () => {
   });
 
   it("counts leaf ingredients, but not utility inputs or optional ones left out", () => {
-    const water = { id: "water", kind: "input", product: "water", utility: true };
-    const garnish = { id: "garnish", kind: "input", product: "chives", optional: true };
+    const water = { id: "water", kind: "input", product: productId("water"), utility: true };
+    const garnish = { id: "garnish", kind: "input", product: productId("chives"), optional: true };
     const exp = expandInline([salt, egg, water, garnish, op("last", ["salt", "egg", "water", "garnish"])]);
     expect(structureMetrics(exp)).toMatchObject({ actions: 1, branches: 1, ingredients: 2 });
   });
@@ -121,8 +122,8 @@ describe("nearest ops", () => {
     const exp = expandInline([
       salt,
       op("a", ["salt"], 1),
-      { id: "b", kind: "op", technique: "x", text: "b", in: ["a"] },
-      { id: "last", kind: "op", technique: "x", text: "last", in: ["b"], after: ["a"] },
+      { id: "b", kind: "op", technique: techniqueId("x"), text: "b", in: ["a"] },
+      { id: "last", kind: "op", technique: techniqueId("x"), text: "last", in: ["b"], after: ["a"] },
     ]);
     const last = exp.nodes.find((x) => x.path === "last")!;
     expect(sourcesOf(last)).toEqual(["b", "a"]);

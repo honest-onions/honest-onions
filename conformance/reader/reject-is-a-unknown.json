@@ -5,13 +5,15 @@
     "format": "recipe-graph/1.0",
     "products": [
       {
-        "id": "water",
+        "id": "p-y5x55juqsqw",
+        "slug": "water",
         "name": "water"
       },
       {
-        "id": "stock",
+        "id": "p-hn6pgk7jxq7",
+        "slug": "stock",
         "name": "stock",
-        "is_a": ["liquid"]
+        "is_a": ["p-9x4jyka5ccx"]
       }
     ],
     "implementations": [
@@ -26,20 +28,20 @@
         "produces": [
           {
             "port": "out",
-            "product": "stock"
+            "product": "p-hn6pgk7jxq7"
           }
         ],
         "nodes": [
           {
             "id": "w",
             "kind": "input",
-            "product": "water",
+            "product": "p-y5x55juqsqw",
             "qty": "1 [cup_us]"
           },
           {
             "id": "boil",
             "kind": "op",
-            "technique": "boil",
+            "technique": "t-4kgnm4g358z",
             "text": "Boil.",
             "in": ["w"]
           }
