@@ -83,7 +83,17 @@
       "nodes": [
         { "id": "bacon", "kind": "input", "product": "p-g9ujczxd49s", "qty": "8 {slice}", "provenance": { "spans": ["src-carbonara ingredient 1"] } },
         { "id": "render_water", "kind": "input", "product": "p-y5x55juqsqw", "utility": true, "qty": "1/2 [cup_us]", "provenance": { "spans": ["src-carbonara ingredient 2"] } },
-        { "id": "garlic", "kind": "input", "product": "p-vttw52qu4hg", "qty": "3 {clove}", "prep": "minced", "provenance": { "spans": ["src-carbonara ingredient 3"] } },
+        { "id": "garlic", "kind": "input", "product": "p-vttw52qu4hg", "qty": "3 {clove}", "provenance": { "spans": ["src-carbonara ingredient 3"] } },
+        {
+          "id": "mince_garlic",
+          "kind": "op",
+          "technique": "t-2pftme2jpht",
+          "in": ["garlic"],
+          "uses": ["board", "knife"],
+          "text": "Mince {garlic}.",
+          "time": { "attention": "active", "duration": "~1 min" },
+          "provenance": { "spans": ["src-carbonara ingredient 3"], "authored": ["time.duration"] }
+        },
         {
           "id": "pecorino",
           "kind": "input",
@@ -104,10 +114,11 @@
           "kind": "op",
           "technique": "t-fvcjf35r8m3",
           "in": ["bacon"],
+          "after": ["mince_garlic"],
           "uses": ["board", "knife"],
           "text": "Cut {bacon} into 1/2-inch pieces.",
           "time": { "attention": "active", "duration": "2-4 min" },
-          "provenance": { "spans": ["src-carbonara ingredient 1"], "authored": ["time.duration"] }
+          "provenance": { "spans": ["src-carbonara ingredient 1"], "authored": ["time.duration", "after"], "note": "Mince the garlic before cutting the bacon on the same board, so it is ready for the timed addition." }
         },
         {
           "id": "render_bacon",
@@ -124,10 +135,10 @@
           "id": "brown_bacon",
           "kind": "op",
           "technique": "t-7ynady4wkgq",
-          "in": ["render_bacon", { "from": "garlic", "interject": { "before": "end", "for": "~30 s" } }],
+          "in": ["render_bacon", { "from": "mince_garlic", "interject": { "before": "end", "for": "~30 s" } }],
           "uses": ["skillet", "burner_a"],
           "settings": { "burner_a": "medium-low" },
-          "text": "Lower the heat and keep cooking until the fat renders and the bacon browns; then stir in {garlic} until fragrant.",
+          "text": "Lower the heat and keep cooking until the fat renders and the bacon browns; then stir in the minced garlic until fragrant.",
           "time": { "attention": "intermittent", "duration": "5-8 min", "endpoint": { "sensory": "bacon browned; garlic fragrant" } },
           "provenance": {
             "spans": ["src-carbonara step 1"],

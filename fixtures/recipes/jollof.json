@@ -139,7 +139,17 @@
       "nodes": [
         { "id": "tomatoes", "kind": "input", "product": "p-6exfcbn8bas", "qty": "1/2 {can}", "provenance": { "spans": ["src-jollof ing sauce 1"] } },
         { "id": "white_onion", "kind": "input", "product": "p-epaecduknyn", "qty": "1/4", "provenance": { "spans": ["src-jollof ing sauce 2"] } },
-        { "id": "peppers", "kind": "input", "product": "p-4x42aunpfd2", "qty": "3", "prep": "cut into chunks", "provenance": { "spans": ["src-jollof ing sauce 3"] } },
+        { "id": "peppers", "kind": "input", "product": "p-4x42aunpfd2", "qty": "3", "provenance": { "spans": ["src-jollof ing sauce 3"] } },
+        {
+          "id": "cut_peppers",
+          "kind": "op",
+          "technique": "t-fvcjf35r8m3",
+          "in": ["peppers"],
+          "uses": ["board", "knife"],
+          "text": "Cut {peppers} into chunks.",
+          "time": { "attention": "active", "duration": "~3 min" },
+          "provenance": { "spans": ["src-jollof ing sauce 3"], "authored": ["time.duration"] }
+        },
         {
           "id": "chile",
           "kind": "choice",
@@ -153,7 +163,17 @@
         },
         { "id": "sauce_salt", "kind": "input", "product": "p-njrcquwuz7y", "note": "a sprinkle", "provenance": { "spans": ["src-jollof ing sauce 5"] } },
         { "id": "sauce_oil", "kind": "input", "product": "p-v5jqdmqebr7", "qty": "30 g", "equivalent": { "qty": "2 [tbs_us]" }, "provenance": { "spans": ["src-jollof ing sauce 6"] } },
-        { "id": "red_onion", "kind": "input", "product": "p-gpp6zjcuxd4", "qty": "1/2", "prep": "very thinly sliced", "provenance": { "spans": ["src-jollof ing sauce 7"] } },
+        { "id": "red_onion", "kind": "input", "product": "p-gpp6zjcuxd4", "qty": "1/2", "provenance": { "spans": ["src-jollof ing sauce 7"] } },
+        {
+          "id": "slice_red_onion",
+          "kind": "op",
+          "technique": "t-zukhhjw2hau",
+          "in": ["red_onion"],
+          "uses": ["board", "knife"],
+          "text": "Slice {red_onion} very thinly.",
+          "time": { "attention": "active", "duration": "~1 min" },
+          "provenance": { "spans": ["src-jollof ing sauce 7"], "authored": ["time.duration"] }
+        },
         { "id": "bay", "kind": "input", "product": "p-q8b6d85hft9", "qty": "2", "provenance": { "spans": ["src-jollof ing sauce 8"] } },
         {
           "id": "spice",
@@ -191,9 +211,9 @@
           "id": "blend",
           "kind": "op",
           "technique": "t-rdrnekdms3w",
-          "in": ["tomatoes", "white_onion", "peppers", "chile", "sauce_salt"],
+          "in": ["tomatoes", "white_onion", "cut_peppers", "chile", "sauce_salt"],
           "uses": ["blender"],
-          "text": "Blend {tomatoes}, {white_onion}, {peppers}, {chile}, and a sprinkle of salt until completely smooth.",
+          "text": "Blend {tomatoes}, {white_onion}, the pepper chunks, {chile}, and a sprinkle of salt until completely smooth.",
           "time": { "attention": "active", "endpoint": { "sensory": "completely smooth" } },
           "provenance": { "spans": ["src-jollof step 2"] }
         },
@@ -201,12 +221,12 @@
           "id": "saute_onion",
           "kind": "op",
           "technique": "t-ddwt7gfbb3v",
-          "in": ["sauce_oil", "red_onion"],
-          "uses": ["pan", "burner_a", "board", "knife"],
+          "in": ["sauce_oil", "slice_red_onion"],
+          "uses": ["pan", "burner_a"],
           "settings": { "burner_a": "medium" },
-          "text": "Heat {sauce_oil} in the pan; slice {red_onion} very thin and cook it until soft and starting to brown but still with some bite.",
+          "text": "Heat {sauce_oil} in the pan and cook the sliced onion until soft and starting to brown but still with some bite.",
           "time": { "attention": "intermittent", "duration": "~5 min", "endpoint": { "sensory": "softened, starting to brown, still with bite" } },
-          "provenance": { "spans": ["src-jollof step 3"] }
+          "provenance": { "spans": ["src-jollof step 3"], "authored": ["time.duration"] }
         },
         {
           "id": "toast_spices",

@@ -261,6 +261,20 @@ describe("opt-in refactor suggestions", () => {
   const hints = (i: Implementation) => refactorSuggestions(i, lib, lexicon);
   const recipe = (id: string) => lib.implementations.get(id)!;
 
+  it("requires one whole, unconditional draw for an explicit prep hint", () => {
+    const nuts = { id: "nuts", kind: "input", product: productId("pecans"), qty: "1 [cup_us]" };
+    const toast = op("toast", ["nuts"], { technique: techniqueId("toast"), text: "Toast {nuts}." });
+    expect(hints(impl([nuts, toast]))).toMatchObject([{ at: "t/nuts", postcondition: "toasted" }]);
+    for (const nodes of [
+      [nuts, { ...toast, optional: true }],
+      [nuts, { ...toast, in: [{ from: "nuts", qty: "1/2 [cup_us]" }] }],
+      [nuts, toast, op("more", ["nuts"])],
+      [nuts, { ...toast, out: { solids: {}, liquid: {} } }],
+      [nuts, { ...toast, technique: techniqueId("mix") }],
+    ])
+      expect(hints(impl(nodes))).toEqual([]);
+  });
+
   it("explains every extraction, byproduct, narrowing and inline split requested in expect.lint", () => {
     const rules = new Set(["hidden-sub-recipe", "hidden-byproduct", "child-input-narrowing", "refactor-inline-split"]);
     const expected = bundles.flatMap((b) =>

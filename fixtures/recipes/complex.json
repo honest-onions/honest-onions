@@ -1091,7 +1091,16 @@
         { "id": "oil", "kind": "input", "product": "p-jz4enwd2cth", "qty": "30 g", "provenance": { "spans": ["src-duck ing 2"] } },
         { "id": "thyme_sprigs", "kind": "input", "product": "p-sg8c5fece8r", "qty": "4 g", "prep": "sprigs", "provenance": { "spans": ["src-duck ing 3"] } },
         { "id": "salt", "kind": "input", "product": "p-xdgnzcap3pg", "qty": "8/5 g", "provenance": { "spans": ["src-duck ing 4"] } },
-        { "id": "thyme_leaves", "kind": "input", "product": "p-sg8c5fece8r", "qty": "1/2 g", "prep": "picked leaves", "provenance": { "spans": ["src-duck ing 5"] } },
+        { "id": "thyme_leaves", "kind": "input", "product": "p-sg8c5fece8r", "qty": "~1 {sprig}", "provenance": { "spans": ["src-duck ing 5"], "authored": ["qty"] }, "measured": "before", "equivalent": { "qty": "1/2 g", "measured": "after" } },
+        {
+          "id": "pick_thyme_leaves",
+          "kind": "op",
+          "technique": "t-2pjq6hne6sq",
+          "in": ["thyme_leaves"],
+          "text": "Pick the leaves from {thyme_leaves}.",
+          "time": { "attention": "active", "duration": "~1 min" },
+          "provenance": { "spans": ["src-duck ing 5"], "authored": ["time.duration"] }
+        },
         { "id": "ln2", "kind": "input", "product": "p-qqekhda8hp7", "utility": true, "provenance": { "spans": ["src-duck step 4", "src-duck step 5"] } },
         {
           "id": "skin",
@@ -1182,9 +1191,9 @@
           "id": "season",
           "kind": "op",
           "technique": "t-3dxbjtftaw4",
-          "in": ["drain.crumbs", "thyme_leaves", "salt"],
+          "in": ["drain.crumbs", "pick_thyme_leaves", "salt"],
           "uses": ["container"],
-          "text": "Toss the crisp crumbs with {thyme_leaves} and {salt}; keep them airtight in the fridge.",
+          "text": "Toss the crisp crumbs with the thyme leaves and {salt}; keep them airtight in the fridge.",
           "time": { "attention": "active", "duration": "~1 min" },
           "storage": [{ "condition": "fridge", "note": "the duck plate says a day ahead" }],
           "provenance": { "spans": ["src-duck step 8"], "authored": ["time.duration"] }

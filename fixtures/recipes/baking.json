@@ -52,6 +52,7 @@
         "authored": ["equipment.cake_pans.shape", "products.devils-food-cake.conversions", "fixture.panAreaExample"]
       },
       "equipment": {
+        "processor": { "type": "e-yq7fg54eukh" },
         "oven": { "type": "e-jpjd4fvmnj6" },
         "pot": { "type": "e-bxkwj7y9g3n", "capacity": "5 [qt_us]" },
         "burner": { "type": "e-f3fs3b725qd" },
@@ -149,7 +150,6 @@
           "product": "p-2snuhmf9ek2",
           "optional": true,
           "qty": "140 g",
-          "prep": "finely ground",
           "provenance": { "spans": ["src-devils-food ing 13"] }
         },
         {
@@ -174,11 +174,22 @@
           "provenance": { "spans": ["src-devils-food step 6"] }
         },
         {
+          "id": "grind_crumbs",
+          "kind": "op",
+          "technique": "t-v6pdtye6x4s",
+          "optional": true,
+          "in": ["crumbs"],
+          "uses": ["processor"],
+          "text": "Pulse {crumbs} in the food processor until finely ground.",
+          "time": { "attention": "active", "duration": "30-60 s" },
+          "provenance": { "spans": ["src-devils-food ing 13"], "authored": ["time.duration", "uses"] }
+        },
+        {
           "id": "coat_crumbs",
           "kind": "op",
           "technique": "t-su8psjxayfr",
           "optional": true,
-          "in": ["chill", "crumbs"],
+          "in": ["chill", "grind_crumbs"],
           "text": "Press the cookie crumbs over the outside of the chilled cake.",
           "time": { "attention": "active" },
           "provenance": { "spans": ["src-devils-food step 6"] }

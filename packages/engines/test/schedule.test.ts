@@ -251,7 +251,7 @@ describe("schedule v0 (#25): constraints", () => {
   it("reports when the recipe doesn't fit the cook's window", () => {
     const exp = expand(lib, "chocolate-pots-de-creme");
     expect(schedule(exp, lib, { equipment, available: [[-5 * H, 0]] }).issues).toContain(
-      "doesn't fit the window: the first hands-on step starts 5 h 57 min before serving; the window opens 5 h before",
+      "doesn't fit the window: the first hands-on step starts 6 h 1 min before serving; the window opens 5 h before",
     );
     expect(
       schedule(exp, lib, { equipment, available: [[-7 * H, 0]] }).issues.some((i) => i.startsWith("doesn't fit")),
@@ -295,7 +295,7 @@ describe("schedule v0 (#25): text", () => {
   it("prints clock times, lanes, goals, and issues", () => {
     const exp = expand(lib, "chocolate-pots-de-creme");
     const text = renderTimeline(schedule(exp, lib, { equipment }), exp, 19 * 60, labels);
-    expect(text).toContain("schedule (just in time): serve by 19:00; start by 13:03, 5 h 57 min before");
+    expect(text).toContain("schedule (just in time): serve by 19:00; start by 12:59, 6 h 1 min before");
     expect(text).toContain("  14:33–18:33           4 h           chill (chill)  [ramekin, refrigerator]");
     expect(text).toContain("  refrigerator: 14:33–18:33 chill");
     expect(text).toContain("! ramekins: needs 8 ramekin, the kitchen has 6");

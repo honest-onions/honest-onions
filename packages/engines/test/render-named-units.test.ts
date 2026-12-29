@@ -26,24 +26,24 @@ const step = (text: readonly string[], n: number) => {
   return [text[i], text[i + 1]];
 };
 
-describe("carbonara step 8 (golden)", () => {
+describe("carbonara step 9 (golden)", () => {
   it("says each egg once at 2 servings", () => {
-    expect(step(lines(lib, "spaghetti-carbonara-bacon", { params: { servings: "2 {serving}" } }), 8)).toEqual([
-      "8. Measure the bacon fat into the medium bowl and whisk in 1¼ oz Pecorino Romano, 2 eggs, 1 egg yolk, and ½ tsp black pepper until combined. [1–2 min; active]",
+    expect(step(lines(lib, "spaghetti-carbonara-bacon", { params: { servings: "2 {serving}" } }), 9)).toEqual([
+      "9. Measure the bacon fat into the medium bowl and whisk in 1¼ oz Pecorino Romano, 2 eggs, 1 egg yolk, and ½ tsp black pepper until combined. [1–2 min; active]",
       "← strain_bacon.fat (½ tbsp), 1¼ oz pecorino, 2 eggs, 1 egg yolk, ½ tsp pepper",
     ]);
   });
 
   it("says each egg once at the default scale", () => {
-    expect(step(lines(lib, "spaghetti-carbonara-bacon"), 8)).toEqual([
-      "8. Measure the bacon fat into the medium bowl and whisk in 2½ oz Pecorino Romano, 3 eggs, 1 egg yolk, and 1 tsp black pepper until combined. [1–2 min; active]",
+    expect(step(lines(lib, "spaghetti-carbonara-bacon"), 9)).toEqual([
+      "9. Measure the bacon fat into the medium bowl and whisk in 2½ oz Pecorino Romano, 3 eggs, 1 egg yolk, and 1 tsp black pepper until combined. [1–2 min; active]",
       "← strain_bacon.fat (1 tbsp), 2½ oz pecorino, 3 eggs, 1 egg yolk, 1 tsp pepper",
     ]);
   });
 
   it("writes the number and the name as written when the name starts with the unit, even above one (operator's rule)", () => {
-    expect(step(lines(lib, "spaghetti-carbonara-bacon", { params: { servings: "8 {serving}" } }), 8)).toEqual([
-      "8. Measure the bacon fat into the medium bowl and whisk in 5 oz Pecorino Romano, 6 eggs, 2 egg yolk, and 2 tsp black pepper until combined. [1–2 min; active]",
+    expect(step(lines(lib, "spaghetti-carbonara-bacon", { params: { servings: "8 {serving}" } }), 9)).toEqual([
+      "9. Measure the bacon fat into the medium bowl and whisk in 5 oz Pecorino Romano, 6 eggs, 2 egg yolk, and 2 tsp black pepper until combined. [1–2 min; active]",
       "← strain_bacon.fat (2 tbsp), 5 oz pecorino, 6 eggs, 2 eggs yolk, 2 tsp pepper",
     ]);
   });
@@ -63,9 +63,9 @@ describe("a name that starts with the unit's word", () => {
 
 describe("a ← line whose node id ends with the unit's word", () => {
   it("drops the unit and keeps the id", () => {
-    expect(step(lines(lib, "risotto-butternut-pressure-cooker"), 8)).toEqual([
-      "8. Toss the chunks with 2 tbsp of the extra-virgin olive oil, 3 cloves garlic, ½ Golden Delicious apple, 1 pinch red pepper flakes, 2 sprigs fresh sage, and a large pinch of kosher salt; spread evenly on one sheet. [2–3 min; active]",
-      "← cut.chunks, 6 tbsp oil (2 tbsp), 3 cloves garlic, ½ apple, 1 pinch pepper_flakes, 2 sage_sprigs, salt",
+    expect(step(lines(lib, "risotto-butternut-pressure-cooker"), 12)).toEqual([
+      "12. Toss the chunks with 2 tbsp of the extra-virgin olive oil, the crushed garlic, the peeled, cored apple, 1 pinch red pepper flakes, 2 sprigs fresh sage, and a large pinch of kosher salt; spread evenly on one sheet. [2–3 min; active]",
+      "← cut.chunks, 6 tbsp oil (2 tbsp), crush_garlic, core_apple, 1 pinch pepper_flakes, 2 sage_sprigs, salt",
     ]);
   });
 });
@@ -76,14 +76,8 @@ describe("names that don't repeat the unit render as they do today", () => {
       const text = lines(lib, id).join("\n");
       for (const w of want) expect(text, `${id}: ${w}`).toContain(w);
     };
-    has(
-      "spaghetti-carbonara-bacon",
-      "3 cloves garlic",
-      "← render_bacon, 3 cloves garlic",
-      "8 slices bacon",
-      "← 8 slices bacon",
-    );
-    has("pie-dough-easy", "2½ sticks unsalted butter", "← base, 2½ sticks butter");
+    has("spaghetti-carbonara-bacon", "3 cloves garlic", "← 3 cloves garlic", "8 slices bacon", "← 8 slices bacon");
+    has("pie-dough-easy", "2½ sticks unsalted butter", "← 2½ sticks butter");
     has("rhubarb-fool", "1 pinch table salt");
     has(
       "jollof-chicken-thighs",
