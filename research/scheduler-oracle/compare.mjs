@@ -22,7 +22,19 @@ import {
 // validateTimeline checks hard constraints only. Reuse the engine's own
 // scoring path for the witness, including operation order and additions.
 import { prepareSchedule } from "../../packages/engines/src/schedule/problem.ts";
+import { squeeze, windowSpan } from "../../packages/engines/src/schedule/availability.ts";
+import { buildGroups } from "../../packages/engines/src/schedule/placement.ts";
 import { measure, placedOf } from "../../packages/engines/src/schedule/validation.ts";
+
+// validateTimeline checks availability but does not constrain durations.
+// Replay the planner's duration rules at the witness times.
+function matchesDuration(windows, op, placed, grouped) {
+  const { start, end } = placed;
+  if (windowSpan(windows, op, start) === end - start) return true;
+  const asked = end - op.dur;
+  if (grouped || windowSpan(windows, op, asked) !== undefined) return false;
+  return squeeze(windows, op, asked)?.start === start;
+}
 
 export function compare(problem, exp, lib, opts, python) {
   const { root, mode } = problem;
@@ -40,20 +52,24 @@ export function compare(problem, exp, lib, opts, python) {
   const issues = [...new Set([...heuristic.issues, ...validateTimeline(exp, lib, heuristic, opts)])];
   const row = { root, mode, oracle, heuristic: { goals: heuristic.goals, issues } };
   if (oracle.schedule) {
-    // Fixed durations and single lanes only. Rebuild loads and resource bindings
-    // from the export. validateTimeline reconstructs addition intervals.
+    // The solver excludes inferred cleanings, transitions and storage choices.
+    const { ops, stateful, pools, windows } = prepareSchedule(exp, lib, opts);
+    const grouped = new Set(
+      buildGroups(ops, new Map(), pools).flatMap(({ offsets }) => (offsets.size > 1 ? [...offsets.keys()] : [])),
+    );
+    // Rebuild single-lane bindings. validateTimeline reconstructs additions.
     const placements = new Map(oracle.schedule.map((p) => [p.node, p]));
-    const tasks = problem.tasks.map(({ node, duration, range, load, needs }) => {
+    const tasks = problem.tasks.map(({ node, range, load, needs }) => {
       const placed = placements.get(node);
-      if (!placed || placed.end - placed.start !== duration) throw new Error("bad oracle task " + node);
+      if (!placed || !matchesDuration(windows, ops.get(node), placed, grouped.has(node))) {
+        throw new Error("bad oracle task " + node);
+      }
       const resources = [...(load ? ["cook"] : []), ...needs.flatMap((n) => n.lanes)];
       return { ...placed, range, load, resources };
     });
     const timeline = { tasks, mode, goals: oracle.goals, issues: [] };
     const errors = validateTimeline(exp, lib, timeline, opts);
     if (errors.length) throw new Error("oracle schedule rejected by the engine\n" + errors.join("\n"));
-    // The solver excludes inferred cleanings, transitions and storage choices.
-    const { ops, stateful, pools } = prepareSchedule(exp, lib, opts);
     row.engineGoals = measure(ops, placedOf(ops, timeline, stateful, pools));
     const mismatch = ["F", "S", "O"].filter((goal) => row.engineGoals[goal] !== oracle.goals[goal]);
     if (mismatch.length) row.scoreMismatch = mismatch;

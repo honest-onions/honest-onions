@@ -213,6 +213,7 @@ describe("the review screen", () => {
   test("accept saves the reviewer's edits", async () => {
     const { user, saved, edit, checked } = await open();
     await edit("Step 2 (toast)", "Toast it well.");
+    await user.click(await screen.findByRole("button", { name: "Advanced amount for butter" }));
     await edit("Amount of butter", "20 g");
     await user.click(await button("Accept"));
     await waitFor(() => {
