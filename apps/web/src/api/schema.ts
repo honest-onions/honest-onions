@@ -448,6 +448,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/grocery/from-cook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add groceries for a scheduled Cook
+         * @description Use the Version, scale and choices saved with the Cook, even if the recipe has changed.
+         */
+        post: operations["addCookToGroceryList"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/grocery/{id}": {
         parameters: {
             query?: never;
@@ -1156,6 +1176,11 @@ export interface components {
             choose?: {
                 [key: string]: string;
             };
+        };
+        /** @description The id of a Cook in this household. */
+        GroceryFromCook: {
+            /** Format: uuid */
+            cook: string;
         };
         /** @description Whether the item is ticked off. */
         CheckGroceryItem: {
@@ -2304,6 +2329,48 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["GroceryFromRecipe"];
+            };
+        };
+        responses: {
+            /** @description The items inserted or added to. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddedGroceryItems"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    addCookToGroceryList: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroceryFromCook"];
             };
         };
         responses: {
