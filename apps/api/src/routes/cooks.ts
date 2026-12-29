@@ -23,6 +23,8 @@ import {
 } from "@honestonions/engines/render";
 import { type Progress, type Timeline, replan, schedule, setting } from "@honestonions/engines/schedule";
 import {
+  EquipmentItem,
+  EquipmentSnapshot,
   EquipmentTypeId,
   type Implementation,
   Ref,
@@ -509,8 +511,16 @@ export function cookSteps(
 /** A stored timeline as the engines read it: a task's `range.max` and other optional fields are absent, not undefined. */
 // Every stored Cook uses both resources. Keep the public response contract unchanged.
 const StoredTimeline = CookTimelineSchema.required({ lexicon: true, stations: true });
-// Older timelines have no marker. Only the engine needs to distinguish appended steps on replay.
-const ReplanTimeline = StoredTimeline.extend({ appendedStorage: z.literal(true).optional() });
+// Only replay reads the private snapshot. Cooks created before snapshots use the original template.
+const ReplanTimeline = StoredTimeline.extend({
+  appendedStorage: z.literal(true).optional(),
+  equipment: EquipmentSnapshot.pick({ id: true, name: true })
+    .extend({
+      items: z.array(EquipmentItem.required({ count: true, holds: true, unattended: true, attributes: true })),
+      issues: z.array(z.string()),
+    })
+    .optional(),
+});
 
 function timelineOf(stored: z.infer<typeof ReplanTimeline>): Timeline {
   return {
@@ -614,6 +624,7 @@ export function registerCooks(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): voi
     const expansion = expand(loaded.library, loaded.root, { params, choose });
     const timeline = schedule(expansion, loaded.library, { mode, equipment: { kitchen, registry }, lexicon, stations });
     const stored = {
+      equipment: kitchen,
       mode: timeline.mode,
       ...(timeline.appendedStorage ? { appendedStorage: true } : {}),
       tasks: timeline.tasks,
@@ -801,7 +812,7 @@ export function registerCooks(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): voi
     const expansion = expand(loaded.library, loaded.root, { params: cook.params, choose: cook.choose });
     const next = replan(expansion, loaded.library, timeline, progressOf(timeline, cook.serveBy, at, events), {
       mode: cook.mode,
-      equipment: { kitchen, registry },
+      equipment: { kitchen: stored.equipment ?? kitchen, registry },
       lexicon,
       stations,
     });
