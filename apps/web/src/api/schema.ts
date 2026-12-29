@@ -3327,7 +3327,10 @@ export interface operations {
     capturePage: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Echo the offer from listPageReviews. A changed user or household returns 409 before extraction. */
+                "X-Local-Page-Capture"?: string;
+            };
             path: {
                 id: string;
             };
@@ -3385,6 +3388,8 @@ export interface operations {
             /** @description Pending imports, newest first. */
             200: {
                 headers: {
+                    /** @description Only present when local extraction is available. Echo this value on capturePage. */
+                    "X-Local-Page-Capture"?: string;
                     [name: string]: unknown;
                 };
                 content: {
