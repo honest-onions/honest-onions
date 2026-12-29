@@ -29,6 +29,8 @@ export interface Conflict {
 export interface MergeOptions {
   readonly lineage?: { readonly ours?: readonly LineageRecord[]; readonly theirs?: readonly LineageRecord[] };
   readonly descends?: (newer: string, older: string) => boolean;
+  /** An explicit choice for an edit-edit or lock conflict. Returning undefined leaves it unresolved. */
+  readonly resolveField?: (conflict: Conflict) => "ours" | "theirs" | undefined;
   readonly check?: (draft: Implementation) => readonly string[];
 }
 
@@ -248,7 +250,8 @@ function danglingRefs(impl: Implementation): Conflict[] {
 /**
  * Merges two Versions of one recipe against their common base: a draft (with `ours`'s id) and the conflicts, which
  * are data, never exceptions. Where the sides agree, or only one changed a field, the draft takes it; at a conflict
- * it holds `base`'s value. The recipe checks (`graphIssues` and `options.check`) run only when nothing else conflicts.
+ * it holds `base`'s value unless the caller chooses a side for that field. The recipe checks (`graphIssues` and
+ * `options.check`) run only when nothing else conflicts.
  * Conflicts come in the code unit order of their canonical JSON, not depending on which side is `ours`.
  * @experimental
  */
@@ -315,13 +318,17 @@ export function merge(base: Recipe, ours: Recipe, theirs: Recipe, options: Merge
           }
         }
         if (chosen === "conflict") {
-          conflicts.push(
-            conflict(
-              { class: name === "select" ? "lock" : "edit-edit", entity: bi.entity, field: name },
-              { base: bv, ours: ov, theirs: tv },
-            ),
+          const pending = conflict(
+            { class: name === "select" ? "lock" : "edit-edit", entity: bi.entity, field: name },
+            { base: bv, ours: ov, theirs: tv },
           );
-          chosen = bv;
+          const side = options.resolveField?.(pending);
+          if (side === "ours") chosen = ov;
+          else if (side === "theirs") chosen = tv;
+          else {
+            conflicts.push(pending);
+            chosen = bv;
+          }
         }
         if (chosen) fields[name] = chosen[0];
       }

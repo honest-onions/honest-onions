@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { localReferenceId, Version, versionId } from "@honestonions/recipe-schema";
-import { act, screen } from "@testing-library/react";
+import { act, screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import type { Schemas } from "../src/api/client.ts";
 import { json, renderAt } from "./render.tsx";
@@ -346,8 +346,23 @@ test("opening a changed fork compares both saved edits and dismisses the suggest
   expect(screen.queryByText("Preferred upstream")).toBeNull();
   expect(screen.getByText('"Brown it." → "Toast both sides."')).toBeTruthy();
   expect(screen.getByText('"Brown it." → "Toast until golden."')).toBeTruthy();
+  const choice = screen.getByRole("combobox", { name: /brown.*text/ });
+  const proposal = () => within(screen.getByRole("region", { name: "Proposed edits to this fork" }));
+  expect(screen.queryByRole("region", { name: "Proposed edits to this fork" })).toBeNull();
+  await user.selectOptions(choice, "Try upstream");
+  expect(proposal().getByText('"Toast until golden." → "Toast both sides."')).toBeTruthy();
+  await user.selectOptions(choice, "Keep local");
+  expect(proposal().getByText("No recipe or Lock changes.")).toBeTruthy();
+  await user.selectOptions(choice, "Leave unresolved");
+  expect(screen.queryByRole("region", { name: "Proposed edits to this fork" })).toBeNull();
+  await user.selectOptions(choice, "Try upstream");
   await user.click(await button("Dismiss preview"));
   await screen.findByText("Preview dismissed. No changes were applied.");
+  await user.click(await button("Recipe forks"));
+  await user.click(await button("Recipe forks"));
+  await screen.findByRole("region", { name: "Upstream preview" });
+  expect(screen.getByText("Merge conflicts")).toBeTruthy();
+  expect(screen.queryByRole("region", { name: "Proposed edits to this fork" })).toBeNull();
   expect(requests.filter((request) => !request.startsWith("GET "))).toEqual([]);
 });
 
