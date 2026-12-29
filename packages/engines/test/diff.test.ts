@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { Bundle, Implementation, canonicalForm, canonicalJson, parseStrictJson } from "@honestonions/recipe-schema";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { type Recipe, applyDiff, buildLibrary, diff, renderDiff, wrapLibrary } from "../src/core/index.ts";
+import { type Recipe, applyDiff, buildLibrary, diff, merge, renderDiff, wrapLibrary } from "../src/core/index.ts";
 
 const dir = join(import.meta.dirname, "../../../fixtures/recipes");
 const lib = buildLibrary(
@@ -166,6 +166,25 @@ describe("diff", () => {
       { change: "changed", fields: { select: { from: { lock: at("a").lock["shell"] } } } },
     ]);
     expect(applied(at("a"), at("b"))).toBe(expected(at("a"), at("b")));
+  });
+
+  it("ignores an undone split when a different split reuses its node id", () => {
+    const reserved: Recipe = {
+      implementation: {
+        ...bread,
+        nodes: [...bread.nodes, { id: "reserve", kind: "input", product: productId("flour"), qty: "5 g" }],
+      },
+      lock: {},
+    };
+    const splitWater = { kind: "split", from: ["water"], to: ["water", "reserve"] } as const;
+    const restoreWater = { kind: "merge", from: ["water", "reserve"], to: ["water"] } as const;
+    const splitFlour = { kind: "split", from: ["flour"], to: ["flour", "reserve"] } as const;
+    const restoreFlour = { kind: "merge", from: ["flour", "reserve"], to: ["flour"] } as const;
+    const ours = diff(plain, reserved, [splitWater, restoreWater, splitFlour]).lineage;
+    const editWater = changed((s) => s.replace('"350 g"', '"360 g"'));
+    expect(merge(plain, reserved, editWater, { lineage: { ours } }).conflicts).toEqual([]);
+    expect(ours).toEqual([splitFlour]);
+    expect(diff(reserved, plain, [restoreFlour, splitWater, restoreWater]).lineage).toEqual([restoreFlour]);
   });
 
   it("traces additions backward and removals forward through an intermediate node", () => {

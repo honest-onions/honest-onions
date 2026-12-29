@@ -146,15 +146,18 @@ function explaining(
 
   // Stop at the opposite snapshot's ids. Continuing through a retained id
   // would pick up earlier or later refactors that were undone.
+  // Replace tracked ids at each step because a later refactor can reuse a freed id.
   for (const [i, record] of lineage.entries()) {
     if (!record.from.some((id) => removed.has(nodeOfRef(id)))) continue;
     keep.add(i);
+    for (const id of record.from) removed.delete(nodeOfRef(id));
     for (const id of record.to) if (!end.has(id)) removed.add(id);
   }
   for (let i = lineage.length - 1; i >= 0; i--) {
     const record = lineage[i];
     if (!record || !record.to.some((id) => added.has(id))) continue;
     keep.add(i);
+    for (const id of record.to) added.delete(id);
     for (const id of record.from.map(nodeOfRef)) if (!start.has(id)) added.add(id);
   }
   return lineage.filter((_, i) => keep.has(i));
