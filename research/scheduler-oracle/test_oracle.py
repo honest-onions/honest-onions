@@ -160,13 +160,81 @@ class Feasibility(unittest.TestCase):
         p["windows"][0][0] = -38
         self.assertEqual(solve(p)["status"], "infeasible")
 
-    def test_never_force_a_deadline_when_storage_or_timing_can_change(self):
+    def test_unsupported_storage_and_open_ranges_do_not_force_a_deadline(self):
         a = task("a", 30, 100, deadline={"at": 0, "max": 0})
         for option in ({"ahead": {"max": 30}}, {"storage": [{"max": 0, "exit": {}}]},
-                       {"range": {"min": 15, "max": 30}}):
+                       {"range": {"min": 15}}):
             b = task("b", 30, 100, deadline={"at": 0, "max": 0}, **option)
             with self.subTest(option=option):
-                self.assertEqual(solve(problem(a, b))["status"], "inconclusive")
+                result = solve(problem(a, b))
+                self.assertEqual(result["status"], "inconclusive")
+                self.assertEqual([t["node"] for t in result["mandatoryOutputLoads"]], ["a"])
+
+        # Both loaded tasks use typical durations even with bounded ranges.
+        b = task("b", 30, 100, deadline={"at": 0, "max": 0}, range={"min": 15, "max": 30})
+        self.assertEqual(solve(problem(a, b))["status"], "infeasible")
+
+    def test_stretch_stops_at_the_first_window_and_honors_the_maximum(self):
+        chill = task("chill", 30, 0, safe=True, range={"min": 10, "max": 50},
+                     deadline={"at": 0, "max": 100})
+        p = problem(chill, windows=[[-50, -50], [-15, -14], [0, 0]])
+        result = solve(p, optimize=True)
+        self.assertEqual(result["status"], "optimal")
+        self.assertEqual(result["schedule"], [{"node": "chill", "start": -50, "end": -15}])
+        self.assertEqual(result["goals"], {"F": .15, "S": 0, "O": 0})
+        chill["range"]["max"] = 34
+        self.assertEqual(solve(p)["status"], "infeasible")
+
+    def test_squeezed_interval_releases_equipment_at_its_actual_end(self):
+        rack = {"lane": "rack", "capacity": 1, "vessel": False}
+        need = {"slot": "rack", "lanes": ["rack"], "units": 1}
+        a = task("a", 30, 0, safe=True, range={"min": 10, "max": 50},
+                 deadline={"at": -5, "max": 0}, needs=[need])
+        b = task("b", 5, 100, deadline={"at": 0, "max": 0}, needs=[need])
+        p = problem(a, b, windows=[[-15, 0]], resources=[rack])
+        self.assertEqual(solve(p)["status"], "feasible")
+        # A one-second overlap still violates capacity.
+        b["deadline"]["at"] = -1
+        self.assertEqual(solve(p)["status"], "infeasible")
+        rack["capacity"] = 2
+        self.assertEqual(solve(p)["status"], "feasible")
+
+    def test_squeeze_requires_absent_typical_start_and_a_singleton_group(self):
+        chill = task("chill", 30, 0, safe=True, range={"min": 10, "max": 50},
+                     deadline={"at": 0, "max": 0})
+        edge = {"op": "chill", "lag": {"first": 0, "last": 0}, "max": 1, "allowedWait": 1}
+        prep = task("prep", 5, 100, successors=[edge])
+        p = problem(prep, chill, windows=[[-15, 0]])
+        result = solve(p, optimize=True)
+        self.assertEqual(result["status"], "optimal")
+        self.assertEqual(result["goals"], {"F": 0, "S": 15, "O": 0})
+        # The earlier window permits the typical start, but cannot fit prep.
+        p["windows"].insert(0, [-30, -30])
+        self.assertEqual(solve(p)["status"], "infeasible")
+        p["windows"].pop(0)
+        edge.update(max=0, allowedWait=0)
+        self.assertEqual(solve(p)["status"], "infeasible")
+
+    def test_only_safe_unloaded_work_can_adjust_to_windows(self):
+        a = task("a", 30, 0, safe=True, range={"min": 10, "max": 50})
+        p = problem(a, windows=[[-10, 0]])
+        self.assertEqual(solve(p)["status"], "feasible")
+        a["safe"] = False
+        self.assertEqual(solve(p)["status"], "infeasible")
+        a.update(safe=True, load=1)
+        self.assertEqual(solve(p)["status"], "infeasible")
+        p["windows"] = []
+        self.assertEqual(solve(p, optimize=True)["goals"]["S"], 30)
+
+    def test_variable_consumers_with_interjections_remain_unsupported(self):
+        edge = {"op": "chill", "lag": {"first": 5, "last": 5}}
+        prep = task("prep", 5, 100, successors=[edge])
+        chill = task("chill", 30, 0, safe=True, range={"min": 10, "max": 50},
+                     additions=[{"from": "prep", "at": 5, "cost": 1, "load": 100}])
+        p = problem(prep, chill, windows=[[-50, 0]])
+        result = solve(p)
+        self.assertEqual(result["status"], "inconclusive")
+        self.assertIn("duration-dependent lag", result["unsupported"])
 
     def test_unknown_solve_never_returns_a_schedule(self):
         result = solve(problem(task("a", 30, 100)), seconds=0)
