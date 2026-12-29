@@ -74,7 +74,7 @@ const op = (id: string, from: string, uses: readonly string[], time: object = ha
 });
 
 const times = (tl: Timeline) => tl.tasks.map((t) => [t.node, t.start, t.end]);
-const moves = (tl: Timeline) => tl.tasks.filter((t) => t.node.startsWith("move@"));
+const moves = (tl: Timeline) => tl.tasks.filter((t) => t.kind === "move");
 
 describe("moving between stations (#395)", () => {
   const counterThenStove = recipe([chop, op("fry", "chop", ["skillet"])]);
@@ -89,7 +89,7 @@ describe("moving between stations (#395)", () => {
     ]);
     expect(moves(tl)[0]).toMatchObject({
       load: 100,
-      inferred: true,
+      kind: "move",
       resources: ["cook"],
       range: { min: 30, max: 30 },
     });
@@ -177,6 +177,13 @@ describe("moving between stations (#395)", () => {
     const { l, exp } = counterThenStove;
     const text = renderTimeline(schedule(exp, l, { stations: stations() }), exp, 18 * 60);
     expect(text).toContain("move@stove (move; inferred)");
+  });
+
+  it("shows the destination of a move with an opaque event ID", () => {
+    const { l, exp } = counterThenStove;
+    const plan = schedule(exp, l, { stations: stations() });
+    const tasks = plan.tasks.map((t) => (t.kind === "move" ? { ...t, node: "event-6" } : t));
+    expect(renderTimeline({ ...plan, tasks }, exp, 18 * 60)).toContain("event-6 (move; inferred) to stove");
   });
 
   it("never has the cook move while doing other hands-on work, in any fixture", () => {

@@ -192,6 +192,27 @@ describe("a stored Cook's timeline", () => {
     expect(await get(path)).toEqual(before);
   });
 
+  test("reconstructs whole-ahead cleaning dependencies on a Cook without a known placement", async () => {
+    const { database, household, id, get, planned, expected } = await setup("plated", "jelly-of-quail-fat-duck");
+    expect(planned.cleaningVariant).toBe("whole");
+    expect(await get(`/api/v1/cooks/${id}`)).not.toHaveProperty("timeline.cleaningVariant");
+    const [row] = await withNamespace(database.db, household, (tx) =>
+      tx.select({ timeline: schema.cooks.timeline }).from(schema.cooks).where(eq(schema.cooks.id, id)),
+    );
+    const { cleaningVariant: _saved, ...legacy } = row!.timeline as Record<string, unknown>;
+    const now = planned.tasks[0]!.start;
+    const at = new Date(Date.parse(SERVE_BY) + now * 1000).toISOString();
+    const want = expected({ now, done: [], running: [] });
+    expect(want.tasks).toEqual(planned.tasks);
+    for (const timeline of [legacy, { ...legacy, cleaningVariant: "future" }]) {
+      await withNamespace(database.db, household, (tx) =>
+        tx.update(schema.cooks).set({ timeline }).where(eq(schema.cooks.id, id)),
+      );
+      const replay = await get(`/api/v1/cooks/${id}/replan?at=${encodeURIComponent(at)}`);
+      expect(replay).toMatchObject({ tasks: want.tasks, issues: want.issues, moved: [] });
+    }
+  });
+
   test("keeps the condition a step's output is stored in", async () => {
     const { id, get, planned } = await setup("plated", "rum-spheres-alinea");
     expect(planned.tasks.some((task) => task.stored === "fridge")).toBe(true);

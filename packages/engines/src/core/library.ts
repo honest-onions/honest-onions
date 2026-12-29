@@ -136,17 +136,26 @@ export function storageOf(lib: Products, id: string): readonly StorageEntry[] | 
   return undefined;
 }
 
+/** The Product and storage of a scheduled producer. Step storage takes precedence over the output and Product.
+ * @experimental
+ */
+export function storedOutput(source: XNode, lib: Library) {
+  const impl = lib.implementations.get(source.impl);
+  // Split batches have distinct task paths (high@soft, high) but share the authored output op.
+  const port = impl && Object.entries(impl.outputs).find(([, o]) => nodeOfRef(o.from) === source.node.id)?.[0];
+  const product = port && impl.produces.find((x) => x.port === port)?.product;
+  const storage =
+    (source.node.kind === "op" ? source.node.storage : undefined) ??
+    (port ? impl.outputs[port]?.storage : undefined) ??
+    (product ? madeStorage(storageOf(lib, product)) : undefined);
+  return { product, storage };
+}
+
 /** The producer's storage: its own, else its Implementation output's, else the Product's.
  * @experimental
  */
 export function storageFor(p: XNode, lib: Library): readonly StorageEntry[] | undefined {
-  if (p.node.kind === "op" && p.node.storage) return p.node.storage;
-  const impl = lib.implementations.get(p.impl);
-  // Split batches have distinct task paths (high@soft, high) but share the authored output op.
-  const port = impl && Object.entries(impl.outputs).find(([, o]) => nodeOfRef(o.from) === p.node.id)?.[0];
-  if (!impl || !port) return undefined;
-  const product = impl.produces.find((x) => x.port === port)?.product;
-  return impl.outputs[port]?.storage ?? (product ? madeStorage(storageOf(lib, product)) : undefined);
+  return storedOutput(p, lib).storage;
 }
 
 /**

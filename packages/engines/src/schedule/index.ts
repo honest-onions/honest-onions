@@ -158,12 +158,16 @@ export function schedule(exp: Expansion, lib: Library, opts: ScheduleOptions = {
     all.push(...fallback.steps);
   }
   const polls = pollTimes(all);
+  const actionOf = (p: Placed) => {
+    if (p.action) return p.action;
+    const op = must(placedOps, p.path);
+    return { range: rangeOf(op.range), ...(op.action ?? { kind: "step" as const }) };
+  };
   const tasks = all
     .filter((p) => !p.addition)
     .map((p): Task => {
-      const range = p.inferred?.range ?? rangeOf(placedOps.get(p.path)!.range);
       // A placed storage step isn't a step of the recipe: it has no op of its own in `ops`.
-      const own = p.inferred ? undefined : ops.get(p.path);
+      const own = p.action ? undefined : ops.get(p.path);
       const heat = p.heat.map((h) => [resourceOf(h, stateful), h.state] as const);
       const lanes = [
         ...(p.load > 0 ? ["cook"] : []),
@@ -179,9 +183,8 @@ export function schedule(exp: Expansion, lib: Library, opts: ScheduleOptions = {
         end: p.end,
         load: p.load,
         resources: lanes,
-        range,
+        ...actionOf(p),
         ...(heat.length ? { settings: Object.fromEntries(heat) } : {}),
-        ...(!own || own.cleaning ? { inferred: true as const } : {}),
         ...(own?.defaulted ? { defaulted: true as const } : {}),
         ...(keep !== undefined ? { imputedKeep: keep } : {}),
         ...(stored !== undefined ? { stored } : {}),

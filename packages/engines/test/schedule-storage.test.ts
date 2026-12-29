@@ -232,8 +232,20 @@ describe("schedule: a stored output's enter and exit steps are tasks (#372)", ()
     const tl = plan([steps], 20 * H);
     const by = (n: string) => tl.tasks.find((t) => t.node === n)!;
     const [made, finish] = [by("make"), by("finish")];
-    expect(by("make:enter")).toMatchObject({ start: made.end, end: made.end + H, load: 0, inferred: true });
-    expect(by("make:exit")).toMatchObject({ start: finish.start - 600, end: finish.start, load: 100, inferred: true });
+    expect(by("make:enter")).toMatchObject({
+      start: made.end,
+      end: made.end + H,
+      load: 0,
+      kind: "storage",
+      phase: "enter",
+    });
+    expect(by("make:exit")).toMatchObject({
+      start: finish.start - 600,
+      end: finish.start,
+      load: 100,
+      kind: "storage",
+      phase: "exit",
+    });
     expect(by("make:exit").resources).toEqual(["cook"]);
   });
 

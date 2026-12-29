@@ -661,7 +661,7 @@ export function preheats(placed: readonly Placed[], stateful: StatefulLanes): Pl
           load: 0,
           needs: [],
           heat: [{ lane, item, state: t.state, sets: true, units: holds, lead: preheat.typ }],
-          inferred: { range: rangeOf(preheat) },
+          action: { kind: "preheat", target: name, range: rangeOf(preheat) },
         });
       }
     });
@@ -670,7 +670,7 @@ export function preheats(placed: readonly Placed[], stateful: StatefulLanes): Pl
 }
 
 // Only recipe steps can be the destination of an inferred walk.
-const handsOnStep = (p: Placed) => !p.addition && !p.inferred && p.load > 0 && p.end > p.start;
+const handsOnStep = (p: Placed) => !p.addition && !p.action && p.load > 0 && p.end > p.start;
 
 /** A recorded arrival establishes the station until another hands-on step begins.
  * Rounding can give a walk zero duration. If several cooks arrive together,
@@ -683,7 +683,7 @@ export function lastWalk(placed: readonly Placed[], station: string | undefined,
   let latestStart = -Infinity;
   for (const step of placed) {
     if (handsOnStep(step) && step.start < start) latestStart = Math.max(latestStart, step.start);
-    if (!step.path.startsWith("move@") || step.end > start) continue;
+    if (step.action?.kind !== "move" || step.end > start) continue;
     if (!walk || step.end > walk.end || (step.end === walk.end && step.station === station)) walk = step;
   }
   return walk && latestStart < walk.end ? walk : undefined;
@@ -763,7 +763,7 @@ export function movesFor(placed: readonly Placed[], move: number, windows: reado
       needs: [],
       heat: [],
       station,
-      inferred: { range: { min: move, max: move } },
+      action: { kind: "move", target: station, range: { min: move, max: move } },
     });
   }
   return out;
@@ -782,7 +782,7 @@ export function washesFor(placed: readonly Placed[], wash: number, move: number,
     .filter((p) => p.raw === true && !p.addition)
     .sort((a, b) => a.start - b.start || a.end - b.end || cmpStr(a.path, b.path));
   const loadedSteps = placed
-    .filter((p) => p.load > 0 && p.end > p.start && p.inferred === undefined)
+    .filter((p) => p.load > 0 && p.end > p.start && p.action === undefined)
     .sort((a, b) => a.start - b.start || a.end - b.end || cmpStr(a.path, b.path));
   const made: Placed[] = [];
   for (const r of rawTasks) {
@@ -808,7 +808,7 @@ export function washesFor(placed: readonly Placed[], wash: number, move: number,
         needs: [],
         heat: [],
         station: "sink",
-        inferred: { range: { min: wash, max: wash } },
+        action: { kind: "wash", target: "sink", range: { min: wash, max: wash } },
       });
       break;
     }

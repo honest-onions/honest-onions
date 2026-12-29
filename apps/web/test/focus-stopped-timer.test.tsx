@@ -5,7 +5,15 @@ import * as alarm from "../src/ui/alarm.ts";
 import { json, renderAt } from "./render.tsx";
 
 const serveBy = "2026-12-20T18:00:00.000Z";
-const task = { node: "mix", start: -8, end: 0, load: 100, resources: ["cook"], range: { min: 3, max: 8 } };
+const task = {
+  node: "mix",
+  start: -8,
+  end: 0,
+  load: 100,
+  resources: ["cook"],
+  kind: "step" as const,
+  range: { min: 3, max: 8 },
+};
 const pass = (seconds: number) => act(() => vi.advanceTimersByTimeAsync(seconds * 1000));
 
 beforeEach(() => {

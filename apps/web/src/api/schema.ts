@@ -1297,10 +1297,40 @@ export interface components {
                 [key: string]: string;
             };
             /**
-             * @description A preheat, temperature change, cleaning, move, or hand-wash the scheduler added.
+             * @description The step says nothing about time, and its attention is the Technique's default from the lexicon.
              * @enum {boolean}
              */
-            inferred?: true;
+            defaulted?: true;
+            imputedKeep?: number;
+            /** @description The listed storage condition the output waits in, when it waits longer than it keeps as made. */
+            stored?: string;
+            /** @description When the cook checks an intermittent step, in seconds relative to serving, ascending. */
+            polls?: number[];
+            /** @description When food is added while the step runs: from which node, when (seconds relative to serving), and the cook's seconds. */
+            additions?: {
+                from: string;
+                at: number;
+                cost: number;
+            }[];
+            /** @enum {string} */
+            kind: "step";
+        } | {
+            /** @description The expanded node path. */
+            node: string;
+            /** @description Seconds relative to serving; before it is negative. */
+            start: number;
+            end: number;
+            /** @description Share of the cook's attention, 0–100. */
+            load: number;
+            /** @description `cook`, and each equipment type the task uses. */
+            resources: ("cook" | string)[];
+            range: {
+                min: number;
+                max?: number;
+            };
+            settings?: {
+                [key: string]: string;
+            };
             /**
              * @description The step says nothing about time, and its attention is the Technique's default from the lexicon.
              * @enum {boolean}
@@ -1317,6 +1347,49 @@ export interface components {
                 at: number;
                 cost: number;
             }[];
+            /** @enum {string} */
+            kind: "preheat" | "clean" | "move" | "wash";
+            /** @description Equipment resource or station for this action. */
+            target: string;
+        } | {
+            /** @description The expanded node path. */
+            node: string;
+            /** @description Seconds relative to serving; before it is negative. */
+            start: number;
+            end: number;
+            /** @description Share of the cook's attention, 0–100. */
+            load: number;
+            /** @description `cook`, and each equipment type the task uses. */
+            resources: ("cook" | string)[];
+            range: {
+                min: number;
+                max?: number;
+            };
+            settings?: {
+                [key: string]: string;
+            };
+            /**
+             * @description The step says nothing about time, and its attention is the Technique's default from the lexicon.
+             * @enum {boolean}
+             */
+            defaulted?: true;
+            imputedKeep?: number;
+            /** @description The listed storage condition the output waits in, when it waits longer than it keeps as made. */
+            stored?: string;
+            /** @description When the cook checks an intermittent step, in seconds relative to serving, ascending. */
+            polls?: number[];
+            /** @description When food is added while the step runs: from which node, when (seconds relative to serving), and the cook's seconds. */
+            additions?: {
+                from: string;
+                at: number;
+                cost: number;
+            }[];
+            /** @enum {string} */
+            kind: "storage";
+            /** @enum {string} */
+            phase: "enter" | "exit";
+            /** @description The expanded step whose output goes into storage. */
+            source: string;
         };
         /** @description One step of a Cook, as the cook reads it. */
         CookStep: {

@@ -62,7 +62,13 @@ describe("storage steps in the stock and pie fixtures (#22)", () => {
       expect(chilled.tasks.some((t) => t.node === "strain:exit")).toBe(false);
       const frozen = checkRequiredStep(exp, lib, options(8), "strain:exit");
       expect(task(frozen, "strain")).toMatchObject({ end: -8 * D, stored: "freezer" });
-      expect(task(frozen, "strain:exit")).toMatchObject({ start: -D, end: 0, inferred: true });
+      expect(task(frozen, "strain:exit")).toMatchObject({
+        start: -D,
+        end: 0,
+        kind: "storage",
+        phase: "exit",
+        source: "strain",
+      });
 
       // Move stock preparation earlier while keeping the thaw at service. Twelve UCUM months span 365.25 days.
       const madeAhead = (days: number) => {
@@ -94,7 +100,13 @@ describe("storage steps in the stock and pie fixtures (#22)", () => {
     const tl = checkRequiredStep(exp, lib, { lexicon, available }, "stock/strain:enter");
     const strain = task(tl, "stock/strain");
     expect(strain.stored).toBe("fridge");
-    expect(task(tl, "stock/strain:enter")).toMatchObject({ start: strain.end, end: strain.end + H, inferred: true });
+    expect(task(tl, "stock/strain:enter")).toMatchObject({
+      start: strain.end,
+      end: strain.end + H,
+      kind: "storage",
+      phase: "enter",
+      source: "stock/strain",
+    });
     expect(task(tl, "stock/strain:enter").end).toBeLessThanOrEqual(-D);
     expect(task(tl, "rinse").start).toBeGreaterThanOrEqual(-H);
   });
@@ -115,7 +127,12 @@ describe("storage steps in the stock and pie fixtures (#22)", () => {
       const tl = checkRequiredStep(exp, pie, { available }, "dough/divide:exit");
       expect(task(tl, "dough/divide").stored).toBe("fridge, wrapped");
       // The recipe gives a temperature endpoint for tempering, without an estimated duration.
-      expect(task(tl, "dough/divide:exit")).toMatchObject({ end: task(tl, "roll").start, inferred: true });
+      expect(task(tl, "dough/divide:exit")).toMatchObject({
+        end: task(tl, "roll").start,
+        kind: "storage",
+        phase: "exit",
+        source: "dough/divide",
+      });
     },
   );
 });

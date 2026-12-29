@@ -334,9 +334,44 @@ describe("replan() with stations (#429)", () => {
     const opts = { stations: stations() };
     const plan = schedule(exp, l, opts);
     expect(plan.tasks.find((t) => t.node === "simmer")?.additions?.map((a) => a.at)).toEqual([-330]);
-    expect(plan.tasks.filter((t) => t.node.startsWith("move@"))).toEqual([]);
+    expect(plan.tasks.filter((t) => t.kind === "move")).toEqual([]);
     expect(plan.issues).toEqual([]);
     expect(validateTimeline(exp, l, plan, opts)).toEqual([]);
+  });
+
+  it("retains an opaque event ID for the same move before the same step", () => {
+    const { l, exp } = recipe(
+      [input("onion", "water"), op("chop", ["onion"], ["board"]), op("fry", ["chop"], ["skillet"])],
+      ["fry"],
+    );
+    const opts = { stations: stations() };
+    const plan = schedule(exp, l, opts);
+    const saved = { ...plan, tasks: plan.tasks.map((t) => (t.kind === "move" ? { ...t, node: "walk-17" } : t)) };
+    const again = replan(exp, l, saved, { now: 0, done: [], running: [{ node: "chop", start: -630 }] }, opts);
+    expect(again.tasks.filter((t) => t.kind === "move")).toMatchObject([
+      { node: "walk-17", kind: "move", target: "stove", start: 0, end: 30 },
+    ]);
+  });
+
+  it("keeps a missing chop separate from the move that occupies its ID", () => {
+    const { l, exp } = recipe(
+      [input("onion", "water"), op("chop", ["onion"], ["board"]), op("fry", ["chop"], ["skillet"])],
+      ["fry"],
+    );
+    const opts = { stations: stations() };
+    const plan = schedule(exp, l, opts);
+    const tasks = plan.tasks
+      .filter((t) => t.node !== "chop")
+      .map((t) => (t.kind === "move" ? { ...t, node: "chop" } : t));
+    const edited = { ...plan, tasks };
+    const missing = "chop#2: missing task";
+    expect.soft(validateTimeline(exp, l, edited, opts)).toEqual([missing]);
+    const required = startPrerequisites(exp, l, edited, opts);
+    expect.soft(required.get("fry")).toEqual(["chop#2", "chop"]);
+    expect(required.has("chop#2")).toBe(false);
+    const next = replan(exp, l, edited, { now: 0, done: [], running: [] }, opts);
+    expect(next.issues).toEqual([...plan.issues, missing]);
+    expect(next.tasks).toEqual(tasks);
   });
 
   it("still walks between stations when a running step is late", () => {
@@ -426,54 +461,61 @@ describe("replan() with stations (#429)", () => {
     { destination: "sink", walking: true, serve: -35 },
     { destination: "counter", walking: false, serve: -30 },
     { destination: "stove", walking: true, serve: -60 },
-  ])("uses the recorded walk to the stove before serving at the $destination", ({ destination, walking, serve }) => {
-    const time = { attention: "active", duration: "1 min" };
-    const { l, exp } = recipe(
-      [
-        input("water", "water"),
-        op("mix", ["water"], ["board"], { time }),
-        op("serve", ["mix"], [], { time, place: "table" }),
-      ],
-      ["serve"],
-    );
-    const opts = (station: string) => ({ stations: stations(), service: { places: new Map([["table", station]]) } });
-    const plan = schedule(exp, l, opts("stove"));
-    expect(times(plan)).toEqual([
-      ["mix", -150, -90],
-      ["move@stove", -90, -60],
-      ["serve", -60, 0],
-    ]);
-    const people = {
-      assigned: new Map([
-        ["mix", "Ada"],
-        ["move@stove", "Ada"],
-        [`move@${destination}`, "Ada"],
-        ["serve", "Ben"],
-      ]),
-      available: new Map([
-        ["Ada", []],
-        ["Ben", []],
-      ]),
-    };
-    const walk = { node: "move@stove", start: -95 };
-    const progress = {
-      now: walking ? -94 : -60,
-      done: [{ node: "mix", start: -155, end: -95 }, ...(walking ? [] : [{ ...walk, end: -65 }])],
-      running: walking ? [walk] : [],
-    };
-    const options = { ...opts(destination), people };
-    const again = replan(exp, l, plan, progress, options);
-    expect(times(again)).toEqual([
-      ["mix", -155, -95],
-      ["move@stove", -95, -65],
-      ...(destination === "stove" ? [] : [[`move@${destination}`, serve - 30, serve]]),
-      ["serve", serve, serve + 60],
-    ]);
-    expect(again.issues).toEqual(serve === -60 ? [] : [`serve: ends ${serve + 60} s after serving`]);
-    if (destination !== "stove")
-      expect(startPrerequisites(exp, l, again, options).get(`move@${destination}`)).toEqual(["move@stove"]);
-    expect(replan(exp, l, again, progress, options)).toEqual(again);
-  });
+    { destination: "sink", walking: true, serve: -35, event: "walk-17" },
+    { destination: "counter", walking: false, serve: -30, event: "wash@counter" },
+  ])(
+    "uses the recorded walk to the stove before serving at the $destination ($event)",
+    ({ destination, walking, serve, event = "move@stove" }) => {
+      const time = { attention: "active", duration: "1 min" };
+      const { l, exp } = recipe(
+        [
+          input("water", "water"),
+          op("mix", ["water"], ["board"], { time }),
+          op("serve", ["mix"], [], { time, place: "table" }),
+        ],
+        ["serve"],
+      );
+      const opts = (station: string) => ({ stations: stations(), service: { places: new Map([["table", station]]) } });
+      const original = schedule(exp, l, opts("stove"));
+      const plan = { ...original, tasks: original.tasks.map((t) => (t.kind === "move" ? { ...t, node: event } : t)) };
+      expect(times(plan)).toEqual([
+        ["mix", -150, -90],
+        [event, -90, -60],
+        ["serve", -60, 0],
+      ]);
+      const people = {
+        assigned: new Map([
+          ["mix", "Ada"],
+          [event, "Ada"],
+          [`move@${destination}`, "Ada"],
+          ["serve", "Ben"],
+        ]),
+        available: new Map([
+          ["Ada", []],
+          ["Ben", []],
+        ]),
+      };
+      const walk = { node: event, start: -95 };
+      const progress = {
+        now: walking ? -94 : -60,
+        done: [{ node: "mix", start: -155, end: -95 }, ...(walking ? [] : [{ ...walk, end: -65 }])],
+        running: walking ? [walk] : [],
+      };
+      const options = { ...opts(destination), people };
+      const again = replan(exp, l, plan, progress, options);
+      expect(times(again)).toEqual([
+        ["mix", -155, -95],
+        [event, -95, -65],
+        ...(destination === "stove" ? [] : [[`move@${destination}`, serve - 30, serve]]),
+        ["serve", serve, serve + 60],
+      ]);
+      expect(again.issues).toEqual(serve === -60 ? [] : [`serve: ends ${serve + 60} s after serving`]);
+      expect(again.tasks.find((t) => t.node === event)).toMatchObject({ kind: "move", target: "stove" });
+      if (destination !== "stove")
+        expect(startPrerequisites(exp, l, again, options).get(`move@${destination}`)).toEqual([event]);
+      expect(replan(exp, l, again, progress, options)).toEqual(again);
+    },
+  );
 
   it("keeps a recorded wash and both walks when a second change sends the cook back to the stove", () => {
     const time = { attention: "active", duration: "1 min" };

@@ -4,6 +4,7 @@ import { windowsOf } from "./availability.ts";
 import { additionsOf, lagOf } from "./interjections.ts";
 import {
   cmpStr,
+  matchesOp,
   must,
   rangeOf,
   compareGoals,
@@ -14,6 +15,7 @@ import {
   type Pools,
   type ScheduleOptions,
   type StatefulLanes,
+  type Task,
   type Timeline,
   type Window,
 } from "./model.ts";
@@ -98,7 +100,7 @@ export function scheduleProblem(exp: Expansion, lib: Library, opts: ScheduleOpti
       ...(op.person ? { personWindows: op.person.windows } : {}),
       tethered: op.tethered,
       raw: op.raw,
-      cleaning: op.cleaning,
+      cleaning: op.action?.kind === "clean" ? true : undefined,
       additions: additionsOf(op, 0, op.dur).map((p) => ({ ...p.addition, load: p.load })),
       successors: op.succs.map((edge) => {
         const consumer = must(ops, edge.op);
@@ -160,7 +162,7 @@ function placementVariants({ ops, stateful }: Prepared, lib: Library, opts: Sche
   return variants;
 }
 
-const cleanings = (ops: Map<string, Op>) => [...ops.values()].filter((op) => op.cleaning);
+const cleanings = (ops: Map<string, Op>) => [...ops.values()].filter((op) => op.action?.kind === "clean");
 
 // Only record the selection if some variant changes a cleaning's name or either adjacent use.
 function differentCleanings(variants: ReturnType<typeof placementVariants>): boolean {
@@ -205,7 +207,8 @@ export function choosePlacement(prepared: Prepared, lib: Library, opts: Schedule
 function savedBindings(prepared: Prepared, timeline: Timeline, opts: ScheduleOptions) {
   const places = new Map(opts.service?.places);
   const assigned = new Map(opts.service?.people?.assigned);
-  for (const { node, assignment } of timeline.tasks) {
+  for (const { node, assignment, kind } of timeline.tasks) {
+    if (kind !== "step") continue;
     const step = prepared.ops.get(node)?.x.node;
     if (step?.kind !== "op") continue;
     if (step.place) {
@@ -227,10 +230,17 @@ function plannedCleanings(exp: Expansion, prepared: Prepared, lib: Library, time
   const { cleaningVariant } = timeline;
   const recorded = cleaningVariant ? variants.get(cleaningVariant)?.() : undefined;
   // An edited name that no variant generates says nothing about the saved placement.
-  const known = (node: string) =>
-    recorded?.get(node)?.cleaning || [...variants.values()].some((build) => build().get(node)?.cleaning);
-  const held = timeline.tasks.filter((t) => t.inferred && t.node.startsWith("clean@") && known(t.node));
-  const matches = (ops: Map<string, Op>) => held.every((t) => ops.get(t.node)?.cleaning);
+  const matchesCleaning = (task: Task, ops: Map<string, Op>) => {
+    const op = ops.get(task.node);
+    return op?.action?.kind === "clean" && matchesOp(task, op);
+  };
+  const held = timeline.tasks.filter(
+    (t) =>
+      t.kind === "clean" &&
+      ((recorded && matchesCleaning(t, recorded)) ||
+        [...variants.values()].some((build) => matchesCleaning(t, build()))),
+  );
+  const matches = (ops: Map<string, Op>) => held.every((t) => matchesCleaning(t, ops));
   if (recorded && matches(recorded)) return { steps: cleanings(recorded), cleaningVariant };
   if (!differentCleanings(variants))
     return { steps: cleanings(must(variants, "initial")()), cleaningVariant: undefined };

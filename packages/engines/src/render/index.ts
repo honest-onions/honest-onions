@@ -880,6 +880,7 @@ export {
   type FocusInterjection,
   type FocusStep,
   renderFocus,
+  storageInstruction,
 } from "./focus.ts";
 
 /**

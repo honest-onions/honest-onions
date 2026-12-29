@@ -306,7 +306,9 @@ describe("three layers from one batch of batter (#22, baking.json)", () => {
       ["cool#2", 120 * M, 180 * M],
     ]);
     expect(task(tl, "frost").start).toBe(start + 180 * M);
-    expect(tl.tasks.filter((t) => t.inferred).map((t) => t.node)).toEqual([`preheat@${equipmentId("oven")}`]);
+    expect(tl.tasks.filter((t) => t.kind !== "step")).toMatchObject([
+      { node: `preheat@${equipmentId("oven")}`, kind: "preheat", target: equipmentId("oven") },
+    ]);
     const prereqs = startPrerequisites(exp, lib, tl, opts);
     expect(prereqs.get("bake#2")).toEqual(expect.arrayContaining(["portion", "cool"]));
     expect(prereqs.get("frost")).toEqual(["cool", "cool#2"]);
@@ -414,6 +416,32 @@ describe("three layers from one batch of batter (#22, baking.json)", () => {
     expect(full.tasks.filter((t) => t.resources.includes(pan)).map((t) => t.node)).toEqual(["bake", "cool"]);
     expect(task(full, "frost").start - task(full, "portion").end).toBe(90 * M);
     expect(validateTimeline(exp, lib, full, opts)).toEqual([]);
+  });
+
+  it("ignores a preheat with the same event ID as a second round", () => {
+    const full = schedule(exp, lib, withPans(3));
+    const tasks = full.tasks.map((t) => (t.kind === "preheat" ? { ...t, node: "bake#2" } : t));
+    expect(roundInstructions(exp, tasks).size).toBe(0);
+    expect(renderTimeline({ ...full, tasks }, exp, 18 * 60, labels)).not.toContain("Round 1");
+    expect(focusSteps({ tasks }, exp, lib, labels).some((s) => s.text.startsWith("Round "))).toBe(false);
+  });
+
+  it("keeps a missing second bake separate from the preheat that occupies its ID", () => {
+    const opts = withPans(2);
+    const plan = schedule(exp, lib, opts);
+    const tasks = plan.tasks
+      .filter((t) => t.node !== "bake#2")
+      .map((t) => (t.kind === "preheat" ? { ...t, node: "bake#2" } : t));
+    const edited = { ...plan, tasks };
+    const missing = "bake#2#2: missing task";
+    expect.soft(validateTimeline(exp, lib, edited, opts)).toEqual([missing]);
+    const required = startPrerequisites(exp, lib, edited, opts);
+    expect.soft(required.get("bake#2")).toEqual([]);
+    expect.soft(required.get("cool#2")).toEqual(["bake#2#2"]);
+    expect(required.has("bake#2#2")).toBe(false);
+    const next = replan(exp, lib, edited, { now: 0, done: [], running: [] }, opts);
+    expect(next.issues).toEqual([...plan.issues, missing]);
+    expect(next.tasks).toEqual(tasks);
   });
 
   it("reports a storage limit even a minute too short for a second round", () => {
@@ -676,7 +704,7 @@ describe("schedule (#26): oven temperature, preheats, and racks", () => {
   it("inserts a preheat with the oven's default time, marked inferred, overlapping the cook's prep", () => {
     const { l, exp } = twoBakes("350 [degF]", "350 [degF]");
     const tl = schedule(exp, l, { equipment });
-    const pre = tl.tasks.filter((t) => t.inferred);
+    const pre = tl.tasks.filter((t) => t.kind !== "step");
     expect(pre.map((t) => t.node)).toEqual([`preheat@${equipmentId("oven")}`]);
     expect(pre[0]).toMatchObject({
       load: 0,
@@ -714,7 +742,7 @@ describe("schedule (#26): oven temperature, preheats, and racks", () => {
     const [a, b] = [task(tl, "a"), task(tl, "b")];
     expect(overlap(a, b)).toBe(false);
     const [early, late] = a.start < b.start ? [a, b] : [b, a];
-    const pre = tl.tasks.filter((t) => t.inferred);
+    const pre = tl.tasks.filter((t) => t.kind !== "step");
     expect(pre.map((t) => [t.node, t.settings])).toEqual([
       [`preheat@${equipmentId("oven")}`, { [equipmentId("oven")]: early.settings![equipmentId("oven")] }],
       [`preheat@${equipmentId("oven")}#2`, { [equipmentId("oven")]: late.settings![equipmentId("oven")] }],
@@ -749,6 +777,26 @@ describe("schedule (#26): oven temperature, preheats, and racks", () => {
     ]);
   });
 
+  it("does not heat the oven when a preheat targets another item but retains the oven setting", () => {
+    const exp = expand(lib, "beets-roasted-whole");
+    const opts = { equipment, lexicon, stations: stationDataOf(read(join(ref, "stations.json"))) };
+    const plan = schedule(exp, lib, opts);
+    const heat = plan.tasks.find((t) => t.kind === "preheat")!;
+    expect(startPrerequisites(exp, lib, plan, opts).get("roast")).toEqual([heat.node]);
+    const tasks = plan.tasks.map((t) => (t === heat ? { ...t, target: equipmentId("whisk") } : t));
+    const edited = { ...plan, tasks };
+    const missing = `roast: the ${equipmentId("oven")} isn't heated to 325 °F first`;
+    expect.soft(validateTimeline(exp, lib, edited, opts)).toEqual([missing]);
+    expect.soft(startPrerequisites(exp, lib, edited, opts).get("roast")).not.toContain(heat.node);
+    const next = replan(exp, lib, edited, { now: heat.start, done: [], running: [] }, opts);
+    expect.soft(next.issues).toEqual([missing]);
+    expect(next.tasks).toEqual(tasks);
+    const focus = focusSteps(edited, exp, lib, labels).find((step) => step.node === heat.node);
+    expect.soft(focus?.settings).toEqual({});
+    const text = renderTimeline(edited, exp, 18 * 60, labels);
+    expect(text).not.toMatch(/\(preheat; inferred\).*325 °F/);
+  });
+
   it("a kitchen with two ovens runs both temperatures at once, one per oven", () => {
     const { l, exp } = twoBakes("350 [degF]", "450 [degF]");
     const opts = { equipment: { kitchen: twoOvens, registry } };
@@ -761,11 +809,28 @@ describe("schedule (#26): oven temperature, preheats, and racks", () => {
     ).toEqual(new Set([`${equipmentId("oven")} 1`, `${equipmentId("oven")} 2`]));
     expect(
       tl.tasks
-        .filter((t) => t.inferred)
+        .filter((t) => t.kind !== "step")
         .map((t) => t.node)
         .sort(),
     ).toEqual([`preheat@${equipmentId("oven")} 1`, `preheat@${equipmentId("oven")} 2`]);
     expect(validateTimeline(exp, l, tl, opts)).toEqual([]);
+  });
+
+  it("a preheat sets only the named oven even if it carries settings for both", () => {
+    const { l, exp } = twoBakes("350 [degF]", "450 [degF]");
+    const opts = { equipment: { kitchen: twoOvens, registry } };
+    const plan = schedule(exp, l, opts);
+    const [first, second] = plan.tasks.filter((t) => t.kind === "preheat");
+    const tasks = plan.tasks
+      .filter((t) => t !== second)
+      .map((t) => (t === first ? { ...t, settings: { ...first.settings, ...second!.settings } } : t));
+    const edited = { ...plan, tasks };
+    const b = task(plan, "b");
+    const oven = Object.keys(b.settings!)[0]!;
+    expect(validateTimeline(exp, l, edited, opts)).toEqual([`b: the ${oven} isn't heated to 450 °F first`]);
+    const required = startPrerequisites(exp, l, edited, opts);
+    expect(required.get("a")).toContain(first!.node);
+    expect(required.get("b")).not.toContain(first!.node);
   });
 
   it("buttermilk soup: roasts at 375 °F, then the oven drops to 350 °F for the pepitas while the soup simmers and blends", () => {
@@ -776,7 +841,7 @@ describe("schedule (#26): oven temperature, preheats, and racks", () => {
     expect(task(tl, "toast").start).toBeGreaterThanOrEqual(task(tl, "lower_oven").end);
     expect(overlap(task(tl, "toast"), task(tl, "simmer")) || overlap(task(tl, "toast"), task(tl, "puree"))).toBe(true);
     // The recipe's own preheat and lowering do the work: nothing inferred.
-    expect(tl.tasks.some((t) => t.inferred && t.node.startsWith("preheat@"))).toBe(false);
+    expect(tl.tasks.some((t) => t.kind === "preheat")).toBe(false);
     expect(hard(tl.issues)).toEqual([]);
   });
 
@@ -787,7 +852,7 @@ describe("schedule (#26): oven temperature, preheats, and racks", () => {
     expect(task(tl, "broiler").start).toBeGreaterThanOrEqual(task(tl, "toast").end);
     expect(task(tl, "broil")).toMatchObject({ settings: { [equipmentId("oven")]: "broil" } });
     expect(task(tl, "broil").start).toBeGreaterThanOrEqual(task(tl, "broiler").end);
-    expect(tl.tasks.some((t) => t.inferred && t.node.startsWith("preheat@"))).toBe(false);
+    expect(tl.tasks.some((t) => t.kind === "preheat")).toBe(false);
     expect(hard(tl.issues)).toEqual([]);
   });
 
@@ -807,7 +872,7 @@ describe("schedule (#26): oven temperature, preheats, and racks", () => {
     const tl = schedule(expand(lib, "cornbread-brown-butter"), lib, { equipment });
     expect(task(tl, "brown").settings).toEqual({ [equipmentId("oven")]: "425 [degF]" });
     expect(task(tl, "brown").start).toBeGreaterThanOrEqual(task(tl, "preheat").end);
-    expect(tl.tasks.some((t) => t.inferred && t.node.startsWith("preheat@"))).toBe(false);
+    expect(tl.tasks.some((t) => t.kind === "preheat")).toBe(false);
   });
 
   it("a recipe's preheat with no time takes the oven's (jollof)", () => {
@@ -911,7 +976,8 @@ describe("schedule: sous vide baths in the ChefSteps fixtures (#10)", () => {
       ["sauce/cook", "75 Cel"],
     ]);
     expect(task(tl, `preheat@${equipmentId("sous-vide-circulator")}#2`)).toMatchObject({
-      inferred: true,
+      kind: "preheat",
+      target: equipmentId("sous-vide-circulator"),
       range: { min: 20 * M, max: 20 * M },
     });
     expect(duration(tl, "fries/cook")).toBe(15 * M);
@@ -945,7 +1011,7 @@ describe("schedule: sous vide baths in the ChefSteps fixtures (#10)", () => {
     const tl = schedule(expand(lib, "menu-chefsteps-tasting"), lib, { equipment });
     expect(hard(tl.issues)).toEqual([]);
     const runs = onBath(tl);
-    expect(runs.filter((t) => !t.inferred)).toHaveLength(5);
+    expect(runs.filter((t) => t.kind === "step")).toHaveLength(5);
     expect(Math.abs(tl.goals.S - (28 * H + 30 * M))).toBeLessThan(10 * M);
     expect(new Set(runs.map((t) => t.settings?.[BATH]))).toEqual(
       new Set(["135 [degF]", "90 Cel", "75 Cel", "95 [degF]"]),
@@ -1021,7 +1087,7 @@ describe("schedule: sous vide baths in the ChefSteps fixtures (#10)", () => {
     expect(duck.end - duck.start).toBe(H);
     expect(
       onBath(tl)
-        .filter((t) => t.inferred)
+        .filter((t) => t.kind !== "step")
         .map((t) => t.settings?.[BATH]),
     ).toEqual(["135 [degF]"]);
     expect(tl.issues.filter((i) => /but keeps/.test(i))).toEqual([]);

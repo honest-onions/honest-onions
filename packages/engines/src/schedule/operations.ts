@@ -622,7 +622,7 @@ export function addCleanings(
         preds: last.map((p) => ({ op: p, max: undefined })),
         succs: first.map((p) => ({ op: p, max: undefined })),
         control: [],
-        cleaning: true,
+        action: { kind: "clean", target: lane },
       };
       linkCleaning(ops, clean);
     }

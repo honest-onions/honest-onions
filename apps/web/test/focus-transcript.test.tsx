@@ -269,6 +269,7 @@ const task = (node: string, load: number) => ({
   start: -600,
   end: 0,
   resources: load === 0 ? [localReferenceId("e", "oven")] : ["cook"],
+  kind: "step" as const,
   range: { min: 600 },
 });
 

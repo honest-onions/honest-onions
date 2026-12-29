@@ -20,6 +20,7 @@ import {
   planCapacityBatches,
 } from "../src/core/index.ts";
 import {
+  type FocusTask,
   displayEdgeAmount,
   focusSteps,
   renderExpansion,
@@ -452,7 +453,7 @@ describe("recipe consumables per batch", () => {
     const { exp, lib } = progressive("thick");
     const op = exp.nodes.find((n) => n.path === "batch:portion/pack")!;
     expect(op.inputs).toEqual([{ from: "batch:portion/stock", qty: "remainder" }, { from: "batch:portion/liner" }]);
-    const timeline = { tasks: [{ node: op.path, start: 0, end: 30, load: 100, resources: [] }] };
+    const timeline = { tasks: [{ kind: "step" as const, node: op.path, start: 0, end: 30, load: 100, resources: [] }] };
     for (const text of [renderExpansion(exp, lib), focusSteps(timeline, exp, lib)[0]?.text]) {
       expect(text).toContain("with 1 liner per box batch until thick.");
     }
@@ -481,7 +482,8 @@ describe("recipe consumables per batch", () => {
     const { exp, lib } = progressive(undefined, { equivalent: { qty: "2 g" } });
     const source = exp.nodes.find((n) => n.path === "batch:portion/liner")!;
     expect(source.sharedPool).toBeUndefined();
-    const tasks = ["batch:portion/pack@thin", "batch:portion/pack"].map((node, i) => ({
+    const tasks = ["batch:portion/pack@thin", "batch:portion/pack"].map((node, i): FocusTask => ({
+      kind: "step",
       node,
       start: i * 30,
       end: (i + 1) * 30,
@@ -520,9 +522,10 @@ describe("recipe consumables per batch", () => {
     const nodes = exp.nodes.map((n) =>
       n.path === "serve" ? { ...n, inputs: [{ from: "thin" }, { from: "thick", interject: { at: "5 min" } }] } : n,
     );
-    const tasks = [
-      { node: path, start: -420, end: -360, load: 100, resources: [], stored: "fridge" },
+    const tasks: FocusTask[] = [
+      { kind: "step", node: path, start: -420, end: -360, load: 100, resources: [], stored: "fridge" },
       {
+        kind: "step",
         node: "serve",
         start: -360,
         end: 0,
@@ -562,7 +565,11 @@ describe("recipe consumables per batch", () => {
     );
     const path = "batch:portion/mix";
     expect(exp.nodes.find((n) => n.path === "thin")?.inputs[0]?.from).toBe(path);
-    const [mix] = focusSteps({ tasks: [{ node: path, start: -60, end: 0, load: 100, resources: [] }] }, exp, lib);
+    const [mix] = focusSteps(
+      { tasks: [{ kind: "step", node: path, start: -60, end: 0, load: 100, resources: [] }] },
+      exp,
+      lib,
+    );
     for (const text of [mix?.text, renderPrint(exp, lib), renderExpansion(exp, lib)]) {
       expect(text).toContain("requested thin");
       expect(text).not.toContain("at thin");

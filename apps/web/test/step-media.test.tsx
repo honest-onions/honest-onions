@@ -60,6 +60,7 @@ const cook = {
         end: 0,
         load: 100,
         resources: ["cook"],
+        kind: "step" as const,
         range: { min: 600 },
       },
     ],

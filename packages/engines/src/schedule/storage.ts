@@ -65,6 +65,7 @@ export function storageStep(path: string, entry: StorageEntry, which: "enter" | 
   const attention = !time ? "active" : typeof time.attention === "string" ? time.attention : time.attention.class;
   return {
     written,
+    action: { kind: "storage", phase: which, source: path } as const,
     node: `${path}:${which}`,
     dur: d?.min ?? 0,
     range: { min: d?.min ?? 0, max: d?.max },

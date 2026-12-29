@@ -25,6 +25,7 @@ const task = {
   start: -120,
   end: -60,
   load: 100,
+  kind: "step" as const,
   range: { min: 60 },
   resources: ["cook"],
   ingredients: [],

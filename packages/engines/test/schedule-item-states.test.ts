@@ -11,7 +11,7 @@ import {
   replan,
 } from "../src/schedule/index.ts";
 
-const task = (node: string, start: number, end: number) => ({ node, start, end });
+const task = (node: string, start: number, end: number) => ({ node, kind: "step" as const, start, end });
 const times = [task("coat", 0, 30), task("remove", 30, 40), task("finish", 50, 60)];
 const pan = (entries: Record<string, ItemUse>): ItemBindings =>
   new Map([["pan", { type: "pan", uses: new Map(Object.entries(entries)) }]]);
@@ -159,6 +159,8 @@ describe("the guava siphon from charging through service", () => {
       tasks: unbound.tasks.map((t) => (t.node === clean ? { ...t, resources: ["cook"] } : t)),
     };
     expect(validateTimeline(exp, lib, edited, opts)).toContain(clean + ": first is occupied by soda/charge");
+    const opaque = edited.tasks.map((t) => (t.kind === "clean" ? { ...t, node: "event-17" } : t));
+    expect(itemStateIssues(opaque, opts.items, equipment)).toContain("event-17: first is occupied by soda/charge");
     const now = Math.min(...planned.tasks.map((t) => t.start)) - 1;
     expect(replan(exp, lib, planned, { now, done: [], running: [] }, opts).tasks.some((t) => t.node === clean)).toBe(
       false,

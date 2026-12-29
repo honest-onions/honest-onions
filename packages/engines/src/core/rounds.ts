@@ -6,6 +6,7 @@ import {
   toNumber,
 } from "@honestonions/recipe-schema";
 import type { Expansion, XNode } from "./expand.ts";
+import type { TaskAction } from "./task.ts";
 
 /** A declared way to reuse one set of vessels for two rounds of the same preparation.
  * @experimental
@@ -56,8 +57,11 @@ export const secondRound = (path: string) => `${path}#2`;
 /** Map a scheduled round to the original instruction and its share of the portions.
  * @experimental
  */
-export function roundInstructions(exp: Expansion, tasks: readonly { readonly node: string }[]) {
-  const paths = new Set(tasks.map((t) => t.node));
+export function roundInstructions(
+  exp: Expansion,
+  tasks: readonly { readonly node: string; readonly kind: TaskAction["kind"] }[],
+) {
+  const paths = new Set(tasks.filter((t) => t.kind === "step").map((t) => t.node));
   const instructions = new Map<string, { source: XNode; label: string }>();
   for (const source of exp.nodes) {
     const counts = source.rounds?.counts;

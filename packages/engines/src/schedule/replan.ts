@@ -10,6 +10,7 @@ import {
   type Op,
   type Placed,
   resourceOf,
+  unusedTaskId,
   must,
   cmpStr,
 } from "./model.ts";
@@ -51,8 +52,8 @@ function transitionPredecessors(timeline: Timeline): Map<string, string> {
   const transitions = new Map<string, string>();
   let previous: Task | undefined;
   for (const task of timeline.tasks) {
-    if (task.load === 0 || task.end < task.start || (task.end === task.start && !isTransition(task.node))) continue;
-    if (previous && (isTransition(previous.node) || isTransition(task.node))) {
+    if (task.load === 0 || task.end < task.start || (task.end === task.start && !isTransition(task))) continue;
+    if (previous && (isTransition(previous) || isTransition(task))) {
       transitions.set(task.node, previous.node);
     }
     if (!previous || task.end >= previous.end) previous = task;
@@ -78,24 +79,26 @@ export function startPrerequisites(
   timeline: Timeline,
   opts: ScheduleOptions = {},
 ): ReadonlyMap<string, readonly string[]> {
-  const { ops, prepared } = timelineOps(exp, lib, timeline, opts, "prerequisites");
+  const { ops, prepared, events, collisions } = timelineOps(exp, lib, timeline, opts, "prerequisites");
   const { stateful, pools } = prepared;
   const placed = placedOf(ops, timeline, stateful, pools);
   const paths = new Map(placed.map((step) => [step.path, step]));
   const heat = heatWaits(placed, stateful);
   const transitions = transitionPredecessors(timeline);
   return new Map(
-    timeline.tasks.map(({ node, start, end, inferred }) => {
+    timeline.tasks.map((task) => {
+      const { node, start, end } = task;
       const op = ops.get(node);
       const required = op?.preds.filter((edge) => lagOf(edge, op, end - start).first === 0);
       const inputs = new Set(required?.map((edge) => edge.op));
       // A deleted producer took the selected condition with it. Its surviving
       // storage tasks still name the producer and must wait for that handoff.
-      if (!op && inferred && (node.endsWith(":enter") || node.endsWith(":exit"))) {
-        const producer = node.slice(0, node.lastIndexOf(":"));
-        const enter = `${producer}:enter`;
-        if (ops.has(producer) && !paths.has(producer))
-          inputs.add(node !== enter && paths.has(enter) ? enter : producer);
+      if (!op && task.kind === "storage") {
+        const producer = collisions.get(task.source) ?? task.source;
+        if (ops.has(producer) && !paths.has(producer)) {
+          const enter = task.phase === "exit" ? events.get(task.source)?.enter : undefined;
+          inputs.add(enter ?? producer);
+        }
       }
       const handoff = transitions.get(node);
       if (handoff !== undefined) inputs.add(handoff);
@@ -176,11 +179,8 @@ export function replan(
   const fix = (node: string, start: number, end: number) => {
     const shape = shapes.get(node);
     if (shape === undefined) return;
-    if (isTransition(node)) {
-      if (options.people) {
-        const { range } = must(planned, node);
-        recorded.set(node, { ...shape, start, end, inferred: { range } });
-      }
+    if (isTransition(shape.action)) {
+      if (options.people) recorded.set(node, { ...shape, start, end });
       return;
     }
     placed.set(node, { ...shape, start, end });
@@ -199,7 +199,7 @@ export function replan(
   const afterTransition = new Map<string, number>();
   if (recorded.size) {
     for (const [node, prior] of transitionPredecessors(timeline)) {
-      if (!isTransition(prior)) continue;
+      if (!isTransition(planned.get(prior))) continue;
       const end = recorded.get(prior)?.end ?? afterTransition.get(prior);
       if (end !== undefined) afterTransition.set(node, Math.max(progress.now, end));
     }
@@ -285,7 +285,7 @@ export function replan(
   // the actual setter past our initial estimate. Never move fixed progress.
   const fixed = new Map(placed);
   const remaining = timeline.tasks
-    .filter((t) => !fixed.has(t.node) && !isTransition(t.node) && ops.get(t.node)?.appendedTo === undefined)
+    .filter((t) => !fixed.has(t.node) && !isTransition(t) && ops.get(t.node)?.appendedTo === undefined)
     .sort((a, b) => a.start - b.start || cmpStr(a.node, b.node));
 
   const appendStorage = () => {
@@ -294,8 +294,8 @@ export function replan(
     // even when the timeline already reports a conflict with the cook's other work.
     for (const t of timeline.tasks) {
       const anchor = ops.get(t.node)?.appendedTo;
-      if (anchor === undefined || fixed.has(t.node)) continue;
-      const edge = t.node.endsWith(":enter") ? "end" : "start";
+      if (t.kind !== "storage" || anchor === undefined || fixed.has(t.node)) continue;
+      const edge = t.phase === "enter" ? "end" : "start";
       const shift = anchor === null ? 0 : must(placed, anchor)[edge] - must(planned, anchor)[edge];
       const start = Math.max(progress.now, t.start, t.start + shift);
       fix(t.node, start, start + t.end - t.start);
@@ -489,20 +489,17 @@ export function replan(
   const ends = new Map(all.map((p) => [p.path, p.end] as const));
   const tasks = all
     .flatMap((p): Task[] => {
-      if (isTransition(p.path)) {
-        return p.inferred === undefined
-          ? []
-          : [
-              {
-                node: p.path,
-                start: p.start,
-                end: p.end,
-                load: p.load,
-                resources: p.load > 0 ? ["cook"] : [],
-                range: p.inferred.range,
-                inferred: true,
-              },
-            ];
+      if (isTransition(p.action)) {
+        return [
+          {
+            node: p.path,
+            start: p.start,
+            end: p.end,
+            load: p.load,
+            resources: p.load > 0 ? ["cook"] : [],
+            ...p.action,
+          },
+        ];
       }
       const t = planned.get(p.path);
       if (t === undefined) return [];
@@ -561,31 +558,31 @@ function plannedNames(
   timeline: Timeline,
   recorded: ReadonlyMap<string, Placed>,
 ): Placed[] {
-  const inferred = new Set(timeline.tasks.filter((t) => t.inferred).map((t) => t.node));
+  const inferred = new Set(timeline.tasks.filter((t) => t.kind !== "step").map((t) => t.node));
   const handsOn = (tasks: readonly TimedStep[]) =>
     tasks
       .filter((t) => t.load > 0 && t.end > t.start && !inferred.has(t.path))
       .sort((a, b) => a.start - b.start || cmpStr(a.path, b.path));
-  const kind = (path: string) => path.replace(/#\d+$/, "");
-  const key = (t: TimedStep, after: readonly TimedStep[]) =>
-    `${kind(t.path)} ${after.find((s) => s.start >= t.end)?.path ?? ""}`;
+  const key = (action: { kind: string; target: string }, end: number, after: readonly TimedStep[]) =>
+    JSON.stringify([action.kind, action.target, after.find((s) => s.start >= end)?.path]);
   const planned = timeline.tasks.map((t) => ({ path: t.node, start: t.start, end: t.end, load: t.load }));
   const plannedSteps = handsOn(planned);
   const names = new Map<string, string[]>();
-  for (const t of planned.filter((p) => isTransition(p.path))) {
+  for (const t of timeline.tasks) {
+    if (!isTransition(t)) continue;
     // A return to a station is a new walk, even before the same recipe step.
-    if (t.path.startsWith("move@") && recorded.has(t.path)) continue;
-    const k = key(t, plannedSteps);
-    names.set(k, [...(names.get(k) ?? []), t.path]);
+    if (t.kind === "move" && recorded.has(t.node)) continue;
+    const k = key(t, t.end, plannedSteps);
+    names.set(k, [...(names.get(k) ?? []), t.node]);
   }
   const used = new Set(planned.map((t) => t.path));
   const now = handsOn(steps.filter((s) => !s.addition));
   return transitions.map((t) => {
-    const name = names.get(key(t, now))?.shift();
+    const action = t.action;
+    if (!isTransition(action)) throw new Error("Missing transition metadata");
+    const name = names.get(key(action, t.end, now))?.shift();
     if (name !== undefined) return { ...t, path: name };
-    const base = kind(t.path);
-    let path = base;
-    for (let n = 2; used.has(path); n++) path = `${base}#${n}`;
+    const path = unusedTaskId(`${action.kind}@${action.target}`, used);
     used.add(path);
     return { ...t, path };
   });
@@ -735,7 +732,7 @@ function firstFree(
       move > 0 || wash > 0
         ? gapSpans.flatMap((span) =>
             placed.flatMap((x) => {
-              if (isTransition(x.path)) return [];
+              if (isTransition(x.action)) return [];
               const remaining = remainingMove(walk, x, span, move);
               if (
                 stepOfTask(x) === self ||

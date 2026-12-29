@@ -34,7 +34,11 @@ const kitchen = resolveEquipment(
 );
 const equipment = { kitchen, registry };
 
-const cleans = (tl: ReturnType<typeof schedule>) => tl.tasks.filter((t) => t.node.startsWith("clean@"));
+const cleans = (tl: ReturnType<typeof schedule>) => tl.tasks.filter((t) => t.kind === "clean");
+const wrongCleanings = [
+  { kind: "preheat", target: equipmentId("whisk") },
+  { kind: "clean", target: equipmentId("bowl") },
+] as const;
 
 describe("inferred cleaning steps (#348)", () => {
   it("washes the whisk between the buttermilk's whisking and the dry mix's (pancakes, one whisk)", () => {
@@ -43,7 +47,12 @@ describe("inferred cleaning steps (#348)", () => {
     const wash = cleans(tl);
     expect(wash.map((t) => t.node)).toEqual([`clean@${equipmentId("whisk")}`]);
     const [w] = wash;
-    expect(w).toMatchObject({ inferred: true, load: 100, resources: ["cook", equipmentId("whisk")] });
+    expect(w).toMatchObject({
+      kind: "clean",
+      target: equipmentId("whisk"),
+      load: 100,
+      resources: ["cook", equipmentId("whisk")],
+    });
     // The type's `clean` time, "~30 s".
     expect(w!.end - w!.start).toBe(30);
     // It sits between the two uses: the step before it ends by its start, and a step after it starts at or after its end.
@@ -123,6 +132,35 @@ describe("inferred cleaning steps (#348)", () => {
     expect(validateTimeline(exp, lib, { ...edited, tasks: late }, { equipment })).toEqual([
       missing,
       "cook: ends after serving",
+    ]);
+  });
+
+  it.each(wrongCleanings)("keeps the whisk cleaning separate from $kind on $target at its ID", (action) => {
+    const exp = expand(lib, "pancakes-dairy-free");
+    const tl = schedule(exp, lib, { equipment });
+    const node = `clean@${equipmentId("whisk")}`;
+    const tasks = tl.tasks.map((t) => (t.node === node ? { ...t, ...action } : t));
+    const edited = { ...tl, tasks };
+    const missing = `${node}#2: missing cleaning step`;
+    expect(validateTimeline(exp, lib, edited, { equipment })).toEqual([missing]);
+    const required = startPrerequisites(exp, lib, edited, { equipment });
+    expect(required.get("wet")).toContain(`${node}#2`);
+    expect(required.get(node)).toEqual([]);
+    const next = replan(exp, lib, edited, { now: 0, done: [], running: [] }, { equipment });
+    expect(next.issues).toContain(missing);
+    expect(next.tasks).toEqual(tasks);
+
+    // Repair the occupied ID while a separate recipe task is still missing.
+    const unrelated = [node + "#2: missing task for tray", node + "#3: missing cleaning step"];
+    const repaired = {
+      ...next,
+      issues: [...next.issues, ...unrelated],
+      tasks: tl.tasks.filter((t) => t.node !== "buttermilk/combine"),
+    };
+    expect(replan(exp, lib, repaired, { now: 0, done: [], running: [] }, { equipment }).issues).toEqual([
+      ...tl.issues,
+      ...unrelated,
+      "buttermilk/combine: missing task",
     ]);
   });
 
@@ -214,6 +252,18 @@ describe("inferred cleaning steps (#348)", () => {
     expect(validateTimeline(exp, library, { ...tl, tasks: late }, opts)).toContain("b starts before " + node + " ends");
     const edited = { ...tl, tasks: tl.tasks.filter((t) => t.node !== node) };
     expect(validateTimeline(exp, library, edited, opts)).toEqual([node + ": missing cleaning step"]);
+    for (const action of wrongCleanings) {
+      const tasks = tl.tasks.map((t) => (t.node === node ? { ...t, ...action } : t));
+      const occupied = { ...tl, tasks };
+      const missing = node + "#2: missing cleaning step";
+      expect.soft(validateTimeline(exp, library, occupied, opts)).toEqual([missing]);
+      expect(startPrerequisites(exp, library, occupied, opts).get("b")).toEqual(["base", node + "#2"]);
+      expect(replan(exp, library, occupied, progress, opts)).toMatchObject({
+        cleaningVariant: "whole",
+        tasks,
+        issues: [missing],
+      });
+    }
     const next = replan(exp, library, edited, progress, opts);
     expect(next.cleaningVariant).toBe(tl.cleaningVariant);
     expect(next.issues).toEqual([node + ": missing cleaning step"]);
@@ -300,6 +350,16 @@ describe("inferred cleaning steps (#348)", () => {
       expect(next.cleaningVariant).toBe("whole");
       expect(startPrerequisites(exp, library, next, anytime).get("b")).toEqual(["base", node]);
     }
+  });
+
+  it.each(wrongCleanings)("does not select a different placement because $kind on $target uses its ID", (action) => {
+    const { exp, library, node, early, anytime } = reassignment();
+    const tl = schedule(exp, library, anytime);
+    const [clean] = cleans(schedule(exp, library, early));
+    expect(tl.cleaningVariant).toBe("initial");
+    expect(clean?.node).toBe(node);
+    const edited = { ...tl, tasks: [...tl.tasks, { ...clean!, ...action }] };
+    expect(startPrerequisites(exp, library, edited, anytime).get("b")).toEqual(["base"]);
   });
 
   it("still requires a renamed whisk cleaning when the previous owner leaves", () => {

@@ -14,3 +14,4 @@ export * from "./diff.ts";
 export * from "./merge.ts";
 export * from "./storage.ts";
 export * from "./interface-diff.ts";
+export * from "./task.ts";

@@ -217,7 +217,18 @@ describe("a Cook is scheduled with the Technique lexicon", () => {
   test("the OpenAPI document has a task's polls and a timeline's lexicon", async () => {
     const { app } = await setup();
     const schemas = openApiDocument(app).components?.schemas;
-    expect(schemas?.["CookTask"]).toMatchObject({ properties: { polls: { type: "array" } } });
+    const variant = (kinds: string[], ...fields: string[]) => ({
+      additionalProperties: false,
+      properties: { kind: { enum: kinds }, polls: { type: "array" } },
+      required: expect.arrayContaining(["kind", ...fields]),
+    });
+    expect(schemas?.["CookTask"]).toMatchObject({
+      oneOf: [
+        variant(["step"]),
+        variant(["preheat", "clean", "move", "wash"], "target"),
+        variant(["storage"], "phase", "source"),
+      ],
+    });
     expect(schemas?.["CookTimeline"]).toMatchObject({ properties: { lexicon: { type: "string" } } });
   });
 

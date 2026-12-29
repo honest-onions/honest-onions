@@ -1,4 +1,4 @@
-import { equipmentLabel, type Expansion, roundInstructions } from "../core/index.ts";
+import { equipmentLabel, type Expansion, roundInstructions, taskSettings } from "../core/index.ts";
 import { fmt, setting } from "./fmt.ts";
 import type { Task, Timeline } from "./index.ts";
 
@@ -15,13 +15,8 @@ export function clock(t: number, serveBy: number): string {
   return day < 0 ? `${hhmm} (${-day} day${day < -1 ? "s" : ""} before)` : hhmm;
 }
 
-function inferredAction(node: string): string {
-  if (node.startsWith("clean@")) return "clean";
-  if (node.startsWith("move@")) return "move";
-  if (node.startsWith("wash@")) return "wash";
-  if (node.endsWith(":enter")) return "enter storage";
-  if (node.endsWith(":exit")) return "exit storage";
-  return "preheat";
+function inferredAction(task: Task): string {
+  return task.kind === "storage" ? `${task.phase} storage` : task.kind;
 }
 
 /**
@@ -39,16 +34,18 @@ export function renderTimeline(
   const nodes = new Map(exp.nodes.map((n) => [n.path, n]));
   const rounds = roundInstructions(exp, tl.tasks);
   const label = (t: Task) => {
-    if (t.inferred) return `${show(t.node)} (${inferredAction(t.node)}; inferred)`;
+    if (t.kind !== "step") return `${show(t.node)} (${inferredAction(t)}; inferred)`;
     const round = rounds.get(t.node);
     const n = (round?.source ?? nodes.get(t.node))?.node;
     const step = n?.kind === "op" ? `${t.node} (${labels?.get(n.technique) ?? n.text})` : t.node;
     return round ? `${step}  ${round.label}` : step;
   };
-  const lanesOf = (t: Task) =>
-    t.resources
+  const lanesOf = (t: Task) => {
+    const settings = taskSettings(t);
+    return t.resources
       .filter((r) => r !== "cook")
-      .map((r) => (t.settings?.[r] !== undefined ? `${show(r)} @ ${setting(t.settings[r])}` : show(r)));
+      .map((r) => (settings?.[r] !== undefined ? `${show(r)} @ ${setting(settings[r])}` : show(r)));
+  };
   let firstStep = Infinity;
   let firstHandsOn = Infinity;
   let hasZeroDuration = false;
@@ -67,11 +64,11 @@ export function renderTimeline(
   if (hasZeroDuration) L.push("  Allow time for steps shown as 0 s.");
   L.push("");
   for (const t of tl.tasks) {
-    const node = nodes.get(t.node)?.node;
+    const node = t.kind === "step" ? nodes.get(t.node)?.node : undefined;
     const assigned = t.assignment?.unavailable ? `${t.assignment.person} (unavailable)` : t.assignment?.person;
     const person = assigned ?? (node?.kind === "op" && node.role ? "unassigned" : "cook");
     const who = t.load === 100 ? person : t.load > 0 ? `${person} ${t.load}%` : (assigned ?? "");
-    const where = t.assignment?.station ? ` at ${t.assignment.station}` : "";
+    const where = t.kind === "move" ? ` to ${t.target}` : t.assignment?.station ? ` at ${t.assignment.station}` : "";
     const keep = t.imputedKeep !== undefined ? `  (keeps ≤ ${fmt(t.imputedKeep)}, imputed)` : "";
     L.push(
       `  ${clock(t.start, serveBy).padEnd(5)}–${clock(t.end, serveBy).padEnd(5)}  ${fmt(t.end - t.start).padStart(12)}  ${who.padEnd(8)} ${label(t)}${where}  [${lanesOf(t).join(", ")}]${keep}`,
@@ -88,7 +85,9 @@ export function renderTimeline(
     L.push(
       `  ${show(lane)}: ` +
         busy
-          .map((t) => `${clock(t.start, serveBy)}–${clock(t.end, serveBy)} ${t.inferred ? show(t.node) : t.node}`)
+          .map(
+            (t) => `${clock(t.start, serveBy)}–${clock(t.end, serveBy)} ${t.kind !== "step" ? show(t.node) : t.node}`,
+          )
           .join(" · "),
     );
   }

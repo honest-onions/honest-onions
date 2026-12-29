@@ -33,10 +33,7 @@ export function referenceLabels(
  * @experimental
  */
 export function equipmentLabel(name: string, labels?: ReadonlyMap<string, string>): string {
-  return name.replace(
-    /^((?:clean@|preheat@)?)([^# ]+)(?=[# ]|$)/,
-    (_, prefix: string, id: string) => prefix + (labels?.get(id) ?? id),
-  );
+  return name.replace(/(^|@)([^@# ]+)(?=[# ]|$)/, (_, start: string, id: string) => start + (labels?.get(id) ?? id));
 }
 
 /** @experimental */

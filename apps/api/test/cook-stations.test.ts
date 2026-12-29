@@ -41,7 +41,7 @@ interface Task {
   node: string;
   start: number;
   end: number;
-  inferred?: true;
+  kind: string;
 }
 interface CookBody {
   timeline: { stations?: true; tasks: Task[] };
@@ -153,7 +153,7 @@ async function setup() {
 
 const inferredNodes = (tasks: readonly Task[]) =>
   tasks
-    .filter((task) => task.inferred)
+    .filter((task) => task.kind !== "step")
     .map((task) => task.node)
     .sort();
 

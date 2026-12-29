@@ -12,7 +12,9 @@ import {
   type Placed,
   type Poll,
   type PollingLexicon,
+  matchesOp,
   rangeOf,
+  unusedTaskId,
   must,
   cmpStr,
 } from "./model.ts";
@@ -20,6 +22,20 @@ import { drawOffsets, lagOf } from "./interjections.ts";
 import { storageFor, storageWork } from "./operations.ts";
 import { windowProblem } from "./availability.ts";
 import { missingTaskIssue } from "./validation.ts";
+
+type StorageEvents = { enter?: string; exit?: string };
+
+/** The saved event IDs for the storage steps of each producer. */
+function storageEvents(tasks: readonly Task[]): Map<string, StorageEvents> {
+  const events = new Map<string, StorageEvents>();
+  for (const task of tasks) {
+    if (task.kind !== "storage") continue;
+    const phases = events.get(task.source) ?? {};
+    phases[task.phase] = task.node;
+    events.set(task.source, phases);
+  }
+  return events;
+}
 
 /** Where a stored output's written `enter` and `exit` steps go: the condition, and what the `exit` step comes before. */
 interface Storing {
@@ -51,7 +67,7 @@ function storageDraws(
   let before: string | undefined;
   for (const edge of op.succs) {
     const consumer = must(ops, edge.op);
-    if (edge.orderOnly || consumer.cleaning) continue;
+    if (edge.orderOnly || consumer.action?.kind === "clean") continue;
     // A partial timeline can omit a consumer. Replay the remaining draws and
     // report all missing tasks after reconstructing the selected storage steps.
     const c = at.get(edge.op);
@@ -81,11 +97,22 @@ function storageDraws(
  */
 export function tasksStored(ops: Map<string, Op>, placed: readonly Placed[], lib: Library): Task[] {
   return placed.flatMap((p): Task[] => {
-    const op = p.inferred ? undefined : ops.get(p.path);
+    const op = p.action ? undefined : ops.get(p.path);
     const stored = op ? storedIn(op, ops, placed, lib) : undefined;
     return stored === undefined
       ? []
-      : [{ node: p.path, start: p.start, end: p.end, load: p.load, resources: [], range: { min: 0 }, stored }];
+      : [
+          {
+            kind: "step",
+            node: p.path,
+            start: p.start,
+            end: p.end,
+            load: p.load,
+            resources: [],
+            range: { min: 0 },
+            stored,
+          },
+        ];
   });
 }
 
@@ -101,7 +128,7 @@ export function storagePlan(
   const plan = new Map<string, Storing>();
   for (const t of tasks) {
     const op = ops.get(t.node);
-    if (t.stored === undefined || !op || op.succs.some((e) => e.pipelined !== undefined)) continue;
+    if (t.kind !== "step" || t.stored === undefined || !op || op.succs.some((e) => e.pipelined !== undefined)) continue;
     const storage = storageFor(op.x, lib);
     const entry = storage?.find((e) => e.condition === t.stored);
     if (!(entry?.enter || entry?.exit)) continue;
@@ -126,6 +153,7 @@ export function withStorageSteps(
   lexicon: PollingLexicon | undefined,
   issues: string[],
   mode: "placement" | "appended" | "prerequisites" = "placement",
+  replay?: { readonly events: ReadonlyMap<string, StorageEvents>; readonly at: ReadonlyMap<string, Task> },
 ): Map<string, Op> {
   const appended = mode === "appended";
   const out = new Map([...ops].map(([p, o]): [string, Op] => [p, { ...o, preds: [...o.preds], succs: [...o.succs] }]));
@@ -138,8 +166,11 @@ export function withStorageSteps(
     const step = (which: "enter" | "exit"): Op | undefined => {
       const timing = storageWork(path, entry, which, lexicon, issues);
       if (!timing) return undefined;
-      const { written, node, dur, range, load, safe } = timing;
+      const { written, dur, range, load, safe } = timing;
+      // A different event can already hold the usual ID of a missing prerequisite.
+      const node = replay ? (replay.events.get(path)?.[which] ?? unusedTaskId(timing.node, replay.at)) : timing.node;
       const op: Op = {
+        action: timing.action,
         x: {
           ...producer.x,
           path: node,
@@ -171,7 +202,9 @@ export function withStorageSteps(
     const exit = step("exit");
     // Appended steps still occupy the cook and have windows, but supplied no edges to placement.
     if (appended) continue;
-    const consumers = producer.succs.filter((e) => !e.orderOnly && !out.get(e.op)?.cleaning && !direct.has(e.op));
+    const consumers = producer.succs.filter(
+      (e) => !e.orderOnly && out.get(e.op)?.action?.kind !== "clean" && !direct.has(e.op),
+    );
     for (const edge of consumers) {
       producer.succs.splice(producer.succs.indexOf(edge), 1);
       const { preds } = must(out, edge.op);
@@ -197,6 +230,36 @@ export function withStorageSteps(
   return out;
 }
 
+/** A saved event can occupy the ID of an omitted step. Leave the event alone and
+ * give the missing step and its dependencies a distinct ID for this replay. */
+function replayOps(ops: Map<string, Op>, at: ReadonlyMap<string, Task>) {
+  const collisions = new Map<string, string>();
+  const used = new Set([...ops.keys(), ...at.keys()]);
+  for (const [path, op] of ops) {
+    const task = at.get(path);
+    if (!task || matchesOp(task, op)) continue;
+    const id = unusedTaskId(path, used);
+    collisions.set(path, id);
+    used.add(id);
+  }
+  if (!collisions.size) return { ops, collisions };
+
+  const idOf = (path: string) => collisions.get(path) ?? path;
+  const remap = <T extends { readonly op: string }>(edge: T) => ({ ...edge, op: idOf(edge.op) });
+  const renamed = new Map<string, Op>();
+  for (const [path, op] of ops) {
+    const id = idOf(path);
+    renamed.set(id, {
+      ...op,
+      x: { ...op.x, path: id },
+      preds: op.preds.map(remap),
+      succs: op.succs.map(remap),
+      control: op.control.map(remap),
+    });
+  }
+  return { ops: renamed, collisions };
+}
+
 /** Reconstruct the storage steps required by the chosen conditions and report incomplete timelines.
  * @experimental
  */
@@ -208,17 +271,19 @@ export function replayStorageSteps(
   mode: "placement" | "prerequisites" = "placement",
 ) {
   const at = new Map(timeline.tasks.map((t) => [t.node, t]));
-  const plan = storagePlan(timeline.tasks, ops, at, lib);
+  const events = storageEvents(timeline.tasks);
+  const { ops: required, collisions } = replayOps(ops, at);
+  const plan = storagePlan(timeline.tasks, required, at, lib);
   const replay = mode === "placement" && timeline.appendedStorage ? "appended" : mode;
-  const stepped = plan.size ? withStorageSteps(ops, plan, lib, lexicon, [], replay) : ops;
+  const stepped = plan.size ? withStorageSteps(required, plan, lib, lexicon, [], replay, { events, at }) : required;
   const missing: string[] = [];
   const missingCleanings: string[] = [];
   for (const path of [...stepped.keys()].filter((p) => !at.has(p)).sort(cmpStr)) {
     const op = must(stepped, path);
-    const issues = op.cleaning ? missingCleanings : missing;
+    const issues = op.action?.kind === "clean" ? missingCleanings : missing;
     issues.push(missingTaskIssue(op));
   }
-  return { ops: stepped, missing, missingCleanings };
+  return { ops: stepped, missing, missingCleanings, events, collisions };
 }
 
 /** Apply the chosen condition's limit to each stored output's food draws and serving time (#374).
@@ -393,20 +458,20 @@ export function storageTimingIssues(
   lib: Library,
 ): string[] {
   const at = new Map(tasks.map((t) => [t.node, t]));
+  const split = new Set<string>();
+  for (const { action, appendedTo } of placedOps.values())
+    if (action?.kind === "storage" && appendedTo === undefined) split.add(action.source);
   return tasks.flatMap((t) => {
     const op = ops.get(t.node);
-    if (!op || t.inferred) return [];
+    if (!op || t.kind !== "step") return [];
     const storage = storageFor(op.x, lib);
     if (t.stored !== undefined && !storage?.some((s) => s.condition === t.stored))
       return [`${op.x.path}: ${t.stored} is not a listed storage condition`];
     if (!storage) return [];
     const { problem, fits, asMade, uncovered } = storageChoices(op, ops, at, storage);
     if (problem) return [problem];
-    if (!fits.length) {
-      // Ordinary validation checks the full wait unless placed storage steps split the edge.
-      const step = placedOps.get(`${t.node}:enter`) ?? placedOps.get(`${t.node}:exit`);
-      if (!uncovered || !step || step.appendedTo !== undefined) return [];
-    }
+    // Ordinary validation checks the full wait unless placed storage steps split the edge.
+    if (!fits.length && (!uncovered || !split.has(t.node))) return [];
     // A new wait cannot assume storage happened or switch to a longer-lived condition.
     if (t.stored !== undefined)
       return fits.some((s) => s.condition === t.stored) ? [] : [`${op.x.path}: ${t.stored} cannot cover this wait`];
@@ -488,7 +553,7 @@ export function storageSteps(
           poll: timing.poll,
           needs: [],
           heat: [],
-          inferred: { range: rangeOf(range) },
+          action: { ...timing.action, range: rangeOf(range) },
         },
       ];
     };
