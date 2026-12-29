@@ -329,6 +329,18 @@ describe("three layers from one batch of batter (#22, baking.json)", () => {
     expect(validateTimeline(exp, lib, edited, opts)).toContain("cool#2: missing task");
   });
 
+  it("shows the oven start and flags untimed cake steps without extending the hands-on span", () => {
+    const tl = schedule(exp, lib, withPans(2));
+    // 15 min of preheating, two 90 min bake/cool rounds, then 30 min of chilling.
+    expect(tl.goals.S).toBe(0);
+    const text = renderTimeline(tl, exp, 19 * M, labels);
+    expect(text).toContain("serve by 19:00; no timed hands-on work");
+    expect(text).toContain("First scheduled step at 15:15, 3 h 45 min before");
+    expect(text).toContain("Allow time for steps shown as 0 s.");
+    expect(text).not.toContain("start by 19:00");
+    expect(text).toContain(untimed);
+  });
+
   it("identifies the portions for each round in the timeline and in focus mode", () => {
     const tl = schedule(exp, lib, withPans(2));
     const text = renderTimeline(tl, exp, 18 * 60, labels);
@@ -593,6 +605,15 @@ describe("schedule v0 (#25): modes and goals", () => {
 });
 
 describe("schedule v0 (#25): text", () => {
+  it("gives no start time when every step lacks a duration", () => {
+    const exp = expand(lib, "jollof-spice-mix");
+    const text = renderTimeline(schedule(exp, lib, { equipment }), exp, 19 * M, labels);
+    expect(text).toContain("serve by 19:00; no timed hands-on work");
+    expect(text).toContain("Allow time for steps shown as 0 s.");
+    expect(text).not.toContain("start by");
+    expect(text).not.toContain("First scheduled step");
+  });
+
   it("prints clock times, lanes, goals, and issues", () => {
     const exp = expand(lib, "chocolate-pots-de-creme");
     const text = renderTimeline(schedule(exp, lib, { equipment }), exp, 19 * 60, labels);
@@ -667,6 +688,17 @@ describe("schedule (#26): oven temperature, preheats, and racks", () => {
     expect(pre[0]!.end).toBe(Math.min(task(tl, "a").start, task(tl, "b").start));
     expect(overlap(pre[0]!, task(tl, "prep"))).toBe(true);
     expect(tl.issues).toEqual([]);
+  });
+
+  it("distinguishes an earlier oven preheat from the first timed hands-on work", () => {
+    const { l, exp } = twoBakes("350 [degF]", "350 [degF]");
+    const tl = schedule(exp, l, { equipment });
+    // The 15-minute preheat starts five minutes before the 10-minute prep.
+    expect(tl.goals.S).toBe(41 * M);
+    const text = renderTimeline(tl, exp, 19 * M, labels);
+    expect(text).toContain("start by 18:19, 41 min before (first timed hands-on work)");
+    expect(text).toContain("First scheduled step at 18:14, 46 min before");
+    expect(text).not.toContain("Allow time");
   });
 
   it("racks: two sheets at one temperature share the oven", () => {
