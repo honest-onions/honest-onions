@@ -21,6 +21,33 @@ If you check an item during sync and the reply deletes it, the deletion notice a
 
 For surviving items, only the last value sent for each field counts. A checkmark and a rename can both survive without a warning. The reply cannot reveal intermediate changes, who made them or a remote edit overwritten by your own. A newer local change to the same field supersedes its warning, and deleting the item clears its warning. The next sync replaces these notices when it saves its first reply. Later replies in that sync update the notices for all saved edits. They stay out of storage and disappear on restart, account or household switch, or sign-out.
 
+## Opting into native storage
+
+The iOS and Android [Expo store](src/expo-store.native.ts) combines SQLite and both scoped API adapters. Use synthetic data only. The demo never imports this module. A native caller must opt into persistence and supply an authorized request function for the selected server and session.
+
+```ts
+import { openExpoStore } from "./src/expo-store.native.ts";
+
+const store = openExpoStore("integration");
+const session = store.openSession({ account: userId, household: householdId }, authorizedRequest);
+const { library } = session;
+
+// Read the saved library and grocery list offline.
+const heads = library.refs;
+const items = library.groceries.items;
+
+// Each network operation is explicit.
+const refreshed = await library.refresh();
+const synced = await session.syncGroceries();
+```
+
+- Choose a stable local key for each server, using 1–64 lowercase ASCII letters, digits or hyphens. Never reuse it for another server. The key names `honest-onions-<key>.sqlite` in Expo's default database directory. Keep one open store per file across all sign-ins. The module rejects duplicate opens in one JavaScript runtime. Other runtimes and direct database connections must leave that file alone.
+- Use the user ID and household UUID for the authorized session. The store lowercases the UUID before opening either cache. Opening another session revokes the previous reader and list even if the switch fails. Already sent requests may still reach the server. Their replies cannot update the revoked session's cache.
+- On sign-out, call `library.logout()`. It revokes local access and attempts to erase both saved rows for this scope. If unsent grocery edits remain, it throws and keeps the grocery row. Reopen the same scope to sync and then sign out again. Handle server sign-out separately.
+- Call `store.close()` to release the database while preserving saved data, including queued edits. Reopen the store and session after restart. If closing throws, access stays revoked. Retry `close()` before reopening the file. If setup and cleanup both fail before you receive a store, `openExpoStore()` reports both errors. The next open for that key retries cleanup before creating another connection.
+
+The caller controls authentication, offline access and server selection. This prototype stores unencrypted snapshots, performs synchronous database work on the JavaScript thread and offers no secure erasure. Check device protection, backups, performance and recovery on physical devices before using private data.
+
 ## Opting into SQLite
 
 For a local integration test, pass a dedicated synchronous SQLite connection to [`sqliteDevice`](src/sqlite.ts). The caller opens and closes the database. Reuse one device across all sign-ins for a given file so switching accounts invalidates previous readers and in-flight requests.
@@ -76,4 +103,4 @@ The [screen tests](test/demo.test.ts) exercise the Expo controls and their acces
 
 Switching accounts revokes the previous reader and list. Sign-out revokes both immediately and attempts to delete the saved data for that scope. If edits are pending, `library.logout()` throws and retains the grocery replica. Reopen the same account and household to sync before signing out again. Report storage failures and retry deletion when the store is available. Deletion removes logical rows and provides no secure erasure guarantee.
 
-Run `pnpm exec vitest run apps/mobile --maxWorkers=1` with Node 24. The tests use Node's built-in SQLite driver and temporary files with synthetic data. Native driver wiring, authentication and handling private data remain outside this demo.
+Run `pnpm exec vitest run apps/mobile --maxWorkers=1` with Node 24. The tests use Node's built-in SQLite driver and temporary files with synthetic data. The [native store tests](test/expo-store.test.ts) substitute Node SQLite for Expo's native module. They exercise both scoped requests, offline reopen and session revocation without contacting a server or running on a phone.
