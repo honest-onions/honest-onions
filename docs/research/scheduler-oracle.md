@@ -1,6 +1,6 @@
 # Scheduling oracle · feasibility and objectives
 
-The [#33](https://github.com/richard-berg/honest-onions/issues/33) research script checks [exported scheduling problems](../../CONTRIBUTING.md#export-a-scheduling-problem) against the engine's [scheduling objective](../domain-model.md#cook-an-execution-instance). All samples below use public development fixtures or synthetic tasks. The optimizer covers fixed durations and bounded ranges under the planner's availability rules. The single-circulator menu has a separate infeasibility proof.
+The [#33](https://github.com/richard-berg/honest-onions/issues/33) research script checks [exported scheduling problems](../../CONTRIBUTING.md#export-a-scheduling-problem) against the engine's [scheduling objective](../domain-model.md#cook-an-execution-instance). All samples below use public development fixtures or synthetic tasks. The optimizer covers fixed durations and ranges with or without a maximum under the planner's availability rules. The single-circulator menu has a separate infeasibility proof.
 
 ## Comparison using engine and fixtures from `0a16e85`
 
@@ -149,10 +149,10 @@ The optimizer models the [engine's scores](../../packages/engines/src/schedule/v
 
 The full check supports cumulative cook and fixed-lane equipment capacity, first and last use lags, exported `allowedWait` including forced waits, start and finish controls, output deadlines, and merged availability windows. A terminal task with no output deadline must finish by zero, following the engine's placement rule. The cook consumes the exported integer percentage for the entire half-open task interval. That load already accounts for intermittent polling. Individual poll prompts do not reserve extra time. Additions must fit inside the task and have no availability restrictions.
 
-For bounded ranges, the oracle follows [`windowSpan` and `squeeze`](../../packages/engines/src/schedule/availability.ts). The exported typical duration applies unless a safe passive task needs an adjustment to meet availability. Both endpoints must fall inside windows, including their boundaries. The model allows exactly three cases.
+For duration ranges, the oracle follows [`windowSpan` and `squeeze`](../../packages/engines/src/schedule/availability.ts). The exported typical duration applies unless a safe passive task needs an adjustment to meet availability. Both endpoints must fall inside windows, including their boundaries. The model allows exactly three cases.
 
 - Use the typical duration.
-- If the typical finish falls strictly in a gap, end at the first instant of the next window, within the maximum duration.
+- If the typical finish falls strictly in a gap, end at the first instant of the next window, within the maximum duration if one is given.
 - If the typical start for the chosen finish falls outside all windows, shorten to the positive minimum. [Placement](../../packages/engines/src/schedule/placement.ts) allows this only for a task outside a no-wait group.
 
 The interval's actual end determines equipment use, control edges, waits and deadlines. Adjusted tasks have no cook load or additions, so the overload and span calculations still use the exported durations for all loaded work.
@@ -161,4 +161,14 @@ Outside the span of window and deadline anchors, idle gaps can be closed unless 
 
 For fixed equipment lanes the oracle also models [vessel holds](../../packages/engines/src/schedule/availability.ts) when a slot has a consistent lane and unit count. A consumer with exactly one predecessor using that slot keeps the predecessor's vessels occupied from the predecessor's end until the consumer starts. Multiple consumers share one hold until the last starts. A nonpositive wait consumes no extra capacity. When two predecessors use that slot, the engine infers no hold for that consumer. The oracle checks for possible station moves among positive-duration tasks and additions that need the cook. Passive work alone at another station requires no move.
 
-The `unsupported` list identifies cases requiring more work, including open-ended durations (as in `rhubarb-fool`), additions with availability windows, duration-dependent lags on adjustable tasks, equipment alternatives, heat states and preheats, changing vessel bindings, station transitions, storage transitions, pipelines and unresolved export issues. The comparison script checks witnesses against the engine before reporting results. The standalone solver takes the exported constraints as given.
+The `unsupported` list identifies cases requiring more work, including performer availability, alternatives with different storage limits, additions with availability windows, duration-dependent lags on adjustable tasks, equipment alternatives, heat states and preheats, changing vessel bindings, station transitions, storage transitions, pipelines and unresolved export issues. The comparison script checks witnesses against the engine before reporting results. The standalone solver takes the exported constraints as given.
+
+## Durations without a maximum
+
+With the engine and fixtures from `e9e1fd7`, the cook-only comparison for `rhubarb-fool` proves an optimum in both modes. Each witness passes engine validation. The heuristic and the oracle both score F = .025, S = 9,180 seconds and O = 0. The default kitchen remains inconclusive because it requires station moves.
+
+Run `node "$dir/compare.mjs" --python "$py" --cook-only rhubarb-fool` after the setup above.
+
+The comparison reconstructs named storage conditions for the solver’s task times before validation. The result includes `storage` when a wait needs a condition. The solver excludes alternatives with different limits and storage transitions.
+
+An open maximum lets a safe passive step stretch to the next available instant when its typical finish falls in a gap. Both endpoints must be in the cook's windows. The first and last window edges therefore bound any adjusted duration. Without availability windows, the typical duration applies. Loaded steps also keep their typical duration. A synthetic case stretches a 30-second chill to 600 seconds. Adding a window at −5 seconds forces an earlier finish and makes the zero-wait deadline infeasible.

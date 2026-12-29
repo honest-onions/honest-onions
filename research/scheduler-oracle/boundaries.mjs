@@ -5,12 +5,22 @@ import { scheduleProblem } from "../../packages/engines/src/schedule/index.ts";
 import { loadLexicon } from "../../packages/techniques/src/index.ts";
 import { compare } from "./compare.mjs";
 
-function singleTask(time, max, options, step = "boil") {
+function singleTask(time, max, options, step = "boil", role) {
   const impl = Implementation.parse({
     id: step + "-water",
     produces: [{ port: "out", product: localReferenceId("p", "water") }],
     params: {},
-    nodes: [{ id: step, kind: "op", technique: localReferenceId("t", step), text: step, time, storage: [{ max }] }],
+    nodes: [
+      {
+        id: step,
+        kind: "op",
+        technique: localReferenceId("t", step),
+        text: step,
+        time,
+        ...(role ? { role } : {}),
+        storage: [{ max }],
+      },
+    ],
     outputs: { out: { from: step } },
   });
   const lib = buildLibrary([{ format: "recipe-graph/1.0", implementations: [impl] }]);
@@ -34,6 +44,22 @@ const freshness = singleTask({ duration: "1 s", attention: "active" }, "7200 s",
 });
 const chill = (available) =>
   singleTask({ duration: "10-50 s", attention: "passive" }, "0 s", { mode: "jit", available }, "chill")();
+const serve = singleTask(
+  { duration: "30 s", attention: "active" },
+  "0 s",
+  {
+    mode: "jit",
+    service: {
+      people: {
+        assigned: new Map([["serve", "Ben"]]),
+        roles: new Map([["Ben", ["guest"]]]),
+        available: new Map([["Ben", []]]),
+      },
+    },
+  },
+  "serve",
+  "guest",
+);
 console.log(
   JSON.stringify([
     overload(),
@@ -44,5 +70,6 @@ console.log(
       [0, 0],
     ]),
     chill([[-10, 0]]),
+    serve(),
   ]),
 );

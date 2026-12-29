@@ -24,7 +24,8 @@ import {
 import { prepareSchedule } from "../../packages/engines/src/schedule/problem.ts";
 import { squeeze, windowSpan } from "../../packages/engines/src/schedule/availability.ts";
 import { buildGroups } from "../../packages/engines/src/schedule/placement.ts";
-import { measure, placedOf } from "../../packages/engines/src/schedule/validation.ts";
+import { limitedBy, tasksStored } from "../../packages/engines/src/schedule/storage-plan.ts";
+import { measure, placedOf, storedBy } from "../../packages/engines/src/schedule/validation.ts";
 
 // validateTimeline checks availability but does not constrain durations.
 // Replay the planner's duration rules at the witness times.
@@ -59,18 +60,26 @@ export function compare(problem, exp, lib, opts, python) {
     );
     // Rebuild single-lane bindings. validateTimeline reconstructs additions.
     const placements = new Map(oracle.schedule.map((p) => [p.node, p]));
-    const tasks = problem.tasks.map(({ node, range, load, needs }) => {
+    const tasks = problem.tasks.map(({ node, range, load, needs, assignment }) => {
       const placed = placements.get(node);
       if (!placed || !matchesDuration(windows, ops.get(node), placed, grouped.has(node))) {
         throw new Error("bad oracle task " + node);
       }
       const resources = [...(load ? ["cook"] : []), ...needs.flatMap((n) => n.lanes)];
-      return { ...placed, range, load, resources };
+      return { ...placed, range, load, resources, ...(assignment ? { assignment } : {}) };
     });
     const timeline = { tasks, mode, goals: oracle.goals, issues: [] };
+    // Steps with a single storage limit can still require a named condition.
+    // Use the same food draws and serving deadlines as the planner.
+    const placed = placedOf(ops, timeline, stateful, pools);
+    const chosen = storedBy(tasksStored(ops, placed, lib));
+    for (const task of tasks) {
+      if (chosen.has(task.node)) task.stored = chosen.get(task.node);
+    }
+    if (chosen.size) row.storage = Object.fromEntries(chosen);
     const errors = validateTimeline(exp, lib, timeline, opts);
     if (errors.length) throw new Error("oracle schedule rejected by the engine\n" + errors.join("\n"));
-    row.engineGoals = measure(ops, placedOf(ops, timeline, stateful, pools));
+    row.engineGoals = measure(limitedBy(ops, chosen, lib), placed);
     const mismatch = ["F", "S", "O"].filter((goal) => row.engineGoals[goal] !== oracle.goals[goal]);
     if (mismatch.length) row.scoreMismatch = mismatch;
     else if (oracle.status === "optimal" && !issues.length) {
