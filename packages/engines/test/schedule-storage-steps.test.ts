@@ -82,6 +82,28 @@ describe("schedule: storage steps are placed like any other step (#383)", () => 
     expect(by(tl, "make:exit").start).toBeGreaterThanOrEqual(-900);
   });
 
+  it("keeps a deleted exit as a prerequisite so the consumer cannot appear ready", () => {
+    const { exp, lib } = build({ exit: step("warm", "active", "5 min") });
+    const opts = { available: windows(H, 900) };
+    const tl = schedule(exp, lib, opts);
+    expect(tl.appendedStorage).toBeUndefined();
+    expect(startPrerequisites(exp, lib, tl, opts).get("finish")).toEqual(["make:exit"]);
+
+    const edited = { ...tl, tasks: tl.tasks.filter((t) => t.node !== "make:exit") };
+    const next = replan(exp, lib, edited, { now: -24 * H, done: [], running: [] }, opts);
+    expect(next.issues).toEqual(["make:exit: missing task"]);
+    const required = startPrerequisites(exp, lib, next, opts);
+    expect(required.has("make:exit")).toBe(false);
+    expect(required.get("finish")).toEqual(["make:exit"]);
+  });
+
+  it("keeps a missing producer as a prerequisite for an immediate draw", () => {
+    const { exp, lib } = build({ exit: step("warm", "active", "5 min") });
+    const tl = schedule(exp, lib);
+    const edited = { ...tl, tasks: tl.tasks.filter((t) => t.node !== "make") };
+    expect(startPrerequisites(exp, lib, edited).get("finish")).toEqual(["make"]);
+  });
+
   it("replans with the consumer still after the exit step", () => {
     const { exp, lib } = build({ exit: step("warm", "active", "5 min") });
     const available = windows(H, 900);
@@ -145,6 +167,82 @@ describe("storage for only the portion that waits (#141)", () => {
     expect(next.tasks).toEqual(tl.tasks);
     expect(next.issues).toEqual(tl.issues);
     expect(validateTimeline(exp, lib, next, opts)).toEqual(tl.issues);
+  });
+
+  it.each([
+    { late: 40, removed: ["make:enter"] },
+    { late: 10, removed: ["make:enter", "make:exit"] },
+  ])("reports deleted storage steps with a $late minute final window", ({ late, removed }) => {
+    const opts = { available: windows((late === 40 ? 70 : 60) * 60, late * 60), serveBy: { portion: -20 * H } };
+    const tl = schedule(exp, lib, opts);
+    const edited = { ...tl, tasks: tl.tasks.filter((t) => !removed.includes(t.node)) };
+    const missing = removed.map((node) => node + ": missing task");
+    expect(validateTimeline(exp, lib, edited, opts)).toEqual(missing);
+    const next = replan(exp, lib, edited, { now: 0, done: [], running: [] }, opts);
+    expect(next.tasks).toEqual(edited.tasks);
+    expect(next.issues).toEqual([...tl.issues, ...missing]);
+  });
+
+  it.each([40, 10])("a deleted enter still blocks the exit with a %i minute final window", (late) => {
+    const opts = { available: windows((late === 40 ? 70 : 60) * 60, late * 60), serveBy: { portion: -20 * H } };
+    const tl = schedule(exp, lib, opts);
+    expect(tl.appendedStorage).toBe(late === 40 ? undefined : true);
+    const edited = { ...tl, tasks: tl.tasks.filter((t) => t.node !== "make:enter") };
+    const required = startPrerequisites(exp, lib, edited, opts);
+    expect(required.get("make:exit")).toEqual(["make:enter"]);
+    expect(required.get("take")).toEqual(["make"]);
+  });
+
+  it("the late draw waits for the appended exit even when it was deleted", () => {
+    const opts = { available: windows(H), serveBy: { portion: -20 * H } };
+    const tl = schedule(exp, lib, opts);
+    expect(tl.appendedStorage).toBe(true);
+    const edited = { ...tl, tasks: tl.tasks.filter((t) => t.node !== "make:exit") };
+    const done = [by(tl, "make"), by(tl, "take")];
+    const next = replan(exp, lib, edited, { now: -20 * H, done, running: [] }, opts);
+    expect(next.issues).toContain("make:exit: missing task");
+    for (const plan of [next, tl]) {
+      const required = startPrerequisites(exp, lib, plan, opts);
+      expect(required.get("take")).toEqual(["make"]);
+      expect(required.get("finish")).toContain("make:exit");
+      expect(required.get("finish")).toContain("take");
+    }
+  });
+
+  it("keeps the storage handoffs when the early consumer is missing", () => {
+    const opts = { available: windows(70 * 60, 40 * 60), serveBy: { portion: -20 * H } };
+    const tl = schedule(exp, lib, opts);
+    expect(tl.appendedStorage).toBeUndefined();
+    const edited = { ...tl, tasks: tl.tasks.filter((t) => t.node !== "take") };
+    const required = startPrerequisites(exp, lib, edited, opts);
+    expect(required.get("make:enter")).toEqual(["make"]);
+    expect(required.get("make:exit")).toEqual(["make:enter"]);
+    expect(required.get("finish")).toContain("take");
+    expect(required.get("finish")).toContain("make:exit");
+  });
+
+  it("keeps surviving storage steps blocked when the producer and its condition are missing", () => {
+    const opts = { available: windows(70 * 60, 40 * 60), serveBy: { portion: -20 * H } };
+    const tl = schedule(exp, lib, opts);
+    const edited = { ...tl, tasks: tl.tasks.filter((t) => t.node !== "make") };
+    expect(validateTimeline(exp, lib, edited, opts)).toEqual(["make: missing task"]);
+    const required = startPrerequisites(exp, lib, edited, opts);
+    expect(required.get("make:enter")).toEqual(["make"]);
+    expect(required.get("make:exit")).toEqual(["make:enter"]);
+    expect(required.get("take")).toEqual(["make"]);
+  });
+
+  it("reports both missing recipe and storage tasks and keeps the absent handoffs", () => {
+    const opts = { available: windows(70 * 60, 40 * 60), serveBy: { portion: -20 * H } };
+    const tl = schedule(exp, lib, opts);
+    const edited = { ...tl, tasks: tl.tasks.filter((t) => t.node !== "take" && t.node !== "make:exit") };
+    const missing = ["make:exit: missing task", "take: missing task"];
+    expect(validateTimeline(exp, lib, edited, opts)).toEqual(missing);
+    const next = replan(exp, lib, edited, { now: -24 * H, done: [], running: [] }, opts);
+    expect(next.issues).toEqual(missing);
+    const required = startPrerequisites(exp, lib, next, opts);
+    expect(required.get("finish")).toContain("take");
+    expect(required.get("finish")).toContain("make:exit");
   });
 
   it("appends the enter step after a delayed producer without holding the early draw", () => {
@@ -253,6 +351,15 @@ describe("the first draw that needs storage (#141)", () => {
     expect(tl.issues).toEqual([]);
     expect(validateTimeline(exp, lib, tl, later)).toEqual([]);
     expect(replan(exp, lib, tl, { now: -6 * H, done: [], running: [] }, later).issues).toEqual([]);
+  });
+
+  it("requires the exit for both stored portions, even though only the first sets its time", () => {
+    const { exp, lib, opts } = several();
+    const later = { serveBy: { ...opts.serveBy, middle: -20 * 60 } };
+    const tl = schedule(exp, lib, later);
+    const required = startPrerequisites(exp, lib, tl, later);
+    expect(required.get("take")).toEqual(["make:exit"]);
+    expect(required.get("finish")).toEqual(["make:exit"]);
   });
 
   it("selects a condition whose steps fit before the first stored draw, even when the last draw is later", () => {

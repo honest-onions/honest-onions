@@ -62,7 +62,7 @@ import {
   storagePlan,
   storageTimingIssues,
   withStorageSteps,
-  heldStorageSteps,
+  replayStorageSteps,
   keptAhead,
   limitedBy,
   wholeAhead,
@@ -257,7 +257,7 @@ export function validateTimeline(
   const { stateful, pools, windows } = prepared;
   const cleaned = addCleanings(keptAhead(prepared.ops, storedBy(timeline.tasks)), opts, stateful);
   const kept = heldCleanings(cleaned, timeline);
-  const ops = heldStorageSteps(kept, timeline, lib, opts.lexicon);
+  const { ops, missing } = replayStorageSteps(kept, timeline, lib, opts.lexicon);
   const issues = [...prepared.serviceIssues];
   for (const task of timeline.tasks) {
     const { node, assignment } = task;
@@ -287,11 +287,9 @@ export function validateTimeline(
       if (op.cleaning && !held.has(node)) issues.push(`${node}: missing cleaning step`);
   }
   const forced = new Map<string, number>();
-  const present = new Set(timeline.tasks.map((t) => t.node));
   const placed = placedOf(ops, timeline, stateful, pools);
   issues.push(...itemStateIssues(timeline.tasks, opts.items, opts.equipment, placed));
-  const missing = [...ops.keys()].filter((path) => !present.has(path)).sort();
-  if (missing.length) return [...issues, ...missing.map((path) => path + ": missing task")];
+  if (missing.length) return [...issues, ...missing];
   buildGroups(ops, forced, pools);
   return [
     ...issues,
