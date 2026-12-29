@@ -73,10 +73,7 @@ export async function membershipOf(db: NodePgDatabase, userId: string) {
 
 /** Register the household routes. */
 export function registerHousehold(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): void {
-  app.openAPIRegistry.registerPath(getHousehold);
-  app.openAPIRegistry.registerPath(createHouseholdInvite);
-
-  app.get("/api/v1/household", async (c) => {
+  app.openapi(getHousehold, async (c) => {
     const user = c.var.ctx.user;
     if (user === undefined) return problem(c, "unauthorized");
     const membership = await membershipOf(db, user.id);
@@ -100,10 +97,10 @@ export function registerHousehold(app: OpenAPIHono<AppEnv>, db: NodePgDatabase):
       .innerJoin(schema.user, eq(schema.user.id, schema.member.userId))
       .where(eq(schema.member.householdId, membership.householdId))
       .orderBy(asc(schema.user.email));
-    return c.json({ id: home.id, name: home.name, role: membership.role, members });
+    return c.json({ id: home.id, name: home.name, role: membership.role, members }, 200);
   });
 
-  app.post("/api/v1/household/invites", async (c) => {
+  app.openapi(createHouseholdInvite, async (c) => {
     const user = c.var.ctx.user;
     if (user === undefined) return problem(c, "unauthorized");
     const membership = await membershipOf(db, user.id);

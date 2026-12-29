@@ -110,7 +110,13 @@ describe("households", () => {
     const cook = await signUp("cook@example.com", await tokenOf(await newInvite(session)));
     const res = await newInvite(cook);
     expect(res.status).toBe(403);
-    expect(await res.json()).toMatchObject({ type: `${PROBLEMS}forbidden` });
+    expect(res.headers.get("content-type")).toBe("application/problem+json");
+    expect(await res.json()).toEqual({
+      type: `${PROBLEMS}forbidden`,
+      title: "Forbidden",
+      status: 403,
+      instance: `urn:uuid:${res.headers.get("x-request-id") ?? "missing"}`,
+    });
   });
 
   test("someone in no household gets a 404 problem", async () => {
