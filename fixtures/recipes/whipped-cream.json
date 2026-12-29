@@ -409,9 +409,10 @@
       "nodes": [
         {
           "id": "chocolate", "kind": "choice", "default": "bittersweet-60", "prep": "chopped fine",
+          "note": "Choose 60% cacao for bittersweet-60 or 70% cacao for bittersweet-70.",
           "options": {
-            "bittersweet-60": { "product": "chocolate-bittersweet", "state": { "cacao": "60 %" }, "qty": "10 [oz_av]" },
-            "bittersweet-70": { "product": "chocolate-bittersweet", "state": { "cacao": "70 %" }, "qty": "8 [oz_av]" }
+            "bittersweet-60": { "product": "chocolate-bittersweet", "qty": "10 [oz_av]" },
+            "bittersweet-70": { "product": "chocolate-bittersweet", "qty": "8 [oz_av]" }
           },
           "provenance": { "spans": ["src-pots ing 1", "src-pots headnote"] }
         },
@@ -423,12 +424,13 @@
         { "id": "vanilla", "kind": "input", "product": "vanilla-extract", "qty": "1 [tbs_us]", "provenance": { "spans": ["src-pots ing 7"] } },
         {
           "id": "espresso", "kind": "choice", "default": "instant",
+          "note": "Use strong coffee for the brewed option.",
           "options": {
             "instant": { "inputs": [
               { "product": "espresso-powder-instant", "qty": "1/2 [tsp_us]" },
               { "product": "water", "utility": true, "qty": "1 [tbs_us]" }
             ] },
-            "brewed": { "product": "coffee-brewed", "state": { "strength": "strong" }, "qty": "1 [tbs_us]" }
+            "brewed": { "product": "coffee-brewed", "qty": "1 [tbs_us]" }
           },
           "provenance": { "spans": ["src-pots ing 8", "src-pots headnote"] }
         },
