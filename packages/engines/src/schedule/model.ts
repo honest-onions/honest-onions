@@ -189,7 +189,7 @@ export interface Enter {
 }
 
 /** An output's deadline: its storage limit and its serve-by time in seconds relative to T = 0. */
-interface Deadline extends Limit {
+export interface Deadline extends Limit {
   readonly at: number;
 }
 
