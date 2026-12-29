@@ -27,11 +27,15 @@ describe("service requirements", () => {
     expect(pour).not.toHaveProperty("role");
     const exp = expand(lib, impl.id, { params: { servings: "4 {serving}" } });
     expect(exp.issues).toEqual([]);
-    for (const text of [renderImplementation(impl, lib), renderExpansion(exp, lib)]) {
-      expect(text).toContain("At the table, dispense about 5 tablespoons");
-      expect(text).toContain("Place — table.");
-      expect(text).not.toContain("Role —");
-    }
+    const instruction = "At the table, dispense about 5 tablespoons of guava soda into each bowl.";
+    const card = renderImplementation(impl, lib);
+    expect(card).toContain(instruction);
+    expect(card).toContain("Place — table.");
+    expect(card).not.toContain("Role —");
+    const steps = renderExpansion(exp, lib).split("\n");
+    const line = steps.findIndex((step) => step.includes("At the table, dispense"));
+    expect(steps[line]?.replace(/^\s*\d+\. /, "")).toBe(`${instruction} Place — table. [about 5 min; active]`);
+    expect(steps[line + 1]?.trim()).toBe("← spoon_on, soda/charge (20 tbsp)");
   });
 
   it("shows the cook at the outdoor grill and guests finishing their own dishes", () => {

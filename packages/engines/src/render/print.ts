@@ -23,6 +23,9 @@ import { recipeIngredients } from "../scale/index.ts";
 const COOL = "t-gwx9redp23e";
 const MEASURE = "t-9sqbm73e6sm";
 
+/** Common fixed measures in the author's instructions, independent of scaled ingredient amounts. */
+export const WRITTEN_MEASURE = /\b\d+\s+(?:tablespoons?|teaspoons?|cups?|squares?|sticks?|pieces?|inches)\b/i;
+
 /**
  * Presentation choices keyed by expanded recipe instance path.
  * @experimental
@@ -254,13 +257,7 @@ function instructions(exp: Expansion, lib: Library, options: PrintOptions, text:
 
     if (n.factor.n !== n.factor.d && !warned.has(path)) {
       const impl = lib.implementations.get(n.impl);
-      if (
-        impl?.nodes.some(
-          (node) =>
-            node.kind === "op" &&
-            /\b\d+\s+(?:tablespoons?|teaspoons?|cups?|squares?|sticks?|pieces?|inches)\b/i.test(node.text),
-        )
-      ) {
+      if (impl?.nodes.some((node) => node.kind === "op" && WRITTEN_MEASURE.test(node.text))) {
         lines.push(
           `Scaling note for ${impl.name} (${displayScale(n.factor)}): the ingredient amounts are scaled. Adjust fixed amounts and cutting instructions in the original directions before starting.`,
         );

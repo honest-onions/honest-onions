@@ -8,6 +8,8 @@ describe("place and performer requirements", () => {
     {},
     { actor: "food" },
     { actor: "appliance" },
+    { actor: "food", place: "cellar" },
+    { actor: "appliance", place: "table" },
     { place: "table" },
     { role: "server" },
     { actor: "cook", role: "guest" },
@@ -24,7 +26,7 @@ describe("place and performer requirements", () => {
     { role: "Ada" },
     { actor: "guest" },
     { actor: "food", role: "guest" },
-    { actor: "appliance", place: "table" },
+    { actor: "appliance", place: "table", role: "server" },
     { performer: "Ada" },
   ])("rejects invalid requirements %j", (fields) => {
     expect(Node.safeParse({ ...op, ...fields }).success).toBe(false);

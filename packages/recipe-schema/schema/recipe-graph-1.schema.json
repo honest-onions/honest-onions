@@ -841,14 +841,7 @@
             "required": ["id", "kind", "technique", "text"],
             "additionalProperties": false,
             "if": {
-              "anyOf": [
-                {
-                  "required": ["place"]
-                },
-                {
-                  "required": ["role"]
-                }
-              ]
+              "required": ["role"]
             },
             "then": {
               "properties": {

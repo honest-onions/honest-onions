@@ -63,14 +63,13 @@ describe("the checked-in JSON Schema", () => {
     expect(raw.length).toBeGreaterThan(10);
   });
 
-  it.each([
-    { actor: "food", role: "server" },
-    { actor: "appliance", place: "table" },
-  ])("rejects requirements on non-human ops %j, as Zod does", (fields) => {
+  it.each(["food", "appliance"])("allows a place and rejects a performer role for %s, as Zod does", (actor) => {
     const bundle = Bundle.parse(raw.find((r) => r.f === "whipped-cream.json")!.json);
     const op = bundle.implementations[0]!.nodes.find((n) => n.kind === "op")!;
+    Object.assign(op, { actor, place: "table" });
+    expect(Bundle.safeParse(bundle).success).toBe(true);
     expect(validate(bundle)).toBe(true);
-    Object.assign(op, fields);
+    Object.assign(op, { role: "server" });
     expect(Bundle.safeParse(bundle).success).toBe(false);
     expect(validate(bundle)).toBe(false);
   });

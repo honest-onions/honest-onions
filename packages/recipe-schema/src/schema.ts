@@ -234,11 +234,12 @@ const OpNode = z
     storage: Storage.optional(),
     out: z.record(z.string(), z.looseObject({ product: ProductId.optional() })).optional(),
   })
-  .refine((op) => (op.actor ?? "cook") === "cook" || (!op.place && !op.role), {
-    message: "only human operations can require a place or performer role",
+  .refine((op) => (op.actor ?? "cook") === "cook" || !op.role, {
+    message: "only human operations can require a performer role",
+    path: ["role"],
   })
   .meta({
-    if: { anyOf: [{ required: ["place"] }, { required: ["role"] }] },
+    if: { required: ["role"] },
     then: { properties: { actor: { const: "cook" } } },
   });
 
