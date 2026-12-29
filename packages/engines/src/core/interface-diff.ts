@@ -297,6 +297,10 @@ export function interfaceDiff(a: Resolved, b: Resolved, options: { requireResolv
  * @experimental
  */
 export function interfaceDiff(a: Resolved, b: Resolved): InterfaceDiff;
+/**
+ * Compare the resolved recipe interfaces, optionally requiring every branch to expand.
+ * @experimental
+ */
 export function interfaceDiff(
   a: Resolved,
   b: Resolved,
