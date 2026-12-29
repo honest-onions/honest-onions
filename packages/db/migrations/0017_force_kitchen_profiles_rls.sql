@@ -1,0 +1,1 @@
+ALTER TABLE "kitchen_profiles" FORCE ROW LEVEL SECURITY;

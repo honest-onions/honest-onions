@@ -36,12 +36,13 @@ import {
 import { and, eq, gte, lt } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { AppEnv } from "../context.ts";
+import { loadKitchenProfile, withinKitchenLimit } from "../kitchen.ts";
 import { getRef, getVersion } from "../objects.ts";
 import { problem, problemResponses, toValidationErrors } from "../problems.ts";
 import { type LoadedRecipe, loadRecipe } from "../recipes.ts";
 import { householdOf, invalidField, jsonOf } from "../request.ts";
 import { paramFits, unusableRecipeIssues } from "./library.ts";
-import { registry, kitchen, lexicon, stations, labels } from "../references.ts";
+import { registry, kitchen as templateKitchen, lexicon, stations, labels } from "../references.ts";
 
 export const CookModeSchema = z
   .enum(["jit", "relaxed"])
@@ -519,6 +520,7 @@ const ReplanTimeline = StoredTimeline.extend({
       items: z.array(EquipmentItem.required({ count: true, holds: true, unattended: true, attributes: true })),
       issues: z.array(z.string()),
     })
+    .refine(withinKitchenLimit)
     .optional(),
 });
 
@@ -622,6 +624,7 @@ export function registerCooks(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): voi
       if (!paramFits(impl, name, value)) return invalidField(c, "params");
 
     const expansion = expand(loaded.library, loaded.root, { params, choose });
+    const kitchen = (await loadKitchenProfile(db, householdId))?.kitchen ?? templateKitchen;
     const timeline = schedule(expansion, loaded.library, { mode, equipment: { kitchen, registry }, lexicon, stations });
     const stored = {
       equipment: kitchen,
@@ -812,7 +815,7 @@ export function registerCooks(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): voi
     const expansion = expand(loaded.library, loaded.root, { params: cook.params, choose: cook.choose });
     const next = replan(expansion, loaded.library, timeline, progressOf(timeline, cook.serveBy, at, events), {
       mode: cook.mode,
-      equipment: { kitchen: stored.equipment ?? kitchen, registry },
+      equipment: { kitchen: stored.equipment ?? templateKitchen, registry },
       lexicon,
       stations,
     });
