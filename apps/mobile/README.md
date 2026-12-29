@@ -34,6 +34,21 @@ The connection must bind positional parameters, return `null` on a missing row, 
 
 The reader validates every [sync](../../docs/sync-protocol.md) page, including temporary `draft/` heads awaiting review. It saves ordinary recipe heads and all Versions reachable through their parents and Locks. Older snapshots get the same filtering in memory when opened offline. The next successful refresh replaces the stored snapshot. A pending draft may be downloaded again because the device omits draft-only Versions from `have` between refreshes.
 
+## Opting into the recipe API
+
+Pass an authorized transport to [`recipeFetch`](src/recipe-fetch.ts). The caller chooses the server and supplies the session. Keep each SQLite file dedicated to one server. Use the signed-in user ID and household UUID as the cache scope.
+
+```ts
+const library = new Library(device, { account: userId, household: householdId }, recipeFetch(authorizedRequest));
+const refreshed = await library.refresh();
+```
+
+The transport receives the relative path `/api/v1/sync/fetch` and a POST request with JSON headers and a serialized body. Return the HTTP status and a `text()` method that reads the original response. Every page carries the scope and the tips of the history already held. A changed login, changed household or older server that rejects the scope stops the refresh. The adapter never sends a push or retries without a scope.
+
+On failure, `refresh()` returns `false` and the last complete snapshot remains available to that local reader. Open a new `Library` on the same device when the account or household changes, and call `logout()` on sign-out. Server access checks apply on refresh. They cannot revoke an offline copy. After a restart, construct the library with the original scope and call `open(ref.target)` on any saved ref without making a request. Call `refresh()` again to retry.
+
+The [integration tests](../web/test/recipe-sync.test.ts) use synthetic accounts, the in-process API, temporary Postgres and SQLite. They reopen saved recipes, parents and exact locked children offline, and switch accounts between pages before retrying.
+
 ## Opting into the grocery API
 
 Pass an authorized transport to [`groceryExchange`](src/grocery-exchange.ts). It receives the relative path `/api/v1/grocery/sync` and a POST request with JSON headers and a serialized body. The caller chooses the server and provides the session. The transport returns the response status and a `text()` method. The demo still uses its in-memory server.

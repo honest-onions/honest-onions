@@ -1813,6 +1813,12 @@ export interface components {
         };
         /** @description What the client wants and what it has. */
         SyncFetchBody: {
+            /** @description Require the session's user ID and current household UUID to match this cache on every page. A mismatch returns 404. */
+            scope?: {
+                account: string;
+                /** Format: uuid */
+                household: string;
+            };
             /** @description The objects to reach from; every ref's target when omitted. */
             want?: string[];
             /** @description Objects the client holds, along with everything they need. */
