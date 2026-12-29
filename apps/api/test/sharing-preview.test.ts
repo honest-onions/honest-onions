@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { localReferenceId, FORMAT, Version, versionId } from "@honestonions/recipe-schema";
+import { previewCommons, type CommonsSample } from "../src/commons-preview.ts";
 import { type ContentReview, type ReviewSource, type VersionReview, sharingPreview } from "../src/sharing-preview.ts";
 
 const secret = "private-source-marker";
@@ -326,4 +327,90 @@ it("checks and visits the same resolved Version", () => {
   expect(reads).toBe(1);
   expect(seen).toContain(versionId(leaf));
   expect(seen).not.toContain(versionId(other));
+});
+
+describe("offline commons preview", () => {
+  const leaf = recipe("base");
+  const selected = recipe("root", leaf);
+  const shared: ReviewSource = {
+    ...source,
+    resolve: (id) => (id === versionId(leaf) ? { visibility: "shared", version: leaf } : undefined),
+  };
+  const sample: CommonsSample = {
+    version: versionId(selected),
+    recipe: {
+      title: "Cloud pudding",
+      canonicalUrl: "https://example.org/recipes/cloud",
+      attribution: { name: "Ada Cook" },
+      componentIds: ["base"],
+    },
+    components: new Map([
+      ["base", { ingredients: [{ quantity: "1/2 [cup_us]", name: "milk" }], steps: ["Warm the milk."] }],
+    ]),
+  };
+
+  it("renders only the approved sample and keeps unresolved policy in the household report", async () => {
+    const result = previewCommons(selected, shared, sample);
+    expect(result.sharing).toEqual({
+      withheld: [],
+      review: [{ at: [], reason: "maturity-policy-unresolved" }],
+    });
+    expect(result.status).toBe("preview");
+    if (result.status !== "preview") throw new Error("Missing sample page");
+    const html = await result.page.text();
+    expect(html).toContain("<p>By Ada Cook</p>");
+    expect(html).toContain("<li>½ cup milk</li>");
+    expect(html).toContain('"recipeIngredient":["½ cup milk"]');
+    for (const withheld of [secret, versionId(selected), versionId(leaf), "maturity-policy-unresolved"]) {
+      expect(html).not.toContain(withheld);
+    }
+  });
+
+  it("stops before reading the sample if a locked child is private", () => {
+    const result = previewCommons(
+      selected,
+      { ...source, resolve: () => ({ visibility: "private" }) },
+      {
+        ...sample,
+        get recipe(): CommonsSample["recipe"] {
+          throw new Error("Unexpected sample read");
+        },
+      },
+    );
+    expect(result.status).toBe("withheld");
+    expect(result.sharing.withheld).toContainEqual({ at: ["node", 0, "child"], reason: "private-child" });
+    expect(result).not.toHaveProperty("page");
+  });
+
+  it("does not apply a sample to another Version of the same Implementation", () => {
+    const revision = Version.parse({ ...selected, meta: { message: "new revision" } });
+    const result = previewCommons(revision, shared, sample);
+    expect(result.sharing.withheld).toEqual([]);
+    expect(result.status).toBe("sample-mismatch");
+    expect(result).not.toHaveProperty("page");
+  });
+
+  it("binds the sample to the Version reviewed even if a callback changes the selection", () => {
+    const revision = Version.parse({ ...selected, meta: { message: "new revision" } });
+    const result = previewCommons(
+      revision,
+      {
+        ...shared,
+        review: (id) => {
+          revision.meta = selected.meta;
+          return reviewed(id);
+        },
+      },
+      sample,
+    );
+    expect(result.status).toBe("sample-mismatch");
+    expect(result).not.toHaveProperty("page");
+  });
+
+  it("never fills a missing sample component from a reviewed household Version", () => {
+    const result = previewCommons(selected, shared, { ...sample, components: new Map() });
+    expect(result.sharing.withheld).toEqual([]);
+    expect(result.status).toBe("sample-unavailable");
+    expect(result).not.toHaveProperty("page");
+  });
 });
