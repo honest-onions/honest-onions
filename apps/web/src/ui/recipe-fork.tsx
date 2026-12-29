@@ -83,6 +83,7 @@ function ForkSuggestion({ origin }: { origin: Schemas["ForkLineage"] }) {
       return {
         response,
         data: {
+          recipeRef: fork.name,
           base: Version.parse(review.base),
           local,
           upstream: incoming,
