@@ -2,9 +2,9 @@ import { productId, techniqueId } from "./references.ts";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { Bundle, FORMAT, parseStrictJson } from "@honestonions/recipe-schema";
+import { Bundle, FORMAT, formatRational, parseStrictJson, rat } from "@honestonions/recipe-schema";
 import { type ExpandOptions, buildLibrary, compareCodeUnits, expand } from "../src/core/index.ts";
-import { renderPrint } from "../src/render/index.ts";
+import { renderExpansion, renderImplementation, renderPrint } from "../src/render/index.ts";
 
 const dir = join(import.meta.dirname, "../../../fixtures/recipes");
 
@@ -76,11 +76,60 @@ describe("printable fixture recipes", () => {
     expect(menu).toContain("any remaining extra-virgin olive oil");
   });
 
+  it("counts only the additional time after taking out the soft cream", () => {
+    const exp = expand(lib, "menu-fall-dinner");
+    for (const text of [renderPrint(exp, lib), renderExpansion(exp, lib)]) {
+      expect(text).toMatch(/beat to soft peaks.*\[30–45 sec; active\]/);
+      expect(text).toMatch(/beat to stiff peaks.*\[15–45 sec; active\]/);
+    }
+    // Without the pie's share the mixer goes straight to stiff peaks.
+    expect(print("menu-fall-dinner", { choose: { cream: "hand" } })).toMatch(
+      /beat to stiff peaks.*\[45–90 sec; active\]/,
+    );
+    const mixer = lib.implementations.get("whipped-cream-electric-mixer")!;
+    expect(renderImplementation(mixer, lib)).toContain("soft 30–45 sec, stiff 45–90 sec");
+  });
+
+  it.each(["soft", "stiff"])("keeps the %s row's approximation in the extra time", (peak) => {
+    const changed = structuredClone(bundles);
+    const mixer = changed.flatMap((b) => b.implementations).find((i) => i.id === "whipped-cream-electric-mixer");
+    const high = mixer?.nodes.find((n) => n.id === "high");
+    if (high?.kind !== "op" || !high.time) throw new Error("Missing high step");
+    high.time.duration = { by: "peak", soft: "30 s", stiff: "45 s", [peak]: peak === "soft" ? "~30 s" : "~45 s" };
+    const library = buildLibrary(changed.map((b) => Bundle.parse(b)));
+    const exp = expand(library, "menu-fall-dinner");
+    expect([...library.issues, ...exp.issues]).toEqual([]);
+    for (const text of [renderPrint(exp, library), renderExpansion(exp, library)]) {
+      expect(text).toMatch(/beat to stiff peaks.*\[about 15 sec; active\]/);
+    }
+  });
+
   it("retains the pie's remainder draw", () => {
     const pie = print("lemon-chiffon-pie");
     expect(pie).toContain("- 5 eggs");
     expect(pie).toContain("the rest of the eggs");
     expect(pie).toContain("Optional portions omitted (other uses still apply): whipped cream");
+  });
+
+  it.each([
+    ["soft", 309n],
+    ["stiff", 309n],
+    ["stiff", 311n],
+  ] as const)("labels the written total when the %s duration overflows whole seconds (10^%s)", (peak, power) => {
+    const changed = structuredClone(bundles);
+    const mixer = changed.flatMap((b) => b.implementations).find((i) => i.id === "whipped-cream-electric-mixer");
+    const high = mixer?.nodes.find((n) => n.id === "high");
+    if (high?.kind !== "op" || typeof high.time?.duration !== "object") throw new Error("Missing duration table");
+    // Close to 100 seconds. Overflow in one or both terms produces Infinity or NaN.
+    high.time.duration[peak] = `${formatRational(rat(10n ** power, 10n ** (power - 2n) + 1n))} s`;
+    const library = buildLibrary(changed.map((b) => Bundle.parse(b)));
+    const exp = expand(library, "menu-fall-dinner");
+    expect([...library.issues, ...exp.issues]).toEqual([]);
+    for (const text of [renderPrint(exp, library), renderExpansion(exp, library)]) {
+      const total = peak === "stiff" ? "about 100 sec" : "45–90 sec";
+      expect(text).toContain(`[${total} total; active]`);
+      expect(text).not.toMatch(/Infinity|NaN/);
+    }
   });
 
   it("uses the scaled pasta quantities without repeating named units", () => {

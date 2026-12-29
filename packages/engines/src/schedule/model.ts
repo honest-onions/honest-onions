@@ -151,9 +151,6 @@ export const WINDOW = 1200;
 export const WINDOW_ALLOWANCE = 70 * WINDOW;
 
 /** @experimental */
-export const ADDITION_COST = 15;
-
-/** @experimental */
 export const RELAXED_STEP = 60;
 
 /** @experimental */

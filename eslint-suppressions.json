@@ -56,7 +56,7 @@
   },
   "packages/engines/src/schedule/operations.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 17
+      "count": 15
     }
   },
   "packages/engines/src/schedule/placement.ts": {

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Bundle, Implementation, parseStrictJson } from "@honestonions/recipe-schema";
 import { type Library, buildLibrary, expand } from "../src/core/index.ts";
+import { focusSteps, renderPrint, stepText } from "../src/render/index.ts";
 import { schedule } from "../src/schedule/index.ts";
 
 const fixtures = join(import.meta.dirname, "../../../fixtures/recipes");
@@ -24,6 +25,122 @@ describe("schedule: a split batch's continuing step (#340)", () => {
     expect(tasks[`${CREAM}/high`]).toMatchObject({ dur: 30, range: { min: 15, max: 45 } });
   });
 
+  it.each(["high", "medium"])("labels only requested peaks when the optional %s step is omitted", (omit) => {
+    const changed = structuredClone(bundles);
+    const mixer = changed.flatMap((b) => b.implementations).find((i) => i.id === "whipped-cream-electric-mixer");
+    const step = mixer?.nodes.find((n) => n.id === omit);
+    if (step?.kind !== "op") throw new Error("Missing mixer step");
+    step.optional = true;
+    const library = buildLibrary(changed.map((b) => Bundle.parse(b)));
+    const exp = expand(library, "menu-fall-dinner");
+    expect(exp.dropped).toContainEqual(expect.objectContaining({ path: CREAM + "/" + omit, reason: "optional" }));
+    const focus = focusSteps(schedule(exp, library), exp, library);
+    const producer = CREAM + (omit === "high" ? "/medium" : "/high");
+    for (const text of [renderPrint(exp, library), focus.find((s) => s.node === producer)?.text]) {
+      if (omit === "high") {
+        expect(text).toContain("requested soft peaks");
+        expect(text).toContain("requested stiff peaks");
+        expect(text).not.toContain("at stiff peaks");
+      } else expect(text).toContain("at stiff peaks");
+    }
+  });
+
+  it("recognizes an ingredient named through earlier preparation steps in a continuation", () => {
+    const changed = structuredClone(bundles);
+    const mixer = changed.flatMap((b) => b.implementations).find((i) => i.id === "whipped-cream-electric-mixer");
+    const high = mixer?.nodes.find((n) => n.id === "high");
+    if (high?.kind !== "op") throw new Error("Missing high step");
+    high.text = "Beat {cream} to {peak} peaks.";
+    const library = buildLibrary(changed.map((b) => Bundle.parse(b)));
+    const exp = expand(library, "menu-fall-dinner");
+    expect([...library.issues, ...exp.issues]).toEqual([]);
+    const text = renderPrint(exp, library);
+    expect(text).toContain("Beat 1⅞ cups heavy cream to soft peaks.");
+    expect(text).toContain("Beat the rest of the heavy cream to stiff peaks.");
+    expect(text).not.toContain("Beat 1⅞ cups heavy cream to stiff peaks.");
+    const focus = focusSteps(schedule(exp, library), exp, library);
+    expect(focus.find((s) => s.node === CREAM + "/high")?.text).toMatch(
+      /^Beat the rest of the heavy cream to stiff peaks\./,
+    );
+    // A mixed batch gives no separate remainder for the cream.
+    const low = mixer?.nodes.find((n) => n.id === "low");
+    if (!mixer || low?.kind !== "op" || !low.in) throw new Error("Missing low step");
+    mixer.nodes.unshift({ id: "sugar", kind: "input", product: productId("sugar"), qty: "1 g" });
+    low.in.push("sugar");
+    const mixed = buildLibrary(changed.map((b) => Bundle.parse(b)));
+    const dessert = expand(mixed, "menu-fall-dinner");
+    expect([...mixed.issues, ...dessert.issues]).toEqual([]);
+    expect(renderPrint(dessert, mixed)).toContain("Continue with the rest. Beat heavy cream to stiff peaks.");
+  });
+
+  it.each(["indirect", "direct", "no placeholder"])(
+    "uses the remainder when the pourable share skips high speed (%s)",
+    (variant) => {
+      const changed = structuredClone(bundles);
+      const mixer = changed.flatMap((b) => b.implementations).find((i) => i.id === "whipped-cream-electric-mixer");
+      const high = mixer?.nodes.find((n) => n.id === "high");
+      if (!mixer || high?.kind !== "op") throw new Error("Missing high step");
+      high.text = variant === "no placeholder" ? "Beat to {peak} peaks." : "Beat {cream} to {peak} peaks.";
+      if (variant === "direct") {
+        mixer.nodes = mixer.nodes.filter((n) => n.id !== "low" && n.id !== "medium");
+        high.in = ["cream"];
+      }
+      const product = productId("whipped-cream");
+      const menu = Implementation.parse({
+        id: "two-creams",
+        produces: [{ port: "out", product }],
+        params: { n: { kind: "scale", default: "1" } },
+        nodes: [
+          ...["pourable", "stiff"].map((peak) => ({
+            id: peak,
+            kind: "use",
+            product,
+            state: { peak },
+            qty: "1 [cup_us]",
+            measured: "before",
+            select: { implementation: mixer.id },
+          })),
+          {
+            id: "serve",
+            kind: "op",
+            technique: techniqueId("combine"),
+            in: ["pourable", "stiff"],
+            text: "Serve.",
+            time: { duration: "1 min", attention: "active" },
+          },
+        ],
+        outputs: { out: { from: "serve" } },
+      });
+      const library = buildLibrary([
+        ...changed.map((b) => Bundle.parse(b)),
+        { format: "recipe-graph/1.0", implementations: [menu] },
+      ]);
+      const exp = expand(library, menu.id);
+      const tl = schedule(exp, library);
+      expect([...library.issues, ...exp.issues, ...tl.issues]).toEqual([]);
+      const step = exp.nodes.find((n) => n.path === CREAM + "/high")!;
+      expect(step.reached).toBeUndefined();
+      expect(step.after).toContain("pourable");
+      expect(step.inputs[0]?.qty).toBe("remainder");
+      const instruction =
+        variant === "no placeholder"
+          ? "Continue with the rest. Beat to stiff peaks."
+          : "Beat the rest of the heavy cream to stiff peaks.";
+      expect(stepText(step, exp, library)).toBe(instruction);
+      expect(renderPrint(exp, library)).toContain(instruction + " [45–90 sec; active]");
+      const focus = focusSteps(tl, exp, library);
+      expect(focus.find((s) => s.node === step.path)?.text).toContain(instruction);
+      if (variant !== "direct") expect(focus.find((s) => s.node === CREAM + "/medium")?.text).toContain("Take out 50%");
+    },
+  );
+
+  it("leaves an ordinary remainder outside a shared batch alone", () => {
+    const exp = expand(lib, "whipped-cream-electric-mixer");
+    const high = exp.nodes.find((n) => n.path === "high")!;
+    const ordinary = { ...high, inputs: [{ from: "medium", qty: "remainder" as const }] };
+    expect(stepText(ordinary, exp, lib)).toBe(stepText(high, exp, lib));
+  });
+
   it("each later share counts from the last state reached, per amount, and never below zero", () => {
     const whipped = Implementation.parse({
       id: "whisked",
@@ -39,7 +156,7 @@ describe("schedule: a split batch's continuing step (#340)", () => {
           kind: "op",
           technique: techniqueId("whip"),
           in: ["cream"],
-          text: "Whisk to {peak}.",
+          text: "Whisk {cream} to {peak}.",
           time: {
             attention: "active",
             duration: { by: "peak", per: "1 [cup_us]", pourable: "2 min", soft: "2 min", stiff: "5 min" },
@@ -76,5 +193,20 @@ describe("schedule: a split batch's continuing step (#340)", () => {
     expect(tasks[`${M}/whisk@pourable`]?.dur).toBe(360);
     expect(tasks[`${M}/whisk@soft`]?.dur).toBe(0);
     expect(tasks[`${M}/whisk`]?.dur).toBe(180);
+
+    // The later copies draw a remainder, even though the template still names the original input.
+    const exp = expand(l, "three-creams");
+    const steps = exp.nodes.filter((n) => n.node.id === "whisk");
+    expect(steps.map((n) => stepText(n, exp, l))).toEqual([
+      "Whisk 3 cups heavy cream to pourable.",
+      "Whisk the rest of the heavy cream to soft.",
+      "Whisk the rest of the heavy cream to stiff.",
+    ]);
+    const text = renderPrint(exp, l);
+    expect(text).toContain("Whisk the rest of the heavy cream to soft. [0 min per 1 cup; active]");
+    expect(text).toContain("Whisk the rest of the heavy cream to stiff. [3 min per 1 cup; active]");
+    const focus = focusSteps(schedule(exp, l), exp, l);
+    expect(focus.filter((s) => s.text.includes("Whisk 3 cups"))).toHaveLength(1);
+    expect(focus.find((s) => s.node === M + "/whisk")?.text).toContain("Whisk the rest of the heavy cream to stiff.");
   });
 });

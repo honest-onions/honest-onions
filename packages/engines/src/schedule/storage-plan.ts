@@ -1,5 +1,5 @@
 import type { StorageEntry } from "@honestonions/recipe-schema";
-import { type Library } from "../core/index.ts";
+import { type Library, directDrawUntil } from "../core/index.ts";
 import { fmt } from "./fmt.ts";
 import { type Limit, stepsTime, limitOfEntry } from "./storage.ts";
 import {
@@ -42,8 +42,7 @@ function storageDraws(
   asMade: StorageEntry | undefined,
 ) {
   const end = must(at, op.x.path).end;
-  // With only named conditions, only an immediate draw can skip storage.
-  const until = end + (asMade ? limitOfEntry(asMade).max : 0);
+  const until = directDrawUntil(end, asMade);
   const direct = new Set<string>();
   const serveDirect = op.deadline !== undefined && op.deadline.at <= until;
   let exitAt = serveDirect ? Infinity : (op.deadline?.at ?? Infinity);

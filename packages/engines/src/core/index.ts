@@ -4,6 +4,7 @@ export * from "./refactor.ts";
 export * from "./expand.ts";
 export { roundInstructions } from "./rounds.ts";
 export * from "./amounts.ts";
+export * from "./timing.ts";
 export * from "./allergens.ts";
 export * from "./equipment.ts";
 export * from "./capacity.ts";

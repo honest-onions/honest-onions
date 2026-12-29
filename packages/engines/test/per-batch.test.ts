@@ -504,6 +504,71 @@ describe("recipe consumables per batch", () => {
     expect(result.list.lines.find((l) => l.product === liner)?.totals).toEqual(["1 liner"]);
   });
 
+  it("keeps both withdrawals on the surviving step when the higher state is skipped", () => {
+    const { exp, lib } = progressive(
+      "thin",
+      {},
+      {
+        configure(_child, step) {
+          step.storage = [{ condition: "fridge", max: "2 h" }];
+        },
+      },
+    );
+    const path = "batch:portion/pack@thin";
+    expect(exp.nodes.filter((n) => n.batch).map((n) => n.inputs[0]?.from)).toEqual([path, path]);
+    // Serve the first share directly and add the other five minutes later.
+    const nodes = exp.nodes.map((n) =>
+      n.path === "serve" ? { ...n, inputs: [{ from: "thin" }, { from: "thick", interject: { at: "5 min" } }] } : n,
+    );
+    const tasks = [
+      { node: path, start: -420, end: -360, load: 100, resources: [], stored: "fridge" },
+      {
+        node: "serve",
+        start: -360,
+        end: 0,
+        load: 100,
+        resources: [],
+        additions: [{ from: "thick", at: -60, cost: 15 }],
+      },
+    ];
+    const [pack] = focusSteps({ tasks }, { ...exp, nodes }, lib);
+    expect(pack?.text.match(/Refrigerate/g)).toHaveLength(1);
+    expect(pack?.text.endsWith("Refrigerate this portion for up to 2 hr.")).toBe(true);
+    for (const text of [pack?.text, renderPrint(exp, lib)]) {
+      expect(text?.match(/Take out 1 l of the stock/g)).toHaveLength(2);
+      expect(text).toContain("until thin.");
+      expect(text).toContain("requested thick");
+      expect(text).not.toContain("at thick");
+    }
+  });
+
+  it("labels the requested lower state when its guard passes through an earlier preparation", () => {
+    const { exp, lib } = progressive(
+      "thick",
+      {},
+      {
+        configure(child, step) {
+          child.nodes.unshift({
+            id: "mix",
+            kind: "op",
+            technique: techniqueId("combine"),
+            in: ["stock"],
+            text: "Mix {stock}.",
+          });
+          step.in = ["mix", "liner"];
+          step.text = "Pack with {liner} until {thickness}.";
+        },
+      },
+    );
+    const path = "batch:portion/mix";
+    expect(exp.nodes.find((n) => n.path === "thin")?.inputs[0]?.from).toBe(path);
+    const [mix] = focusSteps({ tasks: [{ node: path, start: -60, end: 0, load: 100, resources: [] }] }, exp, lib);
+    for (const text of [mix?.text, renderPrint(exp, lib), renderExpansion(exp, lib)]) {
+      expect(text).toContain("requested thin");
+      expect(text).not.toContain("at thin");
+    }
+  });
+
   it.each(["thin", "thick"])("uses the produced Product's %s guard regardless of parameter order", (guard) => {
     const first = progressive(guard, {}, { other: "first" });
     const last = progressive(guard, {}, { other: "last" });
