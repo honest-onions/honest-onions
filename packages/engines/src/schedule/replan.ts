@@ -15,7 +15,7 @@ import {
 } from "./model.ts";
 import { lagOf, additionsOf } from "./interjections.ts";
 import { heldStorageSteps, keptAhead, limitedBy, additionsByTask, storageTimingIssues } from "./storage-plan.ts";
-import { assignmentOf } from "./people.ts";
+import { occupancyOf, sharedAssignment, serviceBindings, type People } from "./people.ts";
 import { buildOps, addCleanings, statefulLanes } from "./operations.ts";
 import {
   buildGroups,
@@ -36,12 +36,65 @@ import {
 import { measure, validate, heldCleanings, storedBy, isTransition, taskStation, placedOf } from "./validation.ts";
 import { windowsOf } from "./availability.ts";
 
+function timelineOps(exp: Expansion, lib: Library, timeline: Timeline, opts: ScheduleOptions) {
+  const stateful = statefulLanes(opts);
+  const built = buildOps(exp, lib, opts, stateful, []);
+  const chosen = storedBy(timeline.tasks);
+  const kept = heldCleanings(addCleanings(keptAhead(built.ops, chosen), opts, stateful), timeline);
+  const ops = heldStorageSteps(kept, timeline, lib, opts.lexicon);
+  return { stateful, built, kept, ops, chosen };
+}
+
+/**
+ * The scheduled predecessors that must finish before each task starts. A later
+ * addition or pipelined handoff need not hold up the start of the receiving task.
+ * @experimental
+ */
+export function startPrerequisites(
+  exp: Expansion,
+  lib: Library,
+  timeline: Timeline,
+  opts: ScheduleOptions = {},
+): ReadonlyMap<string, readonly string[]> {
+  const { ops, built, stateful } = timelineOps(exp, lib, timeline, opts);
+  const placed = placedOf(ops, timeline, stateful, built.pools);
+  const paths = new Map(placed.map((step) => [step.path, step]));
+  const heat = heatWaits(placed, stateful);
+  // Appended storage work has no placement edges. Only the storage steps
+  // need these handoffs. A consumer may already be taking earlier additions.
+  const storage = new Map<string, string>();
+  if (timeline.appendedStorage) {
+    for (const { node, stored } of timeline.tasks) {
+      if (stored === undefined) continue;
+      const enter = `${node}:enter`;
+      storage.set(enter, node);
+      storage.set(`${node}:exit`, paths.has(enter) ? enter : node);
+    }
+  }
+  return new Map(
+    timeline.tasks.map(({ node, start, end }) => {
+      const op = ops.get(node);
+      const required = op?.preds.filter((edge) => paths.has(edge.op) && lagOf(edge, op, end - start).first === 0);
+      const inputs = new Set(required?.map((edge) => edge.op));
+      const source = storage.get(node);
+      if (source !== undefined) inputs.add(source);
+      for (const wait of heat.get(node) ?? []) {
+        const setter = earliestSetter(wait, paths);
+        if (setter.at === "end") inputs.add(setter.op);
+      }
+      return [node, [...inputs]];
+    }),
+  );
+}
+
 /**
  * The timeline re-placed from `progress.now`. Done and running steps keep their times. Other steps,
  * including inferred preheats, keep their durations and start no earlier than now or their planned start.
  * Each waits for its inputs, the required state on each item and a free cook and equipment.
  * Replanning reports steps outside the kitchen's availability windows and broken control edges in
- * `issues` without re-solving those constraints.
+ * `issues` without re-solving those constraints. With a complete people map, check
+ * the resulting work, including recorded moves and washes, against each person's
+ * availability and load. Pending work still uses one cook lane.
  * @experimental
  */
 export function replan(
@@ -49,13 +102,10 @@ export function replan(
   lib: Library,
   timeline: Timeline,
   progress: Progress,
-  opts: ScheduleOptions = {},
+  options: ScheduleOptions & { readonly people?: People } = {},
 ): Timeline {
-  const stateful = statefulLanes(opts);
-  const built = buildOps(exp, lib, opts, stateful, []);
-  const chosen = storedBy(timeline.tasks);
-  const kept = heldCleanings(addCleanings(keptAhead(built.ops, chosen), opts, stateful), timeline);
-  const ops = heldStorageSteps(kept, timeline, lib, opts.lexicon);
+  const opts = serviceBindings(options);
+  const { stateful, built, kept, ops, chosen } = timelineOps(exp, lib, timeline, opts);
   const { pools } = built;
   const move = moveTime(opts.stations);
   const wash = washTime(opts.stations);
@@ -65,31 +115,34 @@ export function replan(
   const planned = new Map(timeline.tasks.map((t) => [t.node, t] as const));
   const bound = placedOf(ops, timeline, stateful, pools);
   const shapes = new Map(bound.map((p) => [p.path, p] as const));
-  const heatFor = (node: string) =>
-    (heat.get(node) ?? []).map((edge) => {
-      // Any setter in the same run establishes that state. Use the first
-      // available rack, even if the original setter is delayed by other work.
-      const ready = (wait: HeatWait) => placed.get(wait.op)?.[wait.at] ?? Infinity;
-      return edge.others?.reduce((best, next) => (ready(next) < ready(best) ? next : best), edge) ?? edge;
-    });
+  const heatFor = (node: string) => (heat.get(node) ?? []).map((edge) => earliestSetter(edge, placed));
   const waitsFor = (node: string) => {
     const preds = ops.get(node)?.preds.filter((e) => planned.has(e.op)) ?? [];
     return [...preds, ...heatFor(node)];
   };
   let placed = new Map<string, Placed>();
+  // Keep the original transition names and times for shared validation. These
+  // are already recorded, so they must not generate additional moves or washes.
+  const recorded = new Map<string, Placed>();
   const fix = (node: string, start: number, end: number) => {
     const shape = shapes.get(node);
     if (shape === undefined) return;
+    if (isTransition(node)) {
+      if (options.people) {
+        const { range } = must(planned, node);
+        recorded.set(node, { ...shape, start, end, inferred: { range } });
+      }
+      return;
+    }
     placed.set(node, { ...shape, start, end });
     const op = ops.get(node);
     for (const slice of op ? additionsOf(op, start, end) : []) placed.set(slice.path, slice);
   };
-  for (const d of progress.done) if (!isTransition(d.node)) fix(d.node, d.start, d.end);
+  for (const d of progress.done) fix(d.node, d.start, d.end);
   for (const r of progress.running) {
-    if (isTransition(r.node)) continue;
     const t = planned.get(r.node);
     // A running step keeps its start and lasts its planned length, unless `now` is already past that.
-    if (t !== undefined && !placed.has(r.node))
+    if (t !== undefined && !placed.has(r.node) && !recorded.has(r.node))
       fix(r.node, r.start, Math.max(progress.now, r.start + (t.end - t.start)));
   }
   // In a pipeline the second step's last item waits for the first step's, so a late first step holds the second.
@@ -344,19 +397,13 @@ export function replan(
   const washes = washesFor([...recipe, ...moves], wash, move, windows).filter((w) => w.start >= progress.now);
   const seen = new Set([...progress.done, ...progress.running].map((p) => p.node));
   // A move or wash the cook has already started isn't added again.
-  const transitions = plannedNames([...moves, ...washes], recipe, timeline).filter((p) => !seen.has(p.path));
+  const transitions = [
+    ...recorded.values(),
+    ...plannedNames([...moves, ...washes], recipe, timeline).filter((p) => !seen.has(p.path)),
+  ];
   const all = [...steps, ...transitions];
   const added = additionsByTask(all);
   const ends = new Map(all.map((p) => [p.path, p.end] as const));
-  const issues = validate(ops, all, forced, stateful, windows).map((issue) => {
-    const late = /^(.*): ends after serving$/.exec(issue);
-    const node = late?.[1];
-    const end = node === undefined ? undefined : ends.get(node);
-    const at = node === undefined ? undefined : ops.get(node)?.deadline?.at;
-    return node === undefined || end === undefined || at === undefined
-      ? issue
-      : `${node}: ends ${fmt(end - at)} after serving`;
-  });
   const tasks = all
     .flatMap((p): Task[] => {
       if (isTransition(p.path)) {
@@ -384,7 +431,6 @@ export function replan(
       return [
         {
           ...original,
-          ...assignmentOf(ops.get(t.node), p),
           start: p.start,
           end: p.end,
           ...(polls !== undefined ? { polls } : {}),
@@ -393,11 +439,27 @@ export function replan(
       ];
     })
     .sort((a, b) => a.start - b.start || a.end - b.end || cmpStr(a.node, b.node));
+  const owners = options.people && occupancyOf({ tasks }, options.people);
+  const issues = validate(ops, all, forced, stateful, windows, Array.isArray(owners) ? undefined : owners).map(
+    (issue) => {
+      const late = /^(.*): ends after serving$/.exec(issue);
+      const node = late?.[1];
+      const end = node === undefined ? undefined : ends.get(node);
+      const at = node === undefined ? undefined : ops.get(node)?.deadline?.at;
+      return node === undefined || end === undefined || at === undefined
+        ? issue
+        : `${node}: ends ${fmt(end - at)} after serving`;
+    },
+  );
+  if (Array.isArray(owners)) issues.push(...owners);
   issues.push(...storageTimingIssues(kept, ops, tasks, lib));
   return {
     mode: timeline.mode,
     ...(timeline.appendedStorage ? { appendedStorage: true as const } : {}),
-    tasks,
+    tasks: tasks.map((task) => ({
+      ...task,
+      ...sharedAssignment(ops.get(task.node), task, options.people),
+    })),
     // As in schedule(), measure freshness on the original food draws including time in storage steps.
     goals: measure(limitedBy(kept, chosen, lib), [...recipe, ...transitions]),
     issues: [...new Set([...built.serviceIssues, ...issues])],
@@ -445,6 +507,12 @@ interface HeatWait {
   readonly others?: readonly HeatWait[];
   readonly op: string;
   readonly at: "start" | "end";
+}
+
+// Any setter in the same run establishes the state. Use the first available rack.
+function earliestSetter(edge: HeatWait, placed: ReadonlyMap<string, Placed>): HeatWait {
+  const ready = (wait: HeatWait) => placed.get(wait.op)?.[wait.at] ?? Infinity;
+  return edge.others?.reduce((best, next) => (ready(next) < ready(best) ? next : best), edge) ?? edge;
 }
 
 /**

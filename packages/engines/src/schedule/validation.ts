@@ -22,7 +22,7 @@ import {
 import { lagOf, additionsOf } from "./interjections.ts";
 import { freshnessMax, overbooked } from "./operations.ts";
 import { stepOfTask, breaksTether, free, blockingResource, holdsOf, slicesOf, itemProblems } from "./placement.ts";
-import { loadIn, opWindowProblems, heldIn } from "./availability.ts";
+import { inferredWindowProblems, loadIn, opWindowProblems, heldIn } from "./availability.ts";
 
 /** @experimental */
 export function measure(ops: Map<string, Op>, placed: readonly Placed[]): Goals {
@@ -116,6 +116,14 @@ export function validate(
   // Loads only rise when a task starts, so checking each task against those that started before it covers every instant.
   const order = [...placed].sort((a, b) => a.start - b.start || cmpStr(a.path, b.path));
   order.forEach((p, i) => {
+    // Additions are already checked with the receiving op.
+    if (occupancy && !ops.has(p.path) && !p.addition) {
+      const person = occupancy(p.path);
+      if (person) {
+        const problems = inferredWindowProblems(person.windows, p.path, p);
+        out.push(...problems.map((issue) => `${person.name}: ${issue}`));
+      }
+    }
     const resource = blockingResource(order.slice(0, i), p.start, p.end, p, false, occupancy);
     if (resource !== undefined)
       out.push(`${p.path}: over-books ${occupancy === undefined ? "the cook or equipment" : resource}`);

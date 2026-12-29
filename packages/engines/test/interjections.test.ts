@@ -5,7 +5,14 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Bundle, Implementation, Interjection, parseStrictJson } from "@honestonions/recipe-schema";
 import { buildLibrary, expand, graphIssues } from "../src/core/index.ts";
-import { type Timeline, replan, renderTimeline, schedule, validateTimeline } from "../src/schedule/index.ts";
+import {
+  type Timeline,
+  replan,
+  renderTimeline,
+  schedule,
+  startPrerequisites,
+  validateTimeline,
+} from "../src/schedule/index.ts";
 
 const read = (path: string) => parseStrictJson(readFileSync(path, "utf8"));
 const fixtures = join(import.meta.dirname, "../../../fixtures/recipes");
@@ -99,6 +106,7 @@ describe("scheduling interjections", () => {
   ])("places %o", (interject, expected) => {
     const { tl, exp, l } = run(interject);
     expect(offsets(tl, "simmer")).toEqual(expected);
+    expect(startPrerequisites(exp, l, tl).get("simmer")).toEqual(["boil"]);
     expect(task(tl, "simmer").additions?.every((a) => a.from === "chop" && a.cost === 15)).toBe(true);
     expect(validateTimeline(exp, l, tl)).toEqual([]);
   });

@@ -44,6 +44,13 @@ export function windowProblem(
   return [];
 }
 
+/** Moves and washes require hands. An inferred preheat has no op declaring it safe to leave.
+ * @experimental
+ */
+export function inferredWindowProblems(windows: readonly Window[], node: string, at: Span): string[] {
+  return windowProblem(windows, { node, load: at.load, safe: false }, at);
+}
+
 /** An unattended step still needs its owner present for each hands-on addition.
  * @experimental
  */

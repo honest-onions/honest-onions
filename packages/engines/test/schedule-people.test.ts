@@ -15,6 +15,7 @@ import {
   type ScheduleOptions,
   type Timeline,
   type Window,
+  replan,
   schedule,
   validateTimeline,
 } from "../src/schedule/index.ts";
@@ -117,7 +118,7 @@ function example(attention: Attention = "active", burners = 0) {
   const canonical = (timeline: Timeline, available: readonly Window[] = present) =>
     validateTimeline(exp, lib, timeline, { ...opts, available });
 
-  return { original, simultaneous, first, check, canonical };
+  return { original, simultaneous, first, check, canonical, exp, lib, opts };
 }
 
 describe("explicit person assignments", () => {
@@ -125,6 +126,22 @@ describe("explicit person assignments", () => {
     const { check, first } = example();
     expect(first.load).toBe(100);
     expect(check(people())).toEqual([]);
+  });
+
+  it("checks recorded simultaneous progress against the supplied owners while replanning pending work", () => {
+    const { exp, lib, original, opts } = example();
+    const progress = {
+      now: -180,
+      running: [],
+      done: ["a", "b"].map((node) => ({ node, start: -300, end: -180 })),
+    };
+    const next = replan(exp, lib, original, progress, { ...opts, people: people() });
+    expect(next.issues).toEqual([]);
+    expect(next.tasks).toMatchObject([...progress.done, { node: "serve", start: -60, end: 0 }]);
+    expect(replan(exp, lib, original, progress, { ...opts, people: people("Ada") }).issues).toEqual([
+      "b: over-books Ada",
+    ]);
+    expect(replan(exp, lib, original, progress, opts).issues).toEqual(["b: over-books the cook or equipment"]);
   });
 
   it("names the person whose hands are double-booked", () => {
