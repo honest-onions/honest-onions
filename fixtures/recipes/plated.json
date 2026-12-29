@@ -2065,6 +2065,7 @@
       },
       "equipment": {
         "saucepan": { "type": "e-j7zyyd9rh85" },
+        "butter_pan": { "type": "e-j7zyyd9rh85" },
         "burner": { "type": "e-f3fs3b725qd" },
         "bath": { "type": "e-jhcm9beyrbe" },
         "bags": { "type": "e-wsb34tw9pnr", "count": "3", "note": "sous vide bags" },
@@ -2168,8 +2169,8 @@
           "kind": "op",
           "technique": "t-c3ppf2m48jb",
           "in": ["butter"],
-          "uses": ["saucepan", "burner"],
-          "text": "Melt {butter} in a saucepan.",
+          "uses": ["butter_pan", "burner"],
+          "text": "Melt {butter} in a separate saucepan.",
           "time": { "attention": "active", "duration": "~4 min" },
           "provenance": { "spans": ["src-fd-quail § foie gras parfait"], "authored": ["time.duration"] }
         },
@@ -4667,7 +4668,7 @@
             { "from": "flowers", "as_needed": true }
           ],
           "uses": ["bowls", "brush"],
-          "text": "Put a little pine nut powder in the base of the bowl at 10 o'clock and set a plaque on it. Brush the plaque with a little the ginger juice, and put a green basil leaf and a basil flower on its upper corner.",
+          "text": "Put a little pine nut powder in the base of the bowl at 10 o'clock and set a plaque on it. Brush the plaque with a little ginger juice, and put a green basil leaf and a basil flower on its upper corner.",
           "time": { "attention": "active", "duration": "~10 min" },
           "provenance": { "spans": ["src-alinea-guava § to assemble and serve"], "authored": ["time.duration"] }
         },
@@ -7819,7 +7820,7 @@
       },
       {
         "case": "polenta-pressure-cooked-mcah, serve by 19:00",
-        "then": "under 2 h: corn stock, clarified butter, and marinara, then 12 minutes under pressure"
+        "then": "1 h 50 min with equipment alone. With the CLI station and Technique settings, allow 2 h 14 min including the strawberry marinara prep. The polenta cooks under pressure for 12 minutes."
       }
     ],
     "allergens": [
