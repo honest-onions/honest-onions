@@ -23,6 +23,7 @@ const REASONS = {
   "duplicate-key": /duplicate key/,
   "non-integer-number": /non-integer number/,
   "unsafe-integer": /unsafe integer/,
+  "nesting-depth": /nested more than 256 deep/,
   null: /null at/,
   "lone-surrogate": /lone surrogate/,
   "not-nfc": /not NFC/,
