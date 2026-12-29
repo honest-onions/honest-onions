@@ -1,4 +1,4 @@
-import { type PrintOptions, printRecipe, WRITTEN_MEASURE } from "./print.ts";
+import { type PrintOptions, printRecipe, shoppingNotes, WRITTEN_MEASURE } from "./print.ts";
 import {
   type Implementation,
   type Node,
@@ -72,10 +72,11 @@ interface IngredientAmount {
 }
 
 function ingredientAmount(primary: string, other: string | undefined, node: Node): IngredientAmount {
-  if (!other) return { amount: primary, suffix: "" };
+  const batch = node.kind === "input" && node.per_batch ? ` per ${node.per_batch} batch` : "";
+  if (!other) return { amount: primary, suffix: batch };
   const measured = node.kind === "input" && node.equivalent?.measured;
   const basis = measured ? ` ${measured} prep` : "";
-  return primary ? { amount: primary, suffix: ` (${other}${basis})` } : { amount: other, suffix: basis };
+  return primary ? { amount: primary, suffix: ` (${other}${basis})${batch}` } : { amount: other, suffix: basis };
 }
 
 /** Whether two words name one noun, in either number: "egg", "eggs". */
@@ -320,7 +321,7 @@ export function renderImplementation(
         const primary = n.open ? "(open)" : amountText(lib, n.product, n.qty);
         const { amount, suffix } = ingredientAmount(primary, amountText(lib, n.product, n.equivalent?.qty), n);
         const name = productName(lib, n.product);
-        const label = n.equivalent ? amountWithName(amount, name) : `${amount} ${name}`;
+        const label = n.equivalent || n.per_batch ? amountWithName(amount, name) : `${amount} ${name}`;
         L.push(`     - ${label}${suffix}${!n.open && n.utility ? " (utility)" : ""}${opt}`);
       } else if (n.kind === "use") {
         const st = n.state ? ` [${Object.values(n.state).join(", ")}]` : "";
@@ -448,14 +449,15 @@ export function renderExpansion(exp: Expansion, lib: Library): string {
     }
   }
   const counted: string[] = [];
-  const count = (label: string, { exact, qty }: Pick<XNode, "exact" | "qty">) => {
+  const count = (label: string, { exact, qty }: Pick<XNode, "exact" | "qty">, basis = "scaled") => {
     if (exact && qty)
       counted.push(
-        `  ${label}: ${displayQuantity(exact)} scaled, use ${displayQuantity(qty)} (${countDifference(exact, qty)})`,
+        `  ${label}: ${displayQuantity(exact)} ${basis}, use ${displayQuantity(qty)} (${countDifference(exact, qty)})`,
       );
   };
   for (const n of exp.nodes) {
     count(n.path, n);
+    if (n.perBatch) count(n.path, n.perBatch, `per ${n.perBatch.slot} batch`);
     for (const input of n.blend ?? []) count(`${n.path} (${productName(lib, input.product)})`, input);
   }
   if (counted.length) L.push("", "rounded to whole counts:", ...counted);
@@ -593,8 +595,8 @@ function sameMeasure(a: Quantity, b: Quantity): boolean {
 
 /** The whole input's measures, never the amount of an explicit partial draw. */
 function sourceAmount(lib: Library, src: XNode, asNeeded?: boolean): IngredientAmount | undefined {
-  if (!src.qty && !src.equivalent) return undefined;
-  const qty = sourceQuantity(src);
+  if (!src.qty && !src.equivalent && !src.perBatch) return undefined;
+  const qty = src.perBatch?.qty ?? sourceQuantity(src);
   const primary = qty ? displayDraw(lib, src, qty) : "";
   const other = src.equivalent && displayDraw(lib, src, src.equivalent);
   const { amount, suffix } = ingredientAmount(primary, other, src.node);
@@ -717,7 +719,7 @@ function edgeText(e: XEdge, exp: Expansion, lib: Library): string {
 export function renderShopping(list: ShoppingList, lib: Library): string {
   const L = ["shopping list:"];
   for (const line of list.lines) {
-    const total = [...line.totals, ...new Set(line.unquantified.map((u) => u.text))].join(" + ");
+    const total = [...line.totals, ...shoppingNotes(line)].join(" + ");
     L.push(`  - ${productName(lib, line.product)}: ${total}`);
     if (line.parts.length + line.unquantified.length > 1) {
       for (const p of line.parts) L.push(`      ${p.qty}  ← ${p.path}`);

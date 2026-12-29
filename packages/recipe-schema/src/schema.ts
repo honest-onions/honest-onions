@@ -9,6 +9,7 @@ import {
 } from "./reference-id.ts";
 import {
   AMOUNT_PATTERN,
+  BATCH_QUANTITY_PATTERN,
   EQUIPMENT_COUNT_PATTERN,
   QUANTITY_PATTERN,
   UNIT_PATTERN,
@@ -151,21 +152,51 @@ const common = {
   note: z.string().optional(),
 };
 
-const InputNode = z.strictObject({
-  ...common,
-  kind: z.literal("input"),
-  product: ProductId,
-  state: State.optional(),
-  qty: QtyField.optional(),
-  measured: Measured.optional(),
-  utility: z.boolean().optional(),
-  open: z.boolean().optional(),
-  scaling: z.enum(["linear", "fixed"]).optional(),
-  prep: z.string().optional(),
-  ratio_group: z.string().optional(),
-  /** The source's own estimate of the same amount, often on the other side of the transform: "1 medium onion, minced (about 1 cup)". */
-  equivalent: z.strictObject({ qty: QtyStr, measured: Measured.optional() }).optional(),
-});
+const BatchQty = QtyStr.regex(new RegExp(BATCH_QUANTITY_PATTERN, "u"));
+const InputNode = z
+  .strictObject({
+    ...common,
+    kind: z.literal("input"),
+    product: ProductId,
+    state: State.optional(),
+    qty: QtyField.optional(),
+    measured: Measured.optional(),
+    utility: z.boolean().optional(),
+    open: z.boolean().optional(),
+    scaling: z.enum(["linear", "fixed"]).optional(),
+    /** A fixed quantity for each batch handled by this equipment slot at the consuming op. */
+    per_batch: z.string().min(1).optional(),
+    prep: z.string().optional(),
+    ratio_group: z.string().optional(),
+    /** The source's own estimate of the same amount, often on the other side of the transform: "1 medium onion, minced (about 1 cup)". */
+    equivalent: z.strictObject({ qty: QtyStr, measured: Measured.optional() }).optional(),
+  })
+  .refine(
+    (input) =>
+      !input.per_batch ||
+      (input.scaling === "fixed" &&
+        BatchQty.safeParse(input.qty).success &&
+        input.ratio_group === undefined &&
+        !input.open &&
+        !input.utility),
+    {
+      message: "per_batch needs one fixed count, mass, volume or length on a purchased input without a ratio_group",
+      path: ["per_batch"],
+    },
+  )
+  .meta({
+    if: { required: ["per_batch"] },
+    then: {
+      required: ["qty", "scaling"],
+      properties: {
+        qty: { type: "string", pattern: BATCH_QUANTITY_PATTERN },
+        ratio_group: false,
+        scaling: { const: "fixed" },
+        open: { const: false },
+        utility: { const: false },
+      },
+    },
+  });
 
 const Bind = z.strictObject({ from: z.string().optional(), product: ProductId.optional(), qty: EdgeQty.optional() });
 

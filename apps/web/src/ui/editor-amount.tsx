@@ -97,11 +97,12 @@ function changeKind(measure: Measure, kind: Measure["kind"]): Measure {
 export function EditorAmount(props: {
   readonly id: string;
   readonly product: string;
+  readonly perBatch: boolean;
   readonly amount: string;
   readonly bad: boolean;
   readonly onCommit: (qty: string | undefined) => void;
 }) {
-  const { id, product, amount, bad, onCommit } = props;
+  const { id, product, perBatch, amount, bad, onCommit } = props;
   const error = useId();
   const terms = simpleMeasures(amount);
   const [advanced, setAdvanced] = useState(terms === undefined);
@@ -263,25 +264,23 @@ export function EditorAmount(props: {
                   Remove
                 </button>
               ) : null}
-              {index === simple.length - 1 ? (
-                <>
-                  <button
-                    type="button"
-                    aria-label={`Add measure for ${id}`}
-                    disabled={bad}
-                    onClick={() => {
-                      focusMeasure.current = { index: simple.length, field: "lo" };
-                      commitMeasures([
-                        ...simple,
-                        { kind: "single", approx: false, lo: "1", hi: undefined, unit: measure.unit },
-                      ]);
-                    }}
-                  >
-                    Add measure
-                  </button>
-                  {toggle}
-                </>
+              {index === simple.length - 1 && !perBatch ? (
+                <button
+                  type="button"
+                  aria-label={`Add measure for ${id}`}
+                  disabled={bad}
+                  onClick={() => {
+                    focusMeasure.current = { index: simple.length, field: "lo" };
+                    commitMeasures([
+                      ...simple,
+                      { kind: "single", approx: false, lo: "1", hi: undefined, unit: measure.unit },
+                    ]);
+                  }}
+                >
+                  Add measure
+                </button>
               ) : null}
+              {index === simple.length - 1 ? toggle : null}
               {check?.problem ? (
                 <p role="alert" id={errorId}>
                   {check.problem}
@@ -310,7 +309,7 @@ export function EditorAmount(props: {
       )}
       {bad && !pending ? (
         <p role="alert" id={error}>
-          That isn't a quantity we understand.
+          {perBatch ? "Enter one measure per batch, such as 1 or 1-2." : "That isn't a quantity we understand."}
         </p>
       ) : null}
     </>

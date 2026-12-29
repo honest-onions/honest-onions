@@ -74,6 +74,29 @@ describe("the checked-in JSON Schema", () => {
     expect(validate(bundle)).toBe(false);
   });
 
+  it.each([
+    [{ qty: "~1-2 {liner}" }, true],
+    [{ qty: ">=1 {liner}" }, true],
+    [{ qty: "1 cm" }, true],
+    [{ qty: "2 g" }, true],
+    [{ qty: "~1/2 [cup_us]" }, true],
+    [{ qty: "1 Cel" }, false],
+    [{ qty: "-1 Cel" }, false],
+    [{ qty: "2 %" }, false],
+    [{ qty: "1 min" }, false],
+    [{ qty: "1 {liner} + 1/2 {liner}" }, false],
+    [{ ratio_group: "pair" }, false],
+  ] as const)("checks per-batch inputs with %j consistently", (fields, accepted) => {
+    const bundle = Bundle.parse(raw.find((r) => r.f === "whipped-cream.json")!.json);
+    const input = bundle.implementations[0]!.nodes.find((n) => n.kind === "input")!;
+    Object.assign(input, { scaling: "fixed", qty: "1 {liner}" }, fields);
+    expect(validate(bundle)).toBe(true);
+    expect(Bundle.safeParse(bundle).success).toBe(true);
+    input.per_batch = "box";
+    expect(validate(bundle)).toBe(accepted);
+    expect(Bundle.safeParse(bundle).success).toBe(accepted);
+  });
+
   it("rejects a malformed quantity in a fixture, as Zod does, and accepts an unreduced one that only Zod rejects", () => {
     const whipped = raw.find((r) => r.f === "whipped-cream.json")!.json;
     const withQty = (qty: string) => {
