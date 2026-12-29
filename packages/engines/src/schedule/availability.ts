@@ -1,5 +1,5 @@
 import { additionsOf } from "./interjections.ts";
-import { type Window, GRID, WINDOW, CEILING, type Need, type Op, type Placed, must } from "./model.ts";
+import { type Window, GRID, WINDOW, WINDOW_ALLOWANCE, type Need, type Op, type Placed, must } from "./model.ts";
 
 interface Span {
   readonly start: number;
@@ -16,7 +16,7 @@ export function headroom(placed: readonly Placed[], added: readonly Span[]): boo
   const all: Span[] = [...placed.filter((p) => p.load > 0), ...loaded];
   const from = Math.floor((Math.min(...loaded.map((a) => a.start)) - WINDOW) / GRID) * GRID;
   const to = Math.max(...loaded.map((a) => a.end));
-  for (let w = from; w < to; w += GRID) if (loadIn(all, w, w + WINDOW) > CEILING * WINDOW * 100) return false;
+  for (let w = from; w < to; w += GRID) if (loadIn(all, w, w + WINDOW) > WINDOW_ALLOWANCE) return false;
   return true;
 }
 

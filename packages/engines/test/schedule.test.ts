@@ -280,6 +280,35 @@ describe("schedule v0 (#25): durations", () => {
 });
 
 describe("schedule v0 (#25): modes and goals", () => {
+  it("rounds a half-second up after adding the overload from every window", () => {
+    const impl = Implementation.parse({
+      id: "stir-water",
+      produces: [{ port: "out", product: productId("water") }],
+      params: {},
+      nodes: [
+        {
+          id: "stir",
+          kind: "op",
+          technique: techniqueId("stir"),
+          text: "Stir.",
+          time: {
+            duration: "1275 s",
+            attention: { class: "intermittent", poll_cost: "86 s", poll_every: "100 s" },
+          },
+          storage: [{ max: "0 s" }],
+        },
+      ],
+      outputs: { out: { from: "stir" } },
+    });
+    const lib = buildLibrary([{ format: "recipe-graph/1.0", implementations: [impl] }]);
+    const tl = schedule(expand(lib, impl.id), lib, { mode: "relaxed", lexicon: loadLexicon(), serveBy: { out: -6 } });
+    expect(tl.issues).toEqual([]);
+    expect(task(tl, "stir")).toMatchObject({ start: -1281, end: -6, load: 86 });
+    // The two windows over 70% contain 981 and 1194 seconds of work.
+    // (981 × 86 − 84000) + (1194 × 86 − 84000) = 19050 percent-seconds.
+    expect(tl.goals.O).toBe(191);
+  });
+
   it("relaxed keeps every 20 minutes under 70% of the cook where it can", () => {
     const exp = expand(lib, "chocolate-pots-de-creme");
     const jit = schedule(exp, lib, { equipment });

@@ -130,20 +130,20 @@ The comparison adapter replays the engine's duration rules on each witness becau
 
 ### Rounding boundaries
 
-The engine adds binary floating-point values. CP-SAT uses scaled integers and rounds half units up. The following synthetic cases give different scores even for identical schedules.
+Both implementations round the total once, with half units rounding up. The engine sums exact fractions for F and integer percent-seconds for O. CP-SAT uses scaled integers. The [boundary regressions](../../research/scheduler-oracle/boundaries.mjs) cover two cases where floating-point addition previously put the engine just below the rounding boundary.
 
-| Case | Goal | Integer model | Engine |
-|---|---|---|---|
-| Output waits 3,618 s of its 7,200 s limit | F | .503 | .502 |
-| 1,275 s at 86% load ending 6 s before zero | O | 191 | 190 |
+| Case | Goal | Exact total | Rounded score | Previous engine score |
+|---|---|---|---|---|
+| Output waits 3,618 s of its 7,200 s limit | F | .5025 | .503 | .502 |
+| 1,275 s at 86% load ending 6 s before zero | O | 190.5 s | 191 s | 190 s |
 
-The check detects disagreement on the returned witness. It cannot establish that the two scoring methods agree for every alternative placement.
+In the overload case only two windows exceed the allowance. They contain 981 and 1,194 seconds of work, with excesses of 366 and 18,684 percent-seconds. The comparison tests also send deliberately inconsistent exports to verify that a mismatch on either goal still suppresses the gap.
 
 ## Objective and limits
 
 The optimizer models the [engine's scores](../../packages/engines/src/schedule/validation.ts) on the supported exports. Just in time minimizes F then S. Relaxed minimizes O then F then S. O is still measured for just in time. For a proved optimum `x`, [compareGoals](../../packages/engines/src/schedule/model.ts) tolerates 5% of the larger score, giving an integer ceiling of `floor(20x/19)`, raised to at least `x + 600` for seconds. For F the script checks the last thousandth against the engine's floating-point subtraction. For example, .200 − .190 lands just above 5% of .200.
 
-- F sums last-use waits divided by `freshnessMax` and waits until serving divided by the output's positive deadline maximum. A common denominator preserves the ratios until rounding the sum to thousandths. The hard limit remains `allowedWait`. Exact half-thousandth sums may differ from a floating-point accumulation by one unit in the last place.
+- F sums last-use waits divided by `freshnessMax` and waits until serving divided by the output's positive deadline maximum. A common denominator preserves the ratios until rounding the sum to thousandths. The hard limit remains `allowedWait`.
 - S starts at the first positive-duration cook load, including an addition, or is zero with no load.
 - O sums the positive excess over 84,000 percent-seconds in every 1,200 s window starting at a negative multiple of 300 s, then rounds to whole seconds. Each task contributes its exact overlap times its load. An excessive integer scale or a grid above 100,000 window and load pairs can leave optimization inconclusive.
 
