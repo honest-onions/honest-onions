@@ -1061,8 +1061,8 @@ function slotCount(count: unknown, impl: Implementation, x: XNode): number {
 export function storageFor(p: XNode, lib: Library): readonly StorageEntry[] | undefined {
   if (p.node.kind === "op" && p.node.storage) return p.node.storage;
   const impl = lib.implementations.get(p.impl);
-  const local = p.path.slice(p.path.lastIndexOf("/") + 1);
-  const port = impl && Object.entries(impl.outputs).find(([, o]) => nodeOfRef(o.from) === local)?.[0];
+  // Split batches have distinct task paths (high@soft, high) but share the authored output op.
+  const port = impl && Object.entries(impl.outputs).find(([, o]) => nodeOfRef(o.from) === p.node.id)?.[0];
   if (!impl || !port) return undefined;
   const product = impl.produces.find((x) => x.port === port)?.product;
   return impl.outputs[port]!.storage ?? (product ? madeStorage(storageOf(lib, product)) : undefined);
