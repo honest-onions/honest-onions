@@ -1,6 +1,6 @@
 # recipe-graph 1.0
 
-**Status: 1.0.** Canonical form and content ids are frozen within major version 1 ([Version policy](#20-version-policy)).
+**Status: 1.0 prerelease.** Compatibility begins at the first public format release ([Version policy](#20-version-policy)).
 
 This text is licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The reference schema and library (`@honestonions/recipe-schema`) and the [conformance data](../../conformance/) are MIT.
 
@@ -61,6 +61,8 @@ No member this format defines takes `null`, and a Hasher MUST reject `null` anyw
 - A **ref name** is one or more ids joined by `/`.
 
 A node id SHOULD stay the same across edits of a recipe, so that diffs and timing data can follow it through history. Only a refactor that extracts, splits, or merges nodes SHOULD mint new ids.
+
+The [reference ID contract](reference-ids.md) sets the required spelling and migration for prerelease 1.0. The corresponding schema, member lists and conformance cases change together in the implementation PR.
 
 ## 5. Quantities and units
 
@@ -367,7 +369,7 @@ The hashed value is:
 | Product | its canonical form |
 | Version | its canonical form, with `format` replaced by `"recipe-graph/<major>"` |
 
-The canonical form is frozen within a major version: the same document MUST keep the same id, whichever minor version it declares.
+From the first public format release, the canonical form is frozen within a major version: the same document MUST keep the same id, whichever minor version it declares.
 
 [`conformance/`](../../conformance/README.md) maps each requirement in this document to its case.
 
@@ -408,6 +410,7 @@ An expansion's result MUST depend only on the documents and the options given: n
 
 - The format is versioned on its own, not with any app or package, by semantic versioning.
 - `1.0` replaced the `0.x` versions. Their documents are not `1.0` documents, and their ids don't carry over.
+- Until the first public format release, approved breaking changes amend 1.0 in place. Migrate all affected fixtures and conformance cases together. Readers accept only the current contract. The following compatibility rules apply from the first public release.
 - A change is **breaking**, and needs a new major version, if it changes the id of an existing valid document, makes a valid document invalid, changes what an existing document means, or breaks lineage.
 - Adding an optional member or a new node member that older Readers reject is a new minor version.
 - `endpoint`, `yield`, `loss`, and equipment slots are open objects, kept and hashed as written. A later minor version may give a member of one a meaning, but MUST NOT reject a document for what an earlier one accepts there.

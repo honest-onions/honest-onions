@@ -52,7 +52,8 @@ For maintainers tracing the reasons behind the [project phases](roadmap.md).
 - **Backlog moved to GitHub [2026-10-23]:** the R/H task lists in the [roadmap](roadmap.md) became issues in the Project. Concrete todos no longer live in the docs.
 - **D9 [settled 2026-12-22] `recipe-graph/1.0` and semantic versioning (#366, #404):**
   - the format is versioned by semantic versioning, starting at 1.0, and content ids hash only the major version;
-  - 1.0 replaced the `0.x` drafts, breaking every earlier recipe and Version id once, before anyone depended on them;
+  - 1.0 replaced the `0.x` drafts, breaking earlier recipe and Version ids;
+  - amended 2026-12-29 ([#59](https://github.com/honest-onions/honest-onions/issues/59)). Compatibility begins at the first public format release. Until then, approved breaking changes amend 1.0 directly. Require [checked reference IDs](spec/reference-ids.md) and slugs now, migrate the fixtures and history in place and reject legacy IDs. The hash algorithm stays unchanged.
   - the deployed app's stored data (all raw L0 imports) is wiped, not migrated.
 
 - **D13 [settled 2026-12-26] Continuous development** ([#177](https://github.com/richard-berg/honest-onions/issues/177)):
