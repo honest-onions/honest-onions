@@ -6,6 +6,7 @@ export * from "./conversions.ts";
 export * from "./cooks.ts";
 export * from "./grocery.ts";
 export * from "./household.ts";
+export * from "./household-sync.ts";
 export * from "./imports.ts";
 export * from "./llm.ts";
 export * from "./objects.ts";

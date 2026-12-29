@@ -1,7 +1,8 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { schema } from "@honestonions/db";
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
-import { SCHEMA_SQL, sync, type Fields, type Op } from "@honestonions/household-sync";
+import { sync, type Fields, type Op } from "@honestonions/household-sync";
 import { beforeAll, expect, it, onTestFinished } from "vitest";
 import { disposableDevice, FakeServer, fixture } from "../src/fakes.ts";
 import { Library, scopeKey, type Scope } from "../src/library.ts";
@@ -54,8 +55,8 @@ beforeAll(async () => {
 }, 60_000);
 
 async function household() {
-  const { db, migrator } = await server.freshDatabase();
-  await migrator.query(SCHEMA_SQL);
+  const { db } = await server.freshDatabase();
+  await db.insert(schema.namespace).values({ id: home.household, kind: "household" });
   return (scope: Scope, request: { cursor: number; ops: readonly Op[] }) => sync(db, scope.household, request);
 }
 
