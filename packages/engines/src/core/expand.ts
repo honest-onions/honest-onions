@@ -284,7 +284,7 @@ class ExpansionBuilder {
   }
 
   build(root: Implementation): Expansion {
-    const rootParams = initParams(root, this.opts.params ?? {}, this.issues);
+    const rootParams = initParams(this.lib, root, this.opts.params ?? {}, this.issues);
     this.visit({
       impl: root,
       prefix: "",
@@ -1062,10 +1062,23 @@ class ExpansionBuilder {
   private outputFacts(use: UseNode, child: Implementation, port: string, state: Readonly<Record<string, string>>) {
     if (use.measured !== "after") return [];
     const made = child.produces.find((p) => p.port === port)!;
+    return conversionsOf(
+      this.lib,
+      made.product,
+      this.outputState(child, made, state),
+      child.outputs[port]?.conversions,
+    );
+  }
+
+  /** A declared output state takes precedence over the state params for that Product. */
+  private outputState(
+    child: Implementation,
+    made: Implementation["produces"][number],
+    state: Readonly<Record<string, string>>,
+  ) {
     const measured: Record<string, string> = {};
     for (const [name, param] of Object.entries(child.params)) {
-      if (param.kind !== "state") continue;
-      if (param.of && !isA(this.lib, made.product, param.of.slice(0, param.of.lastIndexOf(".")))) continue;
+      if (!this.servesProduct(param, made.product)) continue;
       const key = stateKey(name, param.of);
       measured[key] = stateValue(name, param, state);
     }
@@ -1078,7 +1091,13 @@ class ExpansionBuilder {
         if (param?.kind === "state") measured[key] = stateValue(name, param, state);
       }
     }
-    return conversionsOf(this.lib, made.product, measured, child.outputs[port]?.conversions);
+    return measured;
+  }
+
+  private servesProduct(param: Implementation["params"][string], product: string) {
+    return (
+      param.kind === "state" && (!param.of || isA(this.lib, product, param.of.slice(0, param.of.lastIndexOf("."))))
+    );
   }
 
   /** Why the pinned Implementation can't serve this use. Fatal problems leave the use unexpanded (bought). */
@@ -1099,11 +1118,14 @@ class ExpansionBuilder {
     const [pname, param] = dp;
     const measure = this.inParamUnits(demand, param.default, use, impl, port.port, state);
     if (!measure) return fatal(`demand ${formatQuantity(demand)} not comparable with ${pname} ${param.default}`);
+    const output = this.outputState(impl, port, state);
     for (const [k, v] of Object.entries(state)) {
-      const sp = Object.entries(impl.params).find(([name, p]) => p.kind === "state" && stateKey(name, p.of) === k);
-      if (!sp) return fatal(`cannot make state ${k}=${v}`);
-      const values = this.lib.products.get(use.product)?.state?.[k]?.values;
-      if (values && !values.includes(v)) return fatal(`unknown state ${k}=${v}`);
+      const sp = Object.entries(impl.params).some(
+        ([name, p]) => this.servesProduct(p, port.product) && stateKey(name, p.of) === k,
+      );
+      if (!sp || output[k] !== v) return fatal(`cannot make state ${k}=${v}`);
+      const problem = stateIssue(this.lib, use.product, k, v);
+      if (problem) return fatal(problem);
     }
     const made = this.batchMade(impl, pname, param, measure);
     return appliesIssues(impl, pname, measure, made, demand).map((text) => ({ text, fatal: false }));
@@ -1274,7 +1296,12 @@ function appliesIssues(
   ].filter(Boolean);
 }
 
-function initParams(impl: Implementation, overrides: Readonly<Record<string, string>>, issues: string[]) {
+function stateIssue(lib: Library, product: string, key: string, value: string) {
+  const values = lib.products.get(product)?.state?.[key]?.values;
+  return values && !values.includes(value) ? `unknown state ${key}=${value}` : undefined;
+}
+
+function initParams(lib: Library, impl: Implementation, overrides: Readonly<Record<string, string>>, issues: string[]) {
   let factor: Rational = ONE;
   let rounded: { param: string; asked: Quantity; made: Quantity } | undefined;
   const quantities = new Map<string, Quantity>();
@@ -1288,7 +1315,12 @@ function initParams(impl: Implementation, overrides: Readonly<Record<string, str
   for (const [k, p] of Object.entries(impl.params)) {
     const override = Object.hasOwn(overrides, k) ? overrides[k] : undefined;
     if (p.kind === "state") {
-      state[k] = override ?? p.default;
+      const problem =
+        p.of && override !== undefined
+          ? stateIssue(lib, p.of.slice(0, p.of.lastIndexOf(".")), stateKey(k, p.of), override)
+          : undefined;
+      if (problem) issues.push(`param ${k}: ${problem}`);
+      state[k] = problem ? p.default : (override ?? p.default);
       continue;
     }
     if (override === undefined) continue;

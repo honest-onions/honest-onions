@@ -317,7 +317,7 @@
       "name": "caramelized Brie",
       "provenance": { "status": "original", "note": "½-inch Brie squares glazed with melted tuile; counted in {piece}." }
     },
-    { "id": "p-q5247ypc4nr", "slug": "guava-soda", "name": "guava soda", "provenance": { "status": "original", "note": "Carbonated in a siphon; counted in grams." } },
+    { "id": "p-q5247ypc4nr", "slug": "guava-soda", "name": "guava soda", "state": { "treatment": { "values": ["carbonated"] } }, "provenance": { "status": "original", "note": "Carbonated in a siphon; counted in grams." } },
     {
       "id": "p-rz6w3hth84d",
       "slug": "guava-alinea",
@@ -4365,8 +4365,11 @@
     {
       "id": "guava-soda-alinea",
       "name": "Guava soda (Alinea)",
-      "produces": [{ "port": "out", "product": "p-q5247ypc4nr", "qty": "2855 g" }],
-      "params": { "soda": { "kind": "scale", "default": "2855 g" } },
+      "produces": [{ "port": "out", "product": "p-q5247ypc4nr", "state": { "treatment": "carbonated" }, "qty": "2855 g" }],
+      "params": {
+        "soda": { "kind": "scale", "default": "2855 g" },
+        "treatment": { "kind": "state", "of": "p-q5247ypc4nr.treatment", "default": "carbonated" }
+      },
       "provenance": {
         "status": "private-source",
         "hadPrimarySource": [{ "ref": "src-alinea-guava" }],
@@ -4579,6 +4582,7 @@
           "id": "soda",
           "kind": "use",
           "product": "p-q5247ypc4nr",
+          "state": { "treatment": "carbonated" },
           "qty": "5 [tbs_us] per {serving}",
           "step": "2855 g",
           "measured": "after",
@@ -7880,7 +7884,7 @@
     "resolved": [
       {
         "q": "How should the guava bowl record placement, tableside service and carbonation?",
-        "a": "operator 2026-12-25 (#132): keep the prose and name each powder portion for placement. The pour requires the table and leaves the performer open. Binding places and roles per Cook and modeling carbonation remain follow-ups. Distinguish liquid and equipment state and count cartridges per charge. The 2,855 g yield needs a conversion and usable fill limit before checking capacity (#27)."
+        "a": "operator 2026-12-25 (#132): keep the prose and name each powder portion for placement. The pour requires the table and leaves the performer open. The bowl requests carbonated soda. Binding places and roles per Cook and tracking loss of carbonation remain follow-ups. Distinguish liquid and equipment state and count cartridges per charge. The 2,855 g yield needs a conversion and usable fill limit before checking capacity (#27)."
       },
       {
         "q": "The [?] flags on Fat Duck p. 160 and MCaH p. 336",

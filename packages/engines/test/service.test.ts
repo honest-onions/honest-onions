@@ -38,6 +38,30 @@ describe("service requirements", () => {
     expect(steps[line + 1]?.trim()).toBe("← spoon_on, soda/charge (20 tbsp)");
   });
 
+  it("requests carbonated soda from the charging step without requiring a storage exit", () => {
+    const soda = lib.implementations.get("guava-soda-alinea")!;
+    const bowl = lib.implementations.get("guava-alinea")!;
+    const state = { treatment: "carbonated" };
+    expect(soda.produces[0]).toMatchObject({ port: "out", state, qty: "2855 g" });
+    expect(soda.outputs.out).toMatchObject({ from: "charge", vessel: "siphon", storage: [{ condition: "fridge" }] });
+    const exp = expand(lib, bowl.id, { params: { servings: "4 {serving}" } });
+    expect(exp.issues).toEqual([]);
+    expect(exp.selections.find((s) => s.at === "soda")).toMatchObject({ state, problems: [] });
+    const draw = exp.nodes.find((n) => n.path === "pour")?.inputs[1];
+    expect(draw?.from).toBe("soda/charge");
+    expect(draw).not.toHaveProperty("requires");
+    expect(renderImplementation(soda, lib)).toContain("makes: guava soda [carbonated]");
+    expect(renderExpansion(expand(lib, soda.id), lib)).toContain("out: guava soda [carbonated] ← charge");
+    expect(renderImplementation(bowl, lib)).toContain("guava soda [carbonated]");
+    expect(renderExpansion(exp, lib)).toContain("soda: guava soda [carbonated], 20 tbsp");
+  });
+
+  it("reports an unsupported treatment when making the soda on its own", () => {
+    const exp = expand(lib, "guava-soda-alinea", { params: { treatment: "flat" } });
+    expect(exp.issues).toEqual(["param treatment: unknown state treatment=flat"]);
+    expect(exp.nodes.find((n) => n.path === "charge")?.state).toEqual({ treatment: "carbonated" });
+  });
+
   it.each([true, false])("keeps qualifiers on a per-serving draw (as needed %s)", (needed) => {
     const oil = localReferenceId("p", "oil");
     const recipe = Implementation.parse({
