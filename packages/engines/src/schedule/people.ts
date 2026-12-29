@@ -1,16 +1,64 @@
-import type { Timeline, Window } from "./index.ts";
+import type { OpNode } from "@honestonions/recipe-schema";
+import { opWindowProblems, windowsOf } from "./availability.ts";
+import type { Op, Task, Timeline, Window } from "./model.ts";
 
 /** Explicit task ownership and each person's availability, in seconds relative to serving.
  * @experimental
  */
 export interface People {
   readonly assigned: ReadonlyMap<string, string>;
+  /** The roles each person can fill, by person name. Required only for steps that specify a role. */
+  readonly roles?: ReadonlyMap<string, readonly NonNullable<OpNode["role"]>[]>;
+  /** A missing entry means the person is unknown. An empty window list imposes no time restriction. */
   readonly available: ReadonlyMap<string, readonly Window[]>;
 }
 
-interface Person {
+/** @experimental */
+export interface Person {
   readonly name: string;
   readonly windows: readonly Window[];
+}
+
+/** Resolve a named owner and check any role required by the recipe.
+ * @experimental
+ */
+export function personFor(
+  node: string,
+  people: People | undefined,
+  role: OpNode["role"],
+  issues: string[],
+): Person | undefined {
+  const name = people?.assigned.get(node);
+  if (!name) {
+    issues.push(`${node}: no person assigned${role ? ` for role ${role}` : ""}`);
+    return;
+  }
+  const available = people?.available.get(name);
+  if (available === undefined) {
+    issues.push(`${node}: unknown person ${name}`);
+    return;
+  }
+  if (role && !people?.roles?.get(name)?.includes(role)) {
+    issues.push(`${node}: ${name} does not have role ${role}`);
+    return;
+  }
+  return { name, windows: windowsOf(available) };
+}
+
+/** Project only explicitly bound service requirements onto tasks and exported constraints.
+ * @experimental
+ */
+export function assignmentOf(op: Op | undefined, at?: Pick<Task, "start" | "end">): Pick<Task, "assignment"> {
+  const station = op?.x.node.kind === "op" && op.x.node.place ? op.station : undefined;
+  if (!station && !op?.person) return {};
+  const unavailable = op?.person && at && opWindowProblems(op.person.windows, op, at).length > 0;
+  return {
+    assignment: {
+      ...(station ? { station } : {}),
+      ...(op?.person ? { person: op.person.name } : {}),
+      ...(unavailable ? { unavailable: true } : {}),
+    },
+  };
 }
 
 /** The owner of a step, including its additions.
@@ -27,31 +75,17 @@ export type Occupancy = (node: string | undefined) => Person | undefined;
  * attention through Task.load and does not validate individual poll timestamps.
  * @experimental
  */
-export function occupancyOf(
-  timeline: Timeline,
-  people: People,
-  normalize: (available: readonly Window[]) => readonly Window[],
-): Occupancy | string[] {
+export function occupancyOf(timeline: Timeline, people: People): Occupancy | string[] {
   const owners = new Map<string, Person>();
   const persons = new Map<string, Person>();
   const issues: string[] = [];
 
   for (const { node } of timeline.tasks) {
-    const name = people.assigned.get(node);
-    if (name === undefined) {
-      issues.push(`${node}: no person assigned`);
-      continue;
-    }
-
-    const available = people.available.get(name);
-    if (available === undefined) {
-      issues.push(`${node}: unknown person ${name}`);
-      continue;
-    }
-
-    const person = persons.get(name) ?? { name, windows: normalize(available) };
-    persons.set(name, person);
-    owners.set(node, person);
+    const person = personFor(node, people, undefined, issues);
+    if (!person) continue;
+    const owner = persons.get(person.name) ?? person;
+    persons.set(person.name, owner);
+    owners.set(node, owner);
   }
 
   if (issues.length) return issues;

@@ -1,6 +1,7 @@
 import { EquipmentTypeId, ProductId, TechniqueId } from "@honestonions/recipe-schema";
 import { isRecord } from "../core/entities.ts";
 import { type XNode, type Library, nodeOfRef, slotTypes, isA } from "../core/index.ts";
+import type { ScheduleOptions } from "./model.ts";
 import { span } from "./duration.ts";
 
 /** @experimental */
@@ -71,11 +72,22 @@ export function stationOf(slots: readonly (readonly string[])[], data: StationDa
 }
 
 /**
- * The station of the slot types of the equipment a step uses, in order.
+ * An explicitly required place must resolve to a station in this Cook's kitchen.
+ * Only steps with no place requirement infer a station from equipment.
  * @experimental
  */
-export function stationFor(x: XNode, lib: Library, data: StationData): string | undefined {
+export function stationFor(x: XNode, lib: Library, opts: ScheduleOptions, issues: string[]): string | undefined {
   if (x.node.kind !== "op") return undefined;
+  const data = opts.stations;
+  const place = x.node.place;
+  if (place) {
+    const station = opts.service?.places?.get(place);
+    if (station && data?.stations.some((s) => s.id === station)) return station;
+    const reason = station ? `unknown station ${station}` : "no station assigned";
+    issues.push(`${x.path}: ${reason} for place ${place}`);
+    return undefined;
+  }
+  if (!data) return undefined;
   const impl = lib.implementations.get(x.impl);
   if (!impl) return undefined;
   const slots = (x.node.uses ?? []).flatMap((slot) => {
