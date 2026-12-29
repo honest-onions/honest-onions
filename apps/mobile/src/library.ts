@@ -6,9 +6,16 @@ export type Entry = { id: string; body: Version };
 
 export type Transport = (scope: Scope, request: { have: string[] }) => Promise<string>;
 
-/** One disposable device, with one active signed-in session. */
+/** Writes must commit atomically before returning or throw. */
+interface SnapshotCache {
+  get(key: string): string | undefined;
+  set(key: string, snapshot: string): void;
+  delete(key: string): void;
+}
+
+/** Share one device across all sessions. Only the latest session can publish. */
 export interface Device {
-  readonly cache: Map<string, string>;
+  readonly cache: SnapshotCache;
   readonly capacity?: number;
   active?: symbol;
 }
@@ -169,7 +176,7 @@ export class Library {
   }
 
   get active(): boolean {
-    return this.#device.active === this.#session;
+    return this.#device.active === this.#session && this.#status !== "signed-out";
   }
 
   get status(): Status {
@@ -255,12 +262,14 @@ export class Library {
     }
   }
 
-  /** Revoke this session and erase its scoped snapshot immediately. */
+  /** Revoke access before erasure. If deletion throws, the caller can retry
+   * logout until another session takes ownership of the device. */
   logout(): void {
-    if (!this.active) return;
-    delete this.#device.active;
+    if (this.#device.active !== this.#session) return;
+    this.#status = "signed-out";
     this.#attempt++;
     this.#snapshot = undefined;
     this.#device.cache.delete(this.#key);
+    delete this.#device.active;
   }
 }
