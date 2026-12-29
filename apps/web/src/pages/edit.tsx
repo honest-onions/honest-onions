@@ -206,6 +206,8 @@ export function Editor(props: {
 
   /** Takes a node out of the draft, and every edge, bind, and lock entry that named it, as one undo step. */
   const drop = (id: string) => {
+    // A new ingredient can reuse this id, but its amount starts valid.
+    setBad(({ [id]: _removed, ...remaining }) => remaining);
     commit(withoutNode(draft, id));
   };
 
