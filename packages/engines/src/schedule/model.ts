@@ -308,6 +308,8 @@ export interface Op {
   readonly safe: boolean;
   /** The inputs that interject into this op. */
   readonly enters: readonly Enter[];
+  /** Task IDs that this op's internal addition slices must leave free. */
+  reservedTaskIds?: ReadonlySet<string>;
   readonly preds: Edge[];
   readonly succs: Edge[];
   control: Control[];

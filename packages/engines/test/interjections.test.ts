@@ -156,6 +156,24 @@ describe("scheduling interjections", () => {
     expect(task(later, "simmer").start).toBeGreaterThanOrEqual(0);
   });
 
+  it("keeps opaque preheat event IDs even when they match an addition's name", () => {
+    const { l, exp, tl } = run({ at: "5 min" });
+    const preheats = ["simmer+1", "simmer+1#2"].map((node, i) => ({
+      node,
+      kind: "preheat" as const,
+      target: "oven",
+      start: -3000 + i * 600,
+      end: -2400 + i * 600,
+      load: 0,
+      resources: ["oven"],
+      range: { min: 600, max: 600 },
+    }));
+    const saved = { ...tl, tasks: [...preheats, ...tl.tasks] };
+    const replay = replan(exp, l, saved, { now: -1800, done: preheats, running: [] });
+    expect(replay.tasks).toEqual(saved.tasks);
+    expect(validateTimeline(exp, l, replay)).toEqual([]);
+  });
+
   it("adds pasta's garlic 30 s before the bacon is done", () => {
     const exp = expand(lib, "spaghetti-carbonara-bacon");
     const tl = schedule(exp, lib);
