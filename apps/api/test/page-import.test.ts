@@ -184,6 +184,8 @@ test("racing captures and accepts create one photo import and retries cannot rep
   const edits = lines.slice(0, 4);
   const first = await Promise.all([accept(scope, edits), other.accept(scope, edits)]);
   expect(first[0]).toEqual(first[1]);
+  const replay = [{ ...edits[0], amount: undefined }, ...edits.slice(1)];
+  await expect(other.accept(scope, replay)).resolves.toEqual(first[0]);
   expect(await other.capture(photo, provider)).toBe("done");
   expect(provider).toHaveBeenCalledOnce();
   await expect(other.accept(scope, [{ ...lines[0], text: "Another" }, ...edits.slice(1)])).rejects.toThrow();

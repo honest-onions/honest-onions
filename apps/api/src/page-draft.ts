@@ -267,12 +267,15 @@ export function reviewPages(capture: PageCapture) {
 }
 
 export const ReviewedLines = z.array(
-  z.strictObject({
-    pageId: z.string(),
-    line: z.int().positive(),
-    text: Line,
-    amount: z.string().refine(isCanonicalQuantity).optional(),
-  }),
+  z
+    .strictObject({
+      pageId: z.string(),
+      line: z.int().positive(),
+      text: Line,
+      amount: z.string().refine(isCanonicalQuantity).optional(),
+    })
+    // JSONB omits undefined. Normalize before storing or comparing a retried review.
+    .transform(({ amount, ...line }) => ({ ...line, ...(amount === undefined ? {} : { amount }) })),
 );
 
 /** Bind edits to the saved roles. Missing, moved, repeated or extra lines cannot pass review. */
