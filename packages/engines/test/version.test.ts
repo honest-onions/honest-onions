@@ -3,7 +3,15 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { Bundle, FORMAT, Implementation, implementationId, parseStrictJson } from "@honestonions/recipe-schema";
 import { describe, expect, it } from "vitest";
-import { buildLibrary, lockFor, lockIssues, lockProblems, usesIn, wrapLibrary } from "../src/core/index.ts";
+import {
+  buildLibrary,
+  lockedParentUses,
+  lockFor,
+  lockIssues,
+  lockProblems,
+  usesIn,
+  wrapLibrary,
+} from "../src/core/index.ts";
 
 const dir = join(import.meta.dirname, "../../../fixtures/recipes");
 const lib = buildLibrary(
@@ -122,4 +130,27 @@ describe("lockIssues", () => {
     expect(lockIssues(pinned(implementationId(FORMAT, child)), versions)).toEqual([]);
     expect(lockIssues(pinned(unknown), versions)).toEqual([`parent/u: the locked Version isn't the pinned ${unknown}`]);
   });
+});
+
+it("checks only parent uses locked to the local Version, even when a second parent pins the same recipe", () => {
+  const parent = recipe("parent", [use("u", "child")]);
+  const before = library(parent, recipe("child"));
+  const after = library(parent, { ...recipe("child"), name: "Child" });
+  const local = wrapLibrary(before);
+  const upstream = wrapLibrary(after);
+  expect(
+    lockedParentUses(
+      [get(local, "parent").version, get(upstream, "parent").version],
+      { version: get(local, "child").version, lib: before },
+      { version: get(upstream, "child").version, lib: after },
+    ),
+  ).toEqual([
+    {
+      path: "parent/u",
+      parentId: get(local, "parent").id,
+      product: productId("child"),
+      oldPort: "out",
+      newPort: "out",
+    },
+  ]);
 });

@@ -1,9 +1,11 @@
-import { Ref } from "@honestonions/recipe-schema";
+import { Ref, Version, versionId } from "@honestonions/recipe-schema";
 import { useCallback, useState, useRef, useEffect, type SubmitEvent } from "react";
 import { Link, useNavigate } from "react-router";
+import type { Schemas } from "../api/client.ts";
 import { useApi } from "../api/context.ts";
 import { useLoad } from "../api/useLoad.ts";
 import { recipePath } from "../recipe-path.ts";
+import { UpstreamPreview } from "./upstream-preview.tsx";
 import { useWrite } from "./useWrite.ts";
 
 type Head = { name: string; target: string };
@@ -41,14 +43,73 @@ function Origin({ name, target }: Head) {
     ) : (
       <p role="alert">Couldn’t load the upstream recipe.</p>
     );
-  const { fork, upstream } = lineage.data;
-  if (fork.target !== target) return <p role="alert">This recipe has changed. Reload before comparing versions.</p>;
+  const { fork, upstream, base } = lineage.data;
+  if (fork.name !== name || fork.target !== target || upstream.name === name || upstream.name.startsWith("draft/"))
+    return <p role="alert">This recipe has changed. Reload before comparing versions.</p>;
   return (
-    <p>
-      Forked from <Link to={recipePath(upstream.name)}>{upstream.name}</Link>.{" "}
-      {upstream.target === target ? "Both recipes use the same version." : "The two recipes use different versions."}
-    </p>
+    <>
+      <p>
+        Forked from <Link to={recipePath(upstream.name)}>{upstream.name}</Link>.{" "}
+        {upstream.target === target ? "Both recipes use the same version." : "The two recipes use different versions."}
+      </p>
+      {upstream.target !== target && upstream.target !== base && <ForkSuggestion origin={lineage.data} />}
+    </>
   );
+}
+
+function ForkSuggestion({ origin }: { origin: Schemas["ForkLineage"] }) {
+  const api = useApi();
+  const { fork, upstream, base } = origin;
+  const load = useCallback(
+    async (signal: AbortSignal) => {
+      const { data, response } = await api.GET("/api/v1/forks/preview", {
+        params: {
+          query: {
+            fork: fork.name,
+            expected: fork.target,
+            upstream: upstream.name,
+            expectedUpstream: upstream.target,
+            base,
+          },
+        },
+        signal,
+      });
+      if (!data?.review) return { response, data: null };
+      const review = data.review;
+      const local = Version.parse(review.local);
+      const incoming = Version.parse(review.upstream);
+      if (versionId(local) !== fork.target || versionId(incoming) !== upstream.target)
+        throw new Error("Unexpected preview heads");
+      return {
+        response,
+        data: {
+          base: Version.parse(review.base),
+          local,
+          upstream: incoming,
+          compatibility: review.compatibility,
+          uses: review.uses,
+          options: {
+            lineage: review.lineage,
+            descends: (newer: string, older: string) =>
+              review.descendants.some((pair) => pair.newer === newer && pair.older === older),
+          },
+        },
+      };
+    },
+    [api, fork, upstream, base],
+  );
+  const preview = useLoad(load);
+  if (preview.state === "loading") return <p role="status">Checking upstream changes…</p>;
+  if (preview.state === "failed")
+    return (
+      <p role="alert">
+        {preview.status === 409
+          ? "These versions can’t be compared. Reload to check the latest recipes."
+          : "Couldn’t load the upstream preview."}
+      </p>
+    );
+  if (!preview.data) return <p>This fork already includes the upstream version.</p>;
+  return <UpstreamPreview name={upstream.name} fork={preview.data} />;
 }
 
 function ForkControls({ name, target }: Head) {

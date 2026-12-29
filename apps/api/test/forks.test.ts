@@ -1,14 +1,14 @@
 import { schema, withNamespace } from "@honestonions/db";
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
-import { applyDiff, diff } from "@honestonions/engines/core";
+import { applyDiff, diff, merge } from "@honestonions/engines/core";
 import { localReferenceId, canonicalVersion, FORMAT, Version, versionId } from "@honestonions/recipe-schema";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createApp } from "../src/app.ts";
 import { createAuth, createInvite } from "../src/auth.ts";
 import { createHousehold } from "../src/household.ts";
-import { getRef, getVersion } from "../src/objects.ts";
+import { getRef, getVersion, moveRef } from "../src/objects.ts";
 import { openApiDocument } from "../src/openapi.ts";
-import { ForkLineageSchema } from "../src/routes/forks.ts";
+import { ForkLineageSchema, ForkPreviewSchema } from "../src/routes/forks.ts";
 
 const ORIGIN = "http://localhost";
 const PROBLEMS = "https://honestonions.org/problems/";
@@ -64,6 +64,10 @@ function pinnedParent(target: string): Version {
     lock: { toast: target },
     meta: { message: "Pinned breakfast" },
   });
+}
+
+function previewPath(query: Record<string, string>) {
+  return "/forks/preview?" + new URLSearchParams(query).toString();
 }
 
 /** An expected first-parent history, newest first. */
@@ -295,6 +299,288 @@ describe("household recipe forks", () => {
     expect(common).toEqual(canonicalVersion(base));
   });
 
+  test("the recorded heads supply a read-only preview and only visible parent uses of this Version", async () => {
+    const { save, fork, get, lineage, history, theirs } = await setup();
+    const base = version("base");
+    const id = versionId(base);
+    const edited = version("change output", "2 g", [id]);
+    edited.implementation.produces[0]!.product = localReferenceId("p", "new");
+    const parent = pinnedParent(id);
+    expect((await save("bread/toast", base)).status).toBe(201);
+    expect((await fork("bread/toast", id, "variation")).status).toBe(201);
+    expect((await save("breakfast", parent)).status).toBe(201);
+    expect((await save("draft/hidden", { ...parent, meta: { message: "hidden" } })).status).toBe(201);
+    expect((await save("bread/toast", edited)).status).toBe(201);
+    const before = await (await lineage("variation")).json();
+    const query = {
+      fork: "variation",
+      expected: id,
+      upstream: "bread/toast",
+      expectedUpstream: versionId(edited),
+      base: id,
+    };
+    const path = previewPath(query);
+    await problemOf(await get(path, ""), 401, "unauthorized");
+    await problemOf(await get(path, theirs.cookie), 404, "not-found");
+    for (const extra of ["&fork=variation", "&namespaceId=" + theirs.id])
+      await problemOf(await get(path + extra), 422, "validation-failed");
+    for (const other of [
+      { expected: versionId(edited) },
+      { expectedUpstream: id },
+      { upstream: "other" },
+      { base: versionId(edited) },
+    ])
+      await problemOf(await get(previewPath({ ...query, ...other })), 409, "conflict");
+    await problemOf(await get(previewPath({ ...query, upstream: "draft/hidden" })), 422, "validation-failed");
+
+    const result = await get(path);
+    expect(result.status).toBe(200);
+    const { review } = ForkPreviewSchema.parse(await result.json());
+    expect(review).toMatchObject({
+      base: canonicalVersion(base),
+      local: canonicalVersion(base),
+      upstream: canonicalVersion(edited),
+      compatibility: { compatibility: "breaking" },
+      uses: [{ path: "breakfast/toast", parentId: versionId(parent), oldPort: "out" }],
+    });
+    expect(await (await lineage("variation")).json()).toEqual(before);
+    expect(await history("breakfast")).toEqual(historyOf(parent));
+  });
+
+  test("a merge through a second parent advances the comparison base, but an unrelated ref move cannot", async () => {
+    const { db, mine, save, fork, get } = await setup();
+    const base = version("base");
+    const id = versionId(base);
+    const first = version("first", "2 g", [id]);
+    const second = version("second", "3 g", [versionId(first)]);
+    const local = version("merge", "4 g", [id, versionId(first)]);
+    expect((await save("toast", base)).status).toBe(201);
+    expect((await fork("toast", id, "variation")).status).toBe(201);
+    expect((await save("toast", first)).status).toBe(201);
+    expect((await save("variation", local)).status).toBe(201);
+    const preview = (upstream: Version) =>
+      get(
+        previewPath({
+          fork: "variation",
+          expected: versionId(local),
+          upstream: "toast",
+          expectedUpstream: versionId(upstream),
+          base: id,
+        }),
+      );
+    expect(await (await preview(first)).json()).toEqual({ review: null });
+    expect((await save("toast", second)).status).toBe(201);
+    expect(await (await preview(second)).json()).toMatchObject({ review: { base: canonicalVersion(first) } });
+    const unrelated = pinnedParent(id);
+    expect((await save("breakfast", unrelated)).status).toBe(201);
+    expect(
+      await moveRef(db, mine.id, { name: "toast", expected: versionId(second), target: versionId(unrelated) }),
+    ).toMatchObject({ ok: true });
+    await problemOf(await preview(unrelated), 409, "conflict");
+  });
+
+  test("compares the child Versions named by each Lock even if the child ref moves again", async () => {
+    const { db, mine, save, fork, get } = await setup();
+    const milk = { id: localReferenceId("p", "milk"), slug: "milk", name: "Milk", allergens: ["dairy"] };
+    await withNamespace(db, mine.id, (tx) =>
+      tx.insert(schema.products).values({ namespaceId: mine.id, id: milk.id, body: milk }),
+    );
+    // The parent measures before the transform, so the child needs an input parameter.
+    function measuredChild(message: string, parents: string[] = []) {
+      const body = version(message, "1 g", parents);
+      body.implementation.params = { amount: { kind: "quantity", default: "1 g" } };
+      return body;
+    }
+    const child = measuredChild("child");
+    const changed = measuredChild("next", [versionId(child)]);
+    const latest = measuredChild("latest", [versionId(changed)]);
+    latest.implementation.nodes = [{ id: "water", kind: "input", product: milk.id, qty: "3 g" }];
+    const base = pinnedParent(versionId(child));
+    const id = versionId(base);
+    const local = { ...pinnedParent(versionId(changed)), parents: [id] };
+    const incoming = { ...pinnedParent(versionId(latest)), parents: [id] };
+    expect((await save("toast", child)).status).toBe(201);
+    expect((await save("breakfast", base)).status).toBe(201);
+    expect((await fork("breakfast", id, "variation")).status).toBe(201);
+    expect((await save("toast", changed)).status).toBe(201);
+    expect((await save("toast", latest)).status).toBe(201);
+    expect((await save("variation", local)).status).toBe(201);
+    expect((await save("breakfast", incoming)).status).toBe(201);
+    expect((await save("toast", measuredChild("water again", [versionId(latest)]))).status).toBe(201);
+    const response = await get(
+      previewPath({
+        fork: "variation",
+        expected: versionId(local),
+        upstream: "breakfast",
+        expectedUpstream: versionId(incoming),
+        base: id,
+      }),
+    );
+    expect(await response.json()).toMatchObject({
+      review: {
+        base: canonicalVersion(base),
+        local: canonicalVersion(local),
+        upstream: canonicalVersion(incoming),
+        compatibility: { compatibility: "breaking", reasons: [{ part: "allergens", at: "dairy" }] },
+        descendants: [{ newer: versionId(latest), older: versionId(changed) }],
+      },
+    });
+  });
+
+  test("an unexpandable locked child cannot give a misleading compatibility result", async () => {
+    const { save, fork, get } = await setup();
+    const child = version("no input parameter");
+    const base = pinnedParent(versionId(child));
+    const id = versionId(base);
+    const incoming = { ...base, parents: [id] };
+    expect((await save("toast", child)).status).toBe(201);
+    expect((await save("breakfast", base)).status).toBe(201);
+    expect((await fork("breakfast", id, "variation")).status).toBe(201);
+    expect((await save("breakfast", incoming)).status).toBe(201);
+    await problemOf(
+      await get(
+        previewPath({
+          fork: "variation",
+          expected: id,
+          upstream: "breakfast",
+          expectedUpstream: versionId(incoming),
+          base: id,
+        }),
+      ),
+      409,
+      "conflict",
+    );
+  });
+
+  test("a hidden milk ingredient in an unexpandable optional child prevents a comparison", async () => {
+    const { db, mine, save, fork, get } = await setup();
+    const milk = { id: localReferenceId("p", "milk"), slug: "milk", name: "Milk", allergens: ["dairy"] };
+    await withNamespace(db, mine.id, (tx) =>
+      tx.insert(schema.products).values({ namespaceId: mine.id, id: milk.id, body: milk }),
+    );
+    const child = version("water");
+    child.implementation.params = { amount: { kind: "quantity", default: "1 g" } };
+    const changed = version("milk without an input parameter", "1 g", [versionId(child)]);
+    changed.implementation.nodes = [{ id: "water", kind: "input", product: milk.id, qty: "1 g" }];
+    const base = pinnedParent(versionId(child));
+    base.implementation.nodes[0]!.optional = true;
+    const id = versionId(base);
+    const incoming = { ...base, parents: [id], lock: { toast: versionId(changed) } };
+    expect((await save("toast", child)).status).toBe(201);
+    expect((await save("breakfast", base)).status).toBe(201);
+    expect((await fork("breakfast", id, "variation")).status).toBe(201);
+    expect((await save("toast", changed)).status).toBe(201);
+    expect((await save("breakfast", incoming)).status).toBe(201);
+    await problemOf(
+      await get(
+        previewPath({
+          fork: "variation",
+          expected: id,
+          upstream: "breakfast",
+          expectedUpstream: versionId(incoming),
+          base: id,
+        }),
+      ),
+      409,
+      "conflict",
+    );
+  });
+
+  test.each(["discarded", "undone", "reused", "kept"])(
+    "only an effective first-parent split conflicts with an edit (split %s)",
+    async (mode) => {
+      const { save, fork, get } = await setup();
+      const base = version("base");
+      const id = versionId(base);
+      const split = version("split", "1 g", [id]);
+      split.implementation.nodes.push({
+        id: "extra",
+        kind: "input",
+        product: localReferenceId("p", "water"),
+        qty: "1 g",
+      });
+      split.lineage = [{ kind: "split", from: ["water"], to: ["water", "extra"] }];
+      const upstream = version("change amount", "3 g", [id]);
+      expect((await save("toast", base)).status).toBe(201);
+      expect((await fork("toast", id, "variation")).status).toBe(201);
+      expect((await save("toast", upstream)).status).toBe(201);
+      if (mode === "discarded") expect((await fork("variation", id, "other")).status).toBe(201);
+      expect((await save(mode === "discarded" ? "other" : "variation", split)).status).toBe(201);
+      let local =
+        mode === "kept"
+          ? split
+          : version("retain original", "1 g", mode === "discarded" ? [id, versionId(split)] : [versionId(split)]);
+      if (mode !== "kept") expect((await save("variation", local)).status).toBe(201);
+      if (mode === "reused") {
+        local = version("add a new input with the freed id", "1 g", [versionId(local)]);
+        local.implementation.nodes.push({
+          id: "extra",
+          kind: "input",
+          product: localReferenceId("p", "water"),
+          qty: "4 g",
+        });
+        expect((await save("variation", local)).status).toBe(201);
+      }
+      const response = await get(
+        previewPath({
+          fork: "variation",
+          expected: versionId(local),
+          upstream: "toast",
+          expectedUpstream: versionId(upstream),
+          base: id,
+        }),
+      );
+      expect(response.status).toBe(200);
+      const { review } = ForkPreviewSchema.parse(await response.json());
+      const lineage = review!.lineage;
+      const result = merge(base, local, upstream, { lineage });
+      expect(result.conflicts.map((c) => c.class)).toEqual(mode === "kept" ? ["refactor"] : []);
+      expect(lineage.ours).toEqual(mode === "kept" ? split.lineage : []);
+    },
+  );
+
+  test("an edit conflicts with a split whose intermediate node has since merged back", async () => {
+    const { save, fork, get } = await setup();
+    const base = version("base");
+    const id = versionId(base);
+    const upstream = version("change amount", "3 g", [id]);
+    const ingredient = (id: string) => ({
+      id,
+      kind: "input" as const,
+      product: localReferenceId("p", "water"),
+      qty: "1 g",
+    });
+    const first = version("split water", "1 g", [id]);
+    first.implementation.nodes.push(ingredient("extra"));
+    first.lineage = [{ kind: "split", from: ["water"], to: ["water", "extra"] }];
+    const second = version("split extra", "1 g", [versionId(first)]);
+    second.implementation.nodes.push(ingredient("extra"), ingredient("reserve"));
+    second.lineage = [{ kind: "split", from: ["extra"], to: ["extra", "reserve"] }];
+    const local = version("merge extra back", "1 g", [versionId(second)]);
+    local.implementation.nodes.push(ingredient("reserve"));
+    local.lineage = [{ kind: "merge", from: ["water", "extra"], to: ["water"] }];
+    expect((await save("toast", base)).status).toBe(201);
+    expect((await fork("toast", id, "variation")).status).toBe(201);
+    expect((await save("toast", upstream)).status).toBe(201);
+    for (const edit of [first, second, local]) expect((await save("variation", edit)).status).toBe(201);
+    const response = await get(
+      previewPath({
+        fork: "variation",
+        expected: versionId(local),
+        upstream: "toast",
+        expectedUpstream: versionId(upstream),
+        base: id,
+      }),
+    );
+    expect(response.status).toBe(200);
+    const { review } = ForkPreviewSchema.parse(await response.json());
+    const lineage = review!.lineage;
+    expect(merge(base, local, upstream, { lineage }).conflicts).toMatchObject([
+      { class: "refactor", entity: { node: "water" } },
+    ]);
+    expect(lineage.ours).toEqual([...first.lineage, ...second.lineage]);
+  });
+
   test("a moved upstream refuses the stale fork without creating a ref or lineage", async () => {
     const { db, mine, save, fork, lineage, history } = await setup();
     const first = version("first");
@@ -519,12 +805,13 @@ describe("household recipe forks", () => {
     await problemOf(await request("{}", "text/plain"), 415, "unsupported-media-type");
   });
 
-  test("the API document exposes both operations without a ref path parameter", async () => {
+  test("the API document exposes fork operations without a ref path parameter", async () => {
     const { app } = await setup();
 
     expect(openApiDocument(app).paths).toMatchObject({
       "/api/v1/forks": { post: { operationId: "createFork" } },
       "/api/v1/forks/lineage": { get: { operationId: "getForkLineage" } },
+      "/api/v1/forks/preview": { get: { operationId: "getForkPreview" } },
     });
   });
 });

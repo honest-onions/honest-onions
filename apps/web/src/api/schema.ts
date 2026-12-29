@@ -300,6 +300,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/forks/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Compare a fork with its recorded upstream */
+        get: operations["getForkPreview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/cooks": {
         parameters: {
             query?: never;
@@ -969,6 +986,88 @@ export interface components {
             upstream: string;
             expected: string;
             fork: string;
+        };
+        /** @description The nearest common Version, heads and Lock comparisons, or a null review if the fork already includes this upstream Version. */
+        ForkPreview: {
+            review: {
+                base: components["schemas"]["RecipeVersion"];
+                local: components["schemas"]["RecipeVersion"];
+                upstream: components["schemas"]["RecipeVersion"];
+                lineage: {
+                    ours: ({
+                        /** @enum {string} */
+                        kind: "extract";
+                        from: string[];
+                        to: string[];
+                        child: string;
+                    } | {
+                        /** @enum {string} */
+                        kind: "inline";
+                        from: string[];
+                        to: string[];
+                        child: string;
+                        renamed?: {
+                            [key: string]: string;
+                        };
+                    } | {
+                        /** @enum {string} */
+                        kind: "split";
+                        from: string[];
+                        to: string[];
+                    } | {
+                        /** @enum {string} */
+                        kind: "merge";
+                        from: string[];
+                        to: string[];
+                    })[];
+                    theirs: ({
+                        /** @enum {string} */
+                        kind: "extract";
+                        from: string[];
+                        to: string[];
+                        child: string;
+                    } | {
+                        /** @enum {string} */
+                        kind: "inline";
+                        from: string[];
+                        to: string[];
+                        child: string;
+                        renamed?: {
+                            [key: string]: string;
+                        };
+                    } | {
+                        /** @enum {string} */
+                        kind: "split";
+                        from: string[];
+                        to: string[];
+                    } | {
+                        /** @enum {string} */
+                        kind: "merge";
+                        from: string[];
+                        to: string[];
+                    })[];
+                };
+                descendants: {
+                    newer: string;
+                    older: string;
+                }[];
+                compatibility: {
+                    /** @enum {string} */
+                    compatibility: "compatible" | "breaking";
+                    reasons: {
+                        part: string;
+                        at: string;
+                        reason: string;
+                    }[];
+                };
+                uses: {
+                    path: string;
+                    parentId: string;
+                    product: string;
+                    oldPort?: string;
+                    newPort?: string;
+                }[];
+            } | null;
         };
         Agenda: {
             cooks: components["schemas"]["AgendaCook"][];
@@ -2019,6 +2118,50 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ForkLineage"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getForkPreview: {
+        parameters: {
+            query: {
+                fork: string;
+                expected: string;
+                upstream: string;
+                expectedUpstream: string;
+                base: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A read-only comparison. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForkPreview"];
                 };
             };
             /** @description Client error */

@@ -156,6 +156,7 @@ describe("read-only upstream preview", () => {
 
     const alice = source("Alice");
     expect(alice.getByText("Clean merge")).toBeTruthy();
+    expect(alice.getByText(/The combined recipe and its Lock still need validation/)).toBeTruthy();
     expect(alice.getByText("Compatible with the locked local Version.")).toBeTruthy();
     expect(alice.getByText("No recipe or Lock changes.")).toBeTruthy();
     expect(alice.queryByRole("table")).toBeNull();

@@ -128,13 +128,52 @@ function fieldChanges(a: Record<string, unknown>, b: Record<string, unknown>): R
   );
 }
 
-/** The records that name a node id removed or added. */
-function explaining(lineage: readonly LineageRecord[], changes: readonly Change[]): LineageRecord[] {
-  const ids = (change: Change["change"]) =>
-    new Set(changes.flatMap((c) => (c.change === change && c.entity.type === "node" ? [c.entity.node] : [])));
-  const removed = ids("removed");
-  const added = ids("added");
-  return lineage.filter((r) => r.from.map(nodeOfRef).some((n) => removed.has(n)) || r.to.some((n) => added.has(n)));
+/**
+ * Trace node additions and removals through first-parent edits in chronological order.
+ * A node id absent at any saved snapshot cannot carry lineage across that gap.
+ * @experimental
+ */
+export function lineageBetween(
+  a: Recipe,
+  b: Recipe,
+  steps: readonly { records: readonly LineageRecord[]; nodes: ReadonlySet<string> }[],
+): LineageRecord[] {
+  const start = new Set(a.implementation.nodes.map((node) => node.id));
+  const end = new Set(b.implementation.nodes.map((node) => node.id));
+  const removed = new Set([...start].filter((id) => !end.has(id)));
+  const added = new Set([...end].filter((id) => !start.has(id)));
+  // Track each occurrence separately, even if two edits share a record object.
+  const edits = steps.map(({ records, nodes }) => ({
+    nodes,
+    records: records.map((record) => ({ record, keep: false })),
+  }));
+  function retain(ids: Set<string>, nodes: ReadonlySet<string>) {
+    for (const id of ids) if (!nodes.has(id)) ids.delete(id);
+  }
+
+  // Stop at retained ids. Replace tracked ids at each step because a later
+  // refactor can reuse a freed id.
+  for (const { records, nodes } of edits) {
+    for (const entry of records) {
+      const { record } = entry;
+      if (!record.from.some((id) => removed.has(nodeOfRef(id)))) continue;
+      entry.keep = true;
+      for (const id of record.from) removed.delete(nodeOfRef(id));
+      for (const id of record.to) if (!end.has(id)) removed.add(id);
+    }
+    retain(removed, nodes);
+  }
+  for (const { records, nodes } of edits.toReversed()) {
+    retain(added, nodes);
+    for (const entry of records.toReversed()) {
+      const { record } = entry;
+      if (!record.to.some((id) => added.has(id))) continue;
+      entry.keep = true;
+      for (const id of record.to) added.delete(id);
+      for (const id of record.from.map(nodeOfRef)) if (!start.has(id)) added.add(id);
+    }
+  }
+  return edits.flatMap(({ records }) => records.filter((entry) => entry.keep).map((entry) => entry.record));
 }
 
 /**
@@ -176,7 +215,13 @@ export function diff(a: Recipe, b: Recipe, lineage: readonly LineageRecord[] = [
       });
     order.push({ list, from: entities(from, before), to: entities(to, after), reordered });
   }
-  return { changes, order, lineage: explaining(lineage, changes) };
+  return {
+    changes,
+    order,
+    lineage: lineage.length
+      ? lineageBetween(a, b, [{ records: lineage, nodes: new Set(b.implementation.nodes.map((node) => node.id)) }])
+      : [],
+  };
 }
 
 /**
