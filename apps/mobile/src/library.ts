@@ -1,4 +1,5 @@
 import { Ref, Version, canonicalProblems, parseStrictJson, versionId } from "@honestonions/recipe-schema";
+import { eraseGroceries, groceryList } from "./groceries.ts";
 
 export type Scope = Readonly<{ account: string; household: string }>;
 export type Head = Readonly<{ name: string; target: string; seq: number }>;
@@ -147,6 +148,7 @@ function restore(key: string, text: string, capacity: number): Snapshot {
 /** A read-only library bound to one account, household and session. */
 export class Library {
   readonly scope: Scope;
+  readonly groceries: ReturnType<typeof groceryList>;
   readonly #device: Device;
   readonly #transport: Transport;
   readonly #key: string;
@@ -164,6 +166,7 @@ export class Library {
     this.#device = device;
     this.#transport = transport;
     device.active = this.#session;
+    this.groceries = groceryList(this, device.cache, this.#key);
 
     const saved = device.cache.get(this.#key);
     if (saved !== undefined) {
@@ -272,6 +275,7 @@ export class Library {
     this.#attempt++;
     this.#snapshot = undefined;
     this.#device.cache.delete(this.#key);
+    eraseGroceries(this.#device.cache, this.#key);
     delete this.#device.active;
   }
 }

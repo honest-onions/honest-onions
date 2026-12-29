@@ -16,8 +16,8 @@ export type TaskAction =
  */
 export function storedOutput(source: XNode, lib: Library) {
   const impl = lib.implementations.get(source.impl);
-  const local = source.path.slice(source.path.lastIndexOf("/") + 1);
-  const port = impl && Object.entries(impl.outputs).find(([, o]) => nodeOfRef(o.from) === local)?.[0];
+  // Split batches have distinct task paths (high@soft, high) but share the authored output op.
+  const port = impl && Object.entries(impl.outputs).find(([, o]) => nodeOfRef(o.from) === source.node.id)?.[0];
   const product = port && impl.produces.find((x) => x.port === port)?.product;
   const storage =
     (source.node.kind === "op" ? source.node.storage : undefined) ??

@@ -1,12 +1,21 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { actionOf } from "./draft.ts";
-import { compareCodeUnits, diff, interfaceDiff, lockedParentUses, merge } from "@honestonions/engines/core";
+import {
+  compareCodeUnits,
+  diff,
+  interfaceDiff,
+  lockedParentUses,
+  merge,
+  type Conflict,
+  type Diff,
+  type Entity,
+  type MergeOptions,
+  type Recipe,
+} from "@honestonions/engines/core";
 import { canonicalJson, versionId, type Version } from "@honestonions/recipe-schema";
 
-type Diff = ReturnType<typeof diff>;
-type Entity = Diff["changes"][number]["entity"];
-type Conflict = ReturnType<typeof merge>["conflicts"][number];
-type MergeOptions = NonNullable<Parameters<typeof merge>[3]>;
+type Side = "ours" | "theirs";
+type ReviewOptions = Omit<MergeOptions, "resolveField">;
 
 /** The library must resolve this Version's exact Lock. */
 export interface ResolvedVersion {
@@ -20,7 +29,7 @@ export interface FollowedUpstream {
   readonly review?: {
     readonly base: Version;
     readonly upstream: ResolvedVersion;
-    readonly options?: MergeOptions;
+    readonly options?: ReviewOptions;
   };
 }
 
@@ -35,6 +44,7 @@ interface FieldRow {
   readonly label: string;
   local?: string;
   upstream?: string;
+  proposed?: string;
 }
 
 interface StepGroup {
@@ -58,7 +68,7 @@ function entityLabel(entity: Entity): string {
   return parts.filter((part) => part !== undefined).join(" ");
 }
 
-function stepLabel(id: string | undefined, versions: readonly Version[]): string {
+function stepLabel(id: string | undefined, versions: readonly Recipe[]): string {
   if (id === undefined) return "Recipe and outputs";
 
   for (const version of versions) {
@@ -73,7 +83,7 @@ function stepLabel(id: string | undefined, versions: readonly Version[]): string
   return `Step ${id}`;
 }
 
-function groupChanges(local: Diff, upstream: Diff, conflicts: readonly Conflict[]) {
+function groupChanges(sides: { local?: Diff; upstream?: Diff; proposed?: Diff }, conflicts: readonly Conflict[] = []) {
   const groups = new Map<string | undefined, StepGroup>();
 
   function group(id: string | undefined): StepGroup {
@@ -85,7 +95,7 @@ function groupChanges(local: Diff, upstream: Diff, conflicts: readonly Conflict[
     return created;
   }
 
-  function collect(side: "local" | "upstream", result: Diff) {
+  function collect(side: keyof typeof sides, result: Diff) {
     function put(id: string | undefined, key: string, label: string, description: string) {
       const fields = group(id).fields;
       const row: FieldRow = fields.get(key) ?? { label };
@@ -118,14 +128,21 @@ function groupChanges(local: Diff, upstream: Diff, conflicts: readonly Conflict[
     }
 
     for (const order of result.order) {
-      if (!order.reordered) continue;
+      // An insertion or removal can change which input passes through an omitted optional step.
+      if (order.list.list !== "in" && !order.reordered) continue;
       const sequence = (entities: readonly Entity[]) =>
-        entities.map((entity) => entity.node ?? entity.port ?? entityLabel(entity)).join(", ");
+        entities
+          .map((entity) => {
+            // Each input belongs to the same node. Its source distinguishes it from the other inputs.
+            const label = entity.key ?? entity.node ?? entity.port ?? entityLabel(entity);
+            return entity.index === undefined ? label : `${label} #${entity.index + 1}`;
+          })
+          .join(", ") || "(no inputs)";
 
       put(
         order.list.node,
         canonicalJson(["order", order.list]),
-        `Order of ${order.list.list}`,
+        `Order of ${order.list.list === "in" ? "inputs" : order.list.list}`,
         `${sequence(order.from)} → ${sequence(order.to)}`,
       );
     }
@@ -140,8 +157,9 @@ function groupChanges(local: Diff, upstream: Diff, conflicts: readonly Conflict[
     }
   }
 
-  collect("local", local);
-  collect("upstream", upstream);
+  if (sides.local) collect("local", sides.local);
+  if (sides.upstream) collect("upstream", sides.upstream);
+  if (sides.proposed) collect("proposed", sides.proposed);
 
   for (const conflict of conflicts) {
     group(conflict.entity?.node).conflicts.push(conflict);
@@ -150,7 +168,19 @@ function groupChanges(local: Diff, upstream: Diff, conflicts: readonly Conflict[
   return [...groups.entries()].sort(([a], [b]) => compareCodeUnits(a ?? "", b ?? ""));
 }
 
-function ConflictDetail({ conflict }: { readonly conflict: Conflict }) {
+function canTry(conflict: Conflict) {
+  return conflict.class === "lock" || (conflict.class === "edit-edit" && conflict.field !== "provenance");
+}
+
+function ConflictDetail({
+  conflict,
+  choice,
+  choose,
+}: {
+  readonly conflict: Conflict;
+  readonly choice: Side | undefined;
+  readonly choose: ((conflict: Conflict, value: string) => void) | undefined;
+}) {
   const subject = [conflict.entity === undefined ? undefined : entityLabel(conflict.entity), conflict.field]
     .filter((part) => part !== undefined)
     .join(" · ");
@@ -170,7 +200,43 @@ function ConflictDetail({ conflict }: { readonly conflict: Conflict }) {
           <dd>{value(conflict.theirs)}</dd>
         </dl>
       )}
+      {choose && canTry(conflict) && (
+        <label>
+          Preview a choice for {conflict.entity?.node} {subject}{" "}
+          <select
+            value={choice ?? ""}
+            onChange={(event) => {
+              choose(conflict, event.target.value);
+            }}
+          >
+            <option value="">Leave unresolved</option>
+            <option value="ours">Keep local</option>
+            <option value="theirs">Try upstream</option>
+          </select>
+        </label>
+      )}
     </li>
+  );
+}
+
+function ProposedEdits({ local, draft }: { local: Version; draft: Recipe }) {
+  const groups = groupChanges({ proposed: diff(local, draft) });
+  return (
+    <section aria-label="Proposed edits to this fork">
+      <h4>Proposed edits to this fork</h4>
+      {groups.length === 0 && <p>No recipe or Lock changes.</p>}
+      {groups.map(([id, group]) => (
+        <div key={id ?? ""}>
+          <h5>{stepLabel(id, [local, draft])}</h5>
+          {[...group.fields.entries()].map(([key, row]) => (
+            <dl key={key}>
+              <dt>{row.label}</dt>
+              <dd>{row.proposed}</dd>
+            </dl>
+          ))}
+        </div>
+      ))}
+    </section>
   );
 }
 
@@ -178,7 +244,7 @@ interface ReviewProps {
   readonly base: Version;
   readonly local: Version;
   readonly upstream: Version;
-  readonly options: MergeOptions | undefined;
+  readonly options: ReviewOptions | undefined;
   readonly compatibility: {
     compatibility: "compatible" | "breaking";
     reasons: readonly { part: string; at: string; reason: string }[];
@@ -221,23 +287,55 @@ function ParentUses({ uses, local }: Pick<ReviewProps, "uses" | "local">) {
   );
 }
 
-function Review({ base, local, upstream, options, compatibility, uses }: ReviewProps) {
-  const ours = diff(base, local, options?.lineage?.ours);
-  const theirs = diff(base, upstream, options?.lineage?.theirs);
-  const result = merge(base, local, upstream, options);
-  const groups = groupChanges(ours, theirs, result.conflicts);
+function Review({ base, local, upstream, options, compatibility, uses, fork }: ReviewProps & { fork?: boolean }) {
+  const [choices, setChoices] = useState(() => new Map<string, Side>());
+  const original = useMemo(() => merge(base, local, upstream, options), [base, local, upstream, options]);
+  const result =
+    choices.size === 0
+      ? original
+      : merge(base, local, upstream, {
+          ...options,
+          resolveField: (c) => choices.get(canonicalJson(c)),
+        });
+  // Keep the original fields available for revision, but show only current structural and validation problems.
+  const fields = original.conflicts.filter(canTry);
+  const conflicts = fork ? [...fields, ...result.conflicts.filter((c) => !canTry(c))] : original.conflicts;
+  const sides = useMemo(
+    () => ({
+      local: diff(base, local, options?.lineage?.ours),
+      upstream: diff(base, upstream, options?.lineage?.theirs),
+    }),
+    [base, local, upstream, options],
+  );
+  const groups = groupChanges(sides, conflicts);
+
+  function choose(conflict: Conflict, value: string) {
+    const key = canonicalJson(conflict);
+    const next = new Map(choices);
+    if (value === "ours" || value === "theirs") next.set(key, value);
+    else next.delete(key);
+    setChoices(next);
+  }
 
   return (
     <>
-      <p>
+      <p role={fork ? "status" : undefined}>
         <strong>{result.conflicts.length === 0 ? "Clean merge" : "Merge conflicts"}</strong>
         {result.conflicts.length > 0
           ? ` (${result.conflicts.length})`
           : " (structure only). The combined recipe and its Lock still need validation."}
+        {fork && fields.length > 0 && ` ${choices.size} of ${fields.length} choices made.`}
       </p>
+      {fork && fields.length > 0 && (
+        <p>
+          Try a local or upstream value where a choice is available below. A pin and its Lock stay together. Closing
+          this preview clears your choices.
+        </p>
+      )}
 
       <section aria-label="Interface compatibility">
         <h4>Interface compatibility</h4>
+        {fork && <p>This compares the saved upstream and local Versions before any trial choices.</p>}
         {compatibility.compatibility === "compatible" ? (
           <p>Compatible with the locked local Version.</p>
         ) : (
@@ -289,15 +387,29 @@ function Review({ base, local, upstream, options, compatibility, uses }: ReviewP
               </table>
             )}
             {group.conflicts.length > 0 && (
-              <ul aria-label="Unresolved conflicts">
+              <ul aria-label={fork ? "Conflicts and choices" : "Unresolved conflicts"}>
                 {group.conflicts.map((conflict, index) => (
-                  <ConflictDetail key={canonicalJson([conflict, index])} conflict={conflict} />
+                  <ConflictDetail
+                    key={canonicalJson([conflict, index])}
+                    conflict={conflict}
+                    choice={choices.get(canonicalJson(conflict))}
+                    choose={fork ? choose : undefined}
+                  />
                 ))}
               </ul>
             )}
           </section>
         );
       })}
+      {fork &&
+        (result.conflicts.length === 0 ? (
+          <ProposedEdits local={local} draft={result.draft} />
+        ) : (
+          <p>
+            Proposed edits appear when all conflicts are resolved.
+            {result.conflicts.some((c) => !canTry(c)) && " Review the issues above or try a different combination."}
+          </p>
+        ))}
     </>
   );
 }
@@ -330,6 +442,7 @@ export function UpstreamPreview(
   return (
     <section
       aria-label="Upstream preview"
+      style={{ overflowWrap: "anywhere" }}
       onKeyDown={(event) => {
         if (event.key === "Escape") {
           event.preventDefault();
@@ -348,7 +461,16 @@ export function UpstreamPreview(
         <article aria-label={props.name}>
           <h3>{props.name}</h3>
           <p>Suggestion only</p>
-          <Review {...props.fork} />
+          <Review
+            key={canonicalJson([
+              props.name,
+              versionId(props.fork.base),
+              versionId(props.fork.local),
+              versionId(props.fork.upstream),
+            ])}
+            {...props.fork}
+            fork
+          />
         </article>
       ) : (
         <DependencyReviews {...props} />

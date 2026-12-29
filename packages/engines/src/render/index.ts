@@ -122,7 +122,7 @@ export function fillText(
   lib: Library,
   state: Readonly<Record<string, string>> = {},
   amountOf: (id: string, offset: number) => string | IngredientAmount | undefined = () => undefined,
-  optionOf: (id: string) => string | undefined = () => undefined,
+  optionOf?: (id: string) => string | undefined,
   boundProductOf?: (id: string) => string | undefined,
 ): string {
   const byId = new Map(impl.nodes.map((n) => [n.id, n]));
@@ -138,7 +138,8 @@ export function fillText(
       return named(productName(lib, bound ?? n.product));
     }
     if (n.kind === "choice") {
-      const p = n.options[optionOf(id) ?? n.default]?.product;
+      const option = optionOf?.(id) ?? (optionOf && n.optional ? undefined : n.default);
+      const p = option === undefined ? undefined : n.options[option]?.product;
       return named(p ? productName(lib, p) : id);
     }
     return amount ? `${amount} ${id.replace(/_/g, " ")}` : `the ${id.replace(/_/g, " ")}`;
@@ -650,6 +651,15 @@ function showSourceAmount(src: XNode, edge: XEdge | undefined): boolean {
 const MEASURE_BEFORE_NAME = new RegExp(`${WRITTEN_MEASURE.source}\\s+of\\s+$`, "i");
 
 /**
+ * The option that supplies a step's ingredient, recorded after any inclusion decision at the same path.
+ * @experimental
+ */
+export function stepOption(exp: Expansion, path: string): string | undefined {
+  if (exp.dropped.some((d) => d.path === path && d.reason === "optional")) return undefined;
+  return exp.decisions.findLast((d) => d.path === path)?.option;
+}
+
+/**
  * What one expanded step says, at the cook's params and choices: its words, with Product names and amounts.
  * @experimental
  */
@@ -677,7 +687,7 @@ export function stepText(n: XNode, exp: Expansion, lib: Library): string {
     }
     return src && showSourceAmount(src, e) ? implicitAmount(lib, src, e?.asNeeded) : undefined;
   };
-  const optionOf = (id: string) => exp.decisions.find((d) => d.path === prefix + id)?.option;
+  const optionOf = (id: string) => stepOption(exp, prefix + id);
   const boundProductOf = (id: string) => exp.nodes.find((x) => x.path === prefix + id)?.product;
   const text = fillText(op.text, impl, lib, n.state, amountOf, optionOf, boundProductOf);
   return [text, serviceText(op), placementText(op, n.placementSources)].filter(Boolean).join(" ");

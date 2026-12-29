@@ -12,6 +12,7 @@ import {
   type Placed,
   type Poll,
   type PollingLexicon,
+  matchesOp,
   rangeOf,
   unusedTaskId,
   must,
@@ -236,7 +237,7 @@ function replayOps(ops: Map<string, Op>, at: ReadonlyMap<string, Task>) {
   const used = new Set([...ops.keys(), ...at.keys()]);
   for (const [path, op] of ops) {
     const task = at.get(path);
-    if (!task || task.kind === (op.action?.kind ?? "step")) continue;
+    if (!task || matchesOp(task, op)) continue;
     const id = unusedTaskId(path, used);
     collisions.set(path, id);
     used.add(id);

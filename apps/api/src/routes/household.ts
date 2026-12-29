@@ -2,10 +2,13 @@
 // way `session` names its user, and every household read runs inside `withNamespace`.
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import { schema, withNamespace } from "@honestonions/db";
+import { EquipmentSnapshot, EquipmentType } from "@honestonions/recipe-schema";
 import { asc, eq } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { createInvite } from "../auth.ts";
 import type { AppEnv } from "../context.ts";
+import { loadKitchenProfile, saveKitchenProfile } from "../kitchen.ts";
+import { kitchenTemplate, registry } from "../references.ts";
 import { problem, problemResponses } from "../problems.ts";
 
 /** An invite expires a week after it is made. */
@@ -61,6 +64,46 @@ export const createHouseholdInvite = createRoute({
   },
 });
 
+const Snapshot = EquipmentSnapshot.meta({ id: "KitchenSnapshot" });
+const Kitchen = z
+  .object({
+    revision: z.uuid().nullable(),
+    snapshot: Snapshot,
+    types: z.array(EquipmentType),
+  })
+  .openapi("HouseholdKitchen");
+const Confirmation = z.strictObject({ expected: z.uuid().nullable(), snapshot: Snapshot }).openapi("ConfirmKitchen");
+
+const getKitchen = createRoute({
+  method: "get",
+  path: "/api/v1/household/kitchen",
+  operationId: "getKitchen",
+  tags: ["household"],
+  summary: "Edit the household kitchen",
+  description: "The editable inventory and equipment registry. A null revision means the default template is in use.",
+  responses: {
+    200: { description: "The household kitchen.", content: { "application/json": { schema: Kitchen } } },
+    ...problemResponses,
+  },
+});
+
+const confirmKitchen = createRoute({
+  method: "put",
+  path: "/api/v1/household/kitchen",
+  operationId: "confirmKitchen",
+  tags: ["household"],
+  summary: "Confirm the household kitchen for new Cooks",
+  description: "Send the revision loaded with the inventory, or null for the first save. A stale edit returns 409.",
+  request: { body: { required: true, content: { "application/json": { schema: Confirmation } } } },
+  responses: {
+    200: {
+      description: "The new revision.",
+      content: { "application/json": { schema: z.object({ revision: z.uuid() }) } },
+    },
+    ...problemResponses,
+  },
+});
+
 /** The caller's household and role, or `undefined` when they are in no household. */
 export async function membershipOf(db: NodePgDatabase, userId: string) {
   const [membership] = await db
@@ -98,6 +141,33 @@ export function registerHousehold(app: OpenAPIHono<AppEnv>, db: NodePgDatabase):
       .where(eq(schema.member.householdId, membership.householdId))
       .orderBy(asc(schema.user.email));
     return c.json({ id: home.id, name: home.name, role: membership.role, members }, 200);
+  });
+
+  app.openapi(getKitchen, async (c) => {
+    const user = c.var.ctx.user;
+    if (user === undefined) return problem(c, "unauthorized");
+    const membership = await membershipOf(db, user.id);
+    if (membership === undefined) return problem(c, "not-found");
+    const profile = await loadKitchenProfile(db, membership.householdId);
+    return c.json(
+      {
+        revision: profile?.revision ?? null,
+        snapshot: profile?.snapshot ?? kitchenTemplate,
+        types: [...registry.types.values()],
+      },
+      200,
+    );
+  });
+
+  app.openapi(confirmKitchen, async (c) => {
+    const user = c.var.ctx.user;
+    if (user === undefined) return problem(c, "unauthorized");
+    const membership = await membershipOf(db, user.id);
+    if (membership === undefined) return problem(c, "not-found");
+    const saved = await saveKitchenProfile(db, membership.householdId, c.req.valid("json"));
+    if (saved.ok) return c.json({ revision: saved.revision }, 200);
+    if (saved.reason === "conflict") return problem(c, "conflict");
+    return problem(c, "validation-failed", { errors: [{ pointer: "/body/snapshot", code: "custom" }] });
   });
 
   app.openapi(createHouseholdInvite, async (c) => {

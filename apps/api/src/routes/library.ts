@@ -5,6 +5,7 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import { schema, withNamespace } from "@honestonions/db";
 import {
+  choicePrompts,
   compareCodeUnits,
   expand,
   extractSubRecipe,
@@ -12,6 +13,7 @@ import {
   inlineWithLineage,
   nodeOfRef,
   productName,
+  slotTypes,
   unusableRecipe,
   type Expansion,
   type Library,
@@ -22,6 +24,7 @@ import { renderExpansion, renderImplementation, stepText } from "@honestonions/e
 import { shoppingList } from "@honestonions/engines/scale";
 import {
   CanonicalError,
+  EquipmentTypeId,
   type Implementation,
   MaturityLevel,
   Product,
@@ -146,6 +149,9 @@ export const RecipeViewSchema = z
       .string()
       .nullable()
       .openapi({ description: "The expansion at the chosen params and choices; null for an L0 recipe." }),
+    equipment: z.array(z.array(EquipmentTypeId)).optional().openapi({
+      description: "Distinct equipment requirements of the expanded steps. Each group lists alternatives for one slot.",
+    }),
     nutrition: RecipeNutrition.optional(),
     optionalShopping: z.array(z.object({ path: z.string(), name: z.string() })).optional(),
     shopping: z.array(
@@ -522,6 +528,22 @@ function labelOf(expansion: Expansion, library: Library, node: XNode, byPath: Re
   return node.option ?? node.path;
 }
 
+/** Preview the types used by the selected steps, including locked sub-recipes. Counts depend on scheduling. */
+function equipmentOf(expansion: Expansion, library: Library): string[][] {
+  const requirements = new Map<string, string[]>();
+  for (const { node, impl } of expansion.nodes) {
+    if (node.kind !== "op") continue;
+    const slots = library.implementations.get(impl)?.equipment;
+    for (const key of node.uses ?? []) {
+      const slot = slots?.[key];
+      if (!slot) continue;
+      const types = slotTypes(slot);
+      if (types.length > 0) requirements.set(types.join(" "), types);
+    }
+  }
+  return [...requirements.values()];
+}
+
 /** The expansion's recipe graph: a node per expanded node in order, and an edge for each input and `after`. */
 function graphOf(
   expansion: Expansion,
@@ -722,8 +744,18 @@ export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, nu
       });
 
     const expansion = expand(loaded.library, loaded.root, { params, choose });
-    const optional = optionalChoices(expansion.decisions, loaded.library);
+    const decisions = choicePrompts(loaded.library, expansion.decisions);
+    const members = new Map(expansion.decisions.map((d) => [d.path, d.members]));
+    const optional = optionalChoices(decisions, loaded.library);
     const list = shoppingList(expansion, loaded.library);
+    const optionalShopping = list.optional.flatMap((o) =>
+      (members.get(o.path) ?? [o]).map(({ path }) => ({
+        path,
+        name:
+          (optional.get(path)?.label ?? (o.product ? productName(loaded.library, o.product) : path)) +
+          (o.text ? " (" + o.text + ")" : ""),
+      })),
+    );
     const shopping = list.lines.map((line) => ({
       product: line.product,
       name: productName(loaded.library, line.product),
@@ -733,24 +765,16 @@ export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, nu
     return c.json({
       ...head,
       card,
-      choices: expansion.decisions.map((d) => ({
+      choices: decisions.map((d) => ({
         path: d.path,
         options: [...d.options],
         option: d.option,
         by: d.by,
         ...(optional.has(d.path) ? { optional: optional.get(d.path) } : {}),
       })),
-      ...(list.optional.length
-        ? {
-            optionalShopping: list.optional.map((o) => ({
-              path: o.path,
-              name:
-                (optional.get(o.path)?.label ?? (o.product ? productName(loaded.library, o.product) : o.path)) +
-                (o.text ? " (" + o.text + ")" : ""),
-            })),
-          }
-        : {}),
+      ...(optionalShopping.length ? { optionalShopping } : {}),
       expanded: renderExpansion(expansion, loaded.library),
+      equipment: equipmentOf(expansion, loaded.library),
       nutrition: estimates.get(householdId)?.(expansion, loaded.library, loaded.issues),
       shopping,
       issues: [...loaded.issues, ...expansion.issues],

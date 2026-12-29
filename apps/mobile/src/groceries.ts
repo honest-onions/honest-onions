@@ -1,0 +1,167 @@
+import {
+  applyOp,
+  edit,
+  emptyReplica,
+  receive,
+  rowKey,
+  view,
+  type Changes,
+  type Op,
+  type Replica,
+} from "@honestonions/household-sync/client";
+import { parseStrictJson } from "@honestonions/recipe-schema";
+import { z } from "zod";
+import type { Device, Library, Scope } from "./library.ts";
+
+type Exchange = (scope: Scope, request: { cursor: number; ops: readonly Op[] }) => Promise<Changes>;
+
+// Postgres stores UUIDs in lowercase and rejects NUL in text and jsonb.
+const uuid = z.guid().toLowerCase();
+const text = z.string().refine((s) => s.isWellFormed() && !s.includes("\0"));
+// Reject a key that z.record would silently drop.
+const fields = z
+  .unknown()
+  .refine((value) => typeof value === "object" && value !== null && !Object.hasOwn(value, "__proto__"))
+  .pipe(z.record(text, z.union([text, z.boolean(), z.null()])))
+  .readonly();
+const target = { kind: z.literal("grocery"), rowId: uuid, opId: uuid };
+const operation = z
+  .discriminatedUnion("type", [
+    z.strictObject({ ...target, type: z.literal("put"), fields }),
+    z.strictObject({ ...target, type: z.literal("delete") }),
+  ])
+  .readonly();
+// The cursor covers every kind in the household, even though only groceries are editable here.
+const row = z
+  .strictObject({ kind: text, rowId: uuid, fields, deleted: z.boolean() })
+  .refine((r) => !r.deleted || Object.keys(r.fields).length === 0)
+  .readonly();
+// The prototype stores both the clock and row sequence in Postgres integer columns.
+const changes = z.strictObject({ cursor: z.int32().nonnegative(), rows: z.array(row) });
+const snapshot = changes.extend({ key: z.string(), pending: z.array(operation) });
+
+function check(valid: boolean) {
+  if (!valid) throw new Error("Invalid household replica");
+}
+
+function indexRows({ cursor, rows }: Changes, previous = 0) {
+  const delta = cursor - previous;
+  check(rows.length <= delta && (delta === 0 || rows.length > 0));
+  const indexed = new Map(rows.map((r) => [rowKey(r.kind, r.rowId), r]));
+  check(indexed.size === rows.length);
+  return indexed;
+}
+
+function checkReply(before: Replica, sent: readonly Op[], result: Changes) {
+  const updated = indexRows(result, before.cursor);
+  // Replay the sent batch on confirmed rows. Edits made in flight stay queued.
+  const expected = new Map(before.confirmed);
+  const putCounts = new Map<string, number>();
+  for (const op of sent) {
+    const id = rowKey(op.kind, op.rowId);
+    const prior = expected.get(id);
+    if (prior?.deleted) continue;
+    check(updated.has(id));
+    expected.set(id, applyOp(prior, op));
+    if (op.type === "put") putCounts.set(id, (putCounts.get(id) ?? 0) + 1);
+  }
+
+  // Every returned row costs at least one sequence number. One delete can
+  // beat any number of edits. A live row needs one number per distinct put,
+  // including retries whose first commit is still ahead of our cursor.
+  let minimumChanges = updated.size;
+  for (const [id, after] of updated) {
+    // A confirmed delete marker never gets a newer sequence number.
+    check(!before.confirmed.get(id)?.deleted);
+    const known = expected.get(id);
+    if (!known || after.deleted) continue;
+    const names = Object.keys(known.fields);
+    check(!known.deleted && names.every((name) => Object.hasOwn(after.fields, name)));
+    const count = putCounts.get(id);
+    if (count === undefined) continue;
+    minimumChanges += count - 1;
+    // The server can return different values if another write also fits.
+    const rewritten =
+      names.length !== Object.keys(after.fields).length ||
+      names.some((name) => known.fields[name] !== after.fields[name]);
+    if (rewritten) minimumChanges++;
+  }
+  check(minimumChanges <= result.cursor - before.cursor);
+}
+
+function restore(key: string, saved: string | undefined): Replica {
+  if (saved === undefined) return emptyReplica;
+  const data = snapshot.parse(parseStrictJson(saved));
+  check(data.key === key);
+  check(new Set(data.pending.map((op) => op.opId)).size === data.pending.length);
+  return { cursor: data.cursor, confirmed: indexRows(data), pending: data.pending };
+}
+
+// Recipe keys are serialized pairs and always start with "[". Keep each replica
+// in its own row so refreshing a library cannot overwrite unsent operations.
+const groceryKey = (key: string) => `groceries:${key}`;
+
+/** Check the stored queue even if the signed-out session never opened its list. */
+export function eraseGroceries(cache: Device["cache"], scopeKey: string) {
+  const key = groceryKey(scopeKey);
+  const saved = cache.get(key);
+  if (saved === undefined) return;
+  if (restore(key, saved).pending.length > 0) {
+    throw new Error("Unsent grocery edits retained. Reopen this account and household to sync them.");
+  }
+  cache.delete(key);
+}
+
+/** One grocery queue per signed-in library. A damaged queue must not be replaced by an empty one. */
+export function groceryList(session: Pick<Library, "scope" | "active">, cache: Device["cache"], scopeKey: string) {
+  const key = groceryKey(scopeKey);
+  let replica: Replica | undefined;
+  let syncing = false;
+
+  function current(): Replica {
+    if (!session.active) throw new Error("Signed out");
+    replica ??= restore(key, cache.get(key));
+    return replica;
+  }
+
+  function commit(next: Replica) {
+    const saved = { key, cursor: next.cursor, rows: [...next.confirmed.values()], pending: next.pending };
+    cache.set(key, JSON.stringify(saved));
+    replica = next;
+  }
+
+  return {
+    get items() {
+      return session.active ? view(current(), "grocery") : [];
+    },
+    get queued() {
+      return session.active ? current().pending.length : 0;
+    },
+    edit(op: Op) {
+      const before = current();
+      const change = operation.parse(op);
+      check(!before.pending.some((pending) => pending.opId === change.opId));
+      commit(edit(before, change));
+    },
+    async sync(exchange: Exchange): Promise<boolean> {
+      if (syncing || !session.active) return false;
+      syncing = true;
+      try {
+        const { cursor, pending } = current();
+        const sent = Object.freeze([...pending]);
+        const reply = await exchange(session.scope, { cursor, ops: sent });
+        // Recheck the session and include edits made while the exchange was in flight.
+        const before = current();
+        const result = changes.parse(reply);
+        checkReply(before, sent, result);
+        commit(receive(before, sent, result));
+        return true;
+      } catch {
+        // The last committed cursor and original operation IDs remain available for retry.
+        return false;
+      } finally {
+        syncing = false;
+      }
+    },
+  };
+}

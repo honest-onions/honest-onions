@@ -397,6 +397,16 @@ export function compareGoals(mode: Mode, a: Goals, b: Goals): number {
   return 0;
 }
 
+/** Whether the event at an operation's ID performs its required action.
+ * @experimental
+ */
+export function matchesOp(task: Task | undefined, op: Op): boolean {
+  const action = op.action;
+  if (!action) return task?.kind === "step";
+  if (action.kind === "clean") return task?.kind === "clean" && task.target === action.target;
+  return task?.kind === "storage" && task.source === action.source && task.phase === action.phase;
+}
+
 /** The first unused event ID, numbering repeated tasks from two.
  * @experimental
  */

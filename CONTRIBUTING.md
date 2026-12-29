@@ -70,6 +70,12 @@ The API reads these variables. It says so at startup when a required one is miss
 | `LLM_MONTHLY_CAP_USD` | Required with a conversion model: each household's monthly spending cap. |
 | `LLM_PRICES` | Required with an Anthropic model: JSON such as `{"<model>": {"inputMicroUsdPerMTok": 2000000, "outputMicroUsdPerMTok": 10000000}}`. |
 
+## Review a locally captured cookbook page
+
+The [page importer](apps/api/src/page-import.ts) accepts a transcription from a server-side adapter. For local development, use the [synthetic photo](apps/api/test/imports.test.ts) or [synthetic PDF](apps/api/test/page-import.test.ts) examples with a throwaway household. Capture requires the household namespace, a stable import UUID, a retrieval date and the source kind. There is no media upload endpoint or live vision provider. Confirm access, quotas and cost before sending any material to a provider.
+
+On **Import**, members of that household can open a pending recipe under **Cookbook pages to review**. The illustration uses the transcribed lines. For an unreadable amount, enter the ingredient text and exact quantity separately. **Cancel** discards the browser edits and leaves the capture pending. **Accept** adds a private L0 recipe and links to it. Conversion is a separate action on the recipe and uses only the corrected lines.
+
 ## Recipe nutrition
 
 To enable estimates, set `FDC_NUTRITION_FILE` to the path of a private local JSON file outside the checkout and the served web directory. The API reads it at startup. It contains an array with one object per configured household. See the [synthetic example](apps/api/test/recipe-nutrition.test.ts).
@@ -89,4 +95,19 @@ A malformed configuration, repeated IDs or links to absent records stop startup.
 | `pnpm --filter @honestonions/corpora fdc` | Proposes Product conversion facts from USDA data, in `research/fdc/report.md`. Edits no fixture. |
 | `pnpm --filter @honestonions/conversion start` | Converts a corpus with a model. **Spends money** ([guide](docs/research/conversion-spike.md#running-it)). |
 | `pnpm --filter @honestonions/conversion eval` | Scores the conversions, with no model calls ([guide](docs/research/conversion-spike.md#eval-harness-53)). |
+| `pnpm --filter @honestonions/conversion review-gold --gold <dir>` | Checks the [private gold set](#reviewing-the-private-gold-set) and writes local reports with timelines. No model calls. |
 | `pnpm --filter @honestonions/conversion intermediates` | Names the conversions' intermediate Products. **Spends money** ([guide](docs/research/conversion-spike.md#running-it)). |
+
+### Reviewing the private gold set
+
+After rebuilding the [manifest](packages/conversion/gold-manifest.json) recipes, the operator can run this offline from the repository root.
+
+```sh
+pnpm --filter @honestonions/conversion review-gold --gold "$HOME/private/gold"
+```
+
+Use an absolute directory outside the checkout. For each manifest id, supply `<id>.json` (one self-contained `recipe-graph/1.0` L2 bundle) and `sources/<id>.json` (the [conversion source](packages/conversion/src/source.ts) with matching `id`, `title`, `ingredients` and `steps`). Keep the bundles, sources and reports private.
+
+Open the new `review-*/index.md` under that directory. Each run leaves old reviews and inputs untouched. Missing, obsolete or invalid inputs get a repair report. Each valid bundle gets its numbered source lines, recipe graph with citations and the default `pnpm hon schedule` timeline (typical US apartment, just in time, serve by 18:00, optional nodes omitted). The command exits nonzero for invalid inputs, warnings or scheduling issues. Read the reports for details.
+
+Spot-check at least the five marked recipes against the source before using the set for evaluation. Check prep and optional ingredients, seasoning and split quantities, step boundaries, shared-pan order and oven temperatures. A successful run still needs the operator’s judgment.

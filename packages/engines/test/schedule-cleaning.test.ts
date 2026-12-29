@@ -10,7 +10,7 @@ import {
   parseStrictJson,
 } from "@honestonions/recipe-schema";
 import { buildEquipmentRegistry, buildLibrary, expand, resolveEquipment } from "../src/core/index.ts";
-import { schedule, validateTimeline, replan } from "../src/schedule/index.ts";
+import { schedule, validateTimeline, replan, startPrerequisites } from "../src/schedule/index.ts";
 
 const read = (path: string) => parseStrictJson(readFileSync(path, "utf8"));
 const fixtures = join(import.meta.dirname, "../../../fixtures/recipes");
@@ -27,6 +27,10 @@ const kitchen = resolveEquipment(
 const equipment = { kitchen, registry };
 
 const cleans = (tl: ReturnType<typeof schedule>) => tl.tasks.filter((t) => t.kind === "clean");
+const wrongCleanings = [
+  { kind: "preheat", target: equipmentId("whisk") },
+  { kind: "clean", target: equipmentId("bowl") },
+] as const;
 
 describe("inferred cleaning steps (#348)", () => {
   it("washes the whisk between the buttermilk's whisking and the dry mix's (pancakes, one whisk)", () => {
@@ -119,6 +123,22 @@ describe("inferred cleaning steps (#348)", () => {
     ]);
   });
 
+  it.each(wrongCleanings)("keeps the whisk cleaning separate from $kind on $target at its ID", (action) => {
+    const exp = expand(lib, "pancakes-dairy-free");
+    const tl = schedule(exp, lib, { equipment });
+    const node = `clean@${equipmentId("whisk")}`;
+    const tasks = tl.tasks.map((t) => (t.node === node ? { ...t, ...action } : t));
+    const edited = { ...tl, tasks };
+    const missing = `${node}#2: missing task`;
+    expect(validateTimeline(exp, lib, edited, { equipment })).toEqual([missing]);
+    const required = startPrerequisites(exp, lib, edited, { equipment });
+    expect(required.get("wet")).toContain(`${node}#2`);
+    expect(required.get(node)).toEqual([]);
+    const next = replan(exp, lib, edited, { now: 0, done: [], running: [] }, { equipment });
+    expect(next.issues).toContain(missing);
+    expect(next.tasks).toEqual(tasks);
+  });
+
   it("checks a cleaning introduced by making a whole sub-recipe ahead", () => {
     const whisk = { type: equipmentId("whisk") };
     const mix = (id: string, duration: string, extra: object = {}) => ({
@@ -157,6 +177,10 @@ describe("inferred cleaning steps (#348)", () => {
     expect(validateTimeline(exp, library, tl, opts)).toEqual([]);
     const edited = { ...tl, tasks: tl.tasks.filter((t) => t.node !== node) };
     expect(validateTimeline(exp, library, edited, opts)).toEqual([node + ": missing cleaning step"]);
+    for (const action of wrongCleanings) {
+      const tasks = tl.tasks.map((t) => (t.node === node ? { ...t, ...action } : t));
+      expect.soft(validateTimeline(exp, library, { ...tl, tasks }, opts)).toEqual([node + ": missing cleaning step"]);
+    }
   });
 
   it("adds none without a kitchen: nothing says how many items there are", () => {

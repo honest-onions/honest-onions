@@ -1,5 +1,5 @@
 // A device's copy of the household's state: what the server has confirmed, plus a queue of its own edits the
-// server has not yet seen. Pure; a real client would persist it in SQLite.
+// server has not yet acknowledged. Storage is up to the client.
 import { applyOp, rowKey, type Op, type Row } from "./ops.ts";
 
 export interface Replica {

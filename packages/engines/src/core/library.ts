@@ -270,9 +270,8 @@ export function buildLibrary(bundles: readonly Bundle[], reference?: StateConver
         const target = child?.nodes.find((c) => c.id === head);
         const ok = rest.length
           ? target?.kind === "use"
-          : target?.kind === "choice"
-            ? option in target.options
-            : target?.optional === true && (option === "include" || option === "omit");
+          : (target?.kind === "choice" && Object.hasOwn(target.options, option)) ||
+            (target?.optional === true && (option === "include" || option === "omit"));
         if (child && !ok)
           issues.push(`${impl.id}/${n.id}: choose ${path}=${option} doesn't match a choice in ${child.id}`);
       }

@@ -195,6 +195,44 @@ describe("merge: conflicts", () => {
   });
 });
 
+describe("merge: trying field resolutions", () => {
+  const ours = make(set({ flour: "550 g", water: "360 g", max: "3 d" }));
+  const theirs = make(set({ flour: "600 g", water: "370 g", text: "Knead well." }));
+
+  it("takes exact choices by entity and field, leaving other conflicts at the base until chosen", () => {
+    const before = canonicalJson([base, ours, theirs]);
+    const partial = merge(base, ours, theirs, {
+      resolveField: (c) => (c.entity?.node === "flour" ? "ours" : undefined),
+    });
+    expect(partial.conflicts).toMatchObject([{ class: "edit-edit", entity: { node: "water" }, field: "qty" }]);
+    expect(content(partial.draft)).toBe(content(make(set({ flour: "550 g", max: "3 d", text: "Knead well." }))));
+    const both = merge(base, ours, theirs, { resolveField: (c) => (c.entity?.node === "flour" ? "ours" : "theirs") });
+    expect(both.conflicts).toEqual([]);
+    expect(content(both.draft)).toBe(
+      content(make(set({ flour: "550 g", water: "370 g", max: "3 d", text: "Knead well." }))),
+    );
+    expect(canonicalJson([base, ours, theirs])).toBe(before);
+    expect(classes(merge(base, ours, theirs))).toEqual(["edit-edit", "edit-edit"]);
+  });
+
+  it("can choose an absent field without treating it as a skipped choice", () => {
+    const named = (name: string) => ({ ...base, implementation: { ...base.implementation, name } });
+    const result = merge(named("Bread"), base, named("Loaf"), { resolveField: () => "ours" });
+    expect(result.conflicts).toEqual([]);
+    expect(content(result.draft)).toBe(content(base));
+  });
+
+  it("keeps structural conflicts and reruns recipe checks when all fields have choices", () => {
+    const options = { resolveField: () => "theirs" as const };
+    expect(classes(merge(base, make(add("salt", "10 g")), make(add("salt", "12 g")), options))).toContain("add-add");
+    const checked = merge(base, ours, theirs, {
+      ...options,
+      check: (draft) => (draft.nodes.some((node) => "qty" in node && node.qty === "600 g") ? ["too much flour"] : []),
+    });
+    expect(checked.conflicts).toEqual([{ class: "invalid", message: "too much flour" }]);
+  });
+});
+
 describe("merge: the Lock", () => {
   const tart = Implementation.parse({
     id: "tart",
@@ -219,6 +257,23 @@ describe("merge: the Lock", () => {
     const r = merge(at("a"), at("b"), at("c"));
     expect(classes(r)).toEqual(["lock"]);
     expect(r.draft.lock).toEqual({ shell: hash("a") });
+  });
+
+  it("chooses a whole pin and its Lock together, including a bought use with no Lock", () => {
+    const bought: Recipe = {
+      implementation: Implementation.parse({
+        ...tart,
+        nodes: tart.nodes.map((node) => ({ ...node, select: { buy: {} } })),
+      }),
+      lock: {},
+    };
+    for (const side of ["ours", "theirs"] as const) {
+      const trial = merge(at("a"), at("b"), bought, {
+        resolveField: (c) => (c.class === "lock" ? side : undefined),
+      });
+      expect(trial.conflicts).toEqual([]);
+      expect(content(trial.draft)).toBe(content(side === "ours" ? at("b") : bought));
+    }
   });
 
   it("takes the descendant when the caller says one descends from the other", () => {

@@ -1,4 +1,4 @@
-import { expand, buildLibrary, graphIssues, upstream, type Expansion } from "@honestonions/engines/core";
+import { expand, buildLibrary, graphIssues, upstream, type Expansion, type Library } from "@honestonions/engines/core";
 import { formatSuggestion, lintImplementation } from "@honestonions/engines/lint";
 import {
   Bundle,
@@ -16,10 +16,11 @@ import {
 import { assembleReferences } from "./references.ts";
 import { sourceRef, sourceSpans, type ConversionSource } from "./source.ts";
 
+type ValidDraft = { readonly ok: true; readonly bundle: Bundle; readonly warnings: readonly string[] };
+type InvalidDraft = { readonly ok: false; readonly problems: readonly string[] };
+
 /** A draft bundle that passed every check (with lint warnings for the reviewer), or what to repair. */
-export type Validation =
-  | { readonly ok: true; readonly bundle: Bundle; readonly warnings: readonly string[] }
-  | { readonly ok: false; readonly problems: readonly string[] };
+export type Validation = ValidDraft | InvalidDraft;
 
 /** The JSON object in a model's reply: it may wrap it in a code fence or a sentence. */
 export function jsonOf(reply: string): string {
@@ -203,7 +204,19 @@ export function validateDraft(
   if (notCanonical.length > 0) return { ok: false, problems: notCanonical };
   const unresolved = assembleReferences(stamped, knownProductIds);
   if (unresolved.length > 0) return { ok: false, problems: unresolved };
-  const parsed = Bundle.safeParse(stamped);
+  const result = validateConversion(stamped, source);
+  return result.ok ? { ok: true, bundle: result.bundle, warnings: result.warnings } : result;
+}
+
+interface CheckedConversion extends ValidDraft {
+  readonly impl: Implementation;
+  readonly library: Library;
+  readonly expansion: Expansion;
+}
+
+/** Check one canonical conversion after reference resolution. Saved bundles must never be stamped again. */
+export function validateConversion(value: unknown, source: ConversionSource): CheckedConversion | InvalidDraft {
+  const parsed = Bundle.safeParse(value);
   if (!parsed.success) {
     return { ok: false, problems: parsed.error.issues.map((i) => `${i.path.join("/")}: ${i.message}`) };
   }
@@ -233,9 +246,9 @@ export function validateDraft(
     if (broken.length > 0) return { ok: false, problems: broken };
     const lost = omissionProblems(impl, without, withAll);
     if (lost.length > 0) return { ok: false, problems: lost };
+    return { ok: true, bundle, impl, library, expansion: without, warnings: findings.map((f) => formatSuggestion(f)) };
   } catch (error) {
     if (!(error instanceof Error)) throw error;
     return { ok: false, problems: [`expand: ${error.message}`] };
   }
-  return { ok: true, bundle, warnings: findings.map((f) => formatSuggestion(f)) };
 }

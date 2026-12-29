@@ -51,6 +51,7 @@ import {
   type StatefulLanes,
   type Op,
   type Placed,
+  matchesOp,
   rangeOf,
   resourceOf,
   compareGoals,
@@ -285,9 +286,11 @@ export function validateTimeline(
         (op) => op.ahead !== undefined || storageFor(op.x, lib)?.some((entry) => entry.condition),
       ))
   ) {
-    const held = new Set(timeline.tasks.map((t) => t.node));
+    // Replay already checks the action of every cleaning in `kept`, including occupied IDs.
+    const held = new Map(timeline.tasks.map((t) => [t.node, t]));
     for (const [node, op] of choosePlacement(prepared, lib, opts).ops)
-      if (op.action?.kind === "clean" && !held.has(node)) issues.push(`${node}: missing cleaning step`);
+      if (op.action?.kind === "clean" && !kept.has(node) && !matchesOp(held.get(node), op))
+        issues.push(`${node}: missing cleaning step`);
   }
   const forced = new Map<string, number>();
   const placed = placedOf(ops, timeline, stateful, pools);
