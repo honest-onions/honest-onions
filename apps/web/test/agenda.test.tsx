@@ -139,3 +139,23 @@ test.each([
   expect(screen.queryByText(empty)).toBeNull();
   expect(screen.queryByRole("list", { name: "Scheduled meals" })).toBeNull();
 });
+
+test("adding one scheduled meal sends only its Cook id and can retry a failed request", async () => {
+  const bodies: unknown[] = [];
+  const { user } = renderAt(path, {
+    "GET /api/v1/cooks": () => json({ cooks: [pie, soup] }),
+    "POST /api/v1/grocery/from-cook": async (request) => {
+      bodies.push(await request.json());
+      return bodies.length === 1 ? json({}, 500) : json({ ids: ["one"] }, 201);
+    },
+  });
+  const add = await screen.findByRole("button", { name: "Add Original apple pie to grocery list" });
+  expect(bodies).toEqual([]);
+  await user.click(add);
+  await screen.findByRole("alert");
+  await user.click(add);
+  await screen.findByText("Added to your grocery list.");
+  expect(add.hasAttribute("disabled")).toBe(true);
+  expect(bodies).toEqual([{ cook: pie.id }, { cook: pie.id }]);
+  expect(screen.getByRole("button", { name: "Add Soup to grocery list" })).toBeTruthy();
+});

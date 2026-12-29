@@ -126,7 +126,7 @@ async function setup() {
     expect(res.status).toBe(201);
     return ((await res.json()) as { id: string }).id;
   };
-  return { app, mine, theirs, send, items, addRecipe, addText };
+  return { app, mine, theirs, send, items, addRecipe, addText, db: database.db };
 }
 
 async function problemOf(res: Response, status: number, slug: string) {
@@ -169,6 +169,47 @@ describe("grocery list API", () => {
       "apple-pie",
       "pie-dough",
     ]);
+  });
+
+  test("adds the household Cook's saved Version, scale and choices even after the recipe changes", async () => {
+    const { send, mine, theirs, items, db } = await setup();
+    const params = { [Object.keys(versionOf(PIE).implementation.params)[0] ?? ""]: "2 {pie}" };
+    const choose = { syrup: "sorghum" };
+    const ref = "apple-pie";
+    const started = await send("POST", "/cooks", { ref, params, choose, serveBy: "2030-05-12T18:00:00Z" });
+    expect(started.status).toBe(201);
+    const { id: cook } = (await started.json()) as { id: string };
+    expect(
+      await moveRef(db, mine.id, {
+        name: ref,
+        expected: versionId(versionOf(PIE)),
+        target: versionId(versionOf(DOUGH)),
+      }),
+    ).toMatchObject({ ok: true });
+    const url = "/grocery/from-cook";
+    await problemOf(await send("POST", url, { cook }, theirs.session), 404, "not-found");
+    await problemOf(await send("POST", url, { cook, choose: { syrup: "maple" } }), 422, "validation-failed");
+    await problemOf(await send("POST", url, { cook: "bad-id" }), 422, "validation-failed");
+    expect(await items()).toEqual([]);
+    expect((await send("POST", url, { cook })).status).toBe(201);
+    const list = await items();
+    const wanted = expected(shoppingList(expand(library, PIE, { params, choose }), library).lines);
+    expect(wanted).not.toEqual(expected(shoppingList(expand(library, PIE, { params }), library).lines));
+    expect(byProduct(list)).toEqual(wanted);
+    expect(list.every((item) => item.recipes.length === 1 && item.recipes[0] === ref)).toBe(true);
+    expect(await items(theirs.session)).toEqual([]);
+  });
+
+  test("a Cook from an unstructured import has no grocery lines to add", async () => {
+    const { send, items } = await setup();
+    const started = await send("POST", "/cooks", { ref: "toast", serveBy: "2030-05-12T18:00:00Z" });
+    expect(started.status).toBe(201);
+    const { id: cook } = (await started.json()) as { id: string };
+    const url = "/grocery/from-cook";
+    await problemOf(await send("POST", url, { cook }, ""), 401, "unauthorized");
+    const response = await send("POST", url, { cook });
+    expect(await problemOf(response, 422, "validation-failed")).toMatchObject({ errors: [{ pointer: "/body/cook" }] });
+    expect(await items()).toEqual([]);
   });
 
   test("uses the chosen params", async () => {
@@ -258,6 +299,7 @@ describe("grocery list API", () => {
       expect.arrayContaining([
         "/api/v1/grocery",
         "/api/v1/grocery/from-recipe",
+        "/api/v1/grocery/from-cook",
         "/api/v1/grocery/clear-checked",
         "/api/v1/grocery/{id}",
       ]),
