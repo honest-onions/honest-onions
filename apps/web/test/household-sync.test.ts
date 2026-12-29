@@ -39,17 +39,19 @@ async function setup() {
       return app.request(request);
     },
   });
+  const mobileRequests = vi.fn();
   const authorized =
     (session: string): SessionTransport =>
-    async (path, request) =>
-      app.request(path, { ...request, headers: { ...request.headers, Cookie: session } });
-  const offline = vi.fn<SessionTransport>(() => Promise.reject(new Error("offline")));
-  const { open } = expoStores();
-  return { mine, cook, theirs, web, items, authorized, offline, open };
+    async (path, request) => {
+      mobileRequests();
+      return app.request(path, { ...request, headers: { ...request.headers, Cookie: session } });
+    };
+  const { open, signIn, verify } = expoStores();
+  return { mine, cook, theirs, web, items, authorized, mobileRequests, open, signIn, verify };
 }
 
 test("four offline devices converge with web edits after a lost reply, a later rename and a delete", async () => {
-  const { mine, cook, web, authorized, offline, open } = await setup();
+  const { mine, cook, web, authorized, mobileRequests, open, signIn, verify } = await setup();
   const add = async (text: string) => {
     const result = await web.POST("/api/v1/grocery", { body: { text } });
     expect(result.response.status).toBe(201);
@@ -64,10 +66,14 @@ test("four offline devices converge with web edits after a lost reply, a later r
 
   function device(key: string, user: typeof mine) {
     let store: ReturnType<typeof open> | undefined;
-    return (send = authorized(user.session)) => {
+    function restart() {
       store?.close();
       store = open(key);
-      return store.openSession(user.scope, send);
+      return store;
+    }
+    return {
+      online: (send = authorized(user.session)) => signIn(restart(), user.scope, send),
+      offline: async () => (await restart().unlock()).library.groceries,
     };
   }
   const phone = device("owner-phone", mine);
@@ -75,17 +81,23 @@ test("four offline devices converge with web edits after a lost reply, a later r
   const otherPhone = device("cook-phone", cook);
   const otherTablet = device("cook-tablet", cook);
   const devices = [phone, tablet, otherPhone, otherTablet];
-  for (const start of devices) expect(await start().syncGroceries()).toBe(true);
+  for (const device of devices) {
+    const online = await device.online();
+    expect(await online.syncGroceries()).toBe(true);
+  }
+  verify.mockClear();
+  mobileRequests.mockClear();
 
-  const first = phone(offline).library.groceries;
+  const first = await phone.offline();
   first.edit(put(1, milk, { text: "oat milk" }));
   first.edit(put(2, uuid(10), { text: "oats", checked: false }));
-  otherPhone(offline).library.groceries.edit(put(3, milk, { text: "soy milk" }));
-  tablet(offline).library.groceries.edit({ type: "delete", kind: "grocery", opId: uuid(4), rowId: rice });
-  const last = otherTablet(offline).library.groceries;
+  (await otherPhone.offline()).edit(put(3, milk, { text: "soy milk" }));
+  (await tablet.offline()).edit({ type: "delete", kind: "grocery", opId: uuid(4), rowId: rice });
+  const last = await otherTablet.offline();
   last.edit(put(5, rice, { checked: true }));
   last.edit(put(6, uuid(11), { text: "oats", checked: false }));
-  expect(offline).not.toHaveBeenCalled();
+  expect(mobileRequests).not.toHaveBeenCalled();
+  expect(verify).not.toHaveBeenCalled();
   expect(await webList()).toEqual(
     new Map([
       [milk, { text: "milk", checked: false }],
@@ -99,7 +111,7 @@ test("four offline devices converge with web edits after a lost reply, a later r
     await send(path, request);
     throw new Error("lost reply");
   });
-  const early = phone(lost);
+  const early = await phone.online(lost);
   expect(await early.syncGroceries()).toBe(false);
   expect(early.library.groceries.syncFailure).toBe("unavailable");
   expect(await webList()).toEqual(
@@ -113,14 +125,16 @@ test("four offline devices converge with web edits after a lost reply, a later r
   const flour = await add("flour");
   const tick = await web.PATCH("/api/v1/grocery/{id}", { params: { path: { id: milk } }, body: { checked: true } });
   expect(tick.response.status).toBe(204);
-  expect(await otherPhone().syncGroceries()).toBe(true);
-  expect(await tablet().syncGroceries()).toBe(true);
-  const stale = otherTablet();
+  for (const device of [otherPhone, tablet]) {
+    const online = await device.online();
+    expect(await online.syncGroceries()).toBe(true);
+  }
+  const stale = await otherTablet.online();
   expect(await stale.syncGroceries()).toBe(true);
   expect(stale.library.groceries.conflicts).toEqual({ deleted: 1, overwritten: new Set() });
 
   const retry = vi.fn(send);
-  const reopened = phone(retry);
+  const reopened = await phone.online(retry);
   expect(reopened.library.groceries.queued).toBe(2);
   expect(await reopened.syncGroceries()).toBe(true);
   expect(retry.mock.calls).toEqual(lost.mock.calls);
@@ -135,22 +149,26 @@ test("four offline devices converge with web edits after a lost reply, a later r
     [flour, { text: "flour", checked: false }],
   ]);
   expect(await webList()).toEqual(expected);
-  for (const start of devices) {
-    expect(await start().syncGroceries()).toBe(true);
-    const saved = start(offline).library.groceries;
+  for (const device of devices) {
+    const online = await device.online();
+    expect(await online.syncGroceries()).toBe(true);
+    mobileRequests.mockClear();
+    verify.mockClear();
+    const saved = await device.offline();
+    expect(verify).not.toHaveBeenCalled();
+    expect(mobileRequests).not.toHaveBeenCalled();
     expect(saved.queued).toBe(0);
     expect(new Map(saved.items.map(({ rowId, fields }) => [rowId, fields]))).toEqual(expected);
   }
-  expect(offline).not.toHaveBeenCalled();
 });
 
 test("a shared device keeps offline recipes and pending ticks private to the original account and household", async () => {
-  const { mine, cook, theirs, web, items, authorized, offline, open } = await setup();
+  const { mine, cook, theirs, web, items, authorized, mobileRequests, open, signIn, verify } = await setup();
   const added = await web.POST("/api/v1/grocery/from-recipe", { body: { ref: "pie-dough" } });
   expect(added.response.status).toBe(201);
   const item = (await items()).find((row) => row.id === added.data!.ids[0])!;
   const store = open();
-  const owner = store.openSession(mine.scope, authorized(mine.session));
+  const owner = await signIn(store, mine.scope, authorized(mine.session));
   expect(await owner.syncGroceries()).toBe(true);
   owner.library.groceries.edit(put(1, item.id, { checked: true }));
   expect(await owner.library.refresh()).toBe(true);
@@ -158,32 +176,36 @@ test("a shared device keeps offline recipes and pending ticks private to the ori
   const dough = owner.library.refs.find((ref) => ref.name === "pie-dough")!;
   store.close();
 
+  mobileRequests.mockClear();
   const shared = open();
-  const saved = shared.openSession(mine.scope, offline).library;
+  const saved = (await shared.unlock()).library;
+  expect(verify).toHaveBeenCalledTimes(1);
   expect(saved.open(dough.target)).toEqual(expectedDough);
   expect(saved.groceries.queued).toBe(1);
   expect(saved.groceries.items.find((row) => row.rowId === item.id)?.fields).toEqual({
     text: item.text,
     checked: true,
   });
-  expect(offline).not.toHaveBeenCalled();
+  expect(mobileRequests).not.toHaveBeenCalled();
 
   // A changed login cannot refresh either cache on behalf of the previous user.
-  const switched = shared.openSession(mine.scope, authorized(cook.session));
+  let login = authorized(mine.session);
+  const switched = await signIn(shared, mine.scope, (...request) => login(...request));
+  login = authorized(cook.session);
   expect(saved.status).toBe("signed-out");
   expect(saved.groceries.items).toEqual([]);
   expect(await switched.library.refresh()).toBe(false);
   expect(await switched.syncGroceries()).toBe(false);
   expect(switched.library.groceries.syncFailure).toBe("access");
 
-  const member = shared.openSession(cook.scope, authorized(cook.session));
+  const member = await signIn(shared, cook.scope, authorized(cook.session));
   expect(member.library.hasSnapshot).toBe(false);
   expect(member.library.groceries.queued).toBe(0);
   expect(await member.syncGroceries()).toBe(true);
   expect(member.library.groceries.items.find((row) => row.rowId === item.id)?.fields.checked).toBe(false);
 
   // Reuse the same row and operation IDs in an unrelated household.
-  const other = shared.openSession(theirs.scope, authorized(theirs.session));
+  const other = await signIn(shared, theirs.scope, authorized(theirs.session));
   expect(await other.library.refresh()).toBe(true);
   expect(other.library.open(dough.target)).toBeUndefined();
   expect(await other.syncGroceries()).toBe(true);
@@ -191,7 +213,7 @@ test("a shared device keeps offline recipes and pending ticks private to the ori
   other.library.groceries.edit(put(1, item.id, { text: "tea" }));
   expect(await other.syncGroceries()).toBe(true);
 
-  const resumed = shared.openSession(mine.scope, authorized(mine.session));
+  const resumed = await signIn(shared, mine.scope, authorized(mine.session));
   expect(resumed.library.open(dough.target)).toEqual(expectedDough);
   expect(resumed.library.groceries.queued).toBe(1);
   expect(await resumed.syncGroceries()).toBe(true);

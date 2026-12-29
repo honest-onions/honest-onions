@@ -23,34 +23,47 @@ For surviving items, only the last value sent for each field counts. A checkmark
 
 ## Opting into native storage
 
-The iOS and Android [Expo store](src/expo-store.native.ts) combines SQLite and both scoped API adapters. Use synthetic data only. The demo never imports this module. A native caller must opt into persistence and supply an authorized request function for the selected server and session.
+The optional iOS and Android [Expo store](src/expo-store.native.ts) uses SQLite, SecureStore and the system unlock prompt. **Use synthetic data only.** The demo never imports this module. The [tests](test/expo-store.test.ts) supply an authentication double. There is no production sign-in provider.
+
+Choose a stable local key for each server, using 1–64 lowercase ASCII letters, digits or hyphens. Never reuse it for another server. The key selects both a SecureStore entry and `honest-onions-<key>.sqlite` in Expo's default database directory. Keep one open store per file across all sign-ins. The module rejects duplicate opens in one JavaScript runtime. Other runtimes and direct database connections must leave that file alone.
+
+Pass a trusted `VerifyOnline` function when opening the store. It must authenticate the user on the requested server, verify current household access and return `{ serverKey, scope: { account, household }, send }` with the verified user ID, household UUID and authorized request function. Reject if verification fails. A remembered ID or account picker cannot establish a login.
 
 ```ts
 import { openExpoStore } from "./src/expo-store.native.ts";
 
-const store = openExpoStore("integration");
-const session = store.openSession({ account: userId, household: householdId }, authorizedRequest);
-const { library } = session;
+const store = openExpoStore("integration", verifyOnline);
+const online = await store.signIn();
+const refreshed = await online.library.refresh();
+const synced = await online.syncGroceries();
+store.close();
 
-// Read the saved library and grocery list offline.
-const heads = library.refs;
-const items = library.groceries.items;
-
-// Each network operation is explicit.
-const refreshed = await library.refresh();
-const synced = await session.syncGroceries();
+// After restart, the device prompt can reopen only the last verified scope.
+const restarted = openExpoStore("integration", verifyOnline);
+const offline = await restarted.unlock();
+const heads = offline.library.refs;
+const items = offline.library.groceries.items;
 ```
 
-- Choose a stable local key for each server, using 1–64 lowercase ASCII letters, digits or hyphens. Never reuse it for another server. The key names `honest-onions-<key>.sqlite` in Expo's default database directory. Keep one open store per file across all sign-ins. The module rejects duplicate opens in one JavaScript runtime. Other runtimes and direct database connections must leave that file alone.
-- Use the user ID and household UUID for the authorized session. The store lowercases the UUID before opening either cache. Opening another session revokes the previous reader and list even if the switch fails. Already sent requests may still reach the server. Their replies cannot update the revoked session's cache.
-- On sign-out, call `library.logout()`. It revokes local access and attempts to erase both saved rows for this scope. If unsent grocery edits remain, it throws and keeps the grocery row. Reopen the same scope to sync and then sign out again. Handle server sign-out separately.
-- Call `store.close()` to release the database while preserving saved data, including queued edits. Reopen the store and session after restart. If closing throws, access stays revoked. Retry `close()` before reopening the file. If setup and cleanup both fail before you receive a store, `openExpoStore()` reports both errors. The next open for that key retries cleanup before creating another connection.
+- `signIn()` revokes the previous reader, list and offline permission before verifying, even if the switch fails. The store lowercases the household UUID for both caches. Already sent requests may still reach the server. Late replies and superseded authentication attempts cannot publish results.
+- `unlock()` requires a fresh, successful system authentication, with the device credential available as a fallback where supported. Cancellation, unavailable authentication, and missing or invalid saved permission leave the store locked. Try the prompt again or sign in online. Offline edits stay queued. The session's refresh and sync return `false` without a network request. Use a fresh `signIn()` to reconnect.
+- `close()` revokes live access and releases SQLite while keeping saved permission and data. If closing throws, access stays revoked. Retry `close()` before reopening the file. If setup and cleanup both fail before you receive a store, `openExpoStore()` reports both errors. The next open for that key retries cleanup before creating another connection.
 
-The caller controls authentication, offline access and server selection. This prototype stores unencrypted snapshots, performs synchronous database work on the JavaScript thread and offers no secure erasure. Check device protection, backups, performance and recovery on physical devices before using private data.
+### Sign-out and recovery
+
+Call `store.logout()` on sign-out or confirmed loss of access, including during verification or an unlock prompt. Do this before closing the store, or reopen it to sign out while locked. Handle server sign-out separately. An offline device cannot learn of remote revocation until it reconnects. A failed sync alone leaves the local session available.
+
+Both `store.logout()` and the current `library.logout()` revoke offline permission before attempting to erase that scope's snapshots. Unsent grocery edits cause an error and stay on disk. Sign in online to the original account and household, sync them and sign out again. While locked, `store.logout()` clears permission without opening any scope or deleting its snapshots.
+
+SecureStore holds only the server key, user ID, household UUID and a random marker for that sign-in. The iOS entry uses `WHEN_UNLOCKED_THIS_DEVICE_ONLY`. SQLite must contain the same marker for unlock to work. Sign-out removes the marker and synchronously overwrites the SecureStore entry with an empty value. If either write fails, report the error and retry sign-out. A single successful wipe prevents offline access across restarts. If **both** writes fail, this runtime blocks unlock even after closing the store, but a process restart could restore the old permission. Do not report successful sign-out until revocation succeeds.
+
+### Native limits
+
+Anyone who can satisfy the device prompt can reopen the last signed-in scope for that server. This prototype runs synchronous storage operations on the JavaScript thread. SQLite snapshots and their scope keys remain **unencrypted**, and deleting rows offers no secure erasure. Before any private use, configure native permissions including the iOS Face ID usage message, review Android backup exclusions for SecureStore and protect the database and backups. Test unlock, sign-out failures, restart recovery and performance on physical devices.
 
 ## Opting into SQLite
 
-For a local integration test, pass a dedicated synchronous SQLite connection to [`sqliteDevice`](src/sqlite.ts). The caller opens and closes the database. Reuse one device across all sign-ins for a given file so switching accounts invalidates previous readers and in-flight requests.
+The following lower-level adapters rely on their caller for access control. For a local integration test, pass a dedicated synchronous SQLite connection to [`sqliteDevice`](src/sqlite.ts). The caller opens and closes the database. Reuse one device across all sign-ins for a given file so switching accounts invalidates previous readers and in-flight requests.
 
 ```ts
 const device = sqliteDevice(connection);
@@ -111,4 +124,4 @@ The [screen tests](test/demo.test.ts) exercise the Expo controls and their acces
 
 Switching accounts revokes the previous reader and list. Sign-out revokes both immediately and attempts to delete the saved data for that scope. If edits are pending, `library.logout()` throws and retains the grocery replica. Reopen the same account and household to sync before signing out again. Report storage failures and retry deletion when the store is available. Deletion removes logical rows and provides no secure erasure guarantee.
 
-Run `pnpm exec vitest run apps/mobile --maxWorkers=1` with Node 24. The tests use Node's built-in SQLite driver and temporary files with synthetic data. The [native store tests](test/expo-store.test.ts) substitute Node SQLite for Expo's native module. They exercise both scoped requests, offline reopen and session revocation without contacting a server or running on a phone.
+Run `pnpm exec vitest run apps/mobile --maxWorkers=1` with Node 24. The tests use Node's built-in SQLite driver and temporary files with synthetic data. The [native store tests](test/expo-store.test.ts) substitute Node SQLite, an in-memory SecureStore and a simulated device prompt for the Expo modules. They exercise offline access and revocation without contacting a server or running on a phone. The [four-device tests](../web/test/household-sync.test.ts) use the same store and a synthetic online verifier with the in-process API and temporary Postgres.
