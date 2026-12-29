@@ -120,8 +120,8 @@ export async function moveRef(
 }
 
 // The format allows refs without a display counter. The database always supplies one.
-const StoredRef = Ref.required({ seq: true });
-type StoredRef = z.infer<typeof StoredRef>;
+export const StoredRef = Ref.required({ seq: true });
+export type StoredRef = z.infer<typeof StoredRef>;
 
 /** One ref the namespace holds, the Version it points at, and when it last moved. */
 export type HeldRef = { ref: StoredRef; version: Version; updatedAt: Date };

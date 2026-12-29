@@ -329,6 +329,9 @@ describe("import API", () => {
     const { post, upload } = await setup();
     await problemOf(await upload(two(), ""), 401, "unauthorized");
     await problemOf(await post("{}", undefined, { "Content-Type": "application/json" }), 415, "unsupported-media-type");
+    const noBoundary = { "Content-Type": "multipart/form-data" };
+    await problemOf(await post("broken", "", noBoundary), 401, "unauthorized");
+    await problemOf(await post("broken", undefined, noBoundary), 400, "malformed-request");
     const form = new FormData();
     form.set("other", "value");
     const body = await problemOf(await post(form), 422, "validation-failed");
@@ -489,6 +492,14 @@ describe("import API", () => {
     const review = await app.request(`/api/v1${path}`, { headers: { Cookie: mine.session } });
     expect(review.headers.get(header)).toBe(scope);
     expect(review.headers.has("X-Local-Page-Capture")).toBe(false);
+    const malformed = (expected: string) =>
+      app.request(`/api/v1${path}`, {
+        method: "POST",
+        headers: { Cookie: mine.session, Origin: ORIGIN, "Content-Type": "application/json", [header]: expected },
+        body: "{",
+      });
+    await problemOf(await malformed(otherScope!), 409, "conflict");
+    await problemOf(await malformed(scope!), 400, "malformed-request");
     await problemOf(await accept(mine.session, ""), 409, "conflict");
     await problemOf(await accept(theirs.session, scope!), 409, "conflict");
     expect(await library(theirs.session)).toEqual([]);

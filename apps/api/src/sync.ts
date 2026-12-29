@@ -1,10 +1,11 @@
 // The server's half of the object sync protocol (docs/sync-protocol.md): which objects a client lacks, and
 // storing the ones it sends, through `commitVersions()` in commit.ts. Every query runs inside `withNamespace`.
 import { schema, withNamespace } from "@honestonions/db";
-import { Ref, Version } from "@honestonions/recipe-schema";
+import { Version } from "@honestonions/recipe-schema";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { commitVersions, dependenciesOf } from "./commit.ts";
+import { StoredRef } from "./objects.ts";
 
 /** The most objects one fetch returns or one push carries. */
 export const SYNC_BATCH = 100;
@@ -42,7 +43,7 @@ export function closureOf(
 
 /** What a fetch answers: every ref, a batch of the objects the client lacks, and whether there are more. */
 export interface Fetched {
-  refs: Ref[];
+  refs: StoredRef[];
   objects: { id: string; body: Version }[];
   more: boolean;
 }
@@ -76,7 +77,7 @@ export async function fetchObjects(
       .from(schema.refs)
       .where(eq(schema.refs.namespaceId, namespaceId))
       .orderBy(sql`${schema.refs.name} collate "C"`);
-    const refs = refRows.map((row) => Ref.parse(row));
+    const refs = refRows.map((row) => StoredRef.parse(row));
     const graph = await tx
       .select({
         id: schema.objects.id,
