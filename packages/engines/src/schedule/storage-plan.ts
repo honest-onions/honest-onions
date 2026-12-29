@@ -291,7 +291,11 @@ export function wholeAhead(ops: ReadonlyMap<string, Op>, paths: ReadonlySet<stri
         }
     }
   }
-  const tie = (from: string, edge: Edge, to: string): Edge => (tied.has(`${from}→${to}`) ? { ...edge, max: 0 } : edge);
+  const tie = (from: string, edge: Edge, to: string): Edge => {
+    if (!tied.has(`${from}→${to}`)) return edge;
+    // A forced wait inside this group cannot extend an author's positive storage limit.
+    return { ...edge, max: 0, ...(edge.max && !edge.imputed ? { groupedMax: edge.max } : {}) };
+  };
   return new Map(
     [...ops].map(([path, op]): [string, Op] => [
       path,

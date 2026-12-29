@@ -8,7 +8,7 @@
       "BraveTart's Devil's Food Cake bakes in three 8-inch round pans.",
       "A change to two 9-inch pans has an exact area factor of 27/32 (internal); the cook sees 'down about 15%', and a full batch warns that batter depth and bake time change.",
       "Pan-area scaling is advisory: it suggests, the cook confirms; never a bake-time formula or a silent pan substitution.",
-      "Batter held for a second round of baking: storage of 90 min at room temperature."
+      "Two 8-inch pans can make all three layers in two rounds if the last third of the batter waits no more than 90 min at room temperature."
     ],
     "panAreaExample": {
       "implementation": "devils-food-cake-bravetart",
@@ -49,7 +49,7 @@
       "provenance": {
         "status": "paraphrased",
         "hadPrimarySource": [{ "ref": "src-devils-food" }],
-        "authored": ["equipment.cake_pans.shape", "products.devils-food-cake.conversions", "fixture.panAreaExample"]
+        "authored": ["equipment.cake_pans.shape", "equipment.cake_pans.two_rounds", "products.devils-food-cake.conversions", "fixture.panAreaExample"]
       },
       "equipment": {
         "processor": { "type": "e-yq7fg54eukh" },
@@ -60,6 +60,7 @@
           "type": "e-8ctrdhpzcdr",
           "shape": "round",
           "count": "3",
+          "two_rounds": { "first": "bake", "last": "cool", "counts": ["2", "1"] },
           "diameter": "8 [in_i]",
           "depth": "3 [in_i]",
           "lining": "parchment, greased with pan spray",
@@ -107,10 +108,10 @@
           "kind": "op",
           "technique": "t-kw5y6ap9yxw",
           "in": ["mix"],
-          "uses": ["cake_pans"],
-          "text": "Divide the batter evenly among the prepared pans, about 23 ounces in each. Batter waiting for a free pan keeps up to 90 minutes at room temperature, though it rises a little less.",
+          "uses": ["pot"],
+          "text": "Divide the batter into three equal portions, about 23 ounces each. With two pans, reserve one portion at room temperature for the second round. Bake it within 90 minutes and expect a little less rise.",
           "storage": [{ "max": "90 min", "note": "batter held at room temperature for a second round of baking; slightly less rise" }],
-          "provenance": { "spans": ["src-devils-food step 3"] }
+          "provenance": { "spans": ["src-devils-food step 3"], "authored": ["uses"], "note": "Portion from the mixing pot. Each bake loads only its own pans." }
         },
         {
           "id": "bake",
@@ -119,7 +120,7 @@
           "in": ["portion"],
           "uses": ["cake_pans", "oven"],
           "settings": { "oven": "350 [degF]", "rack": "lower-middle" },
-          "text": "Bake until the layers are firm but a fingertip still leaves an impression in the puffy crust; a toothpick should come out with a few crumbs.",
+          "text": "Put one portion in each prepared pan for this round. Bake until the layers are firm but a fingertip still leaves an impression in the puffy crust; a toothpick should come out with a few crumbs.",
           "time": { "attention": "passive", "duration": "~30 min", "endpoint": { "sensory": "firm, but a fingertip leaves an impression; a few crumbs on a toothpick" } },
           "provenance": { "spans": ["src-devils-food step 1", "src-devils-food step 3"] }
         },
@@ -224,10 +225,13 @@
       { "case": "cornbread ×2 in the same 10-inch skillet", "then": "warns: the batter scale (×2) doesn't match 1 10-inch round pan (they'd want ×1)" }
     ],
     "schedule": [
-      { "case": "fewer pans than layers", "then": "the batter waiting for a pan keeps 90 min at room temperature (slightly less rise), so a cook with one or two pans can bake in rounds" }
+      { "case": "two 8-inch pans for three layers", "then": "bake two layers, cool in their pans, then reuse a pan for the third layer within the 90 min batter hold. Report any longer wait. Frost all three cooled layers together." },
+      { "case": "one 8-inch pan for three layers", "then": "report a pan shortage. The third round would start after the 90 min batter hold." },
+      { "case": "three 8-inch pans for three layers", "then": "bake and cool all three layers together" }
     ],
     "open": [],
     "resolved": [
+      "Operator (#22): allow two pans in two rounds if timing permits and report a shortage for one pan. The 30 min bake and 60 min in-pan cool use the full 90 min batter hold, with no slack for a late release or turnaround.",
       "Source re-checked against the Internet Archive capture (2026-10-31): the frosting is the source's 6-7 cups (not '1' recipe), assembly is frost → chill ~30 min → optional crumb coat → back to cool room temperature (no invented 30-minute step), and the low heat, rack position, batter hold, and storage come from the source. The 16-serving yield isn't in the capture and is marked authored.",
       "Operator (2026-10-31, #5; G8 v1): pan-area scaling is advisory. The helper warns when the batter scale doesn't fit the pans and suggests the area-matched scale; the cook confirms. It never swaps pans, guarantees a fit, or changes bake time.",
       "Operator (2026-10-31, #5): no figure a cook sees uses a fraction outside halves, thirds, quarters, and eighths (no '27/32'); scale factors read as '×2' or 'down about 15%'. This holds for the whole app, not just the pan helper."

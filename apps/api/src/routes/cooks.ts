@@ -11,6 +11,7 @@ import {
   expand,
   nodeOfRef,
   productName,
+  roundInstructions,
 } from "@honestonions/engines/core";
 import {
   displayDraw,
@@ -484,10 +485,12 @@ export function cookSteps(
       }));
   const expansion = expand(loaded.library, loaded.root, { params, choose });
   const at = new Map(expansion.nodes.map((node) => [node.path, node]));
+  const rounds = roundInstructions(expansion, timeline.tasks);
   const visitedSources = new Set<string>();
   return timeline.tasks.map((task): z.infer<typeof CookStepSchema> => {
     if (task.inferred) return inferredStep(task);
-    const node = at.get(task.node);
+    const round = rounds.get(task.node);
+    const node = round?.source ?? at.get(task.node);
     if (node === undefined) return { node: task.node, text: "", ingredients: [], recipe: null };
     const recipe = node.path.includes("/") ? (loaded.library.implementations.get(node.impl)?.name ?? node.impl) : null;
     const additions = stepAdditions(node, expansion, loaded.library);
@@ -523,7 +526,7 @@ export function cookSteps(
     }
     return {
       node: task.node,
-      text,
+      text: round ? `${round.label}. ${text}` : text,
       ingredients: stepIngredients(node, expansion, loaded.library),
       recipe,
       ...(additions.length === 0 ? {} : { additions }),

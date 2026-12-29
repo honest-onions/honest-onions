@@ -108,6 +108,18 @@ async function setup(file: string, recipe: string) {
 }
 
 describe("a stored Cook's timeline", () => {
+  test("serves both rounds of cake instructions under their distinct task paths", async () => {
+    const { id, get, planned } = await setup("baking", "devils-food-cake-bravetart");
+    const out = (await get(`/api/v1/cooks/${id}`)) as { steps: { node: string; text: string }[] };
+    expect(out.steps.map((s) => s.node)).toEqual(planned.tasks.map((t) => t.node));
+    const text = new Map(out.steps.map((s) => [s.node, s.text]));
+    expect(text.get("bake#2")).toMatch(/^Round 2, 1 of 3 portions\. Put one portion/);
+    expect(text.get("cool#2")).toMatch(/^Round 2, 1 of 3 portions\. Cool the layers/);
+    expect(text.get("bake")).toMatch(/^Round 1, 2 of 3 portions\. Put one portion/);
+    expect(text.get("cool")).toMatch(/^Round 1, 2 of 3 portions\. Cool the layers/);
+    expect(text.get("frost")).toMatch(/^Level the layers/);
+  });
+
   test("binds resolved equipment at creation and keeps it private", async () => {
     const { database, household, id, get } = await setup("baking", "devils-food-cake-bravetart");
     const [row] = await withNamespace(database.db, household, (tx) =>

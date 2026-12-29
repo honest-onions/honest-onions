@@ -113,6 +113,20 @@ const startIn = async (region: string) =>
   within(await screen.findByRole("region", { name: region })).findByRole("button", { name: "Start timer" });
 
 describe("focus mode timers", () => {
+  test("finishing round one leaves the second round's instructions and timer available", async () => {
+    const body = cook([event("step-done", "bake", 5400), event("step-done", "cool", 0)]);
+    body.timeline.tasks.push(task("bake#2", 1800), task("cool#2", 3600));
+    const second = "Round 2, 1 of 3 portions. Bake the cake.";
+    body.steps.push(step("bake#2", second), step("cool#2", "Round 2, 1 of 3 portions. Cool the cake."));
+    const api = cookApi(body);
+    const { user } = renderAt("/cooks/c1", api.fake);
+    expect((await screen.findByRole("region", { name: "Now" })).textContent).toContain(second);
+    await user.click(await startIn("Now"));
+    expect((await timers()).textContent).toContain(second);
+    expect((await timers()).textContent).toMatch(/(30:00|29:59) left/);
+    expect(api.posted).toEqual([{ type: "timer-start", node: "bake#2" }]);
+  });
+
   test("starting a timer records it and counts the step's duration down", async () => {
     const api = cookApi();
     const { user } = renderAt("/cooks/c1", api.fake);

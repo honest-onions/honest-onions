@@ -27,6 +27,7 @@ import { roundToCount } from "./amounts.ts";
 import { type Library, conversionsOf, isA, pinLabel, portFor } from "./library.ts";
 import { nodeOfRef, rateTerm, refOf, topoOrder } from "./graph.ts";
 import { compareCodeUnits } from "./order.ts";
+import { type VesselRounds, declaredRounds } from "./rounds.ts";
 import { type Scaling, scaled } from "./scaling.ts";
 
 /**
@@ -100,6 +101,8 @@ export interface XNode {
   readonly path: string;
   readonly impl: string;
   readonly node: Node;
+  /** The author allows two rounds on this slot. The Cook's equipment determines whether it needs them. */
+  readonly rounds?: VesselRounds;
   readonly product?: string;
   readonly factor: Rational;
   readonly state: Readonly<Record<string, string>>;
@@ -867,7 +870,8 @@ class ExpansionBuilder {
             if (first !== undefined) this.aliases.set(path, prefix + refOf(first));
             continue;
           }
-          this.nodes.push(base);
+          const rounds = declaredRounds(impl, node);
+          this.nodes.push(rounds ? { ...base, rounds } : base);
           continue;
         }
         case "discard":

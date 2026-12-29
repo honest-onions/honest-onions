@@ -47,6 +47,7 @@ import {
   cmpStr,
 } from "./model.ts";
 import { interjects, lagOf, additionIssues } from "./interjections.ts";
+import { inRounds, shortage } from "./rounds.ts";
 
 /** A required state as "key value" pairs, for messages ("temp 65-70 [degF]"). */
 const statesOf = (state: Readonly<Record<string, string | readonly string[]>>): string[] =>
@@ -275,18 +276,19 @@ export function freshnessMax(producer: Op, edge: Edge): number | undefined {
 
 /** @experimental */
 export function buildOps(
-  exp: Expansion,
+  recipe: Expansion,
   lib: Library,
   opts: ScheduleOptions,
   stateful: StatefulLanes,
   issues: string[],
 ): BuiltOps {
+  const serviceIssues: string[] = [];
+  const { expansion: exp, counts } = inRounds(recipe, lib, opts.equipment, serviceIssues);
   const byPath = new Map(exp.nodes.map((n) => [n.path, n]));
   const ops = new Map<string, Op>();
   const pools = poolsOf(opts.equipment);
   const intermittent: string[] = [];
   const untimed: string[] = [];
-  const serviceIssues: string[] = [];
   const raw = new Map<string, RawHeat[]>();
   const perItems = new Map<string, PerItem>();
   for (const x of exp.nodes) {
@@ -296,7 +298,7 @@ export function buildOps(
     const cls = !t ? (known ?? "active") : typeof t.attention === "string" ? t.attention : t.attention.class;
     if (cls === "intermittent" && !opts.lexicon) intermittent.push(x.path);
     const { needs, heat } = opts.equipment
-      ? needsOf(x, lib, opts.equipment, pools, stateful, issues)
+      ? needsOf(x, lib, opts.equipment, pools, stateful, issues, counts.get(x.path))
       : { needs: [], heat: [] };
     const { place, role, actor } = x.node;
     const people = opts.service?.people;
@@ -882,6 +884,7 @@ function needsOf(
   pools: Pools,
   stateful: StatefulLanes,
   issues: string[],
+  roundCount: number | undefined,
 ): { needs: Want[]; heat: RawHeat[] } {
   if (x.node.kind !== "op") return { needs: [], heat: [] };
   const node = x.node;
@@ -902,7 +905,7 @@ function needsOf(
       issues.push(`${prefix}${slot}: the kitchen has no ${types.map((t) => reg.types.get(t)?.slug ?? t).join(" or ")}`);
       continue;
     }
-    const count = slotCount(spec["count"], impl, x);
+    const count = slot === x.rounds?.slot && roundCount !== undefined ? roundCount : slotCount(spec["count"], impl, x);
     if (stateful.has(first)) {
       const u = hot.get(first) ?? { n: 0, slots: [] };
       hot.set(first, { n: u.n + count, slots: [...u.slots, slot] });
@@ -921,7 +924,12 @@ function needsOf(
     const n = slots.reduce((s, [, count]) => s + count, 0);
     if (n > capacity)
       issues.push(
-        `${slots.map(([s]) => s).join(", ")}: needs ${n} ${lanes.map((l) => reg.types.get(l)?.slug ?? l).join(" or ")}, the kitchen has ${capacity}`,
+        shortage(
+          slots.map(([s]) => s).join(", "),
+          n,
+          lanes.map((l) => reg.types.get(l)?.slug ?? l).join(" or "),
+          capacity,
+        ),
       );
     let left = capacity;
     for (const [slot, count] of slots) {
