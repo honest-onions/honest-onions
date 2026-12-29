@@ -87,6 +87,30 @@ describe("intermittent load (#31)", () => {
     expect(task(tl, "cost").load).toBe(25); // 30 s every 2 min
   });
 
+  it("spreads a bare count of two checks across ten minutes", () => {
+    const { tl } = run([step("pan", "sear", "10 min", { class: "intermittent", polls: "2", poll_cost: "20 s" })]);
+    expect(tl.issues).toEqual([]);
+    expect(task(tl, "pan")).toMatchObject({ load: 7, polls: [-400, -200] });
+  });
+
+  it.each(["2 min", "2 {apple}", "1 + 2 s"])("reports polls %s and reserves the cook without checks", (polls) => {
+    const { tl } = run([step("pan", "sear", "10 min", { class: "intermittent", polls, poll_cost: "20 s" })]);
+    expect(tl.issues).toEqual([`pan: polls ${polls} is not a count; taking all of the cook`]);
+    expect(task(tl, "pan").load).toBe(100);
+    expect(task(tl, "pan").polls).toBeUndefined();
+  });
+
+  it("reports conflicting overrides and a cost without a duration before calculating checks", () => {
+    const attention = { class: "intermittent", polls: "2", poll_every: "1 min", poll_cost: "3" };
+    const { tl } = run([step("pan", "sear", "10 min", attention)]);
+    expect(tl.issues).toEqual([
+      "pan: polls and poll_every are exclusive; taking all of the cook",
+      "pan: poll_cost 3 is not a duration; taking all of the cook",
+    ]);
+    expect(task(tl, "pan").load).toBe(100);
+    expect(task(tl, "pan").polls).toBeUndefined();
+  });
+
   it("fits five pans at once beside each other, but not six", () => {
     const pans = (n: number) => Array.from({ length: n }, (_, i) => step(`pan${i}`, "sear", "10 min", "intermittent"));
     const together = (tl: Timeline, n: number) => {
