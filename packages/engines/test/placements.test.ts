@@ -15,6 +15,7 @@ const guava = lib.implementations.get("guava-alinea")!;
 const spoon = guava.nodes.find((n): n is OpNode => n.kind === "op" && n.id === "spoon_on")!;
 const placed = (placements: Placement[]) => ({
   ...guava,
+  params: { ...guava.params },
   nodes: guava.nodes.map((n) => (n === spoon ? { ...spoon, placements } : n)),
 });
 
