@@ -694,7 +694,7 @@ class ExpansionBuilder {
     const made =
       this.expandChild(
         child,
-        use.measured,
+        use,
         make,
         make,
         { ...state },
@@ -954,7 +954,7 @@ class ExpansionBuilder {
     for (const [k, v] of f.fixed) if (k.startsWith(`${use.id}/`)) fixed.set(k.slice(use.id.length + 1), v);
     const made = this.expandChild(
       child,
-      use.measured,
+      use,
       makeMeasure,
       make,
       state,
@@ -1004,7 +1004,7 @@ class ExpansionBuilder {
   /** Visits a pinned child at a demand in its param units; returns what it makes when whole steps round the demand up. */
   private expandChild(
     child: Implementation,
-    measured: "before" | "after",
+    use: UseNode,
     measure: Quantity,
     shown: Quantity,
     state: Readonly<Record<string, string>>,
@@ -1014,15 +1014,19 @@ class ExpansionBuilder {
     stack: readonly string[],
     approxIn: boolean,
   ): Quantity | undefined {
-    const [pname, param] = demandParam(child, measured)!;
+    const [pname, param] = demandParam(child, use.measured)!;
     const made = this.batchMade(child, pname, param, measure);
     const factor = quantityRatio(made, parseQuantity(param.default))!;
     const approx = approxIn || made.terms[0]!.approx;
     const quantities = new Map<string, Quantity>([[pname, made]]);
+    // Guards and instructions use the same output state that determined the measured amount.
+    const port = portFor(this.lib, child, use.product)!;
+    const output = this.outputState(child, port, state);
     const childState: Record<string, string> = {};
     for (const [k, p] of Object.entries(child.params)) {
-      if (p.kind === "state") childState[k] = stateValue(k, p, state);
-      else if (k !== pname) quantities.set(k, scaled(parseQuantity(p.default), factor, approx));
+      if (p.kind === "state") {
+        childState[k] = this.servesProduct(p, port.product) ? stateValue(k, p, output) : p.default;
+      } else if (k !== pname) quantities.set(k, scaled(parseQuantity(p.default), factor, approx));
     }
     this.visit({
       impl: child,

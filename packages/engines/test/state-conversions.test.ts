@@ -1,4 +1,4 @@
-import { productId } from "./references.ts";
+import { productId, techniqueId } from "./references.ts";
 import { Bundle, FORMAT, convertQuantity, parseQuantity } from "@honestonions/recipe-schema";
 import { describe, expect, it } from "vitest";
 import { buildLibrary, conversionsOf, expand } from "../src/core/index.ts";
@@ -27,6 +27,7 @@ function meal(
     noDefault?: boolean;
     fixed?: "with-param" | "without-param";
     outputCuts?: string[];
+    shared?: boolean;
     subtype?: true | "sweet-yellow";
     yellowCuts?: string[];
     paramProduct?: string;
@@ -58,25 +59,42 @@ function meal(
             finish: { kind: "state", of: `${productId(options.paramProduct ?? "onion")}.cut`, default: "chopped" },
           }),
         },
-        nodes: [{ id: "raw", kind: "input", product: productId("onion"), qty: "100 g" }],
-        outputs: { out: { from: "raw", conversions: options.override ? [{ qty: cup, equals: "170 g" }] : [] } },
+        nodes: [
+          { id: "raw", kind: "input", product: productId("onion"), qty: "100 g" },
+          ...(options.outputCuts
+            ? [
+                {
+                  id: "mince",
+                  kind: "op",
+                  technique: techniqueId("mince"),
+                  in: ["raw"],
+                  when: { finish: "minced" },
+                  text: "Cut the onion until {finish}.",
+                },
+              ]
+            : []),
+        ],
+        outputs: {
+          out: {
+            from: options.outputCuts ? "mince" : "raw",
+            conversions: options.override ? [{ qty: cup, equals: "170 g" }] : [],
+          },
+        },
       },
       {
         id: "meal",
         produces: [{ port: "out", product: productId("onion") }],
         params: {},
-        nodes: [
-          {
-            id: "onions",
-            kind: "use",
-            product: productId("onion"),
-            qty: cup,
-            measured: "after",
-            step: options.step,
-            state: cut ? { cut } : {},
-            select: { implementation: "prep" },
-          },
-        ],
+        nodes: (options.shared ? ["onions", "more"] : ["onions"]).map((id) => ({
+          id,
+          kind: "use",
+          product: productId("onion"),
+          qty: cup,
+          measured: "after",
+          step: options.step,
+          state: cut ? { cut } : {},
+          select: { implementation: "prep" },
+        })),
         outputs: { out: { from: "onions" } },
       },
     ],
@@ -114,11 +132,30 @@ describe("Product state conversions", () => {
   });
 
   it("uses the declared output alternatives for conversions and checks the chosen cut", () => {
-    expect(meal(undefined, { outputCuts: ["minced"] }).nodes[0]?.qty).toEqual(parseQuantity("~180 g"));
+    const minced = meal(undefined, { outputCuts: ["minced"] });
+    expect(minced.nodes[0]?.qty).toEqual(parseQuantity("~180 g"));
+    expect(minced.nodes[0]?.state.finish).toBe("minced");
+    expect(minced.outputs.out).toBe("onions/mince");
     const options = { outputCuts: ["minced", "diced"] };
-    expect(meal(undefined, options).nodes[0]?.qty).toEqual(parseQuantity("~150 g"));
-    expect(meal("minced", options).nodes[0]?.qty).toEqual(parseQuantity("~180 g"));
+    const diced = meal(undefined, options);
+    expect(diced.nodes[0]?.qty).toEqual(parseQuantity("~150 g"));
+    expect(diced.nodes[0]?.state.finish).toBe("diced");
+    expect(diced.outputs.out).toBe("onions/raw");
+    const requested = meal("minced", options);
+    expect(requested.nodes[0]?.qty).toEqual(parseQuantity("~180 g"));
+    expect(requested.nodes[0]?.state.finish).toBe("minced");
     expect(meal("chopped", options).issues).toEqual(["onions: prep: cannot make state cut=chopped"]);
+  });
+
+  it("keeps the cut used for conversion when rebuilding a shared batch with a guarded step", () => {
+    const exp = meal(undefined, { outputCuts: ["minced"], shared: true });
+    expect(exp.issues).toEqual([]);
+    expect(exp.batches).toHaveLength(1);
+    const prefix = exp.batches[0]!.path;
+    const raw = exp.nodes.find((n) => n.path === `${prefix}/raw`);
+    expect(raw?.qty).toEqual(parseQuantity("~360 g"));
+    expect(raw?.state.finish).toBe("minced");
+    expect(exp.nodes.find((n) => n.path === `${prefix}/mince`)?.state.finish).toBe("minced");
   });
 
   it.each([
