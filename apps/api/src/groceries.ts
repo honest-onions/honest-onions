@@ -2,10 +2,12 @@
 // additions, so an occurrence's ordinal is its stable field name on this row.
 import { randomUUID } from "node:crypto";
 import { schema, type Transaction } from "@honestonions/db";
+import type { Expansion } from "@honestonions/engines/core";
 import type { Fields, LockedClock, Op } from "@honestonions/household-sync";
 import { parseStrictJson } from "@honestonions/recipe-schema";
 import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
+import { BatchOperations } from "./cook-batches.ts";
 
 // Preserve every literal map key when moving a saved source to another item.
 // z.record would silently omit a key named "__proto__".
@@ -17,22 +19,70 @@ const stringMap = z.custom<Readonly<Record<string, string>>>(
     Object.values(value).every((entry) => typeof entry === "string"),
 );
 
+const batchPin = z.strictObject({ cook: z.uuid(), revision: z.uuid() });
+type BatchPin = z.infer<typeof batchPin>;
+type PinnedBatches = BatchPin & { operations: z.infer<typeof BatchOperations> };
+
 const source = z.strictObject({
   ref: z.string(),
   version: z.string(),
   params: stringMap,
   choose: stringMap,
+  batches: batchPin.optional(),
 });
 
-/** Each addition pins the Version, parameters and choices that determine its amounts. */
-export type GrocerySource = z.infer<typeof source>;
+/** Each addition pins the Version, parameters, choices and any batch selections that determine its amounts. */
+export type GrocerySource = Omit<z.infer<typeof source>, "batches"> & { batches?: PinnedBatches };
+
+/** Keep only the operations drawing this Product per batch. Ordinary ingredients never copy assignments. */
+export function sourcesByProduct(entry: GrocerySource, expansion: Expansion) {
+  const { batches, ...recipe } = entry;
+  if (!batches) return () => recipe;
+  const nodes = new Map(expansion.nodes.map((node) => [node.path, node]));
+  const byProduct = new Map<string, typeof batches.operations>();
+  for (const operation of batches.operations) {
+    const inputs = nodes.get(operation.path)?.inputs ?? [];
+    const products = inputs.flatMap(({ from }) => {
+      const input = nodes.get(from);
+      return input?.perBatch && input.node.kind === "input" ? input.node.product : [];
+    });
+    for (const product of new Set(products)) {
+      const selections = byProduct.get(product) ?? [];
+      selections.push(operation);
+      byProduct.set(product, selections);
+    }
+  }
+  return (product: string): GrocerySource => {
+    const operations = byProduct.get(product);
+    return operations ? { ...recipe, batches: { ...batches, operations } } : recipe;
+  };
+}
 
 const kind = "grocery";
 const sourceField = (ordinal: number) => `source:${String(ordinal)}`;
 
-/** Append only the new occurrences. Do not overwrite the row's previous fields. */
-export function appendSources(offset: number, additions: readonly GrocerySource[]): Fields {
-  return Object.fromEntries(additions.map((entry, i) => [sourceField(offset + i + 1), JSON.stringify(entry)]));
+const batchField = ({ cook, revision }: BatchPin) => `batches:${cook}:${revision}`;
+
+/** Each occurrence gets its own source. Share the potentially large operation list once per Cook revision
+ * on this row, including when an untick absorbs an item that already contains some of the same revisions. */
+export function appendSources(previous: readonly GrocerySource[], additions: readonly GrocerySource[]): Fields {
+  const fields: Record<string, string> = {};
+  const written = new Set(previous.flatMap(({ batches }) => (batches ? batchField(batches) : [])));
+  for (const [i, { batches, ...recipe }] of additions.entries()) {
+    const name = sourceField(previous.length + i + 1);
+    if (!batches) {
+      fields[name] = JSON.stringify(recipe);
+      continue;
+    }
+    const { operations, ...pin } = batches;
+    fields[name] = JSON.stringify({ ...recipe, batches: pin });
+    const key = batchField(pin);
+    if (!written.has(key)) {
+      fields[key] = JSON.stringify(operations);
+      written.add(key);
+    }
+  }
+  return fields;
 }
 
 export function decodeGrocery({ id, fields }: { id: string; fields: Fields }) {
@@ -44,10 +94,24 @@ export function decodeGrocery({ id, fields }: { id: string; fields: Fields }) {
   // so an append cannot silently replace an earlier addition.
   const count = Object.keys(fields).filter((name) => name.startsWith("source:")).length;
   const entries: GrocerySource[] = [];
+  const selections = new Map<string, PinnedBatches>();
   for (let ordinal = 1; ordinal <= count; ordinal++) {
     const entry = fields[sourceField(ordinal)];
     if (typeof entry !== "string") throw new Error("Invalid grocery source");
-    entries.push(source.parse(parseStrictJson(entry)));
+    const { batches: pin, ...recipe } = source.parse(parseStrictJson(entry));
+    if (!pin) {
+      entries.push(recipe);
+      continue;
+    }
+    const key = batchField(pin);
+    let batches = selections.get(key);
+    if (!batches) {
+      const encoded = fields[key];
+      if (typeof encoded !== "string") throw new Error("Missing grocery batch selections");
+      batches = { ...pin, operations: BatchOperations.parse(parseStrictJson(encoded)) };
+      selections.set(key, batches);
+    }
+    entries.push({ ...recipe, batches });
   }
   return { id, product, text, checked, source: entries };
 }
@@ -114,7 +178,7 @@ export async function editGrocery(
         )
       : [];
   const additions = others.flatMap((other) => other.source);
-  const fields = { ...op.fields, ...appendSources(item.source.length, additions) };
+  const fields = { ...op.fields, ...appendSources(item.source, additions) };
   // A lost reply might be retried after a later check and another recipe addition.
   if (await locked.apply({ ...op, fields })) {
     for (const other of others) await locked.apply(deleteGrocery(other.id));

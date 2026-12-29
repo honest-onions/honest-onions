@@ -1,67 +1,27 @@
 import { readFileSync } from "node:fs";
 import { schema, withNamespace } from "@honestonions/db";
 import { buildLibrary, expand, resolveEquipment } from "@honestonions/engines/core";
-import {
-  Bundle,
-  FORMAT,
-  Product,
-  Version,
-  localReferenceId,
-  parseStrictJson,
-  versionId,
-} from "@honestonions/recipe-schema";
+import { Bundle, FORMAT, Version, localReferenceId, parseStrictJson, versionId } from "@honestonions/recipe-schema";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { cookBatches } from "../src/cook-batches.ts";
 import { moveRef, putVersion } from "../src/objects.ts";
 import { registry } from "../src/references.ts";
-import { groceryHouseholds, startTestServer, type TestServer } from "./grocery-fixture.ts";
-
-const stock = localReferenceId("p", "test-stock");
-const liner = localReferenceId("p", "test-liner");
-const equipment = (name: string) => registry.byName.get(name)!.id;
-const recipe = Version.parse({
-  format: FORMAT,
-  parents: [],
-  lock: {},
-  implementation: {
-    id: "portion",
-    produces: [{ port: "out", product: stock }],
-    params: { volume: { kind: "scale", default: "1 L" } },
-    equipment: { vessel: { type: equipment("pot") } },
-    nodes: [
-      { kind: "input", id: "stock", product: stock, qty: "1 L" },
-      { kind: "input", id: "liner", product: liner, qty: "1 {liner}", scaling: "fixed", per_batch: "vessel" },
-      {
-        kind: "op",
-        id: "pack",
-        technique: localReferenceId("t", "pack"),
-        optional: true,
-        in: ["stock", "liner"],
-        uses: ["vessel"],
-        text: "Pack {stock} using {liner}.",
-      },
-    ],
-    outputs: { out: { from: "pack" } },
-  },
-});
-const snapshot = {
-  format: FORMAT,
-  id: "private",
-  name: "Private inventory",
-  items: [
-    { type: equipment("oven") },
-    { type: equipment("dutch-oven"), count: 2, holds: 4, attributes: { nominal: "1 L", note: "private note" } },
-  ],
-};
-const selection = { path: "pack", slot: "vessel", from: "stock" };
-const first = { batch: 1, row: 1, unit: 0, usableCapacity: "1 L" };
-const assignments = [first, { ...first, batch: 2, unit: 1, usableCapacity: "1000 mL" }, { ...first, batch: 3 }];
-const changes = (expected: string | null, rows: unknown = assignments) => ({
-  expected,
-  operations: [{ ...selection, assignments: rows }],
-});
-const serveBy = "2026-12-25T18:00:00.000Z";
+import {
+  assignments,
+  batchHouseholds,
+  changes,
+  checked,
+  equipment,
+  first,
+  liner,
+  recipe,
+  selection,
+  serveBy,
+  snapshot,
+  stock,
+} from "./cook-batch-fixture.ts";
+import { startTestServer, type TestServer } from "./grocery-fixture.ts";
 
 let server: TestServer;
 beforeAll(async () => {
@@ -72,35 +32,7 @@ afterAll(async () => {
 });
 
 async function setup() {
-  const { db, mine, theirs, store, send } = await groceryHouseholds(await server.freshDatabase());
-  await withNamespace(db, mine.id, async (tx) => {
-    for (const product of [
-      { id: stock, name: "Stock", slug: "test-stock" },
-      { id: liner, name: "Liner", slug: "test-liner" },
-    ])
-      await tx.insert(schema.products).values({ namespaceId: mine.id, id: product.id, body: Product.parse(product) });
-  });
-  await store("portion", recipe);
-  const start = async (pack = "include", volume = "21/10 L") => {
-    const res = await send("POST", "/cooks", { ref: "portion", serveBy, params: { volume }, choose: { pack } });
-    expect(res.status).toBe(201);
-    return ((await res.json()) as { id: string }).id;
-  };
-  const confirm = async (expected: string | null = null) => {
-    const res = await send("PUT", "/household/kitchen", {
-      expected,
-      snapshot: expected ? { ...snapshot, items: [] } : snapshot,
-    });
-    expect(res.status).toBe(200);
-    return ((await res.json()) as { revision: string }).revision;
-  };
-  return { db, mine, theirs, start, confirm, send };
-}
-
-async function checked(res: Response) {
-  expect(res.status).toBe(200);
-  expect(res.headers.get("Cache-Control")).toBe("no-store");
-  return (await res.json()) as { revision: string | null; operations: unknown[] };
+  return batchHouseholds(await server.freshDatabase());
 }
 
 test("uses only the Cook's selected Version, scale, choices and confirmed physical items, through replay and rescheduling", async () => {

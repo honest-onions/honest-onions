@@ -4,15 +4,24 @@
 import { randomUUID } from "node:crypto";
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import { schema, withNamespace } from "@honestonions/db";
-import { type Expansion, type Library, expand, productName } from "@honestonions/engines/core";
-import { shoppingList, shoppingListForCooks } from "@honestonions/engines/scale";
+import { type CookBatchBindings, type Expansion, type Library, expand, productName } from "@honestonions/engines/core";
+import { type ShoppingCook, shoppingList, shoppingListForCooks } from "@honestonions/engines/scale";
 import { ProductId, Ref, type Quantity, displayQuantity, parseQuantity } from "@honestonions/recipe-schema";
 import { withHouseholdSync } from "@honestonions/household-sync";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { Context } from "hono";
 import type { AppEnv } from "../context.ts";
-import { appendSources, deleteGrocery, editGrocery, groceries, putGrocery, type GrocerySource } from "../groceries.ts";
+import { savedBatchSelections, storedBatchBindings } from "../cook-batches.ts";
+import {
+  appendSources,
+  deleteGrocery,
+  editGrocery,
+  groceries,
+  putGrocery,
+  sourcesByProduct,
+  type GrocerySource,
+} from "../groceries.ts";
 import { containsInvalidJsonbText, invalidRecipeMap } from "../jsonb.ts";
 import { getRef } from "../objects.ts";
 import { problem, problemResponses, toValidationErrors } from "../problems.ts";
@@ -235,6 +244,34 @@ interface ExpandedSource {
   readonly expansion: Expansion;
 }
 
+/** Fetch only the immutable snapshots for saved additions. Later edits to a Cook's selections must not
+ * affect purchases. Keep the expansion cache separate so equal recipes can have different bindings. */
+async function shoppingRows(db: NodePgDatabase, householdId: string, ids?: string[]) {
+  return withNamespace(db, householdId, async (tx) => {
+    const rows = await groceries(tx, householdId, ids);
+    const cookIds = new Set(rows.flatMap((row) => row.source.flatMap(({ batches }) => batches?.cook ?? [])));
+    const { cooks } = schema;
+    const snapshots = cookIds.size
+      ? await tx
+          .select({
+            id: cooks.id,
+            version: cooks.version,
+            equipment: sql<unknown>`${cooks.timeline} -> 'equipment'`,
+            kitchenRevision: sql<unknown>`${cooks.timeline} -> 'kitchenRevision'`,
+          })
+          .from(cooks)
+          .where(and(eq(cooks.namespaceId, householdId), inArray(cooks.id, [...cookIds])))
+      : [];
+    const kitchens = new Map(
+      snapshots.map(({ id, version, equipment, kitchenRevision }) => [
+        id,
+        { version, equipment: equipment ?? undefined, kitchenRevision },
+      ]),
+    );
+    return { rows, kitchens, expanded: new Map<string, ExpandedSource>() };
+  });
+}
+
 /**
  * An item's amounts: the shopping-list line for its Product over the recipes that added it, each expanded at
  * the params and choices it was added at. A recipe added twice contributes twice, and a manual item has none.
@@ -244,12 +281,13 @@ async function amountsOf(
   householdId: string,
   product: string | null,
   sources: readonly GrocerySource[],
-  expanded: Map<string, ExpandedSource>,
+  { expanded, kitchens }: Awaited<ReturnType<typeof shoppingRows>>,
   stock?: Quantity,
 ) {
   if (product === null) return undefined;
 
-  const cooks = [];
+  const cooks: ShoppingCook[] = [];
+  const bindings = new Map<NonNullable<GrocerySource["batches"]>, CookBatchBindings>();
   let first: ExpandedSource | undefined;
   for (const source of sources) {
     const key = sourceKey(source);
@@ -265,7 +303,19 @@ async function amountsOf(
       expanded.set(key, held);
     }
     first ??= held;
-    cooks.push({ cook: String(cooks.length), exp: held.expansion });
+    const { batches } = source;
+    const current = { cook: String(cooks.length), exp: held.expansion, library: held.library };
+    if (!batches) {
+      cooks.push(current);
+      continue;
+    }
+    let batchBindings = bindings.get(batches);
+    if (!batchBindings) {
+      const kitchen = kitchens.get(batches.cook);
+      batchBindings = storedBatchBindings(kitchen?.version === source.version ? kitchen : {}, batches);
+      bindings.set(batches, batchBindings);
+    }
+    cooks.push({ ...current, batchBindings });
   }
   if (first === undefined) return undefined;
   // The unchecked row already combines all sources for this Product. Deduct once before rounding.
@@ -294,13 +344,10 @@ export function registerGrocery(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
 
-    const rows = await withNamespace(db, householdId, (tx) => groceries(tx, householdId));
-
-    // Each distinct source is expanded once, however many items it added.
-    const expanded = new Map<string, ExpandedSource>();
+    const shopping = await shoppingRows(db, householdId);
     const items = [];
-    for (const row of rows) {
-      const amounts = await amountsOf(db, householdId, row.product, row.source, expanded);
+    for (const row of shopping.rows) {
+      const amounts = await amountsOf(db, householdId, row.product, row.source, shopping);
       items.push({
         id: row.id,
         product: row.product,
@@ -329,9 +376,8 @@ export function registerGrocery(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
       if (stock.has(id)) return invalidField(c, `stock/${String(index)}/id`);
       stock.set(id, parseQuantity(entry.qty));
     }
-    const rows = await withNamespace(db, householdId, (tx) => groceries(tx, householdId, [...stock.keys()]));
-    const byId = new Map(rows.map((row) => [row.id, row]));
-    const expanded = new Map<string, ExpandedSource>();
+    const shopping = await shoppingRows(db, householdId, [...stock.keys()]);
+    const byId = new Map(shopping.rows.map((row) => [row.id, row]));
     const seen = new Set<string>();
     const items = [];
     for (const [id, qty] of stock) {
@@ -339,7 +385,7 @@ export function registerGrocery(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
       if (!row?.product || row.checked) return problem(c, "not-found");
       if (seen.has(row.product)) return invalidField(c, "stock");
       seen.add(row.product);
-      const amounts = await amountsOf(db, householdId, row.product, row.source, expanded, qty);
+      const amounts = await amountsOf(db, householdId, row.product, row.source, shopping, qty);
       if (!amounts) return problem(c, "not-found");
       items.push({ id, ...amounts });
     }
@@ -404,18 +450,40 @@ export function registerGrocery(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
     if (!parsed.success) return problem(c, "validation-failed", { errors: toValidationErrors("json", parsed.error) });
 
     const { cooks } = schema;
-    const [source] = await withNamespace(db, householdId, (tx) =>
+    const [cook] = await withNamespace(db, householdId, (tx) =>
       tx
-        .select({ ref: cooks.ref, version: cooks.version, params: cooks.params, choose: cooks.choose })
+        .select({
+          id: cooks.id,
+          ref: cooks.ref,
+          version: cooks.version,
+          params: cooks.params,
+          choose: cooks.choose,
+          timeline: cooks.timeline,
+        })
         .from(cooks)
         .where(and(eq(cooks.namespaceId, householdId), eq(cooks.id, parsed.data.cook)))
         .limit(1),
     );
-    if (source === undefined) return problem(c, "not-found");
-    return addSource(c, householdId, source, "cook");
+    if (cook === undefined) return problem(c, "not-found");
+    const { id, timeline, ...source } = cook;
+    const saved = savedBatchSelections(timeline);
+    if (!saved?.operations.length) return addSource(c, householdId, source, "cook");
+    return addSource(
+      c,
+      householdId,
+      { ...source, batches: { cook: id, ...saved } },
+      "cook",
+      storedBatchBindings(timeline, saved),
+    );
   });
 
-  async function addSource(c: Context<AppEnv>, householdId: string, source: GrocerySource, field: "ref" | "cook") {
+  async function addSource(
+    c: Context<AppEnv>,
+    householdId: string,
+    source: GrocerySource,
+    field: "ref" | "cook",
+    batchBindings?: CookBatchBindings,
+  ) {
     const loaded = await loadRecipe(db, householdId, source.version);
     if (loaded === undefined) return problem(c, "not-found");
     if (unusableRecipeIssues(loaded).length > 0) return invalidField(c, field);
@@ -429,18 +497,21 @@ export function registerGrocery(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
       if (!paramFits(impl, name, value)) return invalidField(c, field === "cook" ? field : "params");
 
     const expansion = expand(loaded.library, loaded.root, { params, choose });
-    const lines = shoppingList(expansion, loaded.library).lines;
+    const list = batchBindings
+      ? shoppingListForCooks([{ cook: "", exp: expansion, batchBindings }], loaded.library).list
+      : shoppingList(expansion, loaded.library);
+    const forProduct = sourcesByProduct(source, expansion);
 
     const ids = await withHouseholdSync(db, householdId, async (tx, locked) => {
       // Check for open items only after taking the clock lock. A checked item
       // stays as it was and a later addition starts a new one.
       const items = await groceries(tx, householdId);
       const added: string[] = [];
-      for (const { product } of lines) {
+      for (const { product } of list.lines) {
         const open = items.find((item) => item.product === product && !item.checked);
         const id = open?.id ?? randomUUID();
         const fields = open ? {} : { product, text: productName(loaded.library, product), checked: false };
-        await locked.apply(putGrocery(id, { ...fields, ...appendSources(open?.source.length ?? 0, [source]) }));
+        await locked.apply(putGrocery(id, { ...fields, ...appendSources(open?.source ?? [], [forProduct(product)]) }));
         added.push(id);
       }
       return added;

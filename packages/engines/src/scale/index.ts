@@ -243,6 +243,8 @@ interface Acc {
 export interface ShoppingCook {
   readonly cook: string;
   readonly exp: Expansion;
+  /** Check batches against this Cook's pinned recipes. The shared library still supplies shopping and pantry facts. */
+  readonly library?: Library;
   /** Explicit bindings to this Cook's inventory. When supplied these replace capacity, even on gaps. */
   readonly batchBindings?: CookBatchBindings;
   /** Additional consumables per batch, keyed by expanded operation path. Exclude needs already in recipe inputs. */
@@ -369,7 +371,7 @@ export function shoppingListForCooks(
   const addBatchNote = (product: string, path: string, text: string) => {
     groupFor(product).unquantified.push({ path, text, batchRequirement: true });
   };
-  for (const { cook, exp, capacity, batchBindings } of cooks) {
+  for (const { cook, exp, library: cookLibrary, capacity, batchBindings } of cooks) {
     const add1 = (product: string, path: string, q: Quantity | undefined, text?: string) => {
       const group = groupFor(product);
       if (q) group.contributions.push({ cook, path, qty: q });
@@ -381,7 +383,7 @@ export function shoppingListForCooks(
       else visitNode(n, add1);
     }
     if (needsBatches) {
-      const library = lib ?? buildLibrary([]);
+      const library = cookLibrary ?? lib ?? buildLibrary([]);
       const result = batchBindings
         ? planCookBatches(exp, library, batchBindings)
         : planCapacityBatches(exp, library, capacity ?? new Map());
