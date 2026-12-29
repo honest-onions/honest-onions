@@ -12,7 +12,7 @@ import {
   parseStrictJson,
 } from "@honestonions/recipe-schema";
 import { buildEquipmentRegistry, buildLibrary, expand, resolveEquipment } from "../src/core/index.ts";
-import { type Timeline, replan, schedule, validateTimeline } from "../src/schedule/index.ts";
+import { type Timeline, replan, schedule, scheduleProblem, validateTimeline } from "../src/schedule/index.ts";
 
 const root = join(import.meta.dirname, "../../..");
 const read = (path: string) => parseStrictJson(readFileSync(path, "utf8"));
@@ -44,8 +44,8 @@ describe("schedule (#32): a serve-by time for each output of the menu", () => {
   });
 
   it("the risotto is served at its own time, its cooking under way while the soup is eaten", () => {
-    expect(task(tl, "main/serve").end).toBeLessThanOrEqual(-35 * M);
-    expect(task(tl, "main/serve").end).toBeGreaterThanOrEqual(-36 * M);
+    expect(task(tl, "main/serve").end).toBe(serveBy.main);
+    expect(task(tl, "main/cook").end).toBeGreaterThan(task(tl, "soup/serve").end);
     expect(task(tl, "main/finish").end).toBeGreaterThan(-H);
   });
 
@@ -53,12 +53,41 @@ describe("schedule (#32): a serve-by time for each output of the menu", () => {
     expect(task(tl, "biscuits/cool").end).toBeLessThanOrEqual(-35 * M);
   });
 
-  it("the dessert cream is whipped shortly before plating, and the pie starts hours earlier", () => {
+  it("starts the pie hours before dessert to allow for chilling and cooling", () => {
     expect(task(tl, "plate_dessert").end).toBeLessThanOrEqual(0);
     expect(task(tl, "plate_dessert").start).toBeGreaterThanOrEqual(-10 * M);
     expect(task(tl, "dessert/dough/base").start).toBeLessThan(-5 * H);
+    expect(task(tl, "dessert/dough/chill").range).toEqual({ min: 2 * H });
+    expect(task(tl, "dessert/cool").range).toEqual({ min: 2 * H, max: 3 * H });
+  });
+
+  it("makes the pie dough in the morning when the cook returns five hours before dessert", () => {
+    const available = [
+      [-12 * H, -8 * H],
+      [-5 * H, 0],
+    ] as const;
+    const opts = { equipment, serveBy, available };
+    const early = schedule(menu, lib, opts);
+    expect(validateTimeline(menu, lib, early, opts)).toEqual([]);
+    expect(task(early, "dessert/dough/base").start).toBeLessThan(-8 * H);
+    expect(task(early, "dessert/dough/chill").stored).toBe("fridge, wrapped");
+    expect(task(early, "dessert/roll").start).toBeGreaterThanOrEqual(-5 * H);
+  });
+
+  it("keeps the pie's share of the split cream in the fridge while it waits for dessert", () => {
     const soft = task(tl, "batch:whipped-cream-electric-mixer/high@soft");
+    expect(soft.end).toBeLessThan(task(tl, "plate_dessert").start);
     expect(task(tl, "plate_dessert").start - soft.end).toBeLessThanOrEqual(2 * H);
+    expect(soft.stored).toBe("fridge");
+    const problem = scheduleProblem(menu, lib, { equipment, serveBy });
+    expect(problem.tasks.find((t) => t.node === soft.node)?.storage).toEqual([
+      { condition: "fridge", max: 2 * H, imputed: false },
+    ]);
+    const { stored: _stored, ...unrefrigerated } = soft;
+    const edited = { ...tl, tasks: tl.tasks.map((t) => (t === soft ? unrefrigerated : t)) };
+    expect(validateTimeline(menu, lib, edited, { equipment, serveBy })).toEqual([
+      `${soft.node}: waiting requires a listed storage condition`,
+    ]);
   });
 
   it("validateTimeline reports nothing the schedule didn't, and no order or over-booking breaks", () => {
