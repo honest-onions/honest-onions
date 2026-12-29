@@ -39,10 +39,11 @@ function storageDraws(
   op: Op,
   ops: Map<string, Op>,
   at: ReadonlyMap<string, Pick<Task, "start" | "end">>,
-  asMade: number,
+  asMade: StorageEntry | undefined,
 ) {
   const end = must(at, op.x.path).end;
-  const until = end + asMade;
+  // With only named conditions, only an immediate draw can skip storage.
+  const until = end + (asMade ? limitOfEntry(asMade).max : 0);
   const direct = new Set<string>();
   const serveDirect = op.deadline !== undefined && op.deadline.at <= until;
   let exitAt = serveDirect ? Infinity : (op.deadline?.at ?? Infinity);
@@ -101,7 +102,8 @@ export function storagePlan(
     const storage = storageFor(op.x, lib);
     const entry = storage?.find((e) => e.condition === t.stored);
     if (!(entry?.enter || entry?.exit)) continue;
-    const draws = storageDraws(op, ops, at, limitOfEntry(storage?.find((s) => !s.condition)).max);
+    const asMade = storage?.find((s) => !s.condition);
+    const draws = storageDraws(op, ops, at, asMade);
     plan.set(t.node, { condition: t.stored, ...draws });
   }
   return plan;
@@ -312,7 +314,7 @@ function storageChoices(
   storage: readonly StorageEntry[],
 ) {
   const asMade = storage.find((s) => !s.condition);
-  const { firstWait, lastWait, before } = storageDraws(op, ops, at, limitOfEntry(asMade).max);
+  const { firstWait, lastWait, before } = storageDraws(op, ops, at, asMade);
   if (!Number.isFinite(firstWait)) return { fits: [] };
   const covering = storage
     .flatMap((s) =>
@@ -343,8 +345,10 @@ export function storageTimingIssues(ops: Map<string, Op>, tasks: readonly Task[]
     if (!op || t.inferred || t.stored !== undefined) return [];
     const storage = storageFor(op.x, lib);
     if (!storage) return [];
-    const { problem } = storageChoices(op, ops, at, storage);
-    return problem ? [problem] : [];
+    const { problem, fits, asMade } = storageChoices(op, ops, at, storage);
+    if (problem) return [problem];
+    // A new wait on a replan or edited timeline cannot assume storage happened.
+    return !asMade && fits.length ? [`${op.x.path}: waiting requires a listed storage condition`] : [];
   });
 }
 

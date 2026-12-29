@@ -57,9 +57,22 @@ describe("schedule: the condition a waiting step's output is stored in (#317)", 
     expect(make(plan(storage, 4 * 24 * H)).stored).toBe("freezer");
   });
 
-  it("leaves it unset while the output still keeps as made: 2 hours when no as-made limit is written", () => {
-    const tl = plan([{ condition: "fridge", max: "3 d" }], 2 * H);
-    expect(make(tl)).not.toHaveProperty("stored");
+  it("uses a listed condition for every positive wait when there is no as-made entry (#141)", () => {
+    const storage = [{ condition: "freezer" }, { condition: "fridge", max: "2 h" }];
+    expect(make(plan(storage, 0))).not.toHaveProperty("stored");
+    expect(make(plan(storage, 1)).stored).toBe("fridge");
+    expect(make(plan(storage, 2 * H)).stored).toBe("fridge");
+    expect(make(plan(storage, 2 * H + 1)).stored).toBe("freezer");
+  });
+
+  it("imputes a limit for the listed condition even for a short wait", () => {
+    expect(make(plan([{ condition: "fridge" }], H)).stored).toBe("fridge");
+  });
+
+  it("allows an as-made entry to cover the wait up to its written or imputed limit", () => {
+    const fridge = { condition: "fridge", max: "3 d" };
+    expect(make(plan([{ max: "1 h" }, fridge], H))).not.toHaveProperty("stored");
+    expect(make(plan([{}, fridge], 2 * H))).not.toHaveProperty("stored");
   });
 
   it("leaves it unset when no listed condition covers the wait, and reports the limit", () => {
@@ -72,7 +85,7 @@ describe("schedule: the condition a waiting step's output is stored in (#317)", 
     expect(make(plan(undefined, 20 * H))).not.toHaveProperty("stored");
   });
 
-  it("counts the wait for serving: a finished dish made ahead", () => {
+  it.each([1, 23 * H])("stores a finished dish that waits %i s for serving", (gap) => {
     const impl = Implementation.parse({
       id: "ahead",
       produces: [{ port: "out", product: productId("water") }],
@@ -82,8 +95,10 @@ describe("schedule: the condition a waiting step's output is stored in (#317)", 
       outputs: { out: { from: "make" } },
     });
     const lib = buildLibrary([{ format: "recipe-graph/1.0", implementations: [impl] }]);
-    const tl = schedule(expand(lib, "ahead"), lib, { available: [[-24 * H, -23 * H]] });
+    const tl = schedule(expand(lib, "ahead"), lib, { available: [[-gap - H, -gap]] });
+    expect(make(tl).end).toBe(-gap);
     expect(make(tl).stored).toBe("fridge");
+    expect(tl.issues).toEqual([]);
   });
 });
 
@@ -172,9 +187,55 @@ describe("schedule: a stored output's enter and exit steps are tasks (#372)", ()
     expect(hands.issues).toContain("make:enter: needs the cook, but runs outside the availability windows");
   });
 
-  it("adds none while the output keeps as made", () => {
-    const tl = plan([steps], 2 * H);
+  it("adds none while the output keeps under its as-made entry", () => {
+    const tl = plan([{ max: "2 h" }, steps], 2 * H);
     expect(tl.tasks.map((t) => t.node)).toEqual(["make", "finish"]);
+  });
+
+  it("places both steps inside a short wait and preserves them on replan (#141)", () => {
+    const time = { attention: "active", duration: "5 min" };
+    const quick = { ...steps, enter: { ...steps.enter, time }, exit: { ...steps.exit, time } };
+    const { exp, lib } = build([quick], H);
+    const available: Window[] = [
+      [-H - 900, -H],
+      [-900, 0],
+    ];
+    const tl = schedule(exp, lib, { available });
+    expect(tl.issues).toEqual([]);
+    expect(make(tl).stored).toBe("fridge");
+    expect(tl.tasks.find((t) => t.node === "make:enter")?.start).toBe(make(tl).end);
+    expect(tl.tasks.find((t) => t.node === "make:exit")?.end).toBe(-600);
+    expect(validateTimeline(exp, lib, tl, { available })).toEqual([]);
+    const next = replan(exp, lib, tl, { now: -3 * H, done: [], running: [] }, { available });
+    expect(next.tasks).toEqual(tl.tasks);
+    expect(next.issues).toEqual([]);
+  });
+
+  it.each([
+    { name: "with steps", entry: steps },
+    { name: "without steps", entry: { condition: "fridge", max: "3 d" } },
+  ])("reports a new wait on replan if the required storage was never planned ($name)", ({ entry }) => {
+    const { exp, lib } = build([entry], 0);
+    const tl = schedule(exp, lib);
+    expect(make(tl)).not.toHaveProperty("stored");
+    expect(validateTimeline(exp, lib, tl)).toEqual([]);
+    const { start, end } = make(tl);
+    const done = [{ node: "make", start: start - 2 * H, end: end - 2 * H }];
+    const next = replan(exp, lib, tl, { now: end - 2 * H, done, running: [] });
+    expect(next.tasks.map((t) => t.node)).toEqual(["make", "finish"]);
+    expect(make(next)).not.toHaveProperty("stored");
+    expect(next.issues).toEqual(["make: waiting requires a listed storage condition"]);
+    expect(validateTimeline(exp, lib, next)).toEqual(next.issues);
+  });
+
+  it("reports when the only condition's steps cannot fit in a short wait", () => {
+    const { exp, lib, available } = build([steps], H);
+    const tl = schedule(exp, lib, { available });
+    expect(make(tl)).not.toHaveProperty("stored");
+    expect(tl.issues).toEqual([
+      "make: storage steps need at least 1 h 10 min, but only 1 h are available before finish",
+    ]);
+    expect(validateTimeline(exp, lib, tl, { available })).toEqual(tl.issues);
   });
 });
 
