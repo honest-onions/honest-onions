@@ -142,6 +142,39 @@ describe("an import that stops partway", () => {
     expect(await refs()).toEqual(["jam", "toast"]);
   });
 
+  test("a retry keeps a saved uid's ref when a Product alias becomes free", async () => {
+    const { db, home, upload, work, read, refs, interrupted } = await setup();
+    const bread = { id: privateProductId("bread"), slug: "bread", name: "Bread" };
+    await withNamespace(db, home, (tx) =>
+      tx.insert(schema.products).values({ namespaceId: home, id: bread.id, body: { ...bread, aliases: ["toast"] } }),
+    );
+    const first = await upload(archive(recipe("Toast", "u1")));
+    await work();
+    const saved = [{ ref: "toast-2", title: "Toast" }];
+    expect(await read(`/imports/${first}`)).toMatchObject({ status: "done", recipes: saved });
+
+    const id = await upload(archive(recipe("Toast", "u1"), recipe("Toast", "u2"), recipe("Jam", "u1")));
+    await interrupted(3, saved);
+    await withNamespace(db, home, (tx) =>
+      tx.update(schema.products).set({ body: bread }).where(eq(schema.products.id, bread.id)),
+    );
+    await work();
+
+    expect(await read(`/imports/${id}`)).toMatchObject({
+      status: "done",
+      total: 3,
+      imported: 2,
+      duplicates: 1,
+      recipes: [...saved, { ref: "toast", title: "Toast" }],
+    });
+    expect(await refs()).toEqual(["toast", "toast-2"]);
+    const sources = await withNamespace(db, home, (tx) => tx.select().from(schema.sources).orderBy(schema.sources.id));
+    expect(sources).toMatchObject([
+      { id: "src-toast", ref: "toast", paprikaUid: "u2" },
+      { id: "src-toast-2", ref: "toast-2", paprikaUid: "u1" },
+    ]);
+  });
+
   test("a retried web import reports the recipe it had stored", async () => {
     const { fromUrl, work, read, refs, interrupted } = await setup();
     await fromUrl("https://example.com/soup");

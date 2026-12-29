@@ -43,6 +43,16 @@ describe("fromPaprika with what a library already holds", () => {
     expect(result.duplicates).toBe(0);
   });
 
+  test("reserves a saved stem for the first convertible entry with its uid", () => {
+    const toast = recipe("Toast", "u1");
+    const result = fromPaprika(archive({ ...toast, ingredients: "" }, toast, toast), {
+      ...source,
+      savedUids: new Map([["toast-2", "u1"]]),
+    });
+    expect(result.skipped).toMatchObject([{ index: 0 }]);
+    expect(ids(result)).toEqual(["toast-2-l0", "toast-l0"]);
+  });
+
   test("keeps off the id stems already taken", () => {
     const result = fromPaprika(archive(recipe("Toast", "u1"), recipe("Toast", "u2")), {
       ...source,
