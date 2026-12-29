@@ -33,6 +33,7 @@ erDiagram
   - `onion, sweated`
   - `whipped cream, soft peaks`
   - `chicken breast, dry-brined`
+- **[Product registry](decision-log.md#product-registry)** (*Settled*). Households share a global Product registry. A household can create a private Product for immediate use. It can later propose that Product for promotion to the global registry. Promotion requires an explicit action. Creating or promoting a Product does not publish any recipes. Each Implementation keeps its namespace and visibility.
 - **The contract between parent and child** (*Settled*: Products plus Implementations):
   - A parent depends on a Product.
   - An Implementation produces one.
@@ -721,4 +722,3 @@ Each open question is tracked as an issue; record the outcome here (marked *Sett
   - **Q11** (*Settled* 2026-12-25, [#120](https://github.com/richard-berg/honest-onions/issues/120)). Keep the full source measurement in `as_written` alongside the resolved quantity. See [Source measurements, Cook rounding and purchases](#source-measurements-cook-rounding-and-purchases).
 - **Q14, equipment state as a side effect** (*Settled* by the operator 2026-12-25, [#121](https://github.com/richard-berg/honest-onions/issues/121)). See [Operation effects and validity windows](#operation-effects-and-validity-windows).
 - **Product taxonomy and state algebra (G13).** This blocks L3. *Proposed* in *Product › State algebra*, awaiting operator review. ([#58](https://github.com/richard-berg/honest-onions/issues/58))
-- **Namespacing for canonical Products vs Implementations** ([#60](https://github.com/richard-berg/honest-onions/issues/60)). Should Products be global (one shared registry, as in Wikidata) while Implementations stay namespaced (as on GitHub)?
