@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Bundle, EquipmentSnapshot, EquipmentTypes, parseStrictJson } from "@honestonions/recipe-schema";
 import { buildEquipmentRegistry, buildLibrary, expand, resolveEquipment } from "../src/core/index.ts";
-import { renderTimeline, replan, schedule, validateTimeline } from "../src/schedule/index.ts";
+import { renderTimeline, replan, schedule, startPrerequisites, validateTimeline } from "../src/schedule/index.ts";
 import type { StationData, Timeline } from "../src/schedule/index.ts";
 
 const read = (path: string) => parseStrictJson(readFileSync(path, "utf8"));
@@ -92,6 +92,10 @@ describe("hand-washing after raw food (#422)", () => {
       ["move@stove", -330, -300],
       ["fry", -300, 0],
     ]);
+    const required = startPrerequisites(exp, l, tl, { stations: stations() });
+    expect(required.get("wash@sink")).toEqual(["chop"]);
+    expect(required.get("move@stove")).toEqual(["wash@sink"]);
+    expect(required.get("fry")).toContain("move@stove");
     expect(washes(tl)[0]).toMatchObject({
       load: 100,
       inferred: true,

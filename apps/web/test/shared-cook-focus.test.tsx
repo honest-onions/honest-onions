@@ -79,6 +79,7 @@ test("a late handoff stays blocked until its exact prerequisite finishes, then u
   rerender(preview(finish, events, 75));
   expect(mine().getByText("Ready")).toBeDefined();
   expect(screen.getByRole("status").textContent).toBe("2 of 3 steps complete");
+  expect(mine().getByText("Ready")).toBeDefined();
   rerender(preview(prep, events, 75));
   expect(mine().getByText("Your steps are complete.")).toBeDefined();
 });
@@ -324,6 +325,8 @@ test("a recorded move retains its timer and progress across the shared replan", 
   expect(mine().getByText("In progress")).toBeDefined();
   rerender(<SharedCookFocus {...current} viewer={finish} />);
   expect(screen.getByRole("timer").textContent).toBe("0:20 left");
+  expect(mine().getByText(/Waiting for Blue/)).toBeDefined();
+  expect(current.timeline.tasks.find((task) => task.node === node)?.prerequisites).toEqual(["mix"]);
   const after = previewSharedCook(plan, events, Date.parse(at(60)));
   rerender(<SharedCookFocus {...after} viewer={finish} />);
   expect(screen.getByRole("status").textContent).toBe("2 of 3 steps complete");

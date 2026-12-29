@@ -60,6 +60,17 @@ export function startPrerequisites(
   const placed = placedOf(ops, timeline, stateful, built.pools);
   const paths = new Map(placed.map((step) => [step.path, step]));
   const heat = heatWaits(placed, stateful);
+  // Moves and washes sit between hands-on tasks on the shared cook lane.
+  // A wash can lead directly to a move. Passive work in the gap is unrelated.
+  const transitions = new Map<string, string>();
+  let previous: Task | undefined;
+  for (const task of timeline.tasks) {
+    if (task.load === 0 || task.end <= task.start) continue;
+    if (previous && (isTransition(previous.node) || isTransition(task.node))) {
+      transitions.set(task.node, previous.node);
+    }
+    if (!previous || task.end >= previous.end) previous = task;
+  }
   // Appended storage work has no placement edges. Only the storage steps
   // need these handoffs. A consumer may already be taking earlier additions.
   const storage = new Map<string, string>();
@@ -76,6 +87,8 @@ export function startPrerequisites(
       const op = ops.get(node);
       const required = op?.preds.filter((edge) => paths.has(edge.op) && lagOf(edge, op, end - start).first === 0);
       const inputs = new Set(required?.map((edge) => edge.op));
+      const handoff = transitions.get(node);
+      if (handoff !== undefined) inputs.add(handoff);
       const source = storage.get(node);
       if (source !== undefined) inputs.add(source);
       for (const wait of heat.get(node) ?? []) {
