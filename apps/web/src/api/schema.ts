@@ -428,6 +428,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/grocery/from-cook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add groceries for a scheduled Cook
+         * @description Use the Version, scale and choices saved with the Cook, even if the recipe has changed.
+         */
+        post: operations["addCookToGroceryList"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/grocery/{id}": {
         parameters: {
             query?: never;
@@ -503,7 +523,7 @@ export interface paths {
         put?: never;
         /**
          * Import a recipe from a web page
-         * @description Queues a fetch of one public web page, whose JSON-LD Recipe becomes an L0 recipe, and returns the import's id.
+         * @description Queues a public web page for L0 import and returns the import's id. The first JSON-LD Recipe takes precedence over inline microdata.
          */
         post: operations["createUrlImport"];
         delete?: never;
@@ -768,6 +788,7 @@ export interface components {
             card: string;
             /** @description The expansion at the chosen params and choices; null for an L0 recipe. */
             expanded: string | null;
+            nutrition?: components["schemas"]["RecipeNutrition"];
             optionalShopping?: {
                 path: string;
                 name: string;
@@ -799,6 +820,37 @@ export interface components {
                     to: string;
                 }[];
             } | null;
+        };
+        /** @description Known contributions from the selected ingredients, using reviewed USDA FoodData Central links. */
+        RecipeNutrition: {
+            complete: boolean;
+            servings?: string;
+            /**
+             * @description When present, totals cover all ingredients prepared and cannot be divided among servings.
+             * @enum {string}
+             */
+            prepared?: "surplus" | "discard" | "multiple-outputs";
+            totals: {
+                nutrientId: number;
+                unit: string;
+                name: string;
+                /** @description Exact quantity without the source unit, including any approximation or range, e.g. ~1/2-3/4. */
+                total: string;
+                /** @description Exact quantity without the source unit, including any approximation or range, e.g. ~1/2-3/4. */
+                perServing?: string;
+            }[];
+            gaps: {
+                product: string;
+                name: string;
+                path: string;
+                /** @enum {string} */
+                reason: "unmapped-product" | "unknown-portion" | "ambiguous-conversion" | "missing-nutrient";
+                nutrient?: {
+                    nutrientId: number;
+                    unit: string;
+                    name: string;
+                };
+            }[];
         };
         /** @description A recipe's Version chain from the head along `parents[0]`. */
         RecipeHistory: {
@@ -1137,6 +1189,11 @@ export interface components {
                 [key: string]: string;
             };
         };
+        /** @description The id of a Cook in this household. */
+        GroceryFromCook: {
+            /** Format: uuid */
+            cook: string;
+        };
         /** @description Whether the item is ticked off. */
         CheckGroceryItem: {
             checked: boolean;
@@ -1155,7 +1212,7 @@ export interface components {
         UrlImport: {
             /**
              * Format: uri
-             * @description A public web page whose JSON-LD holds a Recipe.
+             * @description A public web page with a schema.org Recipe in JSON-LD or microdata.
              */
             url: string;
         };
@@ -2231,6 +2288,48 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["GroceryFromRecipe"];
+            };
+        };
+        responses: {
+            /** @description The items inserted or added to. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddedGroceryItems"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    addCookToGroceryList: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroceryFromCook"];
             };
         };
         responses: {

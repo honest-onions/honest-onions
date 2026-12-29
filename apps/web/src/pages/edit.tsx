@@ -144,8 +144,8 @@ export function Editor(props: {
   };
 
   /** Commits an ingredient's amount once its box is left; an amount the format refuses stays in its box. */
-  const commitAmount = (node: Node, qty: string) => {
-    const good = takesAmount(node, qty);
+  const commitAmount = (node: Node, qty: string | undefined) => {
+    const good = qty !== undefined && takesAmount(node, qty);
     setBad((flags) => ({ ...flags, [node.id]: !good }));
     if (!good || qty === amountOf(node)) return;
     commit(withAmount(draft, node.id, qty));

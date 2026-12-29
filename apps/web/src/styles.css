@@ -228,13 +228,24 @@ pre {
   margin-bottom: 1rem;
 }
 
-/* Adding to the draft: a new step, or a new ingredient found by name. */
-.editor-add {
+/* Keep related controls together, wrapping on narrow screens. */
+.editor-add,
+.editor-amount {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
   align-items: end;
   margin-bottom: 1rem;
+}
+
+.editor-amount input,
+.editor-amount select {
+  display: block;
+  max-width: 100%;
+}
+
+.editor-amount label {
+  min-width: 0;
 }
 
 /* A node's own buttons: delete it, or take one of its inputs away. */

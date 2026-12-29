@@ -107,22 +107,22 @@ class Objectives(unittest.TestCase):
         script = Path(__file__).with_name("compare.mjs")
         rows = subprocess.check_output([
             "node", script, "--python", sys.executable,
-            "simple-syrup-1-1", "chocolate-sauce-bitter-wd50", "irish-coffee",
+            "simple-syrup-1-1", "chocolate-sauce-bitter-wd50", "irish-coffee", "rhubarb-fool",
         ], text=True).splitlines()
-        self.assertEqual(len(rows), 6)
+        self.assertEqual(len(rows), 8)
         for index, line in enumerate(rows):
             row = json.loads(line)
             self.assertEqual(row["mode"], ("jit", "relaxed")[index % 2])
-            if index < 4:
+            if index < 6:
                 self.assertEqual(row["oracle"]["status"], "optimal")
-                self.assertEqual(row["engineGoals"]["S"], 2100 if index < 2 else 1800)
+                self.assertEqual(row["engineGoals"]["S"], (2100, 1800, 41)[index // 2])
                 self.assertEqual(row["gap"], {"F": 0, "S": 0, "O": 0})
                 self.assertEqual(row["comparison"], 0)
             else:
-                self.assertIn("variable duration", row["oracle"]["unsupported"])
+                self.assertIn("open-ended duration", row["oracle"]["unsupported"])
                 self.assertNotIn("gap", row)
 
-    def test_comparison_suppresses_disagreements_and_unavailable_heuristics(self):
+    def test_comparison_checks_rounding_grouping_and_duration_adjustments(self):
         script = Path(__file__).with_name("boundaries.mjs")
         rows = json.loads(subprocess.check_output(["node", script, sys.executable]))
         for row, goal, exact, engine in [(rows[0], "O", 191, 190), (rows[1], "F", .503, .502)]:
@@ -134,6 +134,12 @@ class Objectives(unittest.TestCase):
                 self.assertEqual(row["engineGoals"][goal], engine)
         self.assertEqual(rows[2]["heuristic"]["status"], "unavailable")
         self.assertIn("unavailable forced waits", rows[2]["oracle"]["unsupported"])
-        for row in rows:
+        for row in rows[:3]:
             self.assertNotIn("gap", row)
             self.assertNotIn("comparison", row)
+        for row, start in [(rows[3], -40), (rows[4], -10)]:
+            self.assertEqual(row["oracle"]["status"], "optimal")
+            self.assertEqual(row["oracle"]["schedule"], [
+                {"node": "chill", "start": start, "end": 0}
+            ])
+            self.assertEqual(row["engineGoals"], {"F": 0, "S": 0, "O": 0})
