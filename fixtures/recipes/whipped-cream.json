@@ -408,17 +408,28 @@
         "thermometer": { "type": "e-s2pnmmasyb6", "style": "instant-read" },
         "burner": { "type": "e-f3fs3b725qd" },
         "ramekins": { "type": "e-xu7vf8a4fnx", "volume": "5 [foz_us]", "count": "1 per {serving}" },
-        "fridge": { "type": "e-txqkck64zgm" }
+        "fridge": { "type": "e-txqkck64zgm" },
+        "board": { "type": "e-8r2p5jx8vvc" },
+        "knife": { "type": "e-tp23uaymb8j" }
       },
       "nodes": [
         {
-          "id": "chocolate", "kind": "choice", "default": "bittersweet-60", "prep": "chopped fine",
+          "id": "chocolate",
+          "kind": "choice",
+          "default": "bittersweet-60",
           "note": "Choose 60% cacao for bittersweet-60 or 70% cacao for bittersweet-70.",
-          "options": {
-            "bittersweet-60": { "product": "p-tumkjaw2hzg", "qty": "10 [oz_av]" },
-            "bittersweet-70": { "product": "p-tumkjaw2hzg", "qty": "8 [oz_av]" }
-          },
+          "options": { "bittersweet-60": { "product": "p-tumkjaw2hzg", "qty": "10 [oz_av]" }, "bittersweet-70": { "product": "p-tumkjaw2hzg", "qty": "8 [oz_av]" } },
           "provenance": { "spans": ["src-pots ing 1", "src-pots headnote"] }
+        },
+        {
+          "id": "chop_chocolate",
+          "kind": "op",
+          "technique": "t-ap27yutyenk",
+          "in": ["chocolate"],
+          "uses": ["board", "knife"],
+          "text": "Chop {chocolate} fine.",
+          "time": { "attention": "active", "duration": "~4 min" },
+          "provenance": { "spans": ["src-pots ing 1", "src-pots headnote"], "authored": ["time.duration"] }
         },
         { "id": "yolks", "kind": "input", "product": "p-rqmywf6vjsd", "state": { "size": "large" }, "qty": "5", "provenance": { "spans": ["src-pots ing 2"] } },
         { "id": "sugar", "kind": "input", "product": "p-b56wznxngqd", "qty": "5 [tbs_us]", "provenance": { "spans": ["src-pots ing 3"] } },
@@ -462,8 +473,8 @@
           "provenance": { "spans": ["src-pots ing 12-13"] }
         },
         {
-          "id": "stage", "kind": "op", "technique": "t-gqwppvka9pt", "in": ["chocolate"], "uses": ["choc_bowl", "strainer"],
-          "text": "Put {chocolate} in the heatproof bowl and set the strainer over it.",
+          "id": "stage", "kind": "op", "technique": "t-gqwppvka9pt", "in": ["chop_chocolate"], "uses": ["choc_bowl", "strainer"],
+          "text": "Put the finely chopped chocolate in the heatproof bowl and set the strainer over it.",
           "time": { "attention": "active", "duration": "1 min" },
           "provenance": { "spans": ["src-pots step 1"], "authored": ["time.duration"] }
         },

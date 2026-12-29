@@ -3,7 +3,7 @@
 import { productId, techniqueId } from "./references.ts";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { Bundle, parseStrictJson } from "@honestonions/recipe-schema";
+import { Bundle, canonicalJson, parseStrictJson } from "@honestonions/recipe-schema";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { type Resolved, buildLibrary, interfaceDiff } from "../src/core/index.ts";
@@ -306,31 +306,47 @@ describe("interfaceDiff", () => {
     }
   });
 
+  const RUNS = { seed: 43, numRuns: 100 } as const;
+
+  const edits: Partial<Parts>[] = [
+    {},
+    { applies: {} },
+    { applies: { servings: { min: "1 {serving}", max: "12 {serving}" } } },
+    { produces: output({ product: productId("hot-sauce") }) },
+    { produces: output({ state: { heat: ["mild", "hot", "fiery"] } }) },
+    { produces: [...BASE.produces, { port: "second", product: productId("gravy") }] },
+    { storage: [{ condition: "fridge", max: "4 d" }] },
+    { peakValues: ["soft"] },
+    { storage: [{ condition: "fridge", max: "2 d" }] },
+    withFat(fat("oil", ["oil", "cream"])),
+  ];
+  const side = fc
+    .subarray(edits, { maxLength: 3 })
+    .map((es) => resolved(es.reduce<Partial<Parts>>((all, e) => ({ ...all, ...e }), {})));
+
+  it("is deterministic and leaves both resolved libraries unchanged", () => {
+    fc.assert(
+      fc.property(side, side, (a, b) => {
+        // The library indexes are Maps, so a JSON snapshot would lose their entries.
+        const before = structuredClone([a, b]);
+        const first = canonicalJson(interfaceDiff(a, b));
+        expect(canonicalJson(interfaceDiff(a, b))).toBe(first);
+        expect([a, b]).toStrictEqual(before);
+      }),
+      RUNS,
+    );
+  });
+
   it("carries compatibility from a to b and b to c over to a to c", () => {
-    const edits: Partial<Parts>[] = [
-      {},
-      { applies: {} },
-      { applies: { servings: { min: "1 {serving}", max: "12 {serving}" } } },
-      { produces: output({ product: productId("hot-sauce") }) },
-      { produces: output({ state: { heat: ["mild", "hot", "fiery"] } }) },
-      { produces: [...BASE.produces, { port: "second", product: productId("gravy") }] },
-      { storage: [{ condition: "fridge", max: "4 d" }] },
-      { peakValues: ["soft"] },
-      { storage: [{ condition: "fridge", max: "2 d" }] },
-      withFat(fat("oil", ["oil", "cream"])),
-    ];
     let chains = 0;
-    const merged = fc
-      .subarray(edits, { maxLength: 3 })
-      .map((es) => resolved(es.reduce<Partial<Parts>>((all, e) => ({ ...all, ...e }), {})));
     const ok = (a: Resolved, b: Resolved) => interfaceDiff(a, b).compatibility === "compatible";
     fc.assert(
-      fc.property(merged, merged, merged, (a, b, c) => {
+      fc.property(side, side, side, (a, b, c) => {
         if (!ok(a, b) || !ok(b, c)) return;
         chains++;
         expect(ok(a, c)).toBe(true);
       }),
-      { numRuns: 200 },
+      { ...RUNS, numRuns: 200 },
     );
     expect(chains).toBeGreaterThan(0);
   });

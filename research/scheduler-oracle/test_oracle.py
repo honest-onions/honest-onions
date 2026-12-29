@@ -79,6 +79,56 @@ class Feasibility(unittest.TestCase):
         rack["capacity"] = "unlimited"
         self.assertEqual(solve(p)["status"], "feasible")
 
+    def test_vessel_keeps_all_units_until_the_last_taker_starts(self):
+        pans = {"lane": "pan", "capacity": 4, "vessel": True}
+        need = {"slot": "sauce/pan", "lanes": ["pan"], "units": 2}
+        source = task("source", 10, 0, deadline={"at": -40, "max": 0}, needs=[need],
+                      successors=[{"op": node, "lag": {"first": 0, "last": 0}}
+                                  for node in ("first", "last")])
+        first = task("first", 10, 0, deadline={"at": -20, "max": 0}, needs=[need])
+        last = task("last", 10, 0, deadline={"at": 0, "max": 0}, needs=[need])
+        other = task("other", 10, 0, deadline={"at": -10, "max": 0},
+                     needs=[{**need, "slot": "side/pan", "units": 3}])
+        p = problem(source, first, last, other, resources=[pans])
+        # The other step fits between takers, but two pans still hold the sauce.
+        self.assertEqual(solve(p)["status"], "infeasible")
+        other["needs"][0]["units"] = 2
+        self.assertEqual(solve(p, optimize=True)["status"], "optimal")
+
+    def test_vessel_hold_is_empty_when_a_late_addition_allows_overlap(self):
+        bowl = {"lane": "bowl", "capacity": 2, "vessel": True}
+        need = {"slot": "bowl", "lanes": ["bowl"], "units": 1}
+        edge = {"op": "mix", "lag": {"first": 10, "last": 10}}
+        a = task("a", 10, 100, needs=[need], successors=[edge], deadline={"at": -10, "max": 0})
+        mix = task("mix", 20, 0, needs=[need], deadline={"at": 0, "max": 0},
+                   additions=[{"from": "a", "at": 10, "cost": 5, "load": 100}])
+        p = problem(a, mix, resources=[bowl])
+        self.assertEqual(solve(p)["status"], "feasible")
+        mix["needs"] = [{**need, "units": 2}]
+        self.assertIn("changing vessel bindings", solve(p)["unsupported"])
+        mix["needs"] = [{**need, "lanes": ["bowl", "pot"]}]
+        p["resources"].append({**bowl, "lane": "pot"})
+        self.assertIn("equipment choices", solve(p)["unsupported"])
+
+    def test_two_sources_for_one_slot_do_not_infer_a_hold(self):
+        bowl = {"lane": "bowl", "capacity": 1, "vessel": True}
+        need = {"slot": "bowl", "lanes": ["bowl"], "units": 1}
+        edge = {"op": "mix", "lag": {"first": 0, "last": 0}}
+        a = task("a", 10, 0, needs=[need], successors=[edge])
+        b = task("b", 10, 0, needs=[need], successors=[edge])
+        mix = task("mix", 10, 0, needs=[need])
+        self.assertEqual(solve(problem(a, b, mix, resources=[bowl]))["status"], "feasible")
+
+    def test_passive_station_needs_no_move_unless_it_has_an_active_addition(self):
+        a = task("a", 30, 100, station="stove")
+        b = task("b", 30, 0, station="counter")
+        p = problem(a, b, move=30)
+        self.assertEqual(solve(p)["status"], "feasible")
+        b["additions"] = [{"from": "x", "at": 5, "cost": 5, "load": 100}]
+        self.assertIn("station moves", solve(p)["unsupported"])
+        b.update(load=10, additions=[])
+        self.assertIn("station moves", solve(p)["unsupported"])
+
     def test_first_and_last_use_and_forced_wait(self):
         edge = {"op": "b", "lag": {"first": 10, "last": 25}, "max": 0, "allowedWait": 15}
         a = task("a", 10, 100, successors=[edge])

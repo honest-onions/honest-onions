@@ -1,6 +1,6 @@
 // Target: apps/api/test/unusable-version.test.ts
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
-import { localReferenceId, FORMAT, Version, versionId } from "@honestonions/recipe-schema";
+import { implementationId, localReferenceId, FORMAT, Version, versionId } from "@honestonions/recipe-schema";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { z } from "zod";
 import { createApp } from "../src/app.ts";
@@ -101,7 +101,25 @@ async function setup() {
   return { database, household, post, view, store };
 }
 
+const water = { id: "water", kind: "input", product: localReferenceId("p", "water"), qty: "1 g" };
+const unknownParam = recipe({ nodes: [{ ...water, qty: "$missing" }] });
+const stateParam = recipe({
+  params: { texture: { kind: "state", default: "smooth" } },
+  nodes: [{ ...water, qty: "$texture" }],
+});
+const noGuestCount = recipe({ nodes: [{ ...water, qty: "1 g per {guest}" }] });
+const missingOption = recipe({
+  nodes: [{ id: "water", kind: "choice", default: "warm", options: { cold: { product: water.product, qty: "1 g" } } }],
+});
+const duplicateId = recipe({ nodes: [water, { ...water, qty: "2 g" }] });
+
 const cases = [
+  ["an undeclared quantity param", unknownParam, "/implementation/nodes/0"],
+  ["a state param used as an amount", stateParam, "/implementation/nodes/0"],
+  ["a rate with no matching param", noGuestCount, "/implementation/nodes/0"],
+  ["a choice without its default option", missingOption, "/implementation/nodes/0"],
+  ["a duplicate node id", duplicateId, "/implementation/nodes/1"],
+  ["a NUL in the Version message", { ...recipe({}), meta: { message: "test\u0000" } }, ""],
   ["a scale param whose default isn't a quantity", badDefault, "/implementation/params/pots/default"],
   ["a cycle through a use's bind", bindCycle, "/implementation/nodes"],
   ["a Lock naming a Version the household doesn't hold", unheldLock, "/lock/stock"],
@@ -132,6 +150,52 @@ describe("a Version the engines can't use", () => {
     expect(await getVersion(database.db, household, versionId(version))).toBeUndefined();
   });
 
+  test("the save route checks every Lock key, including unselected recipe options, against held Versions", async () => {
+    const { database, household, post, store } = await setup();
+    const product = localReferenceId("p", "stock");
+    const stock = recipe({ id: "stock", produces: [{ port: "out", product }] });
+    const wrong = recipe({ id: "broth" });
+    await store("stock", stock);
+    await store("broth", wrong);
+    const option = { product, qty: "1 g", measured: "after" };
+    const parent = (lock: Record<string, string>, version = implementationId(FORMAT, stock.implementation)) =>
+      recipe(
+        {
+          nodes: [
+            {
+              id: "base",
+              kind: "choice",
+              default: "bought",
+              options: {
+                bought: { ...option, select: { buy: {} } },
+                made: { ...option, select: { implementation: "stock", version } },
+              },
+            },
+          ],
+          outputs: { out: { from: "base" } },
+        },
+        lock,
+      );
+    const valid = { "base:made": versionId(stock) };
+    for (const [body, key] of [
+      [parent({}), "base:made"],
+      [parent({ "base:made": versionId(wrong) }), "base:made"],
+      [parent(valid, versionId(stock)), "base:made"],
+      [parent({ ...valid, "base:bought": versionId(stock) }), "base:bought"],
+      [parent({ ...valid, "a/b~c": versionId(stock) }), "a~1b~0c"],
+    ] as const) {
+      const res = await post("/recipes/soup/versions", body);
+      expect(res.status).toBe(422);
+      expect(await res.json()).toMatchObject({
+        type: "https://honestonions.org/problems/validation-failed",
+        errors: [{ pointer: `/body/lock/${key}`, code: "custom" }],
+      });
+      expect(await getVersion(database.db, household, versionId(body))).toBeUndefined();
+      expect(await getRef(database.db, household, "soup")).toBeUndefined();
+    }
+    expect((await post("/recipes/soup/versions", parent(valid))).status).toBe(201);
+  });
+
   test("a sound recipe still saves and views", async () => {
     const { post, view } = await setup();
     const sound = recipe({ params: { pots: { kind: "scale", default: "1 {pot}" } } });
@@ -142,6 +206,9 @@ describe("a Version the engines can't use", () => {
   });
 
   test.each([
+    ["an unmatched rate", noGuestCount, "no param counted in {guest}"],
+    ["a missing option", missingOption, 'default "warm" is not an option'],
+    ["a duplicate node id", duplicateId, "duplicate node id"],
     ["a bad param default", badDefault, "pots"],
     ["a cycle through a bind", bindCycle, "cycle"],
   ])("view answers 200 for a stored recipe with %s, and says what's wrong", async (_, version, word) => {

@@ -25,7 +25,7 @@ import {
 } from "@honestonions/recipe-schema";
 import { roundToCount } from "./amounts.ts";
 import { type Library, conversionsOf, isA, pinLabel, portFor } from "./library.ts";
-import { nodeOfRef, refOf, topoOrder } from "./graph.ts";
+import { nodeOfRef, rateTerm, refOf, topoOrder } from "./graph.ts";
 import { compareCodeUnits } from "./order.ts";
 import { type Scaling, scaled } from "./scaling.ts";
 
@@ -1078,7 +1078,7 @@ class ExpansionBuilder {
         if (param?.kind === "state") measured[key] = stateValue(name, param, state);
       }
     }
-    return [...(child.outputs[port]?.conversions ?? []), ...conversionsOf(this.lib, made.product, measured)];
+    return conversionsOf(this.lib, made.product, measured, child.outputs[port]?.conversions);
   }
 
   /** Why the pinned Implementation can't serve this use. Fatal problems leave the use unexpanded (bought). */
@@ -1130,8 +1130,7 @@ class ExpansionBuilder {
     }
     const rate = parseRate(q);
     if (rate) {
-      const per = [...f.quantities.values()].find((v) => v.terms.length === 1 && v.terms[0]!.unit === rate.per)
-        ?.terms[0];
+      const per = [...f.quantities.values()].map(rateTerm).find((term) => term?.unit === rate.per);
       if (!per) throw new Error(`${f.impl.id}: no param counted in ${rate.per} for ${q}`);
       return scaled(rate.qty, per.lo, f.approx || per.approx);
     }

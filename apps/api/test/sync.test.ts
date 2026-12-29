@@ -18,7 +18,12 @@ afterAll(async () => {
 });
 
 /** A Version, distinct by `message`, and its content id. */
-function version(message: string, parents: string[] = [], lock: Record<string, string> = {}) {
+function version(
+  message: string,
+  parents: string[] = [],
+  lock: Record<string, string> = {},
+  implementation: Partial<Version["implementation"]> = {},
+) {
   const body = Version.parse({
     format: FORMAT,
     implementation: {
@@ -27,6 +32,7 @@ function version(message: string, parents: string[] = [], lock: Record<string, s
       produces: [{ port: "out", product: localReferenceId("p", "p") }],
       nodes: [{ id: "water", kind: "input", product: localReferenceId("p", "water"), qty: "1 g" }],
       outputs: { out: { from: "water" } },
+      ...implementation,
     },
     parents,
     lock,
@@ -146,6 +152,21 @@ describe("sync push", () => {
     expect(await fetched({ want: [one.id], have: [] })).toEqual({ refs: [], objects: [], more: false });
   });
 
+  test("a Lock entry no use pins rejects the whole batch even when the child is in it", async () => {
+    const { post, fetched } = await setup();
+    const child = version("child");
+    const bad = version("two", [], { use: child.id });
+    const res = await post("push", {
+      objects: [bad, child],
+      refs: [{ name: "soup", expected: null, target: bad.id }],
+    });
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({
+      errors: [{ pointer: "/body/objects/0/body/lock/use", code: "custom" }],
+    });
+    expect(await fetched({ want: [bad.id, child.id], have: [] })).toEqual({ refs: [], objects: [], more: false });
+  });
+
   test("a dependency the household already holds is enough", async () => {
     const { push, fetched } = await setup();
     const one = version("one");
@@ -169,10 +190,27 @@ describe("sync push", () => {
 describe("sync fetch", () => {
   test("returns only what `have` doesn't reach, through parents and the Lock, with verifiable bodies", async () => {
     const { push, fetched } = await setup();
-    const child = version("child");
+    const child = version("child", [], {}, { id: "stock" });
     const one = version("one");
-    const two = version("two", [one.id], { use: child.id });
-    await push([child, one, two], [{ name: "soup", expected: null, target: two.id }]);
+    const two = version(
+      "two",
+      [one.id],
+      { use: child.id },
+      {
+        nodes: [
+          {
+            id: "use",
+            kind: "use",
+            product: localReferenceId("p", "p"),
+            qty: "1 g",
+            measured: "after",
+            select: { implementation: "stock" },
+          },
+        ],
+        outputs: { out: { from: "use" } },
+      },
+    );
+    await push([two, one, child], [{ name: "soup", expected: null, target: two.id }]);
 
     const all = await fetched({ have: [] });
     expect(ids(all)).toEqual([one.id, child.id, two.id]);

@@ -5,8 +5,10 @@ import {
   type MeasureKey,
   type Node,
   type OpNode,
+  type Quantity,
   type Rational,
   type StorageEntry,
+  type Term,
   ZERO,
   add,
   cmp,
@@ -163,31 +165,40 @@ function placementIssues(op: OpNode): string[] {
   return issues;
 }
 
-/** An input or use can draw its quantity only from a declared scale or quantity param. */
-function quantityParamIssue(impl: Implementation, node: Node): string | undefined {
+/** A choice must have its default option. An amount can only reference a declared scale or quantity param. */
+function nodeParamIssue(impl: Implementation, node: Node): string | undefined {
+  if (node.kind === "choice" && !Object.hasOwn(node.options, node.default))
+    return `default ${JSON.stringify(node.default)} is not an option`;
   if ((node.kind !== "input" && node.kind !== "use") || !node.qty?.startsWith("$")) return undefined;
   const name = node.qty.slice(1);
   const param = Object.hasOwn(impl.params, name) ? impl.params[name] : undefined;
-  if (!param) return `${impl.id}/${node.id}: unknown param ${node.qty}`;
-  if (param.kind === "state") return `${impl.id}/${node.id}: state param ${node.qty} is not a quantity`;
+  if (!param) return `unknown param ${node.qty}`;
+  if (param.kind === "state") return `state param ${node.qty} is not a quantity`;
   return undefined;
 }
 
 /**
- * Missing outputs, invalid quantity references or defaults and recipe graph cycles that prevent expansion.
+ * A rate can only be multiplied by a single term in its denominator unit.
+ * @experimental
+ */
+export function rateTerm(q: Quantity): Term | undefined {
+  return q.terms.length === 1 ? q.terms[0] : undefined;
+}
+
+/**
+ * Missing outputs, unusable nodes, invalid param defaults and recipe graph cycles that prevent expansion.
  * @experimental
  */
 export function unusableRecipe(impl: Implementation): {
   missingOutputs: string[];
+  badNodes: number[];
   badDefaults: { name: string; value: string }[];
   cycle: string | undefined;
   issues: string[];
 } {
-  const { outputIssues, paramAndCycleIssues, ...problems } = recipeChecks(impl);
-  const quantityIssues = impl.nodes
-    .map((node) => quantityParamIssue(impl, node))
-    .filter((issue) => issue !== undefined);
-  return { ...problems, issues: [...outputIssues, ...quantityIssues, ...paramAndCycleIssues] };
+  const { outputIssues, paramAndCycleIssues, paramUnits, ...problems } = recipeChecks(impl);
+  const { issues, badNodes } = nodeChecks(impl, paramUnits, "expansion");
+  return { ...problems, badNodes, issues: [...outputIssues, ...issues, ...paramAndCycleIssues] };
 }
 
 /** Keep the two groups separate so graphIssues can report node and reference issues between them. */
@@ -197,10 +208,12 @@ function recipeChecks(impl: Implementation) {
   for (const { port } of impl.produces) if (!Object.hasOwn(impl.outputs, port)) missingOutputs.push(port);
   const outputIssues = missingOutputs.map((port) => `${scope}: produces port ${port} has no output`);
   const badDefaults: { name: string; value: string }[] = [];
+  const paramUnits = new Set<string>();
   for (const [name, p] of Object.entries(impl.params)) {
     if (p.kind === "state") continue;
     try {
-      parseQuantity(p.default);
+      const unit = rateTerm(parseQuantity(p.default))?.unit;
+      if (unit !== undefined) paramUnits.add(unit);
     } catch {
       badDefaults.push({ name, value: p.default });
     }
@@ -215,7 +228,7 @@ function recipeChecks(impl: Implementation) {
     ({ name, value }) => `${scope}: param ${name} default ${JSON.stringify(value)} is not a quantity`,
   );
   if (cycle !== undefined) paramAndCycleIssues.push(`${scope}: ${cycle}`);
-  return { missingOutputs, badDefaults, cycle, outputIssues, paramAndCycleIssues };
+  return { missingOutputs, badDefaults, cycle, paramUnits, outputIssues, paramAndCycleIssues };
 }
 
 /**
@@ -223,27 +236,37 @@ function recipeChecks(impl: Implementation) {
  * @experimental
  */
 export function graphIssues(impl: Implementation): string[] {
+  const { outputIssues, paramUnits, paramAndCycleIssues } = recipeChecks(impl);
+  const { issues, ids } = nodeChecks(impl, paramUnits, "all");
+  for (const [port, { from }] of Object.entries(impl.outputs)) {
+    if (!ids.has(nodeOfRef(from))) issues.push(`${impl.id}: output ${port} from unknown node ${from}`);
+  }
+  for (const [port, out] of Object.entries(impl.outputs)) {
+    for (const m of storageAttentionIssues(out.storage)) issues.push(`${impl.id}: output ${port} ${m}`);
+  }
+  return [...outputIssues, ...issues, ...paramAndCycleIssues];
+}
+
+/** Keep node issues in graph order, checking only those that prevent expansion on the API's read and write paths. */
+function nodeChecks(impl: Implementation, paramUnits: ReadonlySet<string>, mode: "all" | "expansion") {
   const { nodes, id: scope } = impl;
-  const outputs = Object.entries(impl.outputs).map(([port, out]) => [`output ${port}`, out.from] as const);
-  const { outputIssues, badDefaults, paramAndCycleIssues } = recipeChecks(impl);
+  const badNodes = new Set<Node>();
   const issues: string[] = [];
   const at = (n: Node, msg: string) => issues.push(`${scope}/${n.id}: ${msg}`);
+  const unusable = (n: Node, msg: string) => {
+    badNodes.add(n);
+    at(n, msg);
+  };
   const ids = new Map<string, Node>();
   for (const n of nodes) {
-    if (ids.has(n.id)) at(n, "duplicate node id");
+    if (ids.has(n.id)) unusable(n, "duplicate node id");
     ids.set(n.id, n);
   }
   const slots = new Set(Object.keys(impl.equipment ?? {}));
   const params = impl.params;
-  const badParams = new Set(badDefaults.map(({ name }) => name));
-  const paramUnits = new Set(
-    Object.entries(params).flatMap(([name, p]) =>
-      p.kind === "state" || badParams.has(name) ? [] : parseQuantity(p.default).terms.map((t) => t.unit),
-    ),
-  );
   const rateOk = (n: Node, q: string | undefined) => {
     const r = q === undefined ? undefined : parseRate(q);
-    if (r && !paramUnits.has(r.per)) at(n, `${q}: no param counted in ${r.per}`);
+    if (r && !paramUnits.has(r.per)) unusable(n, `${q}: no param counted in ${r.per}`);
   };
   for (const n of nodes) {
     if (n.kind === "input" || n.kind === "use") rateOk(n, n.qty);
@@ -252,7 +275,7 @@ export function graphIssues(impl: Implementation): string[] {
       for (const i of n.in ?? []) {
         if (typeof i === "string") continue;
         rateOk(n, i.qty);
-        if (i.interject === undefined) continue;
+        if (mode === "expansion" || i.interject === undefined) continue;
         if (n.kind !== "op") at(n, "only an op's input can interject");
         else for (const m of interjectionIssues(i.interject, n)) at(n, m);
       }
@@ -263,6 +286,11 @@ export function graphIssues(impl: Implementation): string[] {
     }
   }
   for (const n of nodes) {
+    const issue = nodeParamIssue(impl, n);
+    if (mode === "expansion") {
+      if (issue !== undefined) unusable(n, issue);
+      continue;
+    }
     const bindSources = new Set(
       (n.kind === "use"
         ? [n.bind]
@@ -273,8 +301,7 @@ export function graphIssues(impl: Implementation): string[] {
     );
     for (const d of dependencies(n))
       if (!ids.has(d) && !bindSources.has(d)) at(n, `unknown dependency ${JSON.stringify(d)}`);
-    if (n.kind === "choice" && !Object.hasOwn(n.options, n.default))
-      at(n, `default ${JSON.stringify(n.default)} is not an option`);
+    if (n.kind === "choice" && issue !== undefined) at(n, issue);
     if (n.kind === "op") {
       for (const issue of placementIssues(n)) at(n, issue);
       const duration = n.time?.duration;
@@ -302,17 +329,10 @@ export function graphIssues(impl: Implementation): string[] {
         if (!b.from && !b.product) at(n, `bind ${k} needs 'from' or 'product'`);
       }
     }
-    const quantityIssue = quantityParamIssue(impl, n);
-    if (quantityIssue !== undefined) issues.push(quantityIssue);
+    if (n.kind !== "choice" && issue !== undefined) at(n, issue);
     if (n.kind === "input" && n.open && n.qty) at(n, "open inputs take their quantity from the parent's bind");
   }
-  for (const [label, from] of outputs) {
-    if (!ids.has(nodeOfRef(from))) issues.push(`${scope}: ${label} from unknown node ${from}`);
-  }
-  for (const [port, out] of Object.entries(impl.outputs)) {
-    for (const m of storageAttentionIssues(out.storage)) issues.push(`${scope}: output ${port} ${m}`);
-  }
-  return [...outputIssues, ...issues, ...paramAndCycleIssues];
+  return { issues, ids, badNodes: nodes.flatMap((node, i) => (badNodes.has(node) ? [i] : [])) };
 }
 
 /**

@@ -66,7 +66,10 @@ describe("printable fixture recipes", () => {
     expect(menu).toContain("Use all the remaining whipped cream at stiff peaks");
     expect(menu).toContain("Scaling note for Flaky buttermilk biscuits");
     expect(menu.indexOf("strain the stock")).toBeGreaterThan(0);
-    expect(menu.indexOf("strain the stock")).toBeLessThan(menu.indexOf("Toss about 1¼ lb broccoli"));
+    const toss = menu.indexOf("Toss the broccoli florets");
+    expect(menu).toContain("Trim the stalks of about 1¼ lb broccoli");
+    expect(menu.indexOf("Trim the stalks of about 1¼ lb broccoli")).toBeLessThan(toss);
+    expect(menu.indexOf("strain the stock")).toBeLessThan(toss);
     expect(menu).toContain("6 tbsp extra-virgin olive oil");
     expect(menu.match(/20% of the original extra-virgin olive oil/g)).toHaveLength(3);
     expect(menu).toContain("40% of the original extra-virgin olive oil");

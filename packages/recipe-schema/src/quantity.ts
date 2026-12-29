@@ -148,16 +148,22 @@ export interface Conversion {
 interface FactStep {
   readonly from: MeasureKey;
   readonly to: MeasureKey;
-  readonly ratio: Rational;
+  readonly ratio: Rational | undefined;
 }
 
 /** Every Product fact as a ratio between its two measures, in the order given. */
-function factSteps(facts: readonly Conversion[]): FactStep[] {
+function factSteps(facts: readonly Conversion[], acceptFact?: (fact: Conversion) => boolean): FactStep[] {
   const out: FactStep[] = [];
   for (const f of facts) {
     const [a, b] = [termToBase(parseQuantity(f.qty).terms[0]!), termToBase(parseQuantity(f.equals).terms[0]!)];
-    if (!a || !b || a.key === b.key || a.lo.n === 0n || b.lo.n === 0n) continue;
-    out.push({ from: a.key, to: b.key, ratio: div(b.lo, a.lo) }, { from: b.key, to: a.key, ratio: div(a.lo, b.lo) });
+    if (!a || !b || a.key === b.key) continue;
+    // Keep a rejected fact in order so a less specific one cannot silently replace it.
+    const accepted = !acceptFact || acceptFact(f);
+    if (accepted && (a.lo.n === 0n || b.lo.n === 0n)) continue;
+    out.push(
+      { from: a.key, to: b.key, ratio: accepted ? div(b.lo, a.lo) : undefined },
+      { from: b.key, to: a.key, ratio: accepted ? div(a.lo, b.lo) : undefined },
+    );
   }
   return out;
 }
@@ -166,15 +172,23 @@ function factSteps(facts: readonly Conversion[]): FactStep[] {
  * How many base units of `to` one base unit of `from` is: one within a measure, a direct fact if
  * there is one, else two facts chained through the single measure they share (never three).
  */
-function conversionFactor(from: MeasureKey, to: MeasureKey, facts: readonly Conversion[]): Rational | undefined {
+function conversionFactor(
+  from: MeasureKey,
+  to: MeasureKey,
+  facts: readonly Conversion[],
+  acceptFact?: (fact: Conversion) => boolean,
+): Rational | undefined {
   if (from === to) return ONE;
-  const steps = factSteps(facts);
+  const steps = factSteps(facts, acceptFact);
   const direct = steps.find((s) => s.from === from && s.to === to);
   if (direct) return direct.ratio;
   for (const first of steps) {
     if (first.from !== from) continue;
     const second = steps.find((s) => s.from === first.to && s.to === to);
-    if (second) return mul(first.ratio, second.ratio);
+    if (second) {
+      if (!first.ratio || !second.ratio) return undefined;
+      return mul(first.ratio, second.ratio);
+    }
   }
   return undefined;
 }
@@ -183,13 +197,19 @@ function conversionFactor(from: MeasureKey, to: MeasureKey, facts: readonly Conv
  * Re-expresses a single-term quantity in the unit of `like`. Across dimensions it goes only
  * through the given Product facts, and the result is marked approximate. A direct fact wins; with
  * none, two facts chain through their shared measure (`1 {pat}` = 5 g, `1 {stick}` = 100 g).
+ * A caller can reject a chosen fact without falling back to one of lower priority.
  */
-export function convertQuantity(q: Quantity, like: Quantity, facts: readonly Conversion[]): Quantity | undefined {
+export function convertQuantity(
+  q: Quantity,
+  like: Quantity,
+  facts: readonly Conversion[],
+  acceptFact?: (fact: Conversion) => boolean,
+): Quantity | undefined {
   if (q.terms.length !== 1 || like.terms.length !== 1) return undefined;
   const [t, target] = [q.terms[0]!, like.terms[0]!];
   const [from, to] = [termToBase(t), termToBase(target)];
   if (!from || !to) return undefined;
-  const perBase = conversionFactor(from.key, to.key, facts);
+  const perBase = conversionFactor(from.key, to.key, facts, acceptFact);
   if (!perBase) return undefined;
   const unitBase = target.unit && !isNamedUnit(target.unit) ? unitDef(target.unit)!.toBase! : ONE;
   const conv = (r: Rational) => div(mul(r, perBase), unitBase);

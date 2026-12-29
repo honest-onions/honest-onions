@@ -16,7 +16,7 @@
   },
   "packages/engines/src/core/expand.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 43
+      "count": 42
     }
   },
   "packages/engines/src/core/graph.ts": {

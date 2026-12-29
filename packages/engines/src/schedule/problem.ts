@@ -33,6 +33,7 @@ export function prepareSchedule(exp: Expansion, lib: Library, opts: ScheduleOpti
     wash: washTime(opts.stations),
     stateful,
     issues,
+    serviceIssues: built.serviceIssues,
     ops: built.ops,
     pools: built.pools,
   };

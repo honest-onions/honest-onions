@@ -32,7 +32,7 @@ describe("endpoint warnings on a recipe card", () => {
   });
 
   it("shows a threshold undershoot, then overshoot, with display temperatures", () => {
-    expect(under("chocolate-pots-de-creme", 3)).toEqual([
+    expect(under("chocolate-pots-de-creme", 4)).toEqual([
       "until 175–180 °F; coats the spoon; a line drawn through it keeps clean edges",
       "not far enough (below 170 °F): thin; the line does not hold",
       "too far (above 180 °F): curdles into visible lumps",
