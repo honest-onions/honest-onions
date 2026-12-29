@@ -9,7 +9,7 @@ import { createHousehold } from "../src/household.ts";
 import { moveRef, putVersion } from "../src/objects.ts";
 import { z } from "zod";
 import { expect, test } from "vitest";
-import { AgendaQuery } from "../src/routes/cooks.ts";
+import { AgendaQuery, NewCookSchema } from "../src/routes/cooks.ts";
 
 const from = "2026-03-08T05:00:00.000Z";
 const until = "2026-03-09T04:00:00.000Z";
@@ -27,6 +27,10 @@ test.each([
   { until },
 ])("rejects an invalid agenda interval $from to $until", (query) => {
   expect(AgendaQuery.safeParse(query).success).toBe(false);
+});
+
+test("creation also rejects a serving time in year zero", () => {
+  expect(NewCookSchema.safeParse({ ref: "apple-pie", serveBy: "0000-12-31T23:59:00.000Z" }).success).toBe(false);
 });
 
 test("a query cannot select a different household", () => {
@@ -135,6 +139,9 @@ test("a household reads its scheduled Versions, in serving order across a local 
     expect(await move(other.cookie, request)).toBe(404);
     expect(await move(mine.cookie, { ...request, version })).toBe(422);
     expect(await move(mine.cookie, { ...request, serveBy: "invalid" })).toBe(422);
+    const yearZero = "0000-12-31T23:59:00.000Z";
+    expect(await move(mine.cookie, { ...request, serveBy: yearZero })).toBe(422);
+    expect(await move(mine.cookie, { ...request, expected: yearZero })).toBe(422);
     expect((await Promise.all([move(mine.cookie, request), move(mine.cookie, request)])).sort()).toEqual([204, 409]);
     expect(await view(mine.cookie)).toMatchObject({ cooks: expected.cooks.slice(1) });
     const later = await view(mine.cookie, until, "2026-03-10T04:00:00.000Z");

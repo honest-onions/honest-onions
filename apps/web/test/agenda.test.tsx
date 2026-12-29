@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, fireEvent, screen, within } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { agendaInterval } from "../src/pages/agenda.tsx";
 import { json, renderAt } from "./render.tsx";
 
@@ -200,4 +200,58 @@ test("a stale meal or one with events keeps its displayed time", async () => {
       .getByRole("listitem")
       .querySelector("time")?.dateTime,
   ).toBe(start);
+});
+
+test("saving a meal preserves another meal's grocery request and serving time draft", async () => {
+  const pending = Promise.withResolvers<Response>();
+  const moved = { ...pie, serveBy: new Date(2026, 2, 8, 13, 15).toISOString() };
+  let saved = false;
+  const { user, requests } = renderAt(path, {
+    "GET /api/v1/cooks": () => json({ cooks: saved ? [soup, moved] : [pie, soup] }),
+    "POST /api/v1/grocery/from-cook": () => pending.promise,
+    [`PUT /api/v1/cooks/${pie.id}/serve-time`]: () => {
+      saved = true;
+      return new Response(null, { status: 204 });
+    },
+  });
+  const add = { name: "Add to grocery list for Soup" };
+  await user.click(await screen.findByRole("button", add));
+  await user.click(screen.getByRole("button", { name: "Reschedule Soup" }));
+  const draft = "2026-03-08T19:00";
+  fireEvent.change(screen.getByLabelText("Serve Soup at"), { target: { value: draft } });
+  await user.click(screen.getByRole("button", { name: "Reschedule Original apple pie" }));
+  const input = screen.getByLabelText<HTMLInputElement>("Serve Original apple pie at");
+  fireEvent.change(input, { target: { value: "2026-03-08T13:15" } });
+  await user.click(within(input.form!).getByRole("button", { name: "Save serving time" }));
+  await screen.findByRole("button", { name: "Reschedule Original apple pie" });
+  expect(
+    within(screen.getByRole("list", { name: "Scheduled meals" }))
+      .getAllByRole("listitem")
+      .map((li) => li.querySelector("time")?.dateTime),
+  ).toEqual([start, moved.serveBy]);
+  expect(screen.getByRole("button", add).hasAttribute("disabled")).toBe(true);
+  expect(screen.getByLabelText<HTMLInputElement>("Serve Soup at").value).toBe(draft);
+  pending.resolve(json({ ids: ["one"] }, 201));
+  await screen.findByText("Added to your grocery list.");
+  await user.click(screen.getByRole("button", add));
+  expect(requests.filter((key) => key === "POST /api/v1/grocery/from-cook")).toHaveLength(1);
+});
+
+test("a local date in year one cannot move a meal into UTC year zero", async () => {
+  vi.stubEnv("TZ", "Etc/GMT-1");
+  try {
+    expect(new Date("0001-01-01T00:30").getUTCFullYear()).toBe(0);
+    expect(agendaInterval("0001-01-01", "0001-01-02")).toBeUndefined();
+    const { user, requests } = renderAt(path, {
+      "GET /api/v1/cooks": () => json({ cooks: [pie] }),
+    });
+    await user.click(await screen.findByRole("button", { name: "Reschedule Original apple pie" }));
+    const before = [...requests];
+    fireEvent.change(screen.getByLabelText("Serve Original apple pie at"), { target: { value: "0001-01-01T00:30" } });
+    await user.click(screen.getByRole("button", { name: "Save serving time" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Choose a valid local date and time.");
+    expect(requests).toEqual(before);
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

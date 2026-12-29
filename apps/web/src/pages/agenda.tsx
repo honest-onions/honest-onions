@@ -1,5 +1,7 @@
+import { compareCodeUnits } from "@honestonions/engines/core";
 import { useCallback, useState, type SubmitEvent } from "react";
 import { Link, useSearchParams } from "react-router";
+import type { Schemas } from "../api/client.ts";
 import { useApi } from "../api/context.ts";
 import { useLoad } from "../api/useLoad.ts";
 import { Loaded } from "../ui/loaded.tsx";
@@ -29,7 +31,7 @@ export function agendaInterval(from: string, to: string): Interval | undefined {
 
   end.setDate(end.getDate() + 1);
   end.setHours(0, 0, 0, 0);
-  if (end.getUTCFullYear() > 9999) return undefined;
+  if (start.getUTCFullYear() < 1 || end.getUTCFullYear() > 9999) return undefined;
   return { from: start.toISOString(), until: end.toISOString() };
 }
 
@@ -72,7 +74,9 @@ function MealGroceries({ id, title }: { id: string; title: string }) {
   );
 }
 
-function AgendaResults({ from, until, onSaved }: Interval & { onSaved: (date: Date) => void }) {
+type AgendaProps = Interval & { onSaved: (date: Date) => void };
+
+function AgendaResults({ from, until, onSaved }: AgendaProps) {
   const api = useApi();
   const load = useCallback(
     (signal: AbortSignal) =>
@@ -86,43 +90,63 @@ function AgendaResults({ from, until, onSaved }: Interval & { onSaved: (date: Da
 
   return (
     <Loaded load={agenda} failure={failureOf}>
-      {({ cooks }) =>
-        cooks.length === 0 ? (
-          <p>No meals scheduled for these dates.</p>
-        ) : (
-          <ol aria-label="Scheduled meals">
-            {cooks.map((cook) => (
-              <li key={cook.id}>
-                <time dateTime={cook.serveBy}>
-                  {new Date(cook.serveBy).toLocaleString(undefined, {
-                    dateStyle: "medium",
-                    timeStyle: "short",
-                  })}
-                </time>{" "}
-                <Link to={`/cooks/${cook.id}`}>{cook.title}</Link>
-                <p>
-                  Version <code>{cook.version}</code>
-                </p>
-                {Object.entries(cook.amounts).map(([name, amount]) => (
-                  <p key={name}>{`${name}: ${amount}`}</p>
-                ))}
-                {Object.entries(cook.choose).map(([path, option]) => (
-                  <p key={path}>{`${path}: ${option}`}</p>
-                ))}
-                <MealGroceries id={cook.id} title={cook.title} />
-                <ServeTime cook={cook} onSaved={onSaved} />
-              </li>
-            ))}
-          </ol>
-        )
-      }
+      {({ cooks }) => <Meals initial={cooks} from={from} until={until} onSaved={onSaved} />}
     </Loaded>
+  );
+}
+
+function Meals({ initial, from, until, onSaved }: AgendaProps & { initial: Schemas["AgendaCook"][] }) {
+  const [cooks, setCooks] = useState(initial);
+
+  // Apply only the saved change so the other meals keep their drafts and grocery requests.
+  function move(id: string, when: Date) {
+    const serveBy = when.toISOString();
+    setCooks((current) =>
+      current
+        .map((cook) => (cook.id === id ? { ...cook, serveBy } : cook))
+        .filter((cook) => from <= cook.serveBy && cook.serveBy < until)
+        .sort((a, b) => compareCodeUnits(a.serveBy, b.serveBy) || compareCodeUnits(a.id, b.id)),
+    );
+    onSaved(when);
+  }
+  return cooks.length === 0 ? (
+    <p>No meals scheduled for these dates.</p>
+  ) : (
+    <ol aria-label="Scheduled meals">
+      {cooks.map((cook) => (
+        <li key={cook.id}>
+          <time dateTime={cook.serveBy}>
+            {new Date(cook.serveBy).toLocaleString(undefined, {
+              dateStyle: "medium",
+              timeStyle: "short",
+            })}
+          </time>{" "}
+          <Link to={`/cooks/${cook.id}`}>{cook.title}</Link>
+          <p>
+            Version <code>{cook.version}</code>
+          </p>
+          {Object.entries(cook.amounts).map(([name, amount]) => (
+            <p key={name}>{`${name}: ${amount}`}</p>
+          ))}
+          {Object.entries(cook.choose).map(([path, option]) => (
+            <p key={path}>{`${path}: ${option}`}</p>
+          ))}
+          <MealGroceries id={cook.id} title={cook.title} />
+          <ServeTime
+            key={cook.serveBy}
+            cook={cook}
+            onSaved={(date) => {
+              move(cook.id, date);
+            }}
+          />
+        </li>
+      ))}
+    </ol>
   );
 }
 
 /** The household's scheduled meals, defaulting to seven local calendar days. */
 export function AgendaPage() {
-  const [revision, setRevision] = useState(0);
   const [saved, setSaved] = useState<Date>();
   const [search, setSearch] = useSearchParams();
   const [defaults] = useState(() => {
@@ -165,14 +189,7 @@ export function AgendaPage() {
       {interval === undefined ? (
         <p role="alert">Choose valid dates with the end on or after the start.</p>
       ) : (
-        <AgendaResults
-          key={`${interval.from}/${interval.until}/${revision}`}
-          {...interval}
-          onSaved={(date) => {
-            setSaved(date);
-            setRevision((n) => n + 1);
-          }}
-        />
+        <AgendaResults key={`${interval.from}/${interval.until}`} {...interval} onSaved={setSaved} />
       )}
     </Page>
   );

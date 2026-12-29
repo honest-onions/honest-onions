@@ -155,6 +155,7 @@ function Focus({ cook }: { cook: Cook }) {
   useWakeLock();
   const api = useApi();
   // The Cook's events as last fetched, plus the events this visit recorded; a finished step never waits on a refetch.
+  const [serveBy, setServeBy] = useState(cook.serveBy);
   const [serverEvents, setServerEvents] = useState<readonly Recorded[]>(cook.events);
   const [visitEvents, setVisitEvents] = useState<readonly Recorded[]>([]);
   const events = useMemo(() => mergeEvents(serverEvents, visitEvents), [serverEvents, visitEvents]);
@@ -180,7 +181,7 @@ function Focus({ cook }: { cook: Cook }) {
         replan?.tasks.find((task) => task.node === step.node) ??
         cook.timeline.tasks.find((task) => task.node === step.node)
       }
-      serveBy={cook.serveBy}
+      serveBy={serveBy}
       started={startedAt.get(step.node)}
     />
   );
@@ -230,7 +231,7 @@ function Focus({ cook }: { cook: Cook }) {
   const [offset, setOffset] = useState(() => offsetOf(cook.now, deviceNow));
 
   // Fetches the Cook every ten seconds while the page is open, one request at a time, so another device's
-  // events show here. Only events and the clock come from the answer; a failed refetch is silent.
+  // events and serving time changes show here. The stored timeline stays relative to the deadline.
   useEffect(() => {
     let alive = true;
     let inFlight = false;
@@ -250,6 +251,14 @@ function Focus({ cook }: { cook: Cook }) {
         setDeviceNow(device);
         setOffset(offsetOf(data.now, device));
         setServerEvents(data.events);
+        if (data.serveBy !== serveBy) {
+          // Discard both the displayed replan and any pending answer for the previous deadline.
+          ++replanSeq.current;
+          setReplan(undefined);
+          setReplanFailed(false);
+          autoReplanned.current.clear();
+          setServeBy(data.serveBy);
+        }
       } catch {
         // A failed refetch is silent; the next one still runs.
       } finally {
@@ -264,7 +273,7 @@ function Focus({ cook }: { cook: Cook }) {
       abort.abort();
       clearInterval(tick);
     };
-  }, [api, cook.id, setDeviceNow]);
+  }, [api, cook.id, serveBy, setDeviceNow]);
 
   const now = deviceNow + offset;
   useAlarms(timers, now);
@@ -459,7 +468,7 @@ function Focus({ cook }: { cook: Cook }) {
                 {replan.moved.map((move) => (
                   <li key={move.node}>
                     {cook.steps.find((step) => step.node === move.node)?.text ?? move.node} at{" "}
-                    {timeOf(new Date(Date.parse(cook.serveBy) + move.start * 1000))}
+                    {timeOf(new Date(Date.parse(serveBy) + move.start * 1000))}
                   </li>
                 ))}
               </ul>

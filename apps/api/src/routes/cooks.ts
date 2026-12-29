@@ -198,11 +198,14 @@ export const CreatedCookEventSchema = z
   })
   .openapi("CreatedCookEvent", { description: "A recorded event's id and stored time." });
 
+// PostgreSQL timestamps have no year zero.
+const ServingInstant = z.iso.datetime().refine((value) => !value.startsWith("0000-"));
+
 export const NewCookSchema = z
   .object({
     // The ref rule comes from the schema, so an invalid name is refused with a pointer to `/body/ref`.
     ref: Ref.shape.name,
-    serveBy: z.iso.datetime().openapi({ description: "When the cook serves, as an ISO date-time." }),
+    serveBy: ServingInstant.openapi({ description: "When the cook serves, as an ISO date-time." }),
     params: z
       .record(z.string(), z.string())
       .optional()
@@ -238,8 +241,8 @@ const ReplanQuery = z.object({
 /** A half-open interval of UTC instants, calculated from local calendar dates. */
 export const AgendaQuery = z
   .object({
-    from: z.iso.datetime().refine((value) => !value.startsWith("0000-")),
-    until: z.iso.datetime().refine((value) => !value.startsWith("0000-")),
+    from: ServingInstant,
+    until: ServingInstant,
   })
   .refine(({ from, until }) => Date.parse(from) < Date.parse(until), {
     path: ["until"],

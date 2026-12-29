@@ -47,7 +47,12 @@ function ChangeTime({
     event.preventDefault();
     await write(async () => {
       const date = new Date(value);
-      if (!Number.isFinite(date.getTime()) || localMinute(date) !== value || date.getUTCFullYear() > 9999)
+      if (
+        !Number.isFinite(date.getTime()) ||
+        date.getUTCFullYear() < 1 ||
+        date.getUTCFullYear() > 9999 ||
+        localMinute(date) !== value
+      )
         return "Choose a valid local date and time.";
       const { response } = await api.PUT("/api/v1/cooks/{id}/serve-time", {
         params: { path: { id: cook.id } },
