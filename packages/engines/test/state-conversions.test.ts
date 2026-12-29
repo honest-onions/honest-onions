@@ -26,24 +26,30 @@ function meal(
     override?: boolean;
     noDefault?: boolean;
     fixed?: "with-param" | "without-param";
-    subtype?: boolean;
+    outputCuts?: string[];
+    subtype?: true | "sweet-yellow";
+    yellowCuts?: string[];
     paramProduct?: string;
     step?: string;
   } = {},
 ) {
   const bundle = Bundle.parse({
     format: FORMAT,
-    products: [{ ...onion, conversions: options.noDefault ? [] : onion.conversions }, yellow],
+    products: [
+      { ...onion, conversions: options.noDefault ? [] : onion.conversions },
+      { ...yellow, ...(options.yellowCuts && { state: { cut: { values: options.yellowCuts } } }) },
+      { id: productId("sweet-yellow"), slug: "sweet-yellow", name: "Sweet yellow onion", is_a: [yellow.id] },
+    ],
     implementations: [
       {
         id: "prep",
         produces: options.subtype
-          ? [{ port: "out", product: productId("yellow") }]
+          ? [{ port: "out", product: options.subtype === true ? yellow.id : productId(options.subtype) }]
           : [
               {
                 port: "out",
                 product: productId("onion"),
-                state: { cut: options.fixed ? "minced" : "$finish" },
+                state: { cut: options.outputCuts ?? (options.fixed ? "minced" : "$finish") },
               },
             ],
         params: {
@@ -98,11 +104,33 @@ describe("Product state conversions", () => {
   });
 
   it("rejects a pin when the output contradicts the requested state despite a matching param", () => {
-    const exp = meal("chopped", { fixed: "with-param" });
-    expect(exp.issues).toEqual(["onions: prep: cannot make state cut=chopped"]);
-    expect(exp.nodes[0]).toMatchObject({ path: "onions", unresolved: true });
+    for (const options of [{ fixed: "with-param" as const }, { outputCuts: ["minced"] }]) {
+      const exp = meal("chopped", options);
+      expect(exp.issues).toEqual(["onions: prep: cannot make state cut=chopped"]);
+      expect(exp.nodes[0]).toMatchObject({ path: "onions", unresolved: true });
+    }
     expect(meal("minced", { fixed: "with-param" }).issues).toEqual([]);
     expect(meal("minced", { fixed: "without-param" }).issues).toEqual(["onions: prep: cannot make state cut=minced"]);
+  });
+
+  it("uses the declared output alternatives for conversions and checks the chosen cut", () => {
+    expect(meal(undefined, { outputCuts: ["minced"] }).nodes[0]?.qty).toEqual(parseQuantity("~180 g"));
+    const options = { outputCuts: ["minced", "diced"] };
+    expect(meal(undefined, options).nodes[0]?.qty).toEqual(parseQuantity("~150 g"));
+    expect(meal("minced", options).nodes[0]?.qty).toEqual(parseQuantity("~180 g"));
+    expect(meal("chopped", options).issues).toEqual(["onions: prep: cannot make state cut=chopped"]);
+  });
+
+  it.each([
+    [true, "yellow"],
+    [true, "onion"],
+    ["sweet-yellow", "yellow"],
+  ] as const)("checks declarations on the selected subtype (%s) and param Product (%s)", (subtype, paramProduct) => {
+    const options = { subtype, paramProduct, yellowCuts: ["diced"] };
+    const exp = meal("chopped", options);
+    expect(exp.issues).toEqual(["onions: prep: unknown state cut=chopped"]);
+    expect(exp.nodes[0]).toMatchObject({ path: "onions", unresolved: true });
+    expect(meal("diced", options).issues).toEqual([]);
   });
 
   it("rejects a matching param on a different Product even if the fixed output matches", () => {

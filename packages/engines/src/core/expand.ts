@@ -1076,28 +1076,30 @@ class ExpansionBuilder {
     made: Implementation["produces"][number],
     state: Readonly<Record<string, string>>,
   ) {
-    const measured: Record<string, string> = {};
+    const measured = new Map<string, string>();
     for (const [name, param] of Object.entries(child.params)) {
       if (!this.servesProduct(param, made.product)) continue;
       const key = stateKey(name, param.of);
-      measured[key] = stateValue(name, param, state);
+      measured.set(key, stateValue(name, param, state));
     }
-    for (const [key, value] of Object.entries(made.state ?? {})) {
-      if (typeof value !== "string") continue;
-      if (!value.startsWith("$")) measured[key] = value;
-      else {
+    for (const [key, declared] of Object.entries(made.state ?? {})) {
+      const allowed = [declared].flat().flatMap((value) => {
+        if (!value.startsWith("$")) return [value];
         const name = value.slice(1);
         const param = child.params[name];
-        if (param?.kind === "state") measured[key] = stateValue(name, param, state);
-      }
+        return param?.kind === "state" ? [stateValue(name, param, state)] : [];
+      });
+      // Keep the param's value only if this output can supply it.
+      const selected = measured.get(key);
+      if (selected !== undefined && allowed.includes(selected)) continue;
+      if (allowed.length) measured.set(key, this.stateMade(made.product, key, allowed));
+      else measured.delete(key);
     }
-    return measured;
+    return Object.fromEntries(measured);
   }
 
   private servesProduct(param: Implementation["params"][string], product: string) {
-    return (
-      param.kind === "state" && (!param.of || isA(this.lib, product, param.of.slice(0, param.of.lastIndexOf("."))))
-    );
+    return param.kind === "state" && (!param.of || isA(this.lib, product, stateProduct(param.of)));
   }
 
   /** Why the pinned Implementation can't serve this use. Fatal problems leave the use unexpanded (bought). */
@@ -1120,12 +1122,16 @@ class ExpansionBuilder {
     if (!measure) return fatal(`demand ${formatQuantity(demand)} not comparable with ${pname} ${param.default}`);
     const output = this.outputState(impl, port, state);
     for (const [k, v] of Object.entries(state)) {
-      const sp = Object.entries(impl.params).some(
+      const params = Object.entries(impl.params).filter(
         ([name, p]) => this.servesProduct(p, port.product) && stateKey(name, p.of) === k,
       );
-      if (!sp || output[k] !== v) return fatal(`cannot make state ${k}=${v}`);
-      const problem = stateIssue(this.lib, use.product, k, v);
-      if (problem) return fatal(problem);
+      if (!params.length || output[k] !== v) return fatal(`cannot make state ${k}=${v}`);
+      const products = new Set([use.product, port.product]);
+      for (const [, p] of params) if (p.of) products.add(stateProduct(p.of));
+      for (const product of products) {
+        const problem = stateIssue(this.lib, product, k, v);
+        if (problem) return fatal(problem);
+      }
     }
     const made = this.batchMade(impl, pname, param, measure);
     return appliesIssues(impl, pname, measure, made, demand).map((text) => ({ text, fatal: false }));
@@ -1261,6 +1267,10 @@ function stateValue(name: string, param: Implementation["params"][string], state
   return state[stateKey(name, param.of)] ?? param.default;
 }
 
+function stateProduct(of: string): string {
+  return of.slice(0, of.lastIndexOf("."));
+}
+
 function stateKey(name: string, of: string | undefined): string {
   return of ? of.slice(of.lastIndexOf(".") + 1) : name;
 }
@@ -1316,9 +1326,7 @@ function initParams(lib: Library, impl: Implementation, overrides: Readonly<Reco
     const override = Object.hasOwn(overrides, k) ? overrides[k] : undefined;
     if (p.kind === "state") {
       const problem =
-        p.of && override !== undefined
-          ? stateIssue(lib, p.of.slice(0, p.of.lastIndexOf(".")), stateKey(k, p.of), override)
-          : undefined;
+        p.of && override !== undefined ? stateIssue(lib, stateProduct(p.of), stateKey(k, p.of), override) : undefined;
       if (problem) issues.push(`param ${k}: ${problem}`);
       state[k] = problem ? p.default : (override ?? p.default);
       continue;
