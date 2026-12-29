@@ -166,6 +166,7 @@ Every node has `id`, `kind`, and optionally `optional` (boolean), `note`, and `p
 | `after` | Node ids that finish first, with no food passed |
 | `control` | Control edges (6.4) |
 | `uses` | Equipment slot names |
+| `placements` | Positions of components on a serving vessel or relative to one another (6.6) |
 | `settings`, `effects` | Slot → the setting it needs, or the setting it leaves |
 | `when` | State param → allowed value or values: otherwise the op is skipped |
 | `time` | Section 11 |
@@ -220,6 +221,15 @@ A Reader MUST reject a recipe in which:
 7. there is a cycle through data edges (a `bind`'s `from` included), `after`, and start-when edges.
 
 Loops in cooking ("sear in batches", "baste every 15 min") are durations on one op (section 11), never cycles.
+
+### 6.6 Placements
+
+An op MAY supplement its instruction with a non-empty ordered list of `placements`. Each entry is `{ id, subject, at? }`. Its id identifies one occurrence within the op and MUST be unique there. A `subject` is either `{ from }` naming a port ref exactly as drawn in this op's `in`, or `{ slot }` naming equipment in this op's `uses`.
+
+- `{ "vessel": "bowls", "position": 10 }` locates the subject in a serving vessel. The vessel MUST be a slot in this op's `uses`. The position is a clock hour (integer 1 through 12), `"center"` or `"perimeter"`.
+- `{ "relation": "atop", "target": "powder_10" }` locates the subject relative to another occurrence. The relation is `atop`, `beside` or `underneath`. The target MUST name an earlier placement in this list. Omit `at` to name a target whose own position is unspecified.
+
+A Reader MUST reject invalid references. List order is for presentation. Placements add no draws, resource requirements or execution dependencies.
 
 ## 7. Params and scaling
 

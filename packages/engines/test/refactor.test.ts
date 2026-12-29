@@ -172,6 +172,30 @@ describe("inlining", () => {
     expect(Implementation.safeParse(back).success).toBe(true);
   });
 
+  it("renames placement inputs and vessels while preserving local targets", () => {
+    const child = Implementation.parse({
+      ...sauce,
+      nodes: sauce.nodes.map((n) =>
+        n.id === "melt"
+          ? {
+              ...n,
+              placements: [
+                { id: "salt", subject: { from: "salt" }, at: { vessel: "pan", position: "center" } },
+                { id: "butter", subject: { from: "butter" }, at: { relation: "beside", target: "salt" } },
+              ],
+            }
+          : n,
+      ),
+    });
+    const inline = inlineSubRecipe(dish, "gravy", withRecipes(child, dish));
+    expect(node(inline, "melt")).toMatchObject({
+      placements: [
+        { id: "salt", subject: { from: "gravy_salt" }, at: { vessel: "gravy_pan" } },
+        { id: "butter", at: { target: "salt" } },
+      ],
+    });
+  });
+
   it.each([
     ["a node that isn't a use", "fry"],
     ["an unknown node", "nope"],
