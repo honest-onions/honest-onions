@@ -27,7 +27,11 @@ function singleTask(time, max, options, step = "boil", role) {
   const exp = expand(lib, impl.id);
   const opts = { lexicon: loadLexicon(), ...options };
   const problem = scheduleProblem(exp, lib, opts);
-  return (changes = {}) => compare({ ...problem, ...changes }, exp, lib, opts, process.argv[2]);
+  return (adjust) => {
+    const input = structuredClone(problem);
+    adjust?.(input);
+    return compare(input, exp, lib, opts, process.argv[2]);
+  };
 }
 
 const overload = singleTask(
@@ -64,12 +68,21 @@ console.log(
   JSON.stringify([
     overload(),
     freshness(),
-    freshness({ forcedWaitsAvailable: false }),
+    freshness((problem) => {
+      problem.forcedWaitsAvailable = false;
+    }),
     chill([
       [-40, -40],
       [0, 0],
     ]),
     chill([[-10, 0]]),
     serve(),
+    // Simulate stale exports to keep testing the mismatch guard independently of rounding.
+    overload((problem) => {
+      problem.tasks[0].additions.push({ from: "extra", at: 300, cost: 5, load: 14 });
+    }),
+    freshness((problem) => {
+      problem.tasks[0].deadline.max = 14400;
+    }),
   ]),
 );

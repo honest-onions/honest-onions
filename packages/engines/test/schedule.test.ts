@@ -10,16 +10,27 @@ import {
   parseStrictJson,
 } from "@honestonions/recipe-schema";
 import { loadLexicon } from "@honestonions/techniques";
-import { buildEquipmentRegistry, buildLibrary, expand, resolveEquipment, referenceLabels } from "../src/core/index.ts";
+import {
+  buildEquipmentRegistry,
+  buildLibrary,
+  expand,
+  resolveEquipment,
+  referenceLabels,
+  roundInstructions,
+} from "../src/core/index.ts";
+import { focusSteps } from "../src/render/index.ts";
 import {
   type Goals,
   type Timeline,
   clock,
+  combineCooks,
   compareGoals,
   renderTimeline,
+  replan,
   schedule,
   scheduleProblem,
   setting,
+  startPrerequisites,
   validateTimeline,
 } from "../src/schedule/index.ts";
 
@@ -191,6 +202,186 @@ describe("schedule v0 (#25): golden cases from whipped-cream.json", () => {
   });
 });
 
+describe("three layers from one batch of batter (#22, baking.json)", () => {
+  const exp = expand(lib, "devils-food-cake-bravetart");
+  const pan = equipmentId("round-cake-pan");
+  const withPans = (count: number) => ({
+    lexicon: loadLexicon(),
+    equipment: {
+      registry,
+      kitchen: {
+        ...kitchen,
+        items: [
+          ...kitchen.items.filter((item) => item.type !== pan),
+          { type: pan, count, holds: 1, unattended: true, attributes: { diameter: "8 [in_i]" } },
+          { type: equipmentId("cake-turntable"), count: 1, holds: 1, unattended: true, attributes: {} },
+        ],
+      },
+    },
+  });
+  const untimed = "5 step(s) have no duration and take no time: melt, mix, portion, frost, temper";
+  const cake = lib.implementations.get(exp.root)!;
+  const variant = (changes: object) => {
+    const impl = Implementation.parse({ ...cake, ...changes });
+    const copy = { ...lib, implementations: new Map(lib.implementations).set(impl.id, impl) };
+    const expanded = expand(copy, impl.id);
+    expect(expanded.issues).toEqual([]);
+    return schedule(expanded, copy, withPans(2));
+  };
+
+  it("reuses a pan at the 90-minute limit, then frosts all three cooled layers together", () => {
+    const opts = withPans(2);
+    const tl = schedule(exp, lib, opts);
+    expect(tl.issues).toEqual([untimed]);
+    expect(validateTimeline(exp, lib, tl, opts)).toEqual([]);
+    const start = task(tl, "portion").end;
+    expect(
+      tl.tasks.filter((t) => t.resources.includes(pan)).map((t) => [t.node, t.start - start, t.end - start]),
+    ).toEqual([
+      ["bake", 0, 30 * M],
+      ["cool", 30 * M, 90 * M],
+      ["bake#2", 90 * M, 120 * M],
+      ["cool#2", 120 * M, 180 * M],
+    ]);
+    expect(task(tl, "frost").start).toBe(start + 180 * M);
+    expect(tl.tasks.filter((t) => t.inferred).map((t) => t.node)).toEqual([`preheat@${equipmentId("oven")}`]);
+    const prereqs = startPrerequisites(exp, lib, tl, opts);
+    expect(prereqs.get("bake#2")).toEqual(expect.arrayContaining(["portion", "cool"]));
+    expect(prereqs.get("frost")).toEqual(["cool", "cool#2"]);
+    const problem = scheduleProblem(exp, lib, opts);
+    const units = (node: string) =>
+      problem.tasks.find((t) => t.node === node)?.needs.find((n) => n.slot === "cake_pans")?.units;
+    expect(["portion", "bake", "cool", "bake#2", "cool#2"].map(units)).toEqual([undefined, 2, 2, 1, 1]);
+    expect(problem.tasks.find((t) => t.node === "portion")?.successors).toMatchObject([
+      { op: "bake", max: 90 * M, allowedWait: 90 * M },
+      { op: "bake#2", max: 90 * M, allowedWait: 90 * M },
+    ]);
+    expect(problem.tasks.find((t) => t.node === "cool")?.successors).toContainEqual(
+      expect.objectContaining({ op: "bake#2", orderOnly: true }),
+    );
+    const overlap = { ...tl, tasks: tl.tasks.map((t) => (t.node === "bake#2" ? { ...t, start: t.start - M } : t)) };
+    expect(validateTimeline(exp, lib, overlap, opts)).toEqual(
+      expect.arrayContaining(["bake#2 starts before cool ends", "bake#2: over-books the cook or equipment"]),
+    );
+    const edited = { ...tl, tasks: tl.tasks.filter((t) => t.node !== "cool#2") };
+    expect(validateTimeline(exp, lib, edited, opts)).toContain("cool#2: missing task");
+  });
+
+  it("identifies the portions for each round in the timeline and in focus mode", () => {
+    const tl = schedule(exp, lib, withPans(2));
+    const text = renderTimeline(tl, exp, 18 * 60, labels);
+    expect(text).toContain("bake (bake)  Round 1, 2 of 3 portions");
+    expect(text).toContain("bake#2 (bake)  Round 2, 1 of 3 portions");
+    const steps = focusSteps(tl, exp, lib, labels);
+    expect(steps.find((s) => s.node === "bake#2")?.text).toMatch(/^Round 2, 1 of 3 portions\. Put one portion/);
+    expect(steps.find((s) => s.node === "cool#2")?.text).toMatch(/^Round 2, 1 of 3 portions\. Cool/);
+  });
+
+  it("keeps the rounds and dependencies of two combined Cooks separate", () => {
+    const { expansion, serveBy } = combineCooks([
+      { name: "lunch", expansion: exp, serveAt: -6 * H },
+      { name: "dinner", expansion: exp },
+    ]);
+    const opts = { ...withPans(2), serveBy };
+    const tl = schedule(expansion, lib, opts);
+    expect(validateTimeline(expansion, lib, tl, opts)).toEqual([]);
+    const instructions = roundInstructions(expansion, tl.tasks);
+    const prerequisites = startPrerequisites(expansion, lib, tl, opts);
+    for (const cook of ["lunch", "dinner"]) {
+      expect(instructions.get(`${cook}/bake#2`)).toMatchObject({
+        source: { path: `${cook}/bake` },
+        label: "Round 2, 1 of 3 portions",
+      });
+      expect(prerequisites.get(`${cook}/frost`)).toEqual([`${cook}/cool`, `${cook}/cool#2`]);
+    }
+  });
+
+  it("reports the batter limit when the first layers leave their pans a minute late", () => {
+    const opts = withPans(2);
+    const tl = schedule(exp, lib, opts);
+    const cool = task(tl, "cool");
+    const late = replan(
+      exp,
+      lib,
+      tl,
+      {
+        now: cool.end + M,
+        done: tl.tasks.filter((t) => t.end <= cool.start),
+        running: [cool],
+      },
+      opts,
+    );
+    expect(task(late, "bake#2").start).toBe(cool.end + M);
+    const wait = "portion: waits 1 h 31 min for bake#2, but keeps 1 h 30 min";
+    expect(late.issues).toContain(wait);
+    expect(validateTimeline(exp, lib, late, opts)).toContain(wait);
+  });
+
+  it("reports a shortage with one pan even if its holds override allows concurrent operations", () => {
+    for (const holds of [1, 3]) {
+      const opts = withPans(1);
+      const items = opts.equipment.kitchen.items.map((i) => (i.type === pan ? { ...i, holds } : i));
+      const bound = { ...opts, equipment: { registry, kitchen: { ...kitchen, items } } };
+      const short = schedule(exp, lib, bound);
+      const shortage = "cake_pans: needs 2 round-cake-pan, the kitchen has 1";
+      expect(short.issues).toContain(shortage);
+      expect(short.tasks.some((t) => t.node === "bake#2")).toBe(false);
+      expect(roundInstructions(exp, short.tasks).size).toBe(0);
+      expect(validateTimeline(exp, lib, short, bound)).toContain(shortage);
+      expect(replan(exp, lib, short, { now: -6 * H, done: [], running: [] }, bound).issues).toContain(shortage);
+    }
+  });
+
+  it("keeps the original single round with three pans", () => {
+    const opts = withPans(3);
+    const full = schedule(exp, lib, opts);
+    expect(full.issues).toEqual([untimed]);
+    expect(roundInstructions(exp, full.tasks).size).toBe(0);
+    expect(full.tasks.filter((t) => t.resources.includes(pan)).map((t) => t.node)).toEqual(["bake", "cool"]);
+    expect(task(full, "frost").start - task(full, "portion").end).toBe(90 * M);
+    expect(validateTimeline(exp, lib, full, opts)).toEqual([]);
+  });
+
+  it("reports a storage limit even a minute too short for a second round", () => {
+    const plan = variant({
+      nodes: cake.nodes.map((n) => (n.id === "portion" ? { ...n, storage: [{ max: "89 min" }] } : n)),
+    });
+    expect(plan.issues).toContain("portion: waits 1 h 30 min for bake#2, but keeps 1 h 29 min");
+  });
+
+  it.each([
+    ["portion", { storage: [{ max: "0 s" }] }],
+    ["portion", { storage: [{ condition: "fridge", max: "90 min" }] }],
+    ["bake", { role: "cook" }],
+    ["frost", { in: [{ from: "cool", qty: "100/3 %" }, "frosting"] }],
+  ] as const)("keeps the full demand for an unsupported %s step (%j)", (id, changes) => {
+    const plan = variant({ nodes: cake.nodes.map((n) => (n.id === id ? { ...n, ...changes } : n)) });
+    expect(plan.issues).toContain("cake_pans: needs 3 round-cake-pan, the kitchen has 2");
+    expect(plan.tasks.some((t) => t.node === "bake#2")).toBe(false);
+  });
+
+  it.each([
+    undefined,
+    { first: "bake", last: "cool" },
+    { first: "bake", last: "cool", counts: ["2", "2"] },
+    { first: "bake", last: "cool", counts: ["3/2", "3/2"] },
+    { first: "bake", last: "frost", counts: ["2", "1"] },
+  ])("retains the original demand without a usable two-round declaration (%j)", (two_rounds) => {
+    const slots = cake.equipment!;
+    const plan = variant({ equipment: { ...slots, cake_pans: { ...slots.cake_pans, two_rounds } } });
+    expect(plan.issues).toContain("cake_pans: needs 3 round-cake-pan, the kitchen has 2");
+    expect(plan.tasks.some((t) => t.node === "bake#2")).toBe(false);
+  });
+
+  it("leaves an uncounted slot at one vessel with no implied rounds", () => {
+    const slots = cake.equipment!;
+    const { count: _count, ...single } = slots.cake_pans!;
+    const plan = variant({ equipment: { ...slots, cake_pans: single } });
+    expect(plan.issues).toEqual([untimed]);
+    expect(plan.tasks.some((t) => t.node === "bake#2")).toBe(false);
+  });
+});
+
 describe("schedule v0 (#25): constraints", () => {
   it("schedules every fixture in both modes without breaking order, the cook, or the equipment, deterministically", () => {
     for (const impl of lib.implementations.values()) {
@@ -280,6 +471,35 @@ describe("schedule v0 (#25): durations", () => {
 });
 
 describe("schedule v0 (#25): modes and goals", () => {
+  it("rounds a half-second up after adding the overload from every window", () => {
+    const impl = Implementation.parse({
+      id: "stir-water",
+      produces: [{ port: "out", product: productId("water") }],
+      params: {},
+      nodes: [
+        {
+          id: "stir",
+          kind: "op",
+          technique: techniqueId("stir"),
+          text: "Stir.",
+          time: {
+            duration: "1275 s",
+            attention: { class: "intermittent", poll_cost: "86 s", poll_every: "100 s" },
+          },
+          storage: [{ max: "0 s" }],
+        },
+      ],
+      outputs: { out: { from: "stir" } },
+    });
+    const lib = buildLibrary([{ format: "recipe-graph/1.0", implementations: [impl] }]);
+    const tl = schedule(expand(lib, impl.id), lib, { mode: "relaxed", lexicon: loadLexicon(), serveBy: { out: -6 } });
+    expect(tl.issues).toEqual([]);
+    expect(task(tl, "stir")).toMatchObject({ start: -1281, end: -6, load: 86 });
+    // The two windows over 70% contain 981 and 1194 seconds of work.
+    // (981 × 86 − 84000) + (1194 × 86 − 84000) = 19050 percent-seconds.
+    expect(tl.goals.O).toBe(191);
+  });
+
   it("relaxed keeps every 20 minutes under 70% of the cook where it can", () => {
     const exp = expand(lib, "chocolate-pots-de-creme");
     const jit = schedule(exp, lib, { equipment });

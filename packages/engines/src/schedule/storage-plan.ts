@@ -52,7 +52,10 @@ function storageDraws(
   for (const edge of op.succs) {
     const consumer = must(ops, edge.op);
     if (edge.orderOnly || consumer.cleaning) continue;
-    const c = must(at, edge.op);
+    // A partial timeline can omit a consumer. Replay the remaining draws and
+    // report all missing tasks after reconstructing the selected storage steps.
+    const c = at.get(edge.op);
+    if (!c) continue;
     for (const offset of drawOffsets(edge, consumer, c.end - c.start)) {
       const draw = c.start + offset;
       last = Math.max(last, draw);
@@ -122,8 +125,9 @@ export function withStorageSteps(
   lib: Library,
   lexicon: PollingLexicon | undefined,
   issues: string[],
-  appended = false,
+  mode: "placement" | "appended" | "prerequisites" = "placement",
 ): Map<string, Op> {
+  const appended = mode === "appended";
   const out = new Map([...ops].map(([p, o]): [string, Op] => [p, { ...o, preds: [...o.preds], succs: [...o.succs] }]));
   for (const [path, { condition, before, direct, serveDirect }] of [...plan].sort((a, b) => cmpStr(a[0], b[0]))) {
     const producer = must(out, path);
@@ -181,7 +185,9 @@ export function withStorageSteps(
     for (const edge of consumers) {
       const consumer = must(out, edge.op);
       const { op: _op, max: _max, imputed: _imputed, ...rest } = edge;
-      if (exit && edge.op === before) join(exit, consumer, { ...rest, max: 0 });
+      // Only the first stored draw determines placement. Every stored draw
+      // needs the exit, including when it was appended after placement.
+      if (exit && (edge.op === before || mode === "prerequisites")) join(exit, consumer, { ...rest, max: 0 });
       else join(source, consumer, { ...rest, ...kept });
     }
     if (!deadline || serveDirect) continue;
@@ -191,24 +197,25 @@ export function withStorageSteps(
   return out;
 }
 
-/** The ops of a timeline: those of `ops`, with the storage steps it holds.
+/** Reconstruct the storage steps required by the chosen conditions and report incomplete timelines.
  * @experimental
  */
-export function heldStorageSteps(
+export function replayStorageSteps(
   ops: Map<string, Op>,
   timeline: Timeline,
   lib: Library,
   lexicon: PollingLexicon | undefined,
-): Map<string, Op> {
+  mode: "placement" | "prerequisites" = "placement",
+) {
   const at = new Map(timeline.tasks.map((t) => [t.node, t]));
-  // A partial timeline may omit a consumer of a stored output. The validator
-  // must report the missing operation before we can reconstruct those draws.
-  if ([...ops.keys()].some((path) => !at.has(path))) return ops;
-  const held = timeline.tasks.filter(
-    (t) => t.stored !== undefined && (at.has(`${t.node}:enter`) || at.has(`${t.node}:exit`)),
-  );
-  const plan = storagePlan(held, ops, at, lib);
-  return plan.size ? withStorageSteps(ops, plan, lib, lexicon, [], timeline.appendedStorage) : ops;
+  const plan = storagePlan(timeline.tasks, ops, at, lib);
+  const replay = mode === "placement" && timeline.appendedStorage ? "appended" : mode;
+  const stepped = plan.size ? withStorageSteps(ops, plan, lib, lexicon, [], replay) : ops;
+  const missing = [...stepped.keys()]
+    .filter((path) => !at.has(path))
+    .sort(cmpStr)
+    .map((path) => `${path}: missing task`);
+  return { ops: stepped, missing };
 }
 
 /** Apply the chosen condition's limit to each stored output's food draws and serving time (#374).
@@ -291,7 +298,11 @@ export function wholeAhead(ops: ReadonlyMap<string, Op>, paths: ReadonlySet<stri
         }
     }
   }
-  const tie = (from: string, edge: Edge, to: string): Edge => (tied.has(`${from}→${to}`) ? { ...edge, max: 0 } : edge);
+  const tie = (from: string, edge: Edge, to: string): Edge => {
+    if (!tied.has(`${from}→${to}`)) return edge;
+    // A forced wait inside this group cannot extend an author's positive storage limit.
+    return { ...edge, max: 0, ...(edge.max && !edge.imputed ? { groupedMax: edge.max } : {}) };
+  };
   return new Map(
     [...ops].map(([path, op]): [string, Op] => [
       path,

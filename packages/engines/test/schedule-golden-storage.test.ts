@@ -2,8 +2,17 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Bundle, parseStrictJson } from "@honestonions/recipe-schema";
-import { buildLibrary, expand } from "../src/core/index.ts";
-import { type Window, schedule } from "../src/schedule/index.ts";
+import { loadLexicon } from "@honestonions/techniques";
+import { type Expansion, type Library, buildLibrary, expand } from "../src/core/index.ts";
+import {
+  type ScheduleOptions,
+  type Timeline,
+  type Window,
+  replan,
+  schedule,
+  validateTimeline,
+} from "../src/schedule/index.ts";
+import { productId } from "./references.ts";
 
 const fixtures = join(import.meta.dirname, "../../../fixtures/recipes");
 const lib = buildLibrary([Bundle.parse(parseStrictJson(readFileSync(join(fixtures, "stock.json"), "utf8")))]);
@@ -16,6 +25,100 @@ const windows = (ahead: number): Window[] => [
   [-3 * H, 0],
 ];
 const keeps = (issues: readonly string[]) => issues.filter((i) => /but keeps/.test(i));
+
+describe("storage steps in the stock and pie fixtures (#22)", () => {
+  const lexicon = loadLexicon();
+  const task = (tl: Timeline, node: string) => tl.tasks.find((t) => t.node === node)!;
+
+  function checkRequiredStep(exp: Expansion, library: Library, opts: ScheduleOptions, node: string) {
+    expect(exp.issues).toEqual([]);
+    const tl = schedule(exp, library, opts);
+    expect(tl.issues).toEqual([]);
+    expect(validateTimeline(exp, library, tl, opts)).toEqual([]);
+    const edited = { ...tl, tasks: tl.tasks.filter((t) => t.node !== node) };
+    const missing = [node + ": missing task"];
+    expect(validateTimeline(exp, library, edited, opts)).toEqual(missing);
+    const progress = { now: tl.tasks[0]!.start, done: [], running: [] };
+    expect(replan(exp, library, edited, progress, opts).issues).toEqual(missing);
+    return tl;
+  }
+
+  it.each(["stock-chicken-brown-pressure-cooked", "stock-beef-brown-pressure-cooked"])(
+    "%s keeps seven days in the fridge and needs a day to thaw when frozen",
+    (id) => {
+      const exp = expand(lib, id);
+      // The cook can move the stock a day before serving and take it out at service.
+      const options = (days: number): ScheduleOptions => ({
+        lexicon,
+        available: [
+          [-days * D - 5 * H, -days * D],
+          [-D, -D + 60],
+          [-60, 0],
+        ],
+      });
+      const chilled = schedule(exp, lib, options(7));
+      expect(chilled.issues).toEqual([]);
+      expect(task(chilled, "strain")).toMatchObject({ end: -7 * D, stored: "fridge" });
+      expect(chilled.tasks.some((t) => t.node === "strain:exit")).toBe(false);
+      const frozen = checkRequiredStep(exp, lib, options(8), "strain:exit");
+      expect(task(frozen, "strain")).toMatchObject({ end: -8 * D, stored: "freezer" });
+      expect(task(frozen, "strain:exit")).toMatchObject({ start: -D, end: 0, inferred: true });
+
+      // Move stock preparation earlier while keeping the thaw at service. Twelve UCUM months span 365.25 days.
+      const madeAhead = (days: number) => {
+        const shift = (days - 8) * D;
+        const tasks = frozen.tasks.map((t) =>
+          t.node === "strain:exit" ? t : { ...t, start: t.start - shift, end: t.end - shift },
+        );
+        return validateTimeline(exp, lib, { ...frozen, tasks }, { lexicon });
+      };
+      expect(madeAhead(365)).toEqual([]);
+      expect(madeAhead(366)).toEqual(["strain: freezer cannot cover this wait"]);
+    },
+  );
+
+  it("serves fresh vegetable stock directly after straining", () => {
+    const tl = schedule(expand(lib, "stock-vegetable-hearty"), lib, { lexicon });
+    expect(tl.issues).toEqual([]);
+    expect(task(tl, "strain").end).toBe(0);
+    expect(task(tl, "strain").stored).toBeUndefined();
+    expect(tl.tasks.some((t) => t.node === "strain:enter")).toBe(false);
+  });
+
+  it("cools the homemade vegetable stock for an hour before refrigerating it for tomorrow's corn risotto", () => {
+    const exp = expand(lib, "risotto-corn-pressure-cooker", { choose: { stock: "vegetable-homemade" } });
+    const available: Window[] = [
+      [-D - 4 * H, -D],
+      [-H, 0],
+    ];
+    const tl = checkRequiredStep(exp, lib, { lexicon, available }, "stock/strain:enter");
+    const strain = task(tl, "stock/strain");
+    expect(strain.stored).toBe("fridge");
+    expect(task(tl, "stock/strain:enter")).toMatchObject({ start: strain.end, end: strain.end + H, inferred: true });
+    expect(task(tl, "stock/strain:enter").end).toBeLessThanOrEqual(-D);
+    expect(task(tl, "rinse").start).toBeGreaterThanOrEqual(-H);
+  });
+
+  it.each(["pie-dough-old-fashioned", "pie-dough-gluten-free"])(
+    "%s goes straight to rolling when fresh and needs tempering when made ahead",
+    (id) => {
+      const pie = buildLibrary([Bundle.parse(parseStrictJson(readFileSync(join(fixtures, "pie-dough.json"), "utf8")))]);
+      const exp = expand(pie, "pie-shell-blind-baked", { select: { [productId("pie-dough")]: id } });
+      const fresh = schedule(exp, pie);
+      expect(fresh.issues).toEqual([]);
+      expect(task(fresh, "dough/divide").end).toBe(task(fresh, "roll").start);
+      expect(fresh.tasks.some((t) => t.node === "dough/divide:exit")).toBe(false);
+      const available: Window[] = [
+        [-D - 15 * 60, -D],
+        [-(4 * H + 15 * 60), 0],
+      ];
+      const tl = checkRequiredStep(exp, pie, { available }, "dough/divide:exit");
+      expect(task(tl, "dough/divide").stored).toBe("fridge, wrapped");
+      // The recipe gives a temperature endpoint for tempering, without an estimated duration.
+      expect(task(tl, "dough/divide:exit")).toMatchObject({ end: task(tl, "roll").start, inferred: true });
+    },
+  );
+});
 
 describe("schedule: French onion soup made ahead (#374, #30)", () => {
   const exp = expand(lib, "french-onion-soup");

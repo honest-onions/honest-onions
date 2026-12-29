@@ -3,19 +3,22 @@
   "version": "0.0.0",
   "private": true,
   "license": "AGPL-3.0-only",
-  "description": "The read-only Expo recipe library with synthetic data and test storage.",
+  "description": "The Expo recipe library and offline grocery prototype for synthetic data.",
   "main": "expo/AppEntry",
   "scripts": {
     "start": "expo start",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@honestonions/household-sync": "workspace:*",
     "@honestonions/recipe-schema": "workspace:*",
     "expo": "58.1.5",
     "react": "19.3.0",
-    "react-native": "0.88.2"
+    "react-native": "0.88.2",
+    "zod": "^4.6.5"
   },
   "devDependencies": {
+    "@honestonions/db": "workspace:*",
     "@types/react": "^19.3.4"
   }
 }

@@ -1,5 +1,5 @@
 import type { Expansion, Library, XNode } from "../core/index.ts";
-import { equipmentLabel, nodeOfRef, productName } from "../core/index.ts";
+import { equipmentLabel, nodeOfRef, productName, roundInstructions } from "../core/index.ts";
 
 /**
  * The scheduled task fields focus mode consumes, with times in seconds relative to serving.
@@ -93,10 +93,12 @@ export function buildFocusSteps(
   labels?: ReadonlyMap<string, string>,
 ): FocusStep[] {
   const nodes = new Map(exp.nodes.map((n) => [n.path, n]));
+  const rounds = roundInstructions(exp, timeline.tasks);
 
   // schedule() already defines the order, including ties at the same start time.
   const entries = timeline.tasks.map((task) => {
-    const n = task.inferred ? undefined : nodes.get(task.node);
+    const round = rounds.get(task.node);
+    const n = task.inferred ? undefined : (round?.source ?? nodes.get(task.node));
     const path = task.inferred ? equipmentLabel(task.node, labels) : task.node;
     const action = path.replace(/[-_@/]+/g, " ");
     const label =
@@ -117,7 +119,7 @@ export function buildFocusSteps(
       : op?.place
         ? " Station unassigned."
         : "";
-    return { task, label, text: text + who + where };
+    return { task, label, text: (round ? `${round.label}. ` : "") + text + who + where };
   });
 
   const sourceLabel = (from: string): string => {

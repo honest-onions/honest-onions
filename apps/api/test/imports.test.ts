@@ -9,6 +9,7 @@ import { createAuth, createInvite } from "../src/auth.ts";
 import { createHousehold } from "../src/household.ts";
 import { importTasks, MAX_IMPORT_BYTES } from "../src/imports.ts";
 import { openApiDocument } from "../src/openapi.ts";
+import { createPageImports } from "../src/page-import.ts";
 
 const ORIGIN = "http://localhost";
 const PROBLEMS = "https://honestonions.org/problems/";
@@ -317,11 +318,86 @@ describe("import API", () => {
     await problemOf(await upload(new Uint8Array(MAX_IMPORT_BYTES)), 413, "payload-too-large");
   });
 
-  test("the API document describes the two import operations", async () => {
+  test("only the staging household can review a photo and accept its corrected lines as one L0", async () => {
+    const { app, database, mine, theirs, get, library } = await setup();
+    const importId = crypto.randomUUID();
+    const { capture } = createPageImports(database.db);
+    const request = { namespaceId: mine.id, importId, kind: "photo", retrieved: "2026-12-20" };
+    const page = {
+      page: 8,
+      header: "My beans",
+      ingredients: [{ text: "? g SCAN", quantity: "unreadable" }],
+      steps: ["Stir."],
+    };
+    expect(await capture(request, () => Promise.resolve({ pages: [page] }))).toBe("done");
+    const path = `/imports/${importId}/review`;
+    const lines = [
+      { pageId: "8", line: 1, text: "Black beans" },
+      { pageId: "8", line: 2, text: "beans", amount: "125/2 g" },
+      { pageId: "8", line: 3, text: "Stir." },
+    ];
+    const accept = (input: unknown, session = mine.session) =>
+      app.request(`/api/v1${path}`, {
+        method: "POST",
+        headers: { Cookie: session, Origin: ORIGIN, "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+      });
+    await problemOf(await get(path, ""), 401, "unauthorized");
+    await problemOf(await accept(lines, ""), 401, "unauthorized");
+    await problemOf(await get(path, theirs.session), 404, "not-found");
+    await problemOf(await accept(lines, theirs.session), 404, "not-found");
+    expect(await (await get(`/imports/${importId}`)).text()).not.toContain("SCAN");
+    await problemOf(await get("/imports/reviews", ""), 401, "unauthorized");
+    expect(await (await get("/imports/reviews", theirs.session)).json()).toEqual([]);
+    const list = await get("/imports/reviews");
+    expect(list.headers.get("cache-control")).toContain("no-store");
+    expect(await list.json()).toEqual([{ id: importId, title: "My beans", kind: "photo", retrieved: "2026-12-20" }]);
+    const pending = await get(path);
+    expect(pending.status).toBe(200);
+    expect(pending.headers.get("cache-control")).toContain("no-store");
+    expect(await pending.json()).toEqual([
+      {
+        id: "8",
+        lines: [
+          { source: page.header, text: page.header },
+          { source: "? g SCAN", text: null, amount: null },
+          { source: "Stir.", text: "Stir." },
+        ],
+      },
+    ]);
+    const invalid = [lines[0], { ...lines[1], amount: "2/4 g" }, lines[2]];
+    const failure = await problemOf(await accept(invalid), 422, "validation-failed");
+    expect(JSON.stringify(failure)).not.toContain("beans");
+    await problemOf(await accept(lines.slice(0, 2)), 422, "validation-failed");
+    expect(await library()).toEqual([]);
+    const saved = await accept(lines);
+    expect(saved.status).toBe(200);
+    expect(saved.headers.get("cache-control")).toContain("no-store");
+    const recipe = { ref: "black-beans", title: "Black beans" };
+    expect(await saved.json()).toEqual(recipe);
+    expect(await (await accept(lines)).json()).toEqual(recipe);
+    await problemOf(await accept([{ ...lines[0], text: "Other" }, ...lines.slice(1)]), 409, "conflict");
+    await problemOf(await get(path), 404, "not-found");
+    expect(await (await get("/imports/reviews")).json()).toEqual([]);
+    expect(await library()).toMatchObject([{ ...recipe, maturity: "L0", seq: 1 }]);
+    expect(await (await get("/recipes/black-beans")).json()).toMatchObject({
+      version: { implementation: { raw_ingredients: ["125/2 g beans"] } },
+    });
+    expect(await library(theirs.session)).toEqual([]);
+    const conversions = await withNamespace(database.db, mine.id, (tx) => tx.select().from(schema.conversions));
+    expect(conversions).toEqual([]);
+  });
+
+  test("the API document describes import operations", async () => {
     const { app } = await setup();
     expect(openApiDocument(app).paths).toMatchObject({
       "/api/v1/imports": { post: { operationId: "createImport" } },
       "/api/v1/imports/{id}": { get: { operationId: "getImport" } },
+      "/api/v1/imports/reviews": { get: { operationId: "listPageReviews" } },
+      "/api/v1/imports/{id}/review": {
+        get: { operationId: "getPageReview" },
+        post: { operationId: "acceptPageReview" },
+      },
     });
   });
 });

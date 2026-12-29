@@ -56,7 +56,14 @@ import {
   renderShopping,
   renderTrim,
 } from "./render/index.ts";
-import { formatSuggestion, lintImplementation, renderLint, renderMetrics, structureMetrics } from "./lint/index.ts";
+import {
+  formatSuggestion,
+  lintImplementation,
+  maturitySuggestions,
+  renderLint,
+  renderMetrics,
+  structureMetrics,
+} from "./lint/index.ts";
 
 const USAGE = `usage: pnpm hon <command> [options]
   check                        validate every fixture (strict JSON, schema, canonical rules, graph, lint rules)
@@ -67,7 +74,7 @@ const USAGE = `usage: pnpm hon <command> [options]
   print <impl> [opts]          grouped ingredients and numbered cooking instructions
   expand <impl> [opts]         inline sub-recipes, scaled, plus a shopping list
   review <impl> [opts]         expand, plus allergens per course and reverse deps of shared sub-recipes (menus)
-  lint [impl]                  recipe lint findings for every recipe, or one, grouped by recipe (never fails on them)
+  lint [impl]                  lint findings and maturity suggestions, grouped by recipe (never fails on them)
   metrics [impl]               critical path, branch, step, and ingredient counts, and Peterson's complexity score,
                                for every structured recipe (not L0) at its defaults, or one [opts]
   schema                       write the JSON Schema to packages/recipe-schema/schema/recipe-graph-1.schema.json
@@ -312,7 +319,12 @@ function main(argv: string[]): number {
       const ids = one === undefined ? [...lib.implementations.keys()].sort() : [one];
       const groups = ids.flatMap((id) => {
         const impl = lib.implementations.get(id);
-        return impl ? [{ impl: id, found: lintImplementation(impl, lib) }] : [];
+        if (!impl) return [];
+        const found = lintImplementation(impl, lib);
+        // L0 imports are valid. Show their next steps without adding a rule to hon check.
+        for (const { rule, at, suggest } of maturitySuggestions(impl))
+          found.push({ rule, at, severity: "warning", message: suggest });
+        return [{ impl: id, found }];
       });
       console.log(renderLint(groups, expected));
       return 0;

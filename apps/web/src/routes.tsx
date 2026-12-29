@@ -4,6 +4,7 @@ import { EditPage } from "./pages/edit.tsx";
 import { AgendaPage } from "./pages/agenda.tsx";
 import { GroceryPage } from "./pages/grocery.tsx";
 import { ImportPage } from "./pages/import.tsx";
+import { ImportReviewPage } from "./pages/import-review.tsx";
 import { InvitePage } from "./pages/invite.tsx";
 import { LibraryPage } from "./pages/library.tsx";
 import { MembersPage } from "./pages/members.tsx";
@@ -30,6 +31,7 @@ export const routes: RouteObject[] = [
       { path: "agenda", element: <AgendaPage /> },
       { path: "grocery", element: <GroceryPage /> },
       { path: "import", element: <ImportPage /> },
+      { path: "import/pages/:importId", element: <ImportReviewPage /> },
       { path: "members", element: <MembersPage /> },
       { path: "*", element: <NotFoundPage /> },
     ],

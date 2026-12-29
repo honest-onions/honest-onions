@@ -1,7 +1,7 @@
 // Target: packages/engines/test/schedule-storage.test.ts
 import { productId, techniqueId } from "./references.ts";
 import { describe, expect, it } from "vitest";
-import { Implementation } from "@honestonions/recipe-schema";
+import { formatRational, Implementation, rat } from "@honestonions/recipe-schema";
 import { buildLibrary, expand } from "../src/core/index.ts";
 import { type Timeline, type Window, replan, schedule, validateTimeline } from "../src/schedule/index.ts";
 
@@ -11,13 +11,13 @@ const active = (id: string, extra: object = {}) =>
   op(id, { time: { attention: "active", duration: "10 min" }, ...extra });
 
 /** A one-recipe library: make, then finish it in the only other window, `gap` seconds later. */
-const build = (storage: readonly object[] | undefined, gap: number) => {
+const build = (storage: readonly object[] | undefined, gap: number, finish: object = {}) => {
   const impl = Implementation.parse({
     id: "stored",
     produces: [{ port: "out", product: productId("water") }],
     params: {},
     equipment: {},
-    nodes: [active("make", storage ? { storage } : {}), active("finish", { in: ["make"] })],
+    nodes: [active("make", storage ? { storage } : {}), active("finish", { in: ["make"], ...finish })],
     outputs: { out: { from: "finish" } },
   });
   const lib = buildLibrary([{ format: "recipe-graph/1.0", implementations: [impl] }]);
@@ -390,6 +390,39 @@ describe("schedule: freshness counts the wait against the chosen condition's lim
     { condition: "freezer", max: "90 d" },
     { condition: "fridge", max: "3 d" },
   ];
+  // A canonical quantity whose numerator overflows when durationSpan converts it to a number.
+  const overflow = `${formatRational(rat(10n ** 309n, 10n ** 307n + 1n))} s`;
+
+  it.each(["make", "finish"])("counts the other wait when the limit on %s is infinite", (node) => {
+    const limit = [{ max: overflow }];
+    const { exp, lib, available } = build(
+      node === "make" ? limit : undefined,
+      36,
+      node === "finish" ? { storage: limit } : {},
+    );
+    expect(lib.issues).toEqual([]);
+    const tl = schedule(exp, lib, { available: available.map(([a, b]) => [a - 36, b - 36]) });
+    expect(tl.issues).toEqual([]);
+    // Both waits last 36 seconds. Only the one with a finite limit contributes.
+    expect(tl.goals.F).toBe(0.005);
+  });
+
+  it("preserves an indeterminate wait when a step duration overflows", () => {
+    const { exp, lib } = build(undefined, 0, { time: { attention: "passive", duration: overflow } });
+    expect(schedule(exp, lib).goals.F).toBeNaN();
+  });
+
+  it("retains fractional waits supplied by availability windows", () => {
+    expect(plan([{ max: "1 s" }], 0.5).goals.F).toBe(0.5);
+  });
+
+  it("rounds a half-thousandth up after adding the food and serving waits", () => {
+    const { exp, lib, available } = build([{ max: "1 h" }], 4);
+    const tl = schedule(exp, lib, { available: available.map(([a, b]) => [a - 3610, b - 3610]) });
+    expect(tl.issues).toEqual([]);
+    // 4 / 3600 + 3610 / 7200 = 0.5025. Rounding each wait first gives 0.502.
+    expect(tl.goals.F).toBe(0.503);
+  });
 
   it("divides by the fridge's 3 days, not the freezer's 90, when the fridge covers the wait", () => {
     const tl = plan(storage, 20 * H);

@@ -1,6 +1,7 @@
 // Target: apps/api/test/household.test.ts
 import { withNamespace } from "@honestonions/db";
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
+import { FORMAT, localReferenceId } from "@honestonions/recipe-schema";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createApp } from "../src/app.ts";
@@ -159,6 +160,79 @@ describe("households", () => {
     const paths = openApiDocument(app).paths;
     expect(paths?.["/api/v1/household"]?.get?.operationId).toBe("getHousehold");
     expect(paths?.["/api/v1/household/invites"]?.post?.operationId).toBe("createHouseholdInvite");
+  });
+});
+
+describe("a household's kitchen", () => {
+  const path = "/api/v1/household/kitchen";
+  const oven = localReferenceId("e", "oven");
+  const snapshot = {
+    format: FORMAT,
+    id: "small",
+    name: "Small kitchen",
+    items: [{ type: oven, holds: 1, unattended: false, attributes: { size: "small" } }],
+  };
+
+  function request(app: ReturnType<typeof createApp>, session: string, change?: unknown) {
+    return app.request(path, {
+      headers: { Cookie: session, Origin: ORIGIN, "Content-Type": "application/json" },
+      ...(change === undefined ? {} : { method: "PUT", body: JSON.stringify(change) }),
+    });
+  }
+
+  test("shares confirmed edits with household members and keeps other households on their own profile", async () => {
+    const { app, household, signUp, newInvite } = await setup();
+    const owner = await household("One", "owner@example.com");
+    const cook = await signUp("cook@example.com", await tokenOf(await newInvite(owner.session)));
+    const other = await household("Two", "other@example.com");
+    const profile = async (session: string) => {
+      const response = await request(app, session);
+      expect(response.status).toBe(200);
+      return (await response.json()) as { revision: string | null; snapshot: unknown; types: unknown[] };
+    };
+    const template = await profile(owner.session);
+    expect(template).toMatchObject({ revision: null, snapshot: { id: "typical-us-apartment" } });
+    expect(template.types).toContainEqual(expect.objectContaining({ id: oven, name: "Oven" }));
+
+    const first = await request(app, cook, { expected: null, snapshot });
+    expect(first.status).toBe(200);
+    const { revision } = (await first.json()) as { revision: string };
+    expect(revision).toBeTypeOf("string");
+    expect(await profile(owner.session)).toMatchObject({ revision, snapshot });
+    expect(await profile(other.session)).toEqual(template);
+    expect((await request(app, other.session, { expected: revision, snapshot })).status).toBe(409);
+    expect((await request(app, cook, { expected: null, snapshot })).status).toBe(409);
+
+    const empty = { ...snapshot, items: [] };
+    expect((await request(app, owner.session, { expected: revision, snapshot: empty })).status).toBe(200);
+    expect((await request(app, cook, { expected: revision, snapshot })).status).toBe(409);
+    const updated = await profile(cook);
+    expect(updated.revision).not.toBe(revision);
+    expect(updated.snapshot).toEqual(empty);
+    expect(await profile(other.session)).toEqual(template);
+  });
+
+  test("refuses anonymous, householdless, malformed and invalid changes without saving", async () => {
+    const { database, app, household, signUp } = await setup();
+    const owner = await household("One", "owner@example.com");
+    const alone = await signUp("alone@example.com", await createInvite(database.db, { expiresAt: later() }));
+    for (const body of [undefined, { expected: null, snapshot }]) {
+      expect((await request(app, "", body)).status).toBe(401);
+      expect((await request(app, alone, body)).status).toBe(404);
+    }
+    for (const body of [
+      { snapshot },
+      { expected: "invalid", snapshot },
+      { expected: null, householdId: owner.id, snapshot },
+      { expected: null, snapshot: { ...snapshot, items: [{ type: oven, count: 0 }] } },
+      { expected: null, snapshot: { ...snapshot, items: [{ type: oven, count: 1025 }] } },
+      { expected: null, snapshot: { ...snapshot, items: [{ type: localReferenceId("e", "aluminum-foil") }] } },
+    ]) {
+      const refused = await request(app, owner.session, body);
+      expect(refused.status).toBe(422);
+      expect(await refused.json()).toMatchObject({ type: PROBLEMS + "validation-failed" });
+    }
+    expect(await (await request(app, owner.session)).json()).toMatchObject({ revision: null });
   });
 });
 

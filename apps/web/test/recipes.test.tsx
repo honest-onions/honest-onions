@@ -145,6 +145,24 @@ describe("the recipe screen", () => {
     expect(new URLSearchParams(router.state.location.search).getAll("choose")).toEqual(["syrup=sorghum"]);
   });
 
+  test("a parent can fix a choice for one use while the cook can change the other", async () => {
+    const syrup = view.choices[0];
+    const api = viewApi({
+      ...view,
+      choices: [
+        { ...syrup, path: "first/syrup", by: "parent" },
+        { ...syrup, path: "second/syrup" },
+        { path: "batch:pie", options: ["together", "separate"], option: "together", by: "default" },
+      ],
+    });
+    const { user } = renderAt("/recipes/apple-pie", api.fake);
+    expect((await screen.findByRole<HTMLSelectElement>("combobox", { name: "first/syrup" })).disabled).toBe(true);
+    await user.selectOptions(screen.getByRole("combobox", { name: "second/syrup" }), "sorghum");
+    await waitFor(() => {
+      expect(api.last()?.getAll("choose")).toEqual(["second/syrup=sorghum"]);
+    });
+  });
+
   test("an L0 import shows only what was written", async () => {
     const raw = { ...view, maturity: "L0", params: [], choices: [], expanded: null, shopping: [], issues: [] };
     renderAt("/recipes/apple-pie", viewApi(raw).fake);

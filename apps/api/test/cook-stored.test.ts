@@ -104,10 +104,33 @@ async function setup(file: string, recipe: string) {
   const planned = schedule(expansion, loaded.library, opts);
   const expected = (progress: Progress, equipment = opts.equipment) =>
     replan(expansion, loaded.library, planned, progress, { ...opts, equipment });
-  return { id, get, planned, expected, database, household, startCook };
+  const confirmKitchen = async (expected: string | null, snapshot: unknown) => {
+    const res = await app.request("/api/v1/household/kitchen", {
+      method: "PUT",
+      headers,
+      body: JSON.stringify({ expected, snapshot }),
+    });
+    expect(res.status).toBe(200);
+    const { revision } = (await res.json()) as { revision: string };
+    expect(revision).toBeTypeOf("string");
+    return revision;
+  };
+  return { id, get, planned, expected, database, household, startCook, confirmKitchen };
 }
 
 describe("a stored Cook's timeline", () => {
+  test("serves both rounds of cake instructions under their distinct task paths", async () => {
+    const { id, get, planned } = await setup("baking", "devils-food-cake-bravetart");
+    const out = (await get(`/api/v1/cooks/${id}`)) as { steps: { node: string; text: string }[] };
+    expect(out.steps.map((s) => s.node)).toEqual(planned.tasks.map((t) => t.node));
+    const text = new Map(out.steps.map((s) => [s.node, s.text]));
+    expect(text.get("bake#2")).toMatch(/^Round 2, 1 of 3 portions\. Put one portion/);
+    expect(text.get("cool#2")).toMatch(/^Round 2, 1 of 3 portions\. Cool the layers/);
+    expect(text.get("bake")).toMatch(/^Round 1, 2 of 3 portions\. Put one portion/);
+    expect(text.get("cool")).toMatch(/^Round 1, 2 of 3 portions\. Cool the layers/);
+    expect(text.get("frost")).toMatch(/^Level the layers/);
+  });
+
   test("binds resolved equipment at creation and keeps it private", async () => {
     const { database, household, id, get } = await setup("baking", "devils-food-cake-bravetart");
     const [row] = await withNamespace(database.db, household, (tx) =>
@@ -118,10 +141,12 @@ describe("a stored Cook's timeline", () => {
   });
 
   test("uses the confirmed household inventory for new Cooks and leaves prior Cooks alone", async () => {
-    const { database, household, id, get, planned, startCook } = await setup("baking", "devils-food-cake-bravetart");
+    const { database, household, id, get, planned, startCook, confirmKitchen } = await setup(
+      "baking",
+      "devils-food-cake-bravetart",
+    );
     const before = await get(`/api/v1/cooks/${id}/replan?at=${SERVE_BY}`);
-    const saved = await saveKitchenProfile(database.db, household, { expected: null, snapshot: emptyProfile });
-    if (!saved.ok) throw new Error("profile not stored");
+    const revision = await confirmKitchen(null, emptyProfile);
     const next = await startCook();
     const cook = (await get(`/api/v1/cooks/${next}`)) as { kitchen: string; timeline: { tasks: Task[] } };
     expect(cook.kitchen).toBe(emptyProfile.id);
@@ -136,9 +161,7 @@ describe("a stored Cook's timeline", () => {
     const path = `/api/v1/cooks/${next}/replan?at=${SERVE_BY}`;
     const bound = await get(path);
     const template = reference("kitchens/typical-us-apartment.json");
-    expect(
-      await saveKitchenProfile(database.db, household, { expected: saved.revision, snapshot: template }),
-    ).toMatchObject({ ok: true });
+    expect(await confirmKitchen(revision, template)).not.toBe(revision);
     expect(await get(path)).toEqual(bound);
     expect(await get(`/api/v1/cooks/${await startCook()}`)).toMatchObject({ timeline: { tasks: planned.tasks } });
   });

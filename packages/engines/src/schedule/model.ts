@@ -145,8 +145,10 @@ export const GRID = 300;
 /** @experimental */
 export const WINDOW = 1200;
 
-/** @experimental */
-export const CEILING = 0.7;
+/** The cook's 70% allowance per window, in percent-seconds.
+ * @experimental
+ */
+export const WINDOW_ALLOWANCE = 70 * WINDOW;
 
 /** @experimental */
 export const ADDITION_COST = 15;
@@ -198,6 +200,8 @@ export interface Edge {
   readonly op: string;
   /** The producer's storage limit on the wait, in seconds; undefined if unlimited. */
   readonly max: number | undefined;
+  /** A written storage limit still applies when making the whole recipe ahead ties these steps together. */
+  readonly groupedMax?: number;
   /** The limit is imputed: no storage max was written for it. */
   readonly imputed?: boolean;
   /** An after-only dependency keeps the ordinary freshness allowance but draws no food for storage. */

@@ -2,7 +2,7 @@
 // extraction adapter. No media upload, network provider or automatic conversion is configured here.
 import { isDeepStrictEqual } from "node:util";
 import { schema, withNamespace } from "@honestonions/db";
-import { and, eq, sql } from "drizzle-orm";
+import { and, desc, eq, like, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
 import { importStemAllocator, storeBundle } from "./imports.ts";
@@ -22,7 +22,7 @@ const PREFIX = "page:1:";
 const whereImport = ({ namespaceId, importId }: PageDraftScope) =>
   and(eq(schema.imports.namespaceId, namespaceId), eq(schema.imports.id, importId));
 
-function staged(row: typeof schema.imports.$inferSelect | undefined) {
+function staged(row: Pick<typeof schema.imports.$inferSelect, "status" | "archive"> | undefined) {
   if (row?.status !== "running" || !row.archive?.startsWith(PREFIX)) return;
   return PageCapture.parse(JSON.parse(row.archive.slice(PREFIX.length)));
 }
@@ -43,6 +43,16 @@ async function receipt(
     .object({ source: z.object({ pageImport: z.literal(importId), reviewed: ReviewedLines }) })
     .safeParse(saved?.body);
   if (parsed.success) return { added, reviewed: parsed.data.source.reviewed };
+}
+
+/** Expected refusals carry no source text or database diagnostics. */
+export class PageReviewError extends Error {
+  readonly reason: "missing" | "invalid" | "conflict";
+
+  constructor(reason: PageReviewError["reason"]) {
+    super("page review could not be saved");
+    this.reason = reason;
+  }
 }
 
 /**
@@ -74,6 +84,25 @@ export function createPageImports(db: NodePgDatabase) {
     });
   });
 
+  // A running Paprika or URL import never needs page review. Return only enough to pick a capture.
+  async function pending(namespaceId: string) {
+    const { imports } = schema;
+    return withNamespace(db, namespaceId, async (tx) => {
+      const rows = await tx
+        .select({ id: imports.id, status: imports.status, archive: imports.archive })
+        .from(imports)
+        .where(
+          and(eq(imports.namespaceId, namespaceId), eq(imports.status, "running"), like(imports.archive, PREFIX + "%")),
+        )
+        .orderBy(desc(imports.createdAt), imports.id);
+      return rows.flatMap((row) => {
+        const capture = staged(row);
+        const title = capture?.pages[0]?.header;
+        return capture && title ? [{ id: row.id, title, kind: capture.kind, retrieved: capture.retrieved }] : [];
+      });
+    });
+  }
+
   async function review(scope: PageDraftScope) {
     const parsed = PageScope.safeParse(scope);
     if (!parsed.success) return;
@@ -86,19 +115,22 @@ export function createPageImports(db: NodePgDatabase) {
 
   async function save(scope: PageDraftScope, input: unknown) {
     const parsed = PageScope.safeParse(scope);
+    if (!parsed.success) throw new PageReviewError("missing");
     const lines = ReviewedLines.safeParse(input);
-    if (!parsed.success || !lines.success) return;
+    if (!lines.success) throw new PageReviewError("invalid");
     const { namespaceId, importId } = parsed.data;
     return withNamespace(db, namespaceId, async (tx) => {
       const [row] = await tx.select().from(schema.imports).where(whereImport(parsed.data)).for("update");
-      if (!row) return;
+      if (!row) throw new PageReviewError("missing");
       const capture = staged(row);
       if (!capture) {
         const previous = await receipt(tx, parsed.data, row);
-        return previous && isDeepStrictEqual(previous.reviewed, lines.data) ? previous.added : undefined;
+        if (!previous) throw new PageReviewError("missing");
+        if (!isDeepStrictEqual(previous.reviewed, lines.data)) throw new PageReviewError("conflict");
+        return previous.added;
       }
       const recipe = reviewedRecipe(capture, lines.data);
-      if (!recipe) return;
+      if (!recipe) throw new PageReviewError("invalid");
       // The row lock protects one acceptance. Different imports can still compete for the same title.
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${namespaceId}), hashtext('page-import'))`);
       const allocate = await importStemAllocator(tx, namespaceId);
@@ -119,10 +151,14 @@ export function createPageImports(db: NodePgDatabase) {
 
   // PageReview treats a resolved save as acceptance. Reject stale and invalid submissions too.
   async function accept(scope: PageDraftScope, input: unknown) {
-    const added = await save(scope, input).catch(() => undefined);
+    // Discard database and converter diagnostics, which may contain private lines.
+    const added = await save(scope, input).catch((error: unknown) => {
+      if (error instanceof PageReviewError) throw error;
+      return undefined;
+    });
     if (!added) throw new Error("page review could not be saved");
     return added;
   }
 
-  return { capture, review, accept };
+  return { capture, pending, review, accept };
 }

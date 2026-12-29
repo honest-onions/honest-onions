@@ -34,7 +34,8 @@ Copy the shape of `fixtures/recipes/buttermilk.json`.
 - **Split amounts:** write them as `{node}` placeholders, not literal numbers, so the prose scales.
 - **Maturity:** shared children are at full L2 (edges, times, equipment); parents are at L1 or above.
 - **Equipment for the scheduler:**
-  - Each op that uses a slot takes all of it, `count` included. When ops use pans separately (one sheet each, side by side in the oven), give each pan its own slot.
+  - By default each op that uses a slot takes all of it, `count` included. When ops use pans separately (one sheet each, side by side in the oven), give each pan its own slot.
+  - *Experimental* (#22). For equal portions that may use the same vessels in two rounds, see `baking.json`. Its slot keeps `"count": "3"` and declares `"two_rounds": { "first": "bake", "last": "cool", "counts": ["2", "1"] }`. The two positive whole counts must sum to the slot count. Only those two consecutive passive ops use the slot. Each takes a single whole input and has a written duration. The first draws from a single preparation with an explicit positive as-made limit. A single consumer takes the entire result of the last step. The prototype supports a single vessel type, without substitutes, controls, service assignments, effects or separate storage on the repeated steps. Unsupported declarations leave the ordinary equipment requirement in force. The same slot is reused immediately, so use this only where no intervening cleaning or other work is required.
   - Give each oven step its temperature in `settings`; a step that changes it (preheat, "lower the oven") also has `effects`. The scheduler adds a preheat only where no step sets the temperature (domain model › *Equipment state › Oven state*).
 - **Conversion facts:** verify every one (density, per-count weight) against USDA FoodData Central. The API works with `api_key=DEMO_KEY`.
 - **New staples:** they go in `staples.json`, with `allergens` for their bought form.
@@ -63,7 +64,7 @@ These were settled 2026-10-11; see the [domain model](domain-model.md).
   - `pnpm hon schedule <impl> --serve-by HH:MM` prints a timeline in the sample kitchen; use it to check a fixture's `expect.schedule` cases (golden ones are asserted in `packages/engines/test/schedule.test.ts`).
   - `pnpm hon expand <impl> [--set k=v --select product=impl --choose path=opt --optional]`.
   - `pnpm hon review <impl>`, for menus.
-  - `pnpm hon lint [impl]`: every recipe's lint findings (or one recipe's), grouped by recipe and marked when `expect.lint` records them; it never fails on them.
+  - Run `pnpm hon lint [impl]` for one recipe or the whole library. It groups findings by recipe and marks those recorded in `expect.lint`. For L0 imports it also shows how to reach L1 and L2. These suggestions do not affect `pnpm hon check`. The lint command never fails on findings.
   - `pnpm hon deps <product>`.
   - `pnpm hon metrics [impl]`: critical path, step, branch, and ingredient counts, and Peterson's complexity score, at the recipe's defaults (informational; no rule fails on them). Each recipe also lists the timeline's notes that bear on its critical path (control edges it ignores, durations that fall back), and the expansion's issues, which fail the command as they fail `expand`.
   - `pnpm verify`: typecheck, lint, tests, `hon check`, and formatting in one run, listing changed golden files first.

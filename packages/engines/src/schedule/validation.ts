@@ -1,3 +1,4 @@
+import { add, ceil, mul, neg, rat, toNumber, ZERO } from "@honestonions/recipe-schema";
 import { fmt } from "./fmt.ts";
 import { type Occupancy } from "./people.ts";
 import {
@@ -8,7 +9,7 @@ import {
   type Task,
   GRID,
   WINDOW,
-  CEILING,
+  WINDOW_ALLOWANCE,
   type Pools,
   type Heat,
   type StatefulLanes,
@@ -27,31 +28,51 @@ import { inferredWindowProblems, loadIn, opWindowProblems, heldIn } from "./avai
 /** @experimental */
 export function measure(ops: Map<string, Op>, placed: readonly Placed[]): Goals {
   const at = new Map(placed.map((p) => [p.path, p]));
-  let F = 0;
+  let freshness = ZERO;
+  let fallback = 0;
+  const countWait = (wait: number, max: number) => {
+    if (Number.isInteger(wait) && Number.isInteger(max)) {
+      freshness = add(freshness, rat(wait, max));
+    } else {
+      // Duration conversion can overflow and callers can supply fractional windows.
+      // Preserve numeric division there. A finite wait over an infinite limit adds zero.
+      fallback += wait / max;
+    }
+  };
   for (const op of ops.values()) {
     const me = at.get(op.x.path)!;
     for (const s of op.succs) {
       const c = must(at, s.op);
       const max = freshnessMax(op, s);
-      if (max) F += (c.start + lagOf(s, must(ops, s.op), c.end - c.start).last - me.end) / max;
+      if (max) {
+        const wait = c.start + lagOf(s, must(ops, s.op), c.end - c.start).last - me.end;
+        countWait(wait, max);
+      }
     }
-    if (op.deadline?.max) F += (op.deadline.at - me.end) / op.deadline.max;
+    if (op.deadline?.max) countWait(op.deadline.at - me.end, op.deadline.max);
   }
+  // Round the sum to thousandths before converting to a number. floor(x + ½)
+  // also rounds ties toward positive infinity when a late replan has negative waits.
+  const shifted = add(mul(freshness, rat(1000)), rat(1, 2));
+  const thousandths =
+    fallback === 0 ? toNumber(neg(ceil(neg(shifted)))) : Math.round((toNumber(freshness) + fallback) * 1000);
   const loaded = placed.filter((p) => p.load > 0 && p.end > p.start);
   const S = loaded.length ? -Math.min(...loaded.map((p) => p.start)) : 0;
-  let O = 0;
+  let excess = 0;
   if (loaded.length) {
     const from = Math.floor((Math.min(...loaded.map((p) => p.start)) - WINDOW) / GRID) * GRID;
-    for (let w = from; w < 0; w += GRID) O += Math.max(0, loadIn(loaded, w, w + WINDOW) / 100 - CEILING * WINDOW);
+    for (let w = from; w < 0; w += GRID) excess += Math.max(0, loadIn(loaded, w, w + WINDOW) - WINDOW_ALLOWANCE);
   }
-  return { F: Math.round(F * 1000) / 1000, S, O: Math.round(O) };
+  return { F: thousandths / 1000, S, O: Math.round(excess / 100) };
 }
 
 /** A group's unavoidable wait can extend an edge's storage limit for validation.
  * @experimental
  */
 export function allowedWait(from: string, edge: Edge, forced: ReadonlyMap<string, number>) {
-  return edge.max === undefined ? undefined : Math.max(edge.max, forced.get(`${from}→${edge.op}`) ?? 0);
+  if (edge.max === undefined) return undefined;
+  const wait = Math.max(edge.max, forced.get(`${from}→${edge.op}`) ?? 0);
+  return Math.min(wait, edge.groupedMax ?? wait);
 }
 
 const IMPUTED_NOTE = " (imputed: no storage limit is written; set one on the recipe)";
@@ -102,7 +123,7 @@ export function validate(
         out.push(s.enters ? `${s.op} needs ${op.x.path} before it ends` : `${s.op} starts before ${op.x.path} ends`);
       else if (allowed !== undefined && wait > allowed)
         out.push(
-          `${op.x.path}: waits ${fmt(wait)} for ${s.op}, but keeps ${fmt(s.max!)}${s.imputed ? IMPUTED_NOTE : ""}`,
+          `${op.x.path}: waits ${fmt(wait)} for ${s.op}, but keeps ${fmt(s.groupedMax ?? s.max!)}${s.imputed ? IMPUTED_NOTE : ""}`,
         );
     }
     if (op.deadline) {

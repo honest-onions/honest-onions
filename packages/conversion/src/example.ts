@@ -57,6 +57,7 @@ export const EXAMPLE_BUNDLE = {
           technique: "preheat",
           uses: ["oven"],
           settings: { oven: "400 [degF]" },
+          effects: { oven: "400 [degF]" },
           text: "Heat the oven.",
           time: { attention: "passive", duration: "10-15 min" },
           provenance: { spans: ["src-garlic-toast step 1"] },

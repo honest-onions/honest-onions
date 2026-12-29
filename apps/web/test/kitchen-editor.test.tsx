@@ -144,6 +144,22 @@ it("supports keyboard editing, removal, undo and confirmation", async () => {
   });
 });
 
+it("adds a missing type to the draft and can undo it without changing the template", async () => {
+  const user = userEvent.setup();
+  const snapshot = { ...typical(), items: [] };
+  const { onConfirm } = setup(snapshot);
+  const select = screen.getByLabelText("Equipment to add");
+  await user.selectOptions(select, localReferenceId("e", "food-processor"));
+  await user.keyboard("{Tab}{Enter}");
+  expect(screen.getByLabelText("Food processor count")).toHaveProperty("value", "1");
+  expect(screen.queryByRole("option", { name: "Food processor" })).toBeNull();
+  await user.click(button("Undo"));
+  expect(screen.queryByLabelText("Food processor count")).toBeNull();
+  expect(screen.getByText("Missing Food processor")).toBeDefined();
+  expect(snapshot.items).toEqual([]);
+  expect(onConfirm).not.toHaveBeenCalled();
+});
+
 it("reopens an existing Cook with its original equipment after household edits", () => {
   const snapshot = typical();
   const cook = resolveEquipment(snapshot, registry);
