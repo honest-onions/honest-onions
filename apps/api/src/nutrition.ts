@@ -1,6 +1,6 @@
 import { z } from "@hono/zod-openapi";
 import { type FdcNutrientFact, readSrLegacyNutrients } from "@honestonions/converters";
-import { type Expansion, type Library, productName } from "@honestonions/engines/core";
+import { compareCodeUnits, type Expansion, type Library, productName } from "@honestonions/engines/core";
 import { nutrition, type NutrientAmount } from "@honestonions/engines/scale";
 import { eq, formatQuantity, formatRational, ProductId, type Rational } from "@honestonions/recipe-schema";
 
@@ -35,7 +35,7 @@ export const RecipeNutrition = z
     description: "Known contributions from the selected ingredients, using reviewed USDA FoodData Central links.",
   });
 
-/** A household's reviewed bought-form Product ids → FDC ids, SR Legacy records by id and requested nutrients. */
+/** A household's reviewed nutritionKey → FDC id links, SR Legacy records by id and requested nutrients. */
 export interface ReviewedNutrition {
   readonly products: ReadonlyMap<string, number>;
   readonly foods: ReadonlyMap<number, unknown>;
@@ -70,12 +70,21 @@ function amountOf({ lo, hi, approx }: NutrientAmount) {
   return formatQuantity({ terms: [{ lo, approx, ...(eq(lo, hi) ? {} : { hi }) }] });
 }
 
+function ingredientName(library: Library, product: string, state?: Readonly<Record<string, string>>) {
+  const name = productName(library, product);
+  if (!state) return name;
+  const values = Object.keys(state)
+    .sort(compareCodeUnits)
+    .map((key) => state[key]);
+  return `${name} [${values.join(", ")}]`;
+}
+
 /** Prepare the household's lookup once when building the API. Only the expansion selects ingredients. */
 export function prepareNutrition({ products, foods, nutrients }: ReviewedNutrition) {
   const labels = new Map(nutrients.map((n) => Nutrient.parse(n)).map((n) => [keyOf(n), n]));
   const requested = [...labels.keys()];
   const facts = new Map<string, ReadonlyMap<string, Rational>>();
-  for (const [product, id] of products) facts.set(product, readFood(id, foods.get(id), labels));
+  for (const [key, id] of products) facts.set(key, readFood(id, foods.get(id), labels));
 
   return (expansion: Expansion, library: Library, issues: readonly string[]): z.infer<typeof RecipeNutrition> => {
     const estimate = nutrition(expansion, library, facts, requested);
@@ -89,10 +98,10 @@ export function prepareNutrition({ products, foods, nutrients }: ReviewedNutriti
         const serving = estimate.perServing?.get(key);
         return [{ ...label, total: amountOf(total), ...(serving && { perServing: amountOf(serving) }) }];
       }),
-      gaps: estimate.gaps.map(({ path, product, reason, nutrient }) => ({
+      gaps: estimate.gaps.map(({ path, product, state, reason, nutrient }) => ({
         path,
         product,
-        name: productName(library, product),
+        name: ingredientName(library, product, state),
         reason,
         ...(nutrient && { nutrient: labels.get(nutrient) }),
       })),

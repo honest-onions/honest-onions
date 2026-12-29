@@ -1,9 +1,11 @@
 import {
+  type Conversion,
   type Quantity,
   type Rational,
   type Term,
   ZERO,
   add,
+  canonicalJson,
   cmp,
   convertQuantity,
   div,
@@ -13,13 +15,21 @@ import {
   rat,
   scaleQuantity,
 } from "@honestonions/recipe-schema";
-import { type Expansion, demandParam } from "../core/expand.ts";
-import { type Library, conversionsOf } from "../core/library.ts";
-import type { XNode } from "../core/expand.ts";
+import { isPointQuantity } from "../core/amounts.ts";
+import { type Expansion, type XNode, demandParam } from "../core/expand.ts";
+import { type Library, conversionsOf, supportsState } from "../core/library.ts";
 import { compareCodeUnits } from "../core/order.ts";
 
 /**
- * Product id → nutrient id → amount per 100 g, in the nutrient's declared unit.
+ * Key a reviewed food by Product id alone for its bought form, or by that id and the full measured state.
+ * @experimental
+ */
+export function nutritionKey(product: string, state?: Readonly<Record<string, string>>): string {
+  return state && Object.keys(state).length ? canonicalJson([product, state]) : product;
+}
+
+/**
+ * {@link nutritionKey} → nutrient id → amount per 100 g, in the nutrient's declared unit.
  * @experimental
  */
 export type NutritionFacts = ReadonlyMap<string, ReadonlyMap<string, Rational>>;
@@ -47,6 +57,7 @@ export type NutrientTotals = ReadonlyMap<string, NutrientAmount>;
 export interface NutritionGap {
   readonly path: string;
   readonly product: string;
+  readonly state?: Readonly<Record<string, string>>;
   readonly reason: "unmapped-product" | "unknown-portion" | "ambiguous-conversion" | "missing-nutrient";
   readonly nutrient?: string;
 }
@@ -66,10 +77,24 @@ export interface NutritionEstimate {
   readonly issues: readonly string[];
 }
 
+/**
+ * Receive one selected ingredient before shopping combines demand by Product.
+ * @experimental
+ */
+export type AddIngredient = (
+  product: string,
+  path: string,
+  qty: Quantity | undefined,
+  text?: string,
+  state?: XNode["measuredState"],
+) => void;
+
 interface Ingredient {
   readonly product: string;
   readonly path: string;
   readonly qty: Quantity | undefined;
+  readonly state: XNode["measuredState"];
+  readonly row: ReadonlyMap<string, Rational> | undefined;
 }
 
 const GRAM = parseQuantity("1 g");
@@ -78,54 +103,79 @@ const HUNDRED = rat(100);
 
 type Portion = NutrientAmount | "unknown-portion" | "ambiguous-conversion";
 
+// A range in the ingredient can be scaled, but a conversion needs a single ratio.
+function pointFact({ qty, equals }: Conversion): boolean {
+  return isPointQuantity(parseQuantity(qty)) && isPointQuantity(parseQuantity(equals));
+}
+
+/** Check single facts before pairs so a direct conversion always wins. */
+function* alternatives(facts: readonly Conversion[]) {
+  for (const fact of facts) yield [fact];
+  for (const [i, first] of facts.entries()) {
+    for (const second of facts.slice(i + 1)) yield [first, second];
+  }
+}
+
 /** Converts one term and rejects conflicting Product facts instead of picking one. */
-function gramsOf(term: Term, facts: ReturnType<typeof conversionsOf>): Portion {
+function gramsOf(term: Term, facts: readonly Conversion[]): Portion {
   if (term.bound) return "unknown-portion";
 
   const q = { terms: [term] };
-  const direct = convertQuantity(q, GRAM, [])?.terms[0];
-  if (direct) {
-    return {
-      lo: direct.lo,
-      hi: direct.hi ?? direct.lo,
-      approx: direct.approx,
-    };
-  }
+  const convert = (via: readonly Conversion[]) => convertQuantity(q, GRAM, via, pointFact)?.terms[0];
+  const direct = convert([]);
+  if (direct) return { lo: direct.lo, hi: direct.hi ?? direct.lo, approx: direct.approx };
 
-  // Ask the canonical converter about each applicable fact independently.
-  // Agreement is checked at both ends, including ranges starting at zero.
-  const converted = convertQuantity(q, GRAM, facts)?.terms[0];
-  if (!converted) return "unknown-portion";
-  // Direct facts have precedence. With no direct match, check each possible
-  // two-fact conversion using the same converter as the full Product.
-  const agrees = (other: Term | undefined) =>
-    !other || (cmp(converted.lo, other.lo) === 0 && cmp(converted.hi ?? converted.lo, other.hi ?? other.lo) === 0);
-  let directFact = false;
-  for (const fact of facts) {
-    const other = convertQuantity(q, GRAM, [fact])?.terms[0];
-    if (!agrees(other)) return "ambiguous-conversion";
-    if (other) directFact = true;
-  }
-  if (!directFact) {
-    for (const [i, first] of facts.entries()) {
-      for (const second of facts.slice(i + 1)) {
-        if (!agrees(convertQuantity(q, GRAM, [first, second])?.terms[0])) return "ambiguous-conversion";
-      }
+  let reference: { via: Conversion[]; grams: Term } | undefined;
+  for (const via of alternatives(facts)) {
+    const grams = convert(via);
+    if (grams) {
+      reference = { via, grams };
+      break;
     }
   }
+  if (!reference) return "unknown-portion";
 
-  return {
-    lo: converted.lo,
-    hi: converted.hi ?? converted.lo,
-    approx: true,
-  };
+  const { lo, hi = lo, approx } = reference.grams;
+  let ambiguous = false;
+  for (const via of alternatives(facts)) {
+    if (via.length > reference.via.length) break;
+    // Unrelated facts leave the reference conversion available. A matching fact
+    // rejected by pointFact blocks that fallback, even if its lower bound is zero.
+    const other = convert([...via, ...reference.via]);
+    if (!other) return "unknown-portion";
+    // Compare both ends, including ingredient ranges starting at zero.
+    if (cmp(lo, other.lo) !== 0 || cmp(hi, other.hi ?? other.lo) !== 0) ambiguous = true;
+  }
+  return ambiguous ? "ambiguous-conversion" : { lo, hi, approx };
+}
+
+// Match the measures the converter reads on each side, even on compound defaults.
+// Only the precedence check uses this projection. Weight conversion checks the full fact.
+function factMeasure(text: string): Quantity {
+  return { terms: parseQuantity(text).terms.slice(0, 1) };
+}
+
+/** Keep the first applicable state override per measure pair, retaining competing defaults for the ambiguity check. */
+function portionFacts(lib: Library, { product, state }: Ingredient) {
+  const facts = conversionsOf(lib, product, state);
+  if (!facts.some((fact) => "state" in fact)) return facts;
+  const selected: typeof facts = [];
+  for (const fact of facts) {
+    const from = factMeasure(fact.qty);
+    const to = factMeasure(fact.equals);
+    // conversionsOf puts nearer Products first, then each Product's matching state facts before its defaults.
+    const prior = selected.find((candidate) => convertQuantity(from, to, [candidate]));
+    if (!prior || (!("state" in prior) && !("state" in fact))) selected.push(fact);
+  }
+  return selected;
 }
 
 /** Combines all terms of an ingredient without substituting a partial portion. */
-function portionOf(lib: Library, product: string, qty: Quantity | undefined): Portion {
+function portionOf(lib: Library, ingredient: Ingredient): Portion {
+  const { qty } = ingredient;
   if (!qty || qty.terms.length === 0) return "unknown-portion";
 
-  const facts = conversionsOf(lib, product);
+  const facts = portionFacts(lib, ingredient);
   let lo = ZERO;
   let hi = ZERO;
   let approx = false;
@@ -153,10 +203,7 @@ function servingsOf(exp: Expansion, lib: Library): Rational | undefined {
   if (!output) return undefined;
 
   const qty = scaleQuantity(parseQuantity(output[1].default), exp.factor);
-  const term = qty.terms[0];
-  if (!term || qty.terms.length !== 1 || term.hi || term.bound || term.approx) {
-    return undefined;
-  }
+  if (!isPointQuantity(qty) || qty.terms[0].approx) return undefined;
 
   const servings = quantityRatio(qty, SERVING);
   return servings && cmp(servings, ZERO) > 0 ? servings : undefined;
@@ -192,20 +239,21 @@ export function estimateNutrition(
   exp: Expansion,
   lib: Library,
   facts: NutritionFacts,
-  visitNode: (n: XNode, add1: (product: string, path: string, q: Quantity | undefined, text?: string) => void) => void,
+  visitNode: (n: XNode, add1: AddIngredient) => void,
   requested: readonly string[],
 ): NutritionEstimate {
   const ingredients: Ingredient[] = [];
   for (const node of exp.nodes) {
-    visitNode(node, (product, path, qty) => {
-      ingredients.push({ product, path, qty });
+    visitNode(node, (product, path, qty, _text, state) => {
+      const supported = !state || supportsState(lib.products.get(product), state);
+      const row = supported ? facts.get(nutritionKey(product, state)) : undefined;
+      ingredients.push({ product, path, qty, state, row });
     });
   }
 
-  // Only selected Products can add nutrients beyond those explicitly requested.
+  // Only selected foods can add nutrients beyond those explicitly requested.
   const ids = new Set(requested);
-  for (const { product } of ingredients) {
-    const row = facts.get(product);
+  for (const { row } of ingredients) {
     if (row) {
       for (const id of row.keys()) ids.add(id);
     }
@@ -215,23 +263,24 @@ export function estimateNutrition(
   const sums = new Map<string, NutrientAmount>();
   const gaps: NutritionGap[] = [];
 
-  for (const { product, path, qty } of ingredients) {
-    const row = facts.get(product);
+  for (const ingredient of ingredients) {
+    const { product, path, state, row } = ingredient;
+    const at = { path, product, ...(state && { state }) };
     if (!row || (row.size === 0 && requested.length === 0)) {
-      gaps.push({ path, product, reason: "unmapped-product" });
+      gaps.push({ ...at, reason: "unmapped-product" });
       continue;
     }
 
-    const grams = portionOf(lib, product, qty);
+    const grams = portionOf(lib, ingredient);
     if (typeof grams === "string") {
-      gaps.push({ path, product, reason: grams });
+      gaps.push({ ...at, reason: grams });
       continue;
     }
 
     for (const nutrient of nutrients) {
       const value = row.get(nutrient);
       if (value === undefined) {
-        gaps.push({ path, product, reason: "missing-nutrient", nutrient });
+        gaps.push({ ...at, reason: "missing-nutrient", nutrient });
         continue;
       }
 

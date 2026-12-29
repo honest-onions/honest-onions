@@ -14,8 +14,17 @@ import { nutritionFromEnv } from "../src/nutrition-setup.ts";
 import { RecipeViewSchema } from "../src/routes/library.ts";
 
 const product = (slug: string) => localReferenceId("p", slug);
+const raw = { doneness: "raw" };
+const cooked = { doneness: "cooked" };
+const steamed = { ...cooked, method: "steamed" };
 const products = [
-  ...["first", "second", "third"].map((slug) => ({ id: product(slug), slug, name: slug })),
+  ...["first", "third"].map((slug) => ({ id: product(slug), slug, name: slug })),
+  {
+    id: product("second"),
+    slug: "second",
+    name: "second",
+    state: { doneness: { values: ["raw", "cooked"] }, method: { values: ["steamed"] } },
+  },
   { id: product("sample"), slug: "sample", name: "sample", conversions: [{ qty: "1 {serving}", equals: "75 g" }] },
 ];
 const version = Version.parse({
@@ -33,6 +42,13 @@ const version = Version.parse({
         options: {
           one: { product: product("second"), qty: "100 g" },
           two: { product: product("third"), qty: "100 g" },
+          mixed: {
+            inputs: [
+              { product: product("second"), state: raw, qty: "100 g" },
+              { product: product("second"), state: cooked, qty: "100 g" },
+            ],
+          },
+          steamed: { product: product("second"), state: steamed, qty: "100 g" },
         },
       },
       { id: "mix", kind: "op", technique: localReferenceId("t", "mix"), text: "Mix.", in: ["base", "extra"] },
@@ -72,6 +88,7 @@ const entry = {
   nutrients: reviewed.nutrients,
   foods: [...reviewed.foods.values()],
 };
+const stateLink = { product: product("second"), state: steamed, fdcId: 11 };
 
 async function load(text: string) {
   const dir = await mkdtemp(join(tmpdir(), "hon-nutrition-"));
@@ -99,6 +116,16 @@ test.each([
   ["duplicate household", JSON.stringify([entry, entry])],
   ["duplicate food", JSON.stringify([{ ...entry, foods: [first, first, second] }])],
   ["duplicate product", JSON.stringify([{ ...entry, products: [...entry.products, ...entry.products] }])],
+  ["empty state", JSON.stringify([{ ...entry, products: [{ ...stateLink, state: {} }] }])],
+  ["blank state value", JSON.stringify([{ ...entry, products: [{ ...stateLink, state: { doneness: " " } }] }])],
+  ["state alternatives", JSON.stringify([{ ...entry, products: [{ ...stateLink, state: { doneness: ["raw"] } }] }])],
+  ["unavailable state food", JSON.stringify([{ ...entry, products: [{ ...stateLink, fdcId: 13 }] }])],
+  [
+    "duplicate state despite reversed dimensions",
+    JSON.stringify([
+      { ...entry, products: [stateLink, { ...stateLink, state: { method: "steamed", ...cooked }, fdcId: 12 }] },
+    ]),
+  ],
   ["duplicate nutrient", JSON.stringify([{ ...entry, nutrients: [a, a] }])],
 ])("startup refuses %s without exposing private settings", async (_, text) => {
   await expect(load(text)).rejects.toThrow(
@@ -120,7 +147,12 @@ test("the same recipe uses only the signed-in household's reviewed links, at the
   const auth = createAuth({ db, secret: "test-secret-that-is-at-least-32-characters", baseURL });
   const mine = await createHousehold(db, "mine");
   const theirs = await createHousehold(db, "theirs");
-  const nutrition = await load(JSON.stringify([{ ...entry, householdId: mine }]));
+  const links = [
+    ...entry.products,
+    { product: product("second"), state: raw, fdcId: 12 },
+    { product: product("second"), state: cooked, fdcId: 11 },
+  ];
+  const nutrition = await load(JSON.stringify([{ ...entry, products: links, householdId: mine }]));
   if (!nutrition) throw new Error("Expected configured nutrition");
   const app = createApp({ db, auth, logger: { error: () => undefined }, nutrition });
   async function setup(householdId: string) {
@@ -166,7 +198,7 @@ test("the same recipe uses only the signed-in household's reviewed links, at the
       { ...b, total: "~1", perServing: "~1/2" },
     ],
   });
-  // The description on food 11 matches "third". Only "first" has a reviewed link to it.
+  // The description on food 11 matches "third". That Product has no reviewed link.
   expect((await view("?param=servings%3D4%20%7Bserving%7D&choose=extra%3Dtwo")).nutrition).toEqual({
     complete: false,
     servings: "4",
@@ -177,6 +209,32 @@ test("the same recipe uses only the signed-in household's reviewed links, at the
     gaps: [{ path: "extra:two", product: product("third"), name: "third", reason: "unmapped-product" }],
   });
   expect((await view("?choose=extra%3Dinvalid")).nutrition?.complete).toBe(false);
+  // The two 100 g ingredients share a Product. Their reviewed states contribute 2 and 3/2 mg.
+  expect((await view("?choose=extra%3Dmixed")).nutrition).toEqual({
+    complete: true,
+    servings: "2",
+    gaps: [],
+    totals: [
+      { ...a, total: "~31/8-17/4", perServing: "~31/16-17/8" },
+      { ...b, total: "~1", perServing: "~1/2" },
+    ],
+  });
+  expect((await view("?choose=extra%3Dsteamed")).nutrition).toEqual({
+    complete: false,
+    servings: "2",
+    totals: [
+      { ...a, total: "~3/8-3/4", perServing: "~3/16-3/8" },
+      { ...b, total: "~0", perServing: "~0" },
+    ],
+    gaps: [
+      {
+        path: "extra:steamed",
+        product: product("second"),
+        name: "second [cooked, steamed]",
+        reason: "unmapped-product",
+      },
+    ],
+  });
 });
 
 test.each([

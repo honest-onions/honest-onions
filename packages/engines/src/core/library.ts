@@ -90,6 +90,20 @@ export function lineage(lib: Products, id: string): string[] {
 export const isA = (lib: Products, sub: string, sup: string) => lineage(lib, sub).includes(sup);
 
 /**
+ * Whether a nonempty reference state uses only values declared on this Product.
+ * @experimental
+ */
+export function supportsState(product: Product | undefined, state: Readonly<Record<string, string>>): boolean {
+  const conditions = Object.entries(state);
+  const declared = product?.state;
+  return (
+    !!declared &&
+    conditions.length > 0 &&
+    conditions.every(([key, value]) => Object.hasOwn(declared, key) && declared[key]?.values.includes(value))
+  );
+}
+
+/**
  * Output conversions, then the nearest Product first, with matching state facts before each Product’s defaults.
  * @experimental
  */
@@ -190,14 +204,7 @@ export function buildLibrary(bundles: readonly Bundle[], reference?: StateConver
     stateConversions.set(
       id,
       facts.filter((fact, i) => {
-        const conditions = Object.entries(fact.state);
-        if (
-          !conditions.length ||
-          conditions.some(
-            ([key, value]) =>
-              !product.state || !Object.hasOwn(product.state, key) || !product.state[key]?.values.includes(value),
-          )
-        ) {
+        if (!supportsState(product, fact.state)) {
           issues.push(`product ${product.slug}: invalid state in conversion ${i + 1}`);
           return false;
         }

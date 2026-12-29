@@ -16,6 +16,7 @@ import {
   rat,
   scaleQuantity,
 } from "@honestonions/recipe-schema";
+import { isPointQuantity } from "./amounts.ts";
 import type { Expansion } from "./expand.ts";
 import { type Library, conversionsOf } from "./library.ts";
 
@@ -52,9 +53,8 @@ export interface CapacityPlan {
 }
 
 function point(q?: Quantity): q is { readonly terms: readonly [Term] } {
-  const t = q?.terms[0];
-  if (!t || q.terms.length !== 1 || t.bound || t.hi || cmp(t.lo, ZERO) < 0) return false;
-  const key = measureKey(t);
+  if (!isPointQuantity(q) || cmp(q.terms[0].lo, ZERO) < 0) return false;
+  const key = measureKey(q.terms[0]);
   return key === "mass" || key === "volume" || key === "count" || key.startsWith("named:");
 }
 

@@ -81,11 +81,23 @@ On **Import**, members of that household can open a pending recipe under **Cookb
 To enable estimates, set `FDC_NUTRITION_FILE` to the path of a private local JSON file outside the checkout and the served web directory. The API reads it at startup. It contains an array with one object per configured household. See the [synthetic example](apps/api/test/recipe-nutrition.test.ts).
 
 - `householdId` is the household's UUID.
-- `products` is an array of reviewed links. Each has a `product` ID for the bought form and a numeric `fdcId`.
+- `products` is an array of reviewed links. Each has a `product` ID and a numeric `fdcId`. Omit `state` for the bought form. For a specific form, supply a nonempty `state` object with one string value per dimension.
 - `foods` contains the matching USDA SR Legacy records with `dataType`, `fdcId` and `foodNutrients`. Use the source amounts per 100 g.
 - `nutrients` lists the requested numeric `nutrientId`, source `unit` and display `name` for each nutrient.
 
-A malformed configuration, repeated IDs or links to absent records stop startup. An absent or conflicting nutrient value leaves a gap in the estimate. Households without an entry see no estimate.
+For example, these synthetic links review one food for the bought form and for raw rice, and a second food for cooked rice.
+
+```json
+[
+  { "product": "p-mr23296dgd2", "fdcId": 11 },
+  { "product": "p-mr23296dgd2", "state": { "doneness": "raw" }, "fdcId": 11 },
+  { "product": "p-mr23296dgd2", "state": { "doneness": "cooked" }, "fdcId": 12 }
+]
+```
+
+Existing files still load. Ingredients measured before preparation or without a state use the bought-form link. Other ingredients need an exact match for their [measured state](docs/domain-model.md#state-algebra), including every dimension. The Product must declare each value. For example, an ingredient measured cooked and steamed needs a link for both dimensions together. Previously these ingredients used the bought-form link. A missing match now leaves a visible gap, as does an absent or conflicting nutrient value.
+
+Startup rejects malformed configuration, duplicate household, food or nutrient IDs, duplicate links for the same Product and state (in any key order), and links to absent records. Households without an entry see no estimate.
 
 ## Research
 
