@@ -1,5 +1,6 @@
 // Paprika and URL jobs, progress, optional local capture and review of cookbook pages.
 // Household membership determines the namespace for every operation.
+import { createHash } from "node:crypto";
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import { enqueueJob, schema, withNamespace } from "@honestonions/db";
 import { and, eq } from "drizzle-orm";
@@ -124,6 +125,16 @@ export const getImport = createRoute({
   },
 });
 
+const CAPTURE_HEADER = "X-Local-Page-Capture";
+
+// A precondition only. The authenticated membership still supplies the namespace on every request.
+function captureScope(userId: string | undefined, householdId: string) {
+  if (userId === undefined) return undefined;
+  return createHash("sha256")
+    .update(JSON.stringify([userId, householdId]))
+    .digest("hex");
+}
+
 const CaptureParams = z.object({ id: PageScope.shape.importId });
 const PageFile = z.string().openapi({ type: "string", format: "binary" });
 
@@ -139,6 +150,11 @@ const capturePage = createRoute({
     "Review, acceptance and conversion are separate actions.",
   request: {
     params: CaptureParams,
+    headers: z.object({
+      [CAPTURE_HEADER]: z.string().optional().openapi({
+        description: "Echo the offer from listPageReviews. A changed user or household returns 409 before extraction.",
+      }),
+    }),
     body: {
       required: true,
       content: {
@@ -186,6 +202,12 @@ const listPageReviews = createRoute({
   responses: {
     200: {
       description: "Pending imports, newest first.",
+      headers: {
+        [CAPTURE_HEADER]: {
+          description: "Only present when local extraction is available. Echo this value on capturePage.",
+          schema: { type: "string", pattern: "^[a-f0-9]{64}$" },
+        },
+      },
       content: { "application/json": { schema: z.array(PendingPage) } },
     },
     ...problemResponses,
@@ -263,6 +285,11 @@ export function registerImports(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, ex
     if (typeof namespaceId !== "string") return namespaceId;
     if (!extract) return problem(c, "conflict", { detail: "no local page extractor is configured" });
 
+    const expected = c.req.header(CAPTURE_HEADER);
+    if (expected !== undefined && expected !== captureScope(c.var.ctx.user?.id, namespaceId)) {
+      return problem(c, "conflict");
+    }
+
     const params = CaptureParams.safeParse(c.req.param());
     if (!params.success) return problem(c, "validation-failed", { errors: toValidationErrors("param", params.error) });
     const bytes = await c.req.raw.bytes().catch(() => undefined);
@@ -287,7 +314,9 @@ export function registerImports(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, ex
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
     c.header("Cache-Control", "private, no-store");
-    return c.json(await pages.pending(householdId));
+    const pending = await pages.pending(householdId);
+    if (extract) c.header(CAPTURE_HEADER, captureScope(c.var.ctx.user?.id, householdId));
+    return c.json(pending);
   });
 
   app.get("/api/v1/imports/:id/review", async (c) => {

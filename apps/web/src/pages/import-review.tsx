@@ -6,28 +6,60 @@ import { useLoad } from "../api/useLoad.ts";
 import { recipePath } from "../recipe-path.ts";
 import { Loaded } from "../ui/loaded.tsx";
 import { Page } from "../ui/page.tsx";
+import { CAPTURE_HEADER, PageCapture } from "../ui/page-capture.tsx";
 import { PageReview } from "../ui/page-review.tsx";
 
-/** Only captures already staged by the household's local adapter appear here. */
-export function PendingPageReviews() {
+/** Pending reviews remain available even if local capture is disabled. */
+export function CookbookImports() {
   const api = useApi();
-  const load = useLoad(useCallback((signal: AbortSignal) => api.GET("/api/v1/imports/reviews", { signal }), [api]));
+  const [unavailable, setUnavailable] = useState(false);
+  const load = useLoad(
+    useCallback(
+      async (signal: AbortSignal) => {
+        const { data, response } = await api.GET("/api/v1/imports/reviews", {
+          signal,
+          mode: "same-origin",
+          redirect: "error",
+          cache: "no-store",
+        });
+        if (response.status !== 200 || !Array.isArray(data)) return { response };
+        return { response, data: { pending: data, scope: response.headers.get(CAPTURE_HEADER) } };
+      },
+      [api],
+    ),
+  );
+  if (unavailable)
+    return <p role="alert">Page capture is unavailable or your account changed. Reload Import to check.</p>;
   if (load.state === "failed" && load.status !== 404) {
     return <p role="alert">Couldn't check for cookbook pages to review. Reload to try again.</p>;
   }
-  if (load.state !== "ready" || load.data.length === 0) return null;
+  if (load.state !== "ready") return null;
+  const { pending, scope } = load.data;
   return (
-    <section aria-label="Cookbook pages">
-      <h2>Cookbook pages to review</h2>
-      <ul>
-        {load.data.map(({ id, title, kind, retrieved }) => (
-          <li key={id}>
-            <Link to={`/import/pages/${encodeURIComponent(id)}`}>{title}</Link> ({kind === "pdf" ? "PDF" : "photo"},{" "}
-            {retrieved})
-          </li>
-        ))}
-      </ul>
-    </section>
+    <>
+      {scope && /^[a-f0-9]{64}$/u.test(scope) && typeof crypto.randomUUID === "function" && (
+        <PageCapture
+          key={scope}
+          scope={scope}
+          onUnavailable={() => {
+            setUnavailable(true);
+          }}
+        />
+      )}
+      {pending.length > 0 && (
+        <section aria-label="Cookbook pages">
+          <h2>Cookbook pages to review</h2>
+          <ul>
+            {pending.map(({ id, title, kind, retrieved }) => (
+              <li key={id}>
+                <Link to={`/import/pages/${encodeURIComponent(id)}`}>{title}</Link> ({kind === "pdf" ? "PDF" : "photo"},{" "}
+                {retrieved})
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </>
   );
 }
 

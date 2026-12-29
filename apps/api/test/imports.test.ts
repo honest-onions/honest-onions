@@ -347,7 +347,47 @@ describe("import API", () => {
     const id = crypto.randomUUID();
     await problemOf(await capture(id, photo, "image/jpeg"), 409, "conflict");
     await problemOf(await capture(id, new Uint8Array(MAX_BODY_BYTES + 1), "image/jpeg"), 413, "payload-too-large");
-    expect(await (await get("/imports/reviews")).json()).toEqual([]);
+    const pending = await get("/imports/reviews");
+    expect(pending.headers.has("X-Local-Page-Capture")).toBe(false);
+    expect(await pending.json()).toEqual([]);
+  });
+
+  test("local capture is offered only to members and rejects a change of user or household before extraction", async () => {
+    const extract = vi.fn<LocalPageExtractor>(() => Promise.resolve({ pages: [page] }));
+    const { capture, get, database, mine, theirs } = await setup({ localPageExtractor: extract });
+    const header = "X-Local-Page-Capture";
+    const list = "/imports/reviews";
+    expect((await get(list, "")).headers.has(header)).toBe(false);
+    const offered = await get(list);
+    expect(offered.headers.get("cache-control")).toContain("no-store");
+    const scope = offered.headers.get(header);
+    expect(scope).toMatch(/^[a-f0-9]{64}$/u);
+    const otherScope = (await get(list, theirs.session)).headers.get(header);
+    expect(otherScope).toMatch(/^[a-f0-9]{64}$/u);
+    const id = crypto.randomUUID();
+    const send = (session: string, expected: string) =>
+      capture(id, photo, "image/jpeg", session, { [header]: expected });
+
+    await problemOf(await send(theirs.session, scope!), 409, "conflict");
+    // A stale offer fails before reading the empty body, which would otherwise give a 400.
+    await problemOf(
+      await capture(id, new Uint8Array(), "image/jpeg", theirs.session, { [header]: scope! }),
+      409,
+      "conflict",
+    );
+    await problemOf(await send(mine.session, ""), 409, "conflict");
+    // Keep the same signed-in user, but move them to the first household.
+    await database.migrator.query("update member set household_id = $1 where household_id = $2", [mine.id, theirs.id]);
+    await problemOf(await send(theirs.session, otherScope!), 409, "conflict");
+    await problemOf(await send(theirs.session, scope!), 409, "conflict");
+    expect(extract).not.toHaveBeenCalled();
+    expect(await (await get(list)).json()).toEqual([]);
+    expect((await send(mine.session, scope!)).status).toBe(200);
+    expect(extract).toHaveBeenCalledOnce();
+
+    await database.migrator.query("delete from member where household_id = $1", [mine.id]);
+    expect((await get(list)).headers.has(header)).toBe(false);
+    await problemOf(await send(mine.session, scope!), 404, "not-found");
   });
 
   test("capture requires a household, stable UUID and bounded bytes matching the declared media type", async () => {
