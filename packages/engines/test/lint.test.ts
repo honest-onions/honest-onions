@@ -352,6 +352,21 @@ describe("opt-in refactor suggestions", () => {
     expect(hints(bought).some((s) => s.at.endsWith("/gelatin"))).toBe(false);
   });
 
+  it("recognizes whole stock and gelatin draws in either spelling, excluding partial or conditional draws", () => {
+    const chicken = recipe("chicken-breasts-bourbon-mustard");
+    const bloom = (stock: unknown, gelatin: unknown, overrides: object = {}) =>
+      hints(
+        Implementation.parse({
+          ...chicken,
+          nodes: chicken.nodes.map((n) => (n.id === "bloom" ? { ...n, in: [stock, gelatin], ...overrides } : n)),
+        }),
+      ).filter((s) => s.at.endsWith("/gelatin"));
+    expect(bloom({ from: "stock" }, { from: "gelatin" })).toEqual(bloom("stock", "gelatin"));
+    expect(bloom("stock", { from: "gelatin", qty: "1 g" })).toEqual([]);
+    expect(bloom({ from: "stock", as_needed: true }, "gelatin")).toEqual([]);
+    expect(bloom("stock", "gelatin", { optional: true })).toEqual([]);
+  });
+
   it("needs a chilled, strained output with a source of fat and no existing skim", () => {
     const stock = recipe("stock-chicken-brown-pressure-cooked");
     const byproducts = (i: Implementation) => hints(i).filter((s) => s.rule === "hidden-byproduct");
@@ -359,6 +374,16 @@ describe("opt-in refactor suggestions", () => {
     expect(byproducts({ ...stock, outputs: { out: { from: "strain.stock" } } })).toEqual([]);
     const skim = op("skim", ["strain.stock"], { technique: techniqueId("skim") });
     expect(byproducts(Implementation.parse({ ...stock, nodes: [...stock.nodes, skim] }))).toEqual([]);
+    const other = Implementation.parse({
+      ...stock,
+      nodes: [...stock.nodes, { ...water, id: "broth" }, { ...skim, in: ["broth"] }],
+    });
+    expect(byproducts(other)).toEqual(byproducts(stock));
+    const upstream = Implementation.parse({
+      ...stock,
+      nodes: [...stock.nodes.map((n) => (n.id === "strain" ? { ...n, in: ["skim"] } : n)), { ...skim, in: ["vent"] }],
+    });
+    expect(byproducts(upstream)).toEqual([]);
     const separated = stock.nodes.map((n) =>
       n.id === "strain" && n.kind === "op" ? { ...n, out: { ...n.out, fat: {} } } : n,
     );
@@ -387,6 +412,14 @@ describe("opt-in refactor suggestions", () => {
     const [hint] = refactorSuggestions(i, library, lexicon);
     expect(hint).toMatchObject({ rule: "refactor-inline-split", patch: inlineWithLineage(i, "mix", library) });
     expect(i).toEqual(original);
+    for (const unsafe of [
+      impl([use, op("last", ["mix"], { text: "Add {mix}." })]),
+      impl([{ ...water, id: "powder" }, use, op("last", ["mix", "powder"])]),
+    ]) {
+      const [written] = refactorSuggestions(unsafe, library, lexicon);
+      expect(written).toMatchObject({ rule: "refactor-inline-split" });
+      expect(written).not.toHaveProperty("patch");
+    }
     expect(hints(recipe("cornbread-brown-butter")).find((s) => s.rule === "refactor-inline-split")).not.toHaveProperty(
       "patch",
     );
@@ -397,6 +430,29 @@ describe("opt-in refactor suggestions", () => {
     ])
       expect(refactorSuggestions(impl([item]), library, lexicon)).toEqual([]);
     expect(hints(recipe("pancake-mix-basic")).some((s) => s.rule === "refactor-inline-split")).toBe(false);
+  });
+
+  it("accepts only whole unconditional powder and water draws in both edge spellings", () => {
+    const parent = recipe("cornbread-brown-butter");
+    const child = recipe("buttermilk-from-powder");
+    const inline = (edges: unknown[]) => {
+      const mixture = Implementation.parse({
+        ...child,
+        nodes: child.nodes.map((n) => (n.kind === "op" ? { ...n, in: edges } : n)),
+      });
+      const library = buildLibrary([
+        Bundle.parse({ format: "recipe-graph/1.0", products: [...lib.products.values()], implementations: [mixture] }),
+      ]);
+      return refactorSuggestions(parent, library, lexicon).filter((s) => s.rule === "refactor-inline-split");
+    };
+    expect(inline([{ from: "powder" }, { from: "water" }])).toEqual(inline(["powder", "water"]));
+    for (const details of [
+      { qty: "1 g" },
+      { as_needed: true },
+      { requires: { temp: "cold" } },
+      { interject: { at: "1 s" } },
+    ])
+      expect(inline(["powder", { from: "water", ...details }])).toEqual([]);
   });
 
   it("uses the declared subtype direction when the note names a Product", () => {

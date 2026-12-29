@@ -1,5 +1,6 @@
 import {
   type Implementation,
+  type InItem,
   type Node,
   type OpNode,
   type Product,
@@ -131,6 +132,12 @@ function ingredientHint(
     return extraction("fat rendered", `Could another recipe supply the rendered fat for ${name}?`);
 }
 
+/** An unqualified object draw and its string shorthand both take the whole ingredient. */
+function wholeRef(item: InItem): string | undefined {
+  if (typeof item !== "string" && (item.qty !== undefined || item.as_needed || item.requires || item.interject)) return;
+  return refOf(item);
+}
+
 /** A pinned mixture of powder and water, never the reverse substitution. */
 function inlineSplit(
   impl: Implementation,
@@ -156,6 +163,7 @@ function inlineSplit(
   const powder = inputs.find((x) => /\bpowder$/i.test(productName(lib, x.product)));
   const water = inputs.find((x) => productName(lib, x.product) === "water");
   const mix = child.nodes.find((x) => x.kind === "op");
+  const draws = mix?.in?.map(wholeRef);
   if (
     !powder ||
     !water ||
@@ -163,9 +171,9 @@ function inlineSplit(
     !mix ||
     mix.optional ||
     mix.when ||
-    mix.in?.length !== 2 ||
-    !mix.in.includes(powder.id) ||
-    !mix.in.includes(water.id) ||
+    draws?.length !== 2 ||
+    !draws.includes(powder.id) ||
+    !draws.includes(water.id) ||
     !output ||
     child.outputs[output.port]?.from !== mix.id
   )
@@ -181,7 +189,17 @@ function inlineSplit(
     suggest: `Consider inlining ${child.id}. Could the ${productName(lib, powder.product)} go with the dry ingredients and the water with the wet?`,
   };
   try {
-    return { ...hint, patch: inlineWithLineage(impl, n.id, lib) };
+    const patch = inlineWithLineage(impl, n.id, lib);
+    // Inlining rewrites edges but leaves {id} placeholders in step text unchanged.
+    // An old reference can disappear or silently start naming a different ingredient.
+    for (const record of patch.lineage) {
+      if (record.kind !== "inline") continue;
+      const changed = [...record.from, ...record.to];
+      if (impl.nodes.some((step) => step.kind === "op" && changed.some((id) => step.text.includes(`{${id}}`))))
+        return hint;
+      if (Object.keys(record.renamed ?? {}).some((id) => mix.text.includes(`{${id}}`))) return hint;
+    }
+    return { ...hint, patch };
   } catch {
     // The canonical inliner refuses e.g. incomparable units. Do not invent a scale or a replacement.
     return hint;
@@ -227,6 +245,7 @@ function stockHints(
   op: OpNode,
   lib: Library,
   nodes: ReadonlyMap<string, Node>,
+  consumers: ReadonlyMap<string, OpNode[]>,
   verbs: Verbs,
 ): RefactorSuggestion[] {
   const technique = verbs.get("skimmed");
@@ -236,12 +255,13 @@ function stockHints(
     Object.entries(op.out ?? {}).some(
       ([port, value]) =>
         /^(fat|grease|schmaltz)$/.test(port) || (value.product && /\bfat$/.test(productName(lib, value.product))),
-    ) ||
-    impl.nodes.some((n) => n.kind === "op" && n.technique === technique)
+    )
   )
     return [];
   const upstream = upstreamInputs(op, nodes);
+  const isSkim = (n: Node) => n.kind === "op" && n.technique === technique;
   if (
+    upstream.some(isSkim) ||
     !upstream.some(
       (n) => n.kind === "input" && /\b(?:oil|fat|butter|lard|bones|whole chicken)$/.test(productName(lib, n.product)),
     )
@@ -253,6 +273,7 @@ function stockHints(
     if (
       !out ||
       nodeOfRef(out.from) !== op.id ||
+      consumers.get(out.from)?.some(isSkim) ||
       !madeStorage(out.storage)?.some((s) => parseCondition(s.condition).place === "fridge")
     )
       continue;
@@ -305,7 +326,7 @@ export function refactorSuggestions(impl: Implementation, lib: Library, lexicon:
       if (split) found.push(split);
     }
     if (n.kind === "op") {
-      found.push(...stockHints(impl, n, lib, nodes, verbs));
+      found.push(...stockHints(impl, n, lib, nodes, consumers, verbs));
       // A fitted dough, lined and baked without filling. A rim finish may still differ.
       const technique = verbs.get("crust set");
       if (n.technique === verbs.get("fitted") && technique) {
@@ -339,15 +360,17 @@ export function refactorSuggestions(impl: Implementation, lib: Library, lexicon:
     const bloom = verbs.get("hydrated");
     if (
       !hint &&
+      !n.optional &&
       !n.prep &&
       bloom &&
       /\bgelatin$/.test(product.name) &&
       uses.some((op) => {
-        if (lexicon.techniques.get(op.technique)?.slug !== "sprinkle" || op.in?.length !== 2) return false;
-        const [first] = op.in;
-        if (!first || op.in[1] !== n.id) return false;
-        const target = nodes.get(refOf(first));
-        if (target?.kind !== "choice") return false;
+        if (op.optional || op.when || lexicon.techniques.get(op.technique)?.slug !== "sprinkle" || op.in?.length !== 2)
+          return false;
+        const [first, second] = op.in.map(wholeRef);
+        if (!first || second !== n.id) return false;
+        const target = nodes.get(first);
+        if (target?.kind !== "choice" || target.optional) return false;
         const options = Object.values(target.options);
         return (
           options.every((o) => "select" in o && /\bstock$/.test(productName(lib, o.product))) &&

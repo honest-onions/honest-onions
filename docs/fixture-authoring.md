@@ -59,7 +59,7 @@ These were settled 2026-10-11; see the [domain model](domain-model.md).
     - `hidden-sub-recipe` matches a single preparation (including shared prep on plain choices of one Product) or a single declared Product state to a unique Technique postcondition. It also suggests extractions such as separating eggs or making a blind-baked shell. The author chooses whether to extract and how to pin it.
     - `hidden-byproduct` looks for a part explicitly kept for another use or fat that might be skimmed from chilled stock. The author decides whether to add an output.
     - `child-input-narrowing` compares a pinned use's note with a child input. The note may name a subtype by slug or qualify a nut milk with a particular nut and sweetness.
-    - `refactor-inline-split` recognizes a pinned recipe that mixes powder and water. When `inlineWithLineage` can inline it, the optional `patch` contains that preview and its lineage. Routing ingredients to different steps remains an author decision.
+    - `refactor-inline-split` recognizes a pinned recipe that mixes powder and water. When `inlineWithLineage` can inline it without leaving step text with stale references, the optional `patch` contains that preview and its lineage. Routing ingredients to different steps remains an author decision.
   - `pnpm hon schedule <impl> --serve-by HH:MM` prints a timeline in the sample kitchen; use it to check a fixture's `expect.schedule` cases (golden ones are asserted in `packages/engines/test/schedule.test.ts`).
   - `pnpm hon expand <impl> [--set k=v --select product=impl --choose path=opt --optional]`.
   - `pnpm hon review <impl>`, for menus.
