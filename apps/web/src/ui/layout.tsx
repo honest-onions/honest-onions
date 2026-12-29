@@ -1,6 +1,9 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router";
-import { useApi } from "../api/context.ts";
+import { accessLost, privateCall } from "../api/client.ts";
+import { SessionBlocked, useApi } from "../api/context.ts";
+import { timingSession } from "../api/timing.ts";
 import { useLoad } from "../api/useLoad.ts";
 import { useWrite } from "./useWrite.ts";
 
@@ -17,7 +20,13 @@ export function Layout() {
   const api = useApi();
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const session = useLoad(useCallback((signal: AbortSignal) => api.GET("/api/v1/me", { signal }), [api]));
+  const session = useLoad(
+    useCallback((signal: AbortSignal) => api.GET("/api/v1/me", privateCall(signal).options), [api]),
+  );
+  const timing = useMemo(() => timingSession(api, session), [api, session]);
+  const [blocked, setBlocked] = useState(false);
+  const pending = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => pending.current?.abort(), []);
   const { saving: signingOut, message, write } = useWrite();
   const main = useRef<HTMLElement>(null);
   const shown = useRef(pathname);
@@ -32,7 +41,20 @@ export function Layout() {
 
   const signOut = () =>
     write(async () => {
-      const { response } = await api.POST("/api/auth/sign-out", { body: {} });
+      const request = new AbortController();
+      pending.current = request;
+      const { response } = await api.POST("/api/auth/sign-out", {
+        ...privateCall(request.signal, "status").options,
+        body: {},
+      });
+      if (request.signal.aborted) return;
+      // The screen may have changed since sign-out started. Clear the current
+      // visit's private controls and prevent reuse in later visits in this shell.
+      if (response.ok || accessLost(response.status)) {
+        flushSync(() => {
+          setBlocked(true);
+        });
+      }
       if (response.ok) {
         void navigate("/sign-in");
         return undefined;
@@ -62,7 +84,9 @@ export function Layout() {
         </ul>
       </nav>
       <main id="main" ref={main} tabIndex={-1}>
-        {session.state === "loading" ? <p role="status">Loading…</p> : <Outlet />}
+        <SessionBlocked value={blocked}>
+          {session.state === "loading" ? <p role="status">Loading…</p> : <Outlet context={timing} />}
+        </SessionBlocked>
       </main>
     </div>
   );

@@ -1,8 +1,12 @@
-import { useCallback, useState } from "react";
-import { useApi } from "../api/context.ts";
+import { useCallback, useContext, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { accessLost, privateCall } from "../api/client.ts";
+import { SessionBlocked, useApi } from "../api/context.ts";
 import { useLoad } from "../api/useLoad.ts";
 import { Loaded } from "../ui/loaded.tsx";
 import { Page } from "../ui/page.tsx";
+import { TimingConsent } from "../ui/timing-consent.tsx";
+import { usePageVisit } from "../ui/usePageVisit.ts";
 import { useWrite } from "../ui/useWrite.ts";
 
 const FAILURES: Readonly<Record<number, string>> = {
@@ -11,14 +15,24 @@ const FAILURES: Readonly<Record<number, string>> = {
 };
 
 /** An owner's invite link, made on request; a cook is offered nothing here. */
-function Invite() {
+function Invite({ onAccessLost }: { onAccessLost: () => void }) {
   const api = useApi();
   const [token, setToken] = useState<string>();
   const { saving: creating, message, write } = useWrite();
+  const pending = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => pending.current?.abort(), []);
 
   const create = () =>
     write(async () => {
-      const { data, response } = await api.POST("/api/v1/household/invites");
+      const request = new AbortController();
+      pending.current = request;
+      const { data, response } = await api.POST("/api/v1/household/invites", privateCall(request.signal).options);
+      if (request.signal.aborted) return;
+      if (accessLost(response.status)) {
+        // Unmount the timing panel even if its own read or save is in flight.
+        flushSync(onAccessLost);
+        return;
+      }
       if (response.ok && data !== undefined) {
         setToken(data.token);
         return undefined;
@@ -48,22 +62,50 @@ function Invite() {
 
 /** The household and who is in it. The pattern for a screen that reads from the API. */
 export function MembersPage() {
+  const visit = usePageVisit(true);
+  const blocked = useContext(SessionBlocked);
+  if (blocked)
+    return (
+      <Page title="Members">
+        <p role="status">Reload to check your sign-in and household.</p>
+      </Page>
+    );
+  return visit === null ? null : <Members key={visit} />;
+}
+
+function Members() {
   const api = useApi();
-  const household = useLoad(useCallback((signal: AbortSignal) => api.GET("/api/v1/household", { signal }), [api]));
+  const [lost, setLost] = useState(false);
+  const household = useLoad(
+    useCallback((signal: AbortSignal) => api.GET("/api/v1/household", privateCall(signal).options), [api]),
+  );
+  if (lost)
+    return (
+      <Page title="Members">
+        <p role="alert">Couldn't make an invite link. Reload to check your sign-in and household.</p>
+      </Page>
+    );
   return (
     <Page title="Members">
       <Loaded load={household} failure={(status) => FAILURES[status]}>
-        {({ name, role, members }) => (
+        {(home) => (
           <>
-            <h2>{name}</h2>
+            <h2>{home.name}</h2>
             <ul>
-              {members.map((member) => (
+              {home.members.map((member) => (
                 <li key={member.userId}>
                   {member.name} ({member.email}), {member.role}
                 </li>
               ))}
             </ul>
-            {role === "owner" ? <Invite /> : null}
+            {home.role === "owner" ? (
+              <Invite
+                onAccessLost={() => {
+                  setLost(true);
+                }}
+              />
+            ) : null}
+            <TimingConsent home={home} />
           </>
         )}
       </Loaded>

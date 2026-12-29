@@ -1,7 +1,6 @@
-import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { flushSync } from "react-dom";
-import { Link, useBlocker, useLocation, useNavigate, useParams } from "react-router";
-import type { Schemas } from "../api/client.ts";
+import { useCallback, useRef, useState, type RefObject } from "react";
+import { Link, useNavigate, useParams } from "react-router";
+import { privateRequest, type Schemas } from "../api/client.ts";
 import { useApi } from "../api/context.ts";
 import { useLoad } from "../api/useLoad.ts";
 import { recipePath } from "../recipe-path.ts";
@@ -9,53 +8,13 @@ import { Loaded } from "../ui/loaded.tsx";
 import { Page } from "../ui/page.tsx";
 import { CAPTURE_HEADER, PageCapture } from "../ui/page-capture.tsx";
 import { PageReview, type PageReviewDraft } from "../ui/page-review.tsx";
+import { usePageVisit } from "../ui/usePageVisit.ts";
 
 const REVIEW_HEADER = "X-Page-Review-Scope";
-const PRIVATE_REQUEST = { mode: "same-origin", redirect: "error", cache: "no-store" } as const;
 
 function pageScope(response: Response, header: string) {
   const scope = response.headers.get(header);
   return scope && /^[a-f0-9]{64}$/u.test(scope) ? scope : undefined;
-}
-
-/** Remove private markup before the browser can freeze this document. A restored
- * visit mounts a fresh reader, even when the browser delivers only pageshow. */
-function usePageVisit() {
-  const [visit, setVisit] = useState<number | null>(0);
-  const { pathname } = useLocation();
-  const [destination, setDestination] = useState(pathname);
-
-  // The router can leave and return before React commits either navigation. Unmount the
-  // reader on departure, including its capture or review form, without blocking the route.
-  useBlocker(({ currentLocation, nextLocation }) => {
-    if (currentLocation.pathname !== nextLocation.pathname) {
-      flushSync(() => {
-        setDestination(nextLocation.pathname);
-      });
-    }
-    return false;
-  });
-
-  useLayoutEffect(() => {
-    function hide() {
-      flushSync(() => {
-        setVisit(null);
-      });
-    }
-    function show(event: PageTransitionEvent) {
-      if (!event.persisted) return;
-      flushSync(() => {
-        setVisit((previous) => (previous ?? 0) + 1);
-      });
-    }
-    window.addEventListener("pagehide", hide);
-    window.addEventListener("pageshow", show);
-    return () => {
-      window.removeEventListener("pagehide", hide);
-      window.removeEventListener("pageshow", show);
-    };
-  }, []);
-  return destination === pathname ? visit : null;
 }
 
 export function CookbookImports() {
@@ -72,7 +31,7 @@ function PendingReviews() {
       async (signal: AbortSignal) => {
         const { data, response } = await api.GET("/api/v1/imports/reviews", {
           signal,
-          ...PRIVATE_REQUEST,
+          ...privateRequest,
         });
         if (response.status !== 200 || !Array.isArray(data)) return { response };
         return { response, data: { pending: data, scope: pageScope(response, CAPTURE_HEADER) } };
@@ -144,7 +103,7 @@ function Review({ id, edits }: { id: string; edits: RefObject<Edits | undefined>
         const { data, response } = await api.GET("/api/v1/imports/{id}/review", {
           params: { path: { id } },
           signal,
-          ...PRIVATE_REQUEST,
+          ...privateRequest,
         });
         if (response.status !== 200 || !Array.isArray(data)) return { response };
         // Older servers have no scope. Never carry edits between visits without a match.
@@ -190,7 +149,7 @@ function Review({ id, edits }: { id: string; edits: RefObject<Edits | undefined>
                 params: { path: { id }, header: scope ? { [REVIEW_HEADER]: scope } : {} },
                 body: [...lines],
                 signal,
-                ...PRIVATE_REQUEST,
+                ...privateRequest,
               });
               signal.throwIfAborted();
               if ([401, 403, 404, 409].includes(response.status)) setUnavailable(true);
