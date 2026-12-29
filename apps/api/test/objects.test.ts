@@ -5,7 +5,7 @@ import { localReferenceId, FORMAT, Version, versionId } from "@honestonions/reci
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createHousehold } from "../src/household.ts";
-import { getRef, getVersion, moveRef, putVersion } from "../src/objects.ts";
+import { getRef, getVersion, listRefs, moveRef, putVersion } from "../src/objects.ts";
 
 let server: TestServer;
 beforeAll(async () => {
@@ -119,7 +119,9 @@ describe("refs", () => {
     expect(await getRef(db, mine, "soup")).toBeUndefined();
     expect(await moveRef(db, mine, { name: "soup", expected: null, target: one })).toEqual({ ok: true, seq: 1 });
     expect(await moveRef(db, mine, { name: "soup", expected: one, target: two })).toEqual({ ok: true, seq: 2 });
-    expect(await getRef(db, mine, "soup")).toEqual({ name: "soup", target: two, seq: 2 });
+    const head = { name: "soup", target: two, seq: 2 };
+    expect(await getRef(db, mine, "soup")).toEqual(head);
+    expect(await listRefs(db, mine, [{ name: "soup", target: two }])).toMatchObject([{ ref: head }]);
   });
 
   test("a stale expected target is a conflict that names the current one", async () => {

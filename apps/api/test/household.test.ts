@@ -123,13 +123,16 @@ describe("households", () => {
   test("someone in no household gets a 404 problem", async () => {
     const { database, app, signUp, mine, newInvite } = await setup();
     const session = await signUp("alone@example.com", await createInvite(database.db, { expiresAt: later() }));
-    // Even malformed fork queries must check membership before reporting validation problems.
+    // Check membership before reporting validation problems.
     const headers = { Cookie: session };
     for (const res of [
       await mine(session),
       await newInvite(session),
       await app.request("/api/v1/forks/lineage", { headers }),
       await app.request("/api/v1/forks/preview", { headers }),
+      await app.request("/api/v1/cooks", { headers }),
+      await app.request("/api/v1/cooks/nope/replan?at=soon", { headers }),
+      await app.request("/api/v1/recipes/Not%20A%20Name/view?param=nope", { headers }),
     ]) {
       expect(res.status).toBe(404);
       expect(await res.json()).toMatchObject({ type: `${PROBLEMS}not-found` });
@@ -137,8 +140,9 @@ describe("households", () => {
   });
 
   test("an unauthenticated call is a 401 problem", async () => {
-    const { mine, newInvite } = await setup();
+    const { app, mine, newInvite } = await setup();
     expect((await mine("")).status).toBe(401);
+    expect((await app.request("/api/v1/cooks/nope/replan?at=soon")).status).toBe(401);
     expect((await newInvite("")).status).toBe(401);
   });
 

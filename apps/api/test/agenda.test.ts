@@ -125,6 +125,12 @@ test("a household reads its scheduled Versions, in serving order across a local 
     expect(events).toEqual([]);
     const invalid = await app.request(path + "?from=" + until + "&until=" + from, { headers: { Cookie: mine.cookie } });
     expect(invalid.status).toBe(422);
+    expect(await invalid.json()).toMatchObject({ errors: [{ pointer: "/query/until", code: "custom" }] });
+    const repeated = await app.request(path + "?from=" + from + "&from=bad&until=" + until + "&until=bad", {
+      headers: { Cookie: mine.cookie },
+    });
+    expect(repeated.status).toBe(200);
+    expect(await repeated.json()).toMatchObject(expected);
 
     const meal = ids[0]!;
     const move = async (cookie: string, body: unknown) =>
