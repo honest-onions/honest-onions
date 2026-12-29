@@ -1,11 +1,12 @@
-// The import routes: an upload that queues a Paprika import, a URL that queues a page import, and their
-// progress. The jobs are in ../imports.ts; every namespaced read and write runs inside `withNamespace`, so a
-// household sees only its own imports.
+// Paprika and URL jobs, progress and review of locally staged cookbook pages. Each household sees only
+// its own imports. The browser cannot stage a capture, choose a namespace or start a provider here.
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import { enqueueJob, schema, withNamespace } from "@honestonions/db";
 import { and, eq } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { AppEnv } from "../context.ts";
+import { ReviewedLines } from "../page-draft.ts";
+import { createPageImports, PageReviewError } from "../page-import.ts";
 import { problem, problemResponses } from "../problems.ts";
 import { householdOf, jsonOf } from "../request.ts";
 
@@ -116,6 +117,75 @@ export const getImport = createRoute({
   },
 });
 
+const PendingPage = z.object({
+  id: z.string(),
+  title: z.string(),
+  kind: z.enum(["photo", "pdf"]),
+  retrieved: z.string(),
+});
+
+const ReviewPage = z
+  .object({
+    id: z.string(),
+    lines: z.array(
+      z.object({
+        source: z.string(),
+        text: z.string().nullable(),
+        amount: z.string().nullable().optional(),
+      }),
+    ),
+  })
+  .openapi("ReviewPage");
+
+const listPageReviews = createRoute({
+  method: "get",
+  path: "/api/v1/imports/reviews",
+  operationId: "listPageReviews",
+  tags: ["imports"],
+  summary: "List cookbook pages awaiting household review",
+  responses: {
+    200: {
+      description: "Pending imports, newest first.",
+      content: { "application/json": { schema: z.array(PendingPage) } },
+    },
+    ...problemResponses,
+  },
+});
+
+const getPageReview = createRoute({
+  method: "get",
+  path: "/api/v1/imports/{id}/review",
+  operationId: "getPageReview",
+  tags: ["imports"],
+  summary: "Read the pending transcription of a cookbook recipe",
+  request: { params: ImportIdParams },
+  responses: {
+    200: {
+      description: "Pages in source order. A null amount needs an explicit quantity and ingredient.",
+      content: { "application/json": { schema: z.array(ReviewPage) } },
+    },
+    ...problemResponses,
+  },
+});
+
+const acceptPageReview = createRoute({
+  method: "post",
+  path: "/api/v1/imports/{id}/review",
+  operationId: "acceptPageReview",
+  tags: ["imports"],
+  summary: "Accept all reviewed lines as a private L0 recipe",
+  description:
+    "Submit every line in page order. Repeating the same review returns the original recipe. Conversion is a separate request.",
+  request: {
+    params: ImportIdParams,
+    body: { required: true, content: { "application/json": { schema: ReviewedLines } } },
+  },
+  responses: {
+    200: { description: "The imported recipe.", content: { "application/json": { schema: ImportRecipeSchema } } },
+    ...problemResponses,
+  },
+});
+
 /** The upload's bytes as base64 text, so the queued row is all the job needs. */
 function archiveOf(file: File): Promise<string> {
   return file.arrayBuffer().then((bytes) => Buffer.from(bytes).toString("base64"));
@@ -140,6 +210,42 @@ export function registerImports(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
   app.openAPIRegistry.registerPath(createImport);
   app.openAPIRegistry.registerPath(createUrlImport);
   app.openAPIRegistry.registerPath(getImport);
+  app.openAPIRegistry.registerPath(listPageReviews);
+  app.openAPIRegistry.registerPath(getPageReview);
+  app.openAPIRegistry.registerPath(acceptPageReview);
+
+  const pages = createPageImports(db);
+
+  app.get("/api/v1/imports/reviews", async (c) => {
+    const householdId = await householdOf(c, db);
+    if (typeof householdId !== "string") return householdId;
+    c.header("Cache-Control", "private, no-store");
+    return c.json(await pages.pending(householdId));
+  });
+
+  app.get("/api/v1/imports/:id/review", async (c) => {
+    const namespaceId = await householdOf(c, db);
+    if (typeof namespaceId !== "string") return namespaceId;
+    c.header("Cache-Control", "private, no-store");
+    const review = await pages.review({ namespaceId, importId: c.req.param("id") });
+    return review ? c.json(review) : problem(c, "not-found");
+  });
+
+  app.post("/api/v1/imports/:id/review", async (c) => {
+    const namespaceId = await householdOf(c, db);
+    if (typeof namespaceId !== "string") return namespaceId;
+    c.header("Cache-Control", "private, no-store");
+    const json = await jsonOf(c);
+    if (json instanceof Response) return json;
+    try {
+      return c.json(await pages.accept({ namespaceId, importId: c.req.param("id") }, json.body));
+    } catch (error) {
+      if (!(error instanceof PageReviewError)) throw error;
+      if (error.reason === "missing") return problem(c, "not-found");
+      if (error.reason === "conflict") return problem(c, "conflict");
+      return problem(c, "validation-failed", { errors: [{ pointer: "/body", code: "custom" }] });
+    }
+  });
 
   app.post("/api/v1/imports", async (c) => {
     const householdId = await householdOf(c, db);
