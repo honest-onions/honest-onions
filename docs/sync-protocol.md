@@ -5,8 +5,9 @@ How a client (a CLI, the later offline apps, another app, or a self-hosted insta
 ## Model
 - An **object** is an immutable Version, identified by its content id: the hash of its canonical form (ADR-002).
 - A Version **needs** its `parents` and every Version its `lock` names.
-- A **ref** is a named head that points at one object. It moves only by compare-and-swap; `seq` counts its moves.
-- Both endpoints are `POST`, take `application/json`, need a signed-in session, and act on the caller's household. Errors are RFC 9457 problems.
+- A **ref** is a named head that points at one object. It moves by compare-and-swap. Its `seq` starts at 1 and increases with each move.
+- A conversion awaiting review has a temporary `draft/<ref>` head. Rejecting it with `DELETE /api/v1/recipes/{ref}/draft` removes that head. The saved recipe head stays in place and the server keeps the Version. A later conversion can recreate the same draft name at `seq: 1` with a different target.
+- Both sync endpoints are `POST`, take `application/json`, need a signed-in session, and act on the caller's household. Errors are RFC 9457 problems.
 
 ## `POST /api/v1/sync/fetch`
 ```json
@@ -18,7 +19,7 @@ How a client (a CLI, the later offline apps, another app, or a self-hosted insta
 ```json
 { "refs": [{ "name": "soup", "target": "sha-256:…", "seq": 2 }], "objects": [{ "id": "sha-256:…", "body": {} }], "more": false }
 ```
-- `refs` is every ref the household has.
+- `refs` lists all household refs, including temporary `draft/` heads. A client assembling a single snapshot across pages should retry if any name, target or sequence changes during the fetch.
 - `objects` is what `want` reaches and `have` doesn't, **dependencies first**, at most 100 a response. So after storing a batch, the client holds everything each object in it needs.
 - Check each `body` against its `id` and store the batch before updating `have`.
 - While `more` is true, fetch again with the same `want`. Keep only the tips of the stored history in `have`. For each received object in order, add its id and remove its parents and locked ids. Keep the tips of unrelated branches. A linear history needs just the last id, even after 10,000 saves.
@@ -44,4 +45,4 @@ On `conflict` the client keeps the other writer's ref, pushes its own head under
 ## Limits
 - `want` and `have` take at most 10,000 ids each. The entire JSON request, including both lists, must fit in 1 MiB.
 - Splitting ref targets cannot help a single target with too many independent dependencies. For example, if it locks 10,100 unrelated objects, even 10,000 stored tips leave a full batch of dependencies ahead of the target.
-- Objects and refs are never deleted.
+- Sync has no delete operation. The server keeps objects and ordinary refs. A discarded draft ref can disappear between fetches.
