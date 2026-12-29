@@ -22,7 +22,7 @@ How a client (a CLI, the later offline apps, another app, or a self-hosted insta
 - `objects` is what `want` reaches and `have` doesn't, **dependencies first**, at most 100 a response. So after storing a batch, the client holds everything each object in it needs.
 - Check each `body` against its `id` and store the batch before updating `have`.
 - While `more` is true, fetch again with the same `want`. Keep only the tips of the stored history in `have`. For each received object in order, add its id and remove its parents and locked ids. Keep the tips of unrelated branches. A linear history needs just the last id, even after 10,000 saves.
-- If the library has many independent histories, split the ref targets into smaller `want` lists. Send just the tips relevant to the current list. Keep both lists within the [request limits](#limits).
+- If the library has many independent histories, split the ref targets into smaller `want` lists. Send just the tips relevant to the current list. For example, fetch 5,000 unrelated single-object targets at a time. Keep the whole request within the [limits](#limits).
 
 ## `POST /api/v1/sync/push`
 ```json
@@ -42,5 +42,6 @@ How a client (a CLI, the later offline apps, another app, or a self-hosted insta
 On `conflict` the client keeps the other writer's ref, pushes its own head under a new ref name (`expected: null`), and lets the user merge the two (ADR-005).
 
 ## Limits
-- `want` and `have` take at most 10,000 ids each.
+- `want` and `have` take at most 10,000 ids each. The entire JSON request, including both lists, must fit in 1 MiB.
+- Splitting ref targets cannot help a single target with too many independent dependencies. For example, if it locks 10,100 unrelated objects, even 10,000 stored tips leave a full batch of dependencies ahead of the target.
 - Objects and refs are never deleted.
