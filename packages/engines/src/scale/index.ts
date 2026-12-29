@@ -35,7 +35,8 @@ import { type CapacityRequirement, planCapacityBatches } from "../core/capacity.
 import { type Library, buildLibrary, conversionsOf } from "../core/library.ts";
 import { compareCodeUnits } from "../core/order.ts";
 
-import { estimateNutrition, type NutritionEstimate, type NutritionFacts } from "./nutrition.ts";
+import { estimateNutrition, type AddIngredient, type NutritionEstimate, type NutritionFacts } from "./nutrition.ts";
+export { nutritionKey } from "./nutrition.ts";
 /**
  * Nutrient facts, estimates and gaps for resolved ingredients.
  * @experimental
@@ -623,23 +624,20 @@ function merged(terms: readonly Term[], facts: Facts): readonly Term[] {
   return terms;
 }
 
-function visitNode(
-  n: XNode,
-  add1: (product: string, path: string, q: Quantity | undefined, text?: string) => void,
-): void {
+function visitNode(n: XNode, add1: AddIngredient): void {
   const node = n.node;
   if (node.kind === "input") {
     if (node.utility || n.boundFrom) return;
-    add1(n.product ?? node.product, n.path, n.qty);
+    add1(n.product ?? node.product, n.path, n.qty, undefined, n.measuredState);
   } else if (node.kind === "use" && (n.bought || n.unresolved)) {
-    add1(node.product, n.path, n.qty);
+    add1(node.product, n.path, n.qty, undefined, n.measuredState);
   } else if (node.kind === "choice" && n.option !== undefined) {
     const opt = node.options[n.option]!;
     if ("select" in opt) return;
     const path = `${n.path}:${n.option}`;
     if (n.blend) {
-      for (const input of n.blend) add1(input.product, path, input.qty);
-    } else if (opt.product) add1(opt.product, path, n.qty, opt.qty_text);
+      for (const input of n.blend) add1(input.product, path, input.qty, undefined, input.measuredState);
+    } else if (opt.product) add1(opt.product, path, n.qty, opt.qty_text, n.measuredState);
   }
 }
 

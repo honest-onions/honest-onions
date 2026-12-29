@@ -19,6 +19,15 @@ import {
 import { type Library, conversionsOf, lineage } from "./library.ts";
 
 /**
+ * Whether a quantity gives a single value, which may be approximate.
+ * @experimental
+ */
+export function isPointQuantity(q?: Quantity): q is { readonly terms: readonly [Term] } {
+  const t = q?.terms[0];
+  return !!t && q.terms.length === 1 && !t.bound && !t.hi;
+}
+
+/**
  * The count a Product's inputs round to ("1 {egg}"): its own, or the nearest ancestor's.
  * @experimental
  */

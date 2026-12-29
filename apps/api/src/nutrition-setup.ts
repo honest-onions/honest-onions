@@ -1,14 +1,22 @@
-import { ProductId } from "@honestonions/recipe-schema";
+import { nutritionKey } from "@honestonions/engines/scale";
+import { canonicalProblems, ProductId } from "@honestonions/recipe-schema";
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import { Nutrient, type ReviewedNutrition } from "./nutrition.ts";
 
 const fdcId = z.int().positive();
+const label = z
+  .string()
+  .min(1)
+  .refine((text) => text === text.trim());
+const state = z
+  .record(label, label)
+  .refine((value) => Object.keys(value).length > 0 && !canonicalProblems(value).length);
 const config = z
   .array(
     z.strictObject({
       householdId: z.uuid().toLowerCase(),
-      products: z.array(z.strictObject({ product: ProductId, fdcId })).min(1),
+      products: z.array(z.strictObject({ product: ProductId, fdcId, state: state.optional() })).min(1),
       nutrients: z.array(Nutrient.strict()).min(1),
       // Preserve the full records for readSrLegacyNutrients, which validates the individual amounts.
       foods: z
@@ -42,7 +50,7 @@ export async function nutritionFromEnv(
   const households = new Map<string, ReviewedNutrition>();
   for (const entry of parsed.data) {
     const { householdId, nutrients } = entry;
-    const products = new Map(entry.products.map(({ product, fdcId }) => [product, fdcId]));
+    const products = new Map(entry.products.map(({ product, state, fdcId }) => [nutritionKey(product, state), fdcId]));
     const foods = new Map(entry.foods.map((food) => [food.fdcId, food]));
     if (
       households.has(householdId) ||

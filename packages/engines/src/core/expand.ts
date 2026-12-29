@@ -127,7 +127,10 @@ export interface XNode {
   readonly rounds?: VesselRounds;
   readonly product?: string;
   readonly factor: Rational;
+  /** The enclosing recipe's state params. */
   readonly state: Readonly<Record<string, string>>;
+  /** State of the ingredient as measured, absent for the Product's bought form. */
+  readonly measuredState?: Readonly<Record<string, string>>;
   /** On a split batch's continuing step: the lower state the food has already reached. */
   reached?: Readonly<Record<string, string>>;
   qty?: Quantity;
@@ -139,7 +142,12 @@ export interface XNode {
   exact?: Quantity;
   option?: string;
   /** Scaled pantry ingredients of a selected blend, with the same count rounding as individual inputs. */
-  readonly blend?: readonly { product: string; qty: Quantity; exact?: Quantity }[];
+  readonly blend?: readonly {
+    product: string;
+    qty: Quantity;
+    exact?: Quantity;
+    measuredState?: Readonly<Record<string, string>>;
+  }[];
   /** Open input fed by an edge from the parent, so it is not bought separately. */
   boundFrom?: string;
   /** A `use` pinned to a purchase: a shopping-list leaf. */
@@ -861,7 +869,11 @@ class ExpansionBuilder {
             continue;
           }
           const product = binding?.product ?? node.product;
-          const xn: XNode = { ...base, product };
+          const xn: XNode = {
+            ...base,
+            product,
+            ...(node.measured !== "before" && this.ingredientState(product, node.state)),
+          };
           if (node.equivalent) xn.equivalent = this.qty(node.equivalent.qty, f, node.scaling);
           if (binding?.from) {
             xn.boundFrom = binding.from;
@@ -887,13 +899,22 @@ class ExpansionBuilder {
           // Order the pantry fields by their canonical JSON before scaling.
           const blend = inputs
             ?.filter((input) => !input.utility)
-            .map(({ product, qty }) => ({ product, qty, key: canonicalJson({ product, qty }) }))
+            .map(({ product, qty, state }) => {
+              const measured = this.ingredientState(product, state);
+              return { product, qty, measured, key: canonicalJson([product, qty, measured]) };
+            })
             .sort((a, b) => compareCodeUnits(a.key, b.key))
-            .map((input) => ({ product: input.product, ...this.inputAmount(input.product, this.qty(input.qty, f)) }));
+            .map(({ product, qty, measured }) => ({
+              product,
+              ...measured,
+              ...this.inputAmount(product, this.qty(qty, f)),
+            }));
           this.nodes.push({
             ...base,
             option: key,
-            ...(option.product ? { product: option.product } : {}),
+            ...(option.product
+              ? { product: option.product, ...this.ingredientState(option.product, option.state) }
+              : {}),
             ...(option.qty ? this.inputAmount(option.product, this.qty(option.qty, f)) : {}),
             ...(blend ? { blend } : {}),
           });
@@ -944,11 +965,19 @@ class ExpansionBuilder {
     return accepted.toSorted((a, b) => rank(a) - rank(b) || compareCodeUnits(a, b))[0]!;
   }
 
+  /** Resolve ingredient alternatives by the same Product order as a sub-recipe request. */
+  private ingredientState(product: string, state: UseNode["state"]): { measuredState?: Record<string, string> } {
+    if (!state || !Object.keys(state).length) return {};
+    return {
+      measuredState: Object.fromEntries(Object.entries(state).map(([k, v]) => [k, this.stateMade(product, k, v)])),
+    };
+  }
+
   private expandUse(use: UseNode, path: string, f: Frame, base: XNode): void {
     const demand = this.qty(use.qty, f);
-    const state: Record<string, string> = Object.fromEntries(
-      Object.entries(use.state ?? {}).map(([k, v]) => [k, this.stateMade(use.product, k, v)]),
-    );
+    const resolved = this.ingredientState(use.product, use.state);
+    const state = resolved.measuredState ?? {};
+    const measured = use.measured === "after" ? resolved : {};
     const whatIf = this.opts.select?.[use.product];
     const pin: Pin = whatIf === undefined ? use.select : whatIf === "buy" ? { buy: {} } : { implementation: whatIf };
     const selection = {
@@ -965,7 +994,7 @@ class ExpansionBuilder {
       const problems = use.measured === "after" ? [] : ["a bought Product is measured as bought (measured: after)"];
       this.selections.push({ ...selection, problems });
       for (const p of problems) this.issues.push(`${path}: buy: ${p}`);
-      this.nodes.push({ ...base, product: use.product, qty: demand, bought: true });
+      this.nodes.push({ ...base, ...measured, product: use.product, qty: demand, bought: true });
       return;
     }
     const implId = pin.implementation;
@@ -982,7 +1011,7 @@ class ExpansionBuilder {
     const at = this.selections.push(sel) - 1;
     for (const p of problems) this.issues.push(`${path}: ${implId}: ${p.text}`);
     if (!child || problems.some((p) => p.fatal)) {
-      this.nodes.push({ ...base, product: use.product, qty: demand, unresolved: true });
+      this.nodes.push({ ...base, ...measured, product: use.product, qty: demand, unresolved: true });
       return;
     }
     const port = portFor(this.lib, child, use.product)!.port;
