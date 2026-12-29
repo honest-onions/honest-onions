@@ -141,11 +141,38 @@ The API's nutrition file supplies food links and nutrient records only. State-sp
   - **Outputs, not courses** (*Settled* by the operator 2026-10-14): a meal has one output per dish, not grouped into a hierarchy. Assembling components (plating them together, a sub-recipe as a garnish) is a step only when the meal has a specific plan for it; the menu's pie plated with cream is one, the risotto served beside the biscuits is not. Restaurant plates (#126, `plated.json`) end in plating ops in the source's order. The order of a dish's own parts (the Fat Duck's oak film before the cup) stays in the instructions.
     - **Serving times** (*Settled by use*, [#32](https://github.com/honest-onions/honest-onions/issues/32)). The Cook can set a deadline per output. `ScheduleOptions.serveBy` maps port names to whole seconds relative to the overall deadline. Omitted ports default to zero. In the [fall dinner tests](../packages/engines/test/serve-by.test.ts), soup is due at 19:00, the main and biscuits at 19:25 and dessert at 20:00.
     - **Placement** (*Settled* by the operator 2026-12-25, [#132](https://github.com/honest-onions/honest-onions/issues/132), B). Keep the author's instructions and optionally describe where components sit. No geometry, dimensions or extra scheduling dependencies are required. **Implemented** with [proposed notation](spec/recipe-graph-1.md#66-placements). An op's ordered `placements` list names individual portions of its inputs or items of equipment. A position can be a clock hour, the center or the perimeter of a serving vessel. A component can sit atop, beside or underneath another named portion. In the guava bowl the plaque rests on the powder at 10 o'clock, the spoon on the powder at 4 and the sponge sits at 7. The instructions still describe the basil flower. Under [D9](decision-log.md), this optional field extends the pre-release 1.0 format in place. Omitting it preserves existing canonical forms and Version ids.
-    - **Service** (*Settled* in #132, C). A recipe can require a place and a performer role. The Cook binds them to available places and people so a change of server leaves the recipe intact.
-      - **Implemented** with [proposed notation](spec/recipe-graph-1.md#67-service-requirements). Any op can require a `place`. Only human ops (`actor` omitted or `cook`) can require a `role`, with or without a place. Recipe cards and expanded instructions show these requirements alongside the prose. The guava pour requires `table` and leaves the performer open. It stays active for about 5 minutes, draws 5 tablespoons per serving, uses a siphon and bowls and allows no wait. A cook at an outdoor grill can require `place` of `outdoor-grill` and `role` of `cook`. Guests finishing their own dishes can require just `role` of `guest`. Under [D9](decision-log.md), these optional fields extend pre-release 1.0 in place. Recipes omitting them retain their canonical forms, Version ids and behavior.
-      - **Scheduling.** The engine accepts a Cook’s mapping from places to kitchen stations and from expanded step paths to people. It checks required roles and availability, reports missing bindings and displays assignments on the timeline and in focus mode. Explicit places take precedence over the station inferred from equipment. Handoffs use one shared cook lane with walking time between stations. Assigning parallel work, searching individual calendars and tracking equipment in transit remain follow-ups.
-      - **Shared Cook preview** (*Experimental*, #117). The read-only preview takes a supplied timeline and simulated events for one Cook. Use participant ids for the scheduler’s person keys and give every task an owner, including inferred tasks. The supplied roster governs the entire replay, even if the timeline still names an earlier owner. Only the assigned participant can record step progress. Either participant can tend a shared timer on an assigned step. Starting the timer also starts the step. Each participant sees their remaining steps, handoffs and shared timers.
-      - **Shared replanning** (*Experimental*, #117). Recorded work keeps its times. Missing owners are reported while the scheduler checks the other participants’ load and availability and the kitchen’s shared equipment. Pending work still uses one lane, including time reserved for a walk or hand wash in progress. A solo Cook without service requirements needs no roster.
+    - **[Service](decision-log.md#service)** (*Settled*). A recipe can specify where a step takes place and which role it requires. Each [Cook](#cook-an-execution-instance) supplies the people and places.
+      - **Open** — The engine implements the [proposed notation](spec/recipe-graph-1.md#67-service-requirements).
+        Any operation can require a `place`. Only human operations can require a `role`, with or without a place.
+        Human operations omit `actor` or set it to `cook`. The roles are `cook`, `server` and `guest`.
+        Recipe cards and expanded instructions show the requirements alongside the text.
+        Omitting both fields preserves canonical forms, Version IDs and behavior.
+      - The [guava pour](../fixtures/recipes/plated.json) requires the place `table` and leaves the role open.
+        The pour takes about 5 minutes of active work with a siphon and bowls.
+        Each serving uses 5 tablespoons of soda. Service follows immediately.
+      - The [grilling example](../packages/engines/test/schedule-service.test.ts) requires the place `outdoor-grill` and the role `cook`.
+        The step where guests finish their own portions requires only the role `guest`.
+      - **Scheduling.** The Cook maps required places to kitchen stations and assigns people by expanded step path.
+        The scheduler infers a station from equipment only for steps without a required place.
+        It checks roles and availability and reports missing or invalid assignments.
+        The timeline and focus mode show the assignments.
+        The scheduler plans for one cook initially and includes walking time between stations at handoffs.
+        A solo Cook without service requirements needs no roster.
+      - **Open** — The [shared Cook preview](../apps/web/src/ui/shared-cook-focus.tsx) and [shared replanning](../packages/engines/src/schedule/replan.ts) are experimental.
+        - The read-only preview replays simulated events on a supplied timeline for one Cook.
+          The roster assigns every task, including inferred tasks, by participant ID.
+          These assignments override those on the timeline for the entire replay.
+        - Only the owner can record step progress. Any participant can start or stop the shared timer for an assigned step.
+          Starting the timer also starts the step. Each participant sees their remaining steps, handoffs and shared timers.
+        - Replanning preserves recorded start and finish times.
+          The scheduler reports missing owners. It still checks each known owner's load and availability, plus the shared equipment.
+        - With complete assignments, replanning can preserve [overlapping active steps](../packages/engines/test/schedule-people.test.ts) from the supplied timeline.
+          The steps need different owners who are available at the revised times.
+          Two cooks can use separate burners at once. With one burner, the second step waits.
+        - Pending tasks share one cook's attention limit if assignments are incomplete.
+          The same limit applies if the plan includes a walk or hand wash, or if reordering the steps can require one.
+          The scheduler reserves time for a walk or hand wash in progress.
+      - **Open** — The scheduler does not choose people, find new overlaps between their tasks, search individual calendars or track equipment in transit.
     - **Carbonation and consumables** (*Settled* in #132, C).
       - **Implemented.** In [the guava fixture](../fixtures/recipes/plated.json), the soda output comes from `charge` with `treatment: carbonated`. The bowl requests that state on the soda `use`. The pour draws directly from this output, so it inherits the treatment. A separate `requires` on the pour would ask the scheduler for an exit step when storing the soda past its as-made limit (#373). Cards and expansions show the state. The existing recipe-graph fields suffice.
       - **Equipment.** The scheduler checks pressure and occupancy on [explicitly assigned items](#operation-effects-and-validity-windows) independently of the liquid's state. The guava example can hold one item through storage and service with Cook bindings (#121). Track loss of carbonation only through declared transitions or validity windows. The fixture supplies no expiry.

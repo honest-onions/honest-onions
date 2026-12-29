@@ -115,3 +115,14 @@ The [exact oracle](https://github.com/honest-onions/honest-onions/issues/33) che
 
 **Settled 2026-12-29.** The operator confirmed the 10-minute hot-pan freshness allowance in [the Schedule goals review](https://github.com/honest-onions/honest-onions/pull/877).
 A written limit still takes precedence.
+
+## Service
+
+**Settled 2026-12-25.** The operator chose option C for service in [issue 132](https://github.com/honest-onions/honest-onions/issues/132).
+The guava recipe specifies where to pour the soda and leaves the performer to the household.
+Keeping assignments in the [Cook](domain-model.md#cook-an-execution-instance) lets the household change servers without editing the recipe.
+Under the [version policy](spec/recipe-graph-1.md#20-version-policy) in D9, the proposed service fields extend prerelease 1.0 in place.
+
+**Open** — [Issue 117](https://github.com/honest-onions/honest-onions/issues/117) covers scheduling and focus mode for multiple people in one Cook.
+The first experiment used one cook's attention limit for all pending work.
+[Pull request 899](https://github.com/honest-onions/honest-onions/pull/899) lets replanning preserve existing overlaps so that one person's progress need not delay another's independent work.
