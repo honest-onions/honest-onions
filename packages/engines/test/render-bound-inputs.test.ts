@@ -2,7 +2,7 @@ import { productId, techniqueId } from "./references.ts";
 import { describe, expect, it } from "vitest";
 import { Bundle, FORMAT } from "@honestonions/recipe-schema";
 import { buildLibrary, expand } from "../src/core/index.ts";
-import { renderExpansion, renderImplementation, stepText } from "../src/render/index.ts";
+import { renderExpansion, renderImplementation, stepOption, stepText } from "../src/render/index.ts";
 import { shoppingList } from "../src/scale/index.ts";
 
 const tea = (id: string, product: string, qty: string) => ({
@@ -74,4 +74,45 @@ describe("open inputs in cooking instructions", () => {
     expect(text).toContain("Stir in 8 g maple syrup.");
     expect(renderImplementation(child, lib)).toBe(card);
   });
+});
+
+it("distinguishes omission and a literal omit ingredient in the step text", () => {
+  const flavor = {
+    id: "flavor",
+    kind: "choice",
+    optional: true,
+    default: "omit",
+    options: { omit: { product: productId("syrup"), qty: "2 g" }, plain: { product: productId("sugar"), qty: "1 g" } },
+  };
+  const tea = {
+    id: "mug",
+    produces: [{ port: "out", product: productId("tea") }],
+    params: {},
+    nodes: [
+      { id: "base", kind: "input", product: productId("tea"), qty: "1 {mug}" },
+      flavor,
+      {
+        id: "stir",
+        kind: "op",
+        technique: techniqueId("stir"),
+        text: "Stir in {flavor} if using.",
+        in: ["base", "flavor"],
+      },
+    ],
+    outputs: { out: { from: "stir" } },
+  };
+  const flavors = buildLibrary([
+    Bundle.parse({ format: FORMAT, products: [...lib.products.values()], implementations: [tea] }),
+  ]);
+  expect(flavors.issues).toEqual([]);
+  for (const includeOptional of [false, true]) {
+    const exp = expand(flavors, "mug", { includeOptional });
+    expect(exp.issues).toEqual([]);
+    expect(stepOption(exp, "flavor")).toBe(includeOptional ? "omit" : undefined);
+    const stir = exp.nodes.find((n) => n.path === "stir")!;
+    expect(stepText(stir, exp, flavors)).toBe(
+      includeOptional ? "Stir in 2 g maple syrup if using." : "Stir in flavor if using.",
+    );
+  }
+  expect(renderImplementation(flavors.implementations.get("mug")!, flavors)).toContain("Stir in maple syrup if using.");
 });

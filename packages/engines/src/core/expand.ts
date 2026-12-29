@@ -24,6 +24,7 @@ import {
   sub,
 } from "@honestonions/recipe-schema";
 import { roundToCount } from "./amounts.ts";
+import { BranchPicks, decisionPaths } from "./choice-branches.ts";
 import { type Library, conversionsOf, isA, pinLabel, portFor } from "./library.ts";
 import { nodeOfRef, rateTerm, refOf, topoOrder } from "./graph.ts";
 import { compareCodeUnits } from "./order.ts";
@@ -74,6 +75,27 @@ export interface Decision {
   readonly by: DecidedBy;
   /** Several options matched the preferences; the default stood, and the cook should be asked. */
   readonly ambiguous?: boolean;
+  /** Inside a shared batch, the original decisions at the paths the cook can choose, including nested uses. */
+  readonly members?: readonly Decision[];
+}
+
+/**
+ * One prompt per original use path. An optional choice takes one pick for inclusion and its named option.
+ * @experimental
+ */
+export function choicePrompts(lib: Library, decisions: readonly Decision[]): Decision[] {
+  return decisionPaths(lib, decisions).map(({ first, selected, node, decision }) => {
+    if (node?.kind !== "choice" || !node.optional) return first;
+    // A parent can require inclusion while leaving the option open, or fix both.
+    if (first.by === "parent" && !selected) return { ...first, options: ["omit"] };
+    const options = Object.keys(node.options).filter((name) => name !== "omit");
+    // "omit" itself always skips the node. A default with that name is reached through "include".
+    if ((node.default === "omit" || selected?.option === "omit") && !Object.hasOwn(node.options, "include"))
+      options.push("include");
+    if (first.by !== "parent") options.unshift("omit");
+    const option = selected?.option === "omit" ? "include" : (selected?.option ?? first.option);
+    return { ...decision, options, option };
+  });
 }
 
 /** @experimental */
@@ -230,8 +252,8 @@ interface Frame {
   readonly shownDemand?: { readonly name: string; readonly qty: Quantity };
   readonly state: Readonly<Record<string, string>>;
   readonly bindings: Readonly<Record<string, Binding>>;
-  /** Choices fixed by enclosing recipes, by path relative to this one. */
-  readonly fixed: ReadonlyMap<string, string>;
+  /** A parent fixes one pick per relative path. Replaying a batch can fix inclusion and the option. */
+  readonly fixed: ReadonlyMap<string, readonly string[]>;
   readonly stack: readonly string[];
   /** The scale factor came through a Product conversion fact. */
   readonly approx: boolean;
@@ -693,7 +715,13 @@ class ExpansionBuilder {
     };
     const at = this.selections.push(sel) - 1;
     for (const p of problems) this.issues.push(`${name}: ${child.id}: ${p.text}`);
-    const fixed = new Map((first.inner ?? []).map((d) => [d.path.slice(first.path.length + 1), d.option]));
+    const fixed = new Map<string, string[]>();
+    for (const d of first.inner ?? []) {
+      const path = d.path.slice(first.path.length + 1);
+      const picks = fixed.get(path) ?? [];
+      picks.push(d.option);
+      fixed.set(path, picks);
+    }
     const made =
       this.expandChild(
         child,
@@ -712,11 +740,27 @@ class ExpansionBuilder {
       const surplus = minus(made, measure);
       this.selections[at] = { ...sel, made, ...(surplus ? { surplus } : {}) };
     }
-    // The batch reproduces the first use's decisions; keep who made them.
+    // Members agree on each option, but a parent may have fixed it for only one use.
+    // Keep the original paths for prompts, even when a member is itself inside another batch.
+    // An optional choice records inclusion first and the option second at that same path.
+    const byPath = new Map<string, Decision[][]>();
+    for (const s of group) {
+      const occurrences = new Map<string, number>();
+      for (const original of s.inner ?? []) {
+        const path = name + original.path.slice(s.path.length);
+        const index = occurrences.get(path) ?? 0;
+        occurrences.set(path, index + 1);
+        const decisions = byPath.get(path) ?? [];
+        const members = (decisions[index] ??= []);
+        members.push(...(original.members ?? [original]));
+        byPath.set(path, decisions);
+      }
+    }
     for (const [i, d] of this.decisions.entries()) {
-      if (!d.path.startsWith(`${name}/`)) continue;
-      const orig = first.inner?.find((o) => o.path === `${first.path}/${d.path.slice(name.length + 1)}`);
-      if (orig) this.decisions[i] = { ...d, by: orig.by, ...(orig.ambiguous ? { ambiguous: true } : {}) };
+      const members = byPath.get(d.path)?.shift();
+      if (!members?.[0]) continue;
+      const orig = members[0];
+      this.decisions[i] = { ...d, by: orig.by, ...(orig.ambiguous ? { ambiguous: true } : {}), members };
     }
     if (loose) this.split(name, group, loose, top!);
     this.batches.set(name, {
@@ -729,21 +773,27 @@ class ExpansionBuilder {
   }
 
   /** Parent's fix, then the cook's pick, then a saved preference, then the author's default. */
-  private decide(
-    f: Frame,
-    node: Node,
-    path: string,
-    options: string[],
-    fallback: string,
-    cookAll?: string,
-  ): string | undefined {
+  private decide(f: Frame, node: Node, path: string, kind: "inclusion" | "option"): string | undefined {
+    const choice = kind === "option" && node.kind === "choice" ? node : undefined;
+    const options = choice ? Object.keys(choice.options) : ["omit", "include"];
+    const fallback = choice?.default ?? "omit";
     const record = (option: string, by: DecidedBy, ambiguous = false) => {
       this.decisions.push({ path, impl: f.impl.id, options, option, by, ...(ambiguous ? { ambiguous } : {}) });
       return option;
     };
-    const fixed = f.fixed.get(node.id);
-    const cook = this.opts.choose?.[path];
-    const option = fixed ?? cook ?? cookAll;
+    // A named option includes the node. Replay a literal "include" option when offered.
+    // Otherwise the switch leaves the option to a preference or the authored default.
+    const pick = (value: string | undefined) => {
+      if (value === undefined || node.kind !== "choice" || !node.optional) return value;
+      const named = value !== "omit" && Object.hasOwn(node.options, value);
+      if (choice) return named ? value : undefined;
+      return named ? "include" : value;
+    };
+    const picks = f.fixed.get(node.id);
+    const fixed = (choice ? picks?.[1] : undefined) ?? pick(picks?.[0]);
+    const included = choice && this.opts instanceof BranchPicks ? this.opts.included.get(path) : undefined;
+    const cook = included ?? pick(this.opts.choose?.[path]);
+    const option = fixed ?? cook ?? (!choice && this.opts.includeOptional ? "include" : undefined);
     if (option !== undefined) {
       if (!options.includes(option)) {
         this.issues.push(`${path}: unknown option ${option}`);
@@ -756,12 +806,13 @@ class ExpansionBuilder {
       }
       return record(option, fixed !== undefined ? "parent" : "cook");
     }
+    // A preference is matched against each decision's own options. After inclusion, even "omit" can be a name.
     const pref = this.opts.prefs?.choices?.[`${f.impl.id}/${node.id}`];
     if (pref !== undefined && options.includes(pref)) return record(pref, "preference");
-    if (node.kind === "choice" && this.opts.prefs?.pins) {
+    if (choice && this.opts.prefs?.pins) {
       const pins = this.opts.prefs.pins;
       const matches = options.filter((k) => {
-        const o = node.options[k]!;
+        const o = choice.options[k]!;
         return "select" in o && pins[o.product] === pinLabel(o.select);
       });
       if (matches.length === 1) return record(matches[0]!, "preference");
@@ -773,14 +824,7 @@ class ExpansionBuilder {
   /** An optional node is a yes/no decision; true when it is left out. */
   private omitted(f: Frame, node: Node, path: string): boolean {
     if (!node.optional || (node.kind === "input" && node.open)) return false;
-    const d = this.decide(
-      f,
-      node,
-      path,
-      ["omit", "include"],
-      "omit",
-      this.opts.includeOptional ? "include" : undefined,
-    );
+    const d = this.decide(f, node, path, "inclusion");
     if (d === "include") return false;
     this.dropped.push({ path, impl: f.impl.id, node, reason: "optional" });
     return true;
@@ -830,7 +874,7 @@ class ExpansionBuilder {
         }
         case "choice": {
           if (this.omitted(f, node, path)) continue;
-          const key = this.decide(f, node, path, Object.keys(node.options), node.default);
+          const key = this.decide(f, node, path, "option");
           if (key === undefined) continue;
           const option = node.options[key]!;
           if ("select" in option) {
@@ -955,7 +999,8 @@ class ExpansionBuilder {
       };
     }
     // The outermost recipe's fix wins; keys under this use's id address the child.
-    const fixed = new Map(Object.entries(use.choose ?? {}));
+    const fixed = new Map<string, readonly string[]>();
+    for (const [path, pick] of Object.entries(use.choose ?? {})) fixed.set(path, [pick]);
     for (const [k, v] of f.fixed) if (k.startsWith(`${use.id}/`)) fixed.set(k.slice(use.id.length + 1), v);
     const made = this.expandChild(
       child,
@@ -1017,7 +1062,7 @@ class ExpansionBuilder {
     state: Readonly<Record<string, string>>,
     path: string,
     bindings: Readonly<Record<string, Binding>>,
-    fixed: ReadonlyMap<string, string>,
+    fixed: Frame["fixed"],
     stack: readonly string[],
     approxIn: boolean,
   ): Quantity | undefined {

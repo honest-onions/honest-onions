@@ -16,7 +16,7 @@ export function optionalChoices(decisions: readonly Decision[], lib: Library) {
     const at = d.path.lastIndexOf("/") + 1;
     const prefix = d.path.slice(0, at);
     const node = lib.implementations.get(d.impl)?.nodes.find((n) => n.id === d.path.slice(at));
-    if (!node?.optional || d.options.length !== 2 || d.options[0] !== "omit" || d.options[1] !== "include") continue;
+    if (!node?.optional) continue;
     options.set(d.path, { path: d.path, node, prefix, fixed: d.by === "parent", impl: d.impl });
   }
   const owners = new Map<string, string>();

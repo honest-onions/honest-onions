@@ -20,6 +20,7 @@ import {
   endpointWarnings,
   fillText,
   isWholeDraw,
+  stepOption,
   stepText,
 } from "@honestonions/engines/render";
 import { type Timeline, progressOf, replan, schedule, setting } from "@honestonions/engines/schedule";
@@ -440,7 +441,7 @@ function stepAdditions(n: XNode, exp: Expansion, lib: Library): z.infer<typeof C
   const impl = lib.implementations.get(n.impl);
   if (impl === undefined) return [];
   const prefix = n.path.slice(0, n.path.lastIndexOf("/") + 1);
-  const optionOf = (id: string) => exp.decisions.find((d) => d.path === prefix + id)?.option;
+  const optionOf = (id: string) => stepOption(exp, prefix + id);
   const interjecting = n.inputs.filter((edge) => edge.interject !== undefined);
   const sources = new Set(interjecting.map((edge) => nodeOfRef(edge.from)));
   return [...sources].map((from) => {

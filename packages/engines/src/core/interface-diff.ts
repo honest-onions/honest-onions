@@ -2,6 +2,7 @@
 import {
   type ChoiceNode,
   type Implementation,
+  type Node,
   type StorageEntry,
   compareQuantities,
   measureKey,
@@ -9,7 +10,8 @@ import {
 } from "@honestonions/recipe-schema";
 import { durationSpan } from "./amounts.ts";
 import { allergens } from "./allergens.ts";
-import { type Expansion, expand } from "./expand.ts";
+import { BranchPicks, decisionPaths } from "./choice-branches.ts";
+import { type Decision, type Expansion, expand } from "./expand.ts";
 import { type Library, conversionsOf, isA, lineage, storageOf, productName } from "./library.ts";
 import { imputedStorageMax } from "./storage.ts";
 import { compareCodeUnits } from "./order.ts";
@@ -52,11 +54,52 @@ export interface InterfaceDiff {
   readonly reasons: readonly InterfaceFinding[];
 }
 
-/** A decision and its default under one set of enclosing choices. */
+/** Null is omission itself, distinct from any authored option name, including "omit". */
+type Option = string | null;
+
+interface Setting {
+  readonly options: readonly string[];
+  /** Explicit picks when they differ from the options a default or preference can reach. */
+  readonly picks?: readonly string[];
+  readonly dflt: string;
+}
+
+function setting(d: Decision): Setting {
+  return { options: d.by === "parent" ? [d.option] : d.options, dflt: d.option };
+}
+
+/** Keep the inclusion switch separate from the option names that can be selected once included. */
 interface Path {
   readonly path: string;
-  readonly options: readonly string[];
-  readonly dflt: string;
+  /** The branch used to line up descendants across both recipes. */
+  readonly dflt: Option;
+  readonly inclusion: Setting | undefined;
+  readonly choice: Setting | undefined;
+  readonly onInclude: string | undefined;
+  readonly product: string | undefined;
+}
+
+function pathOf(first: Decision, actual: Decision | undefined, node: Node | undefined, dflt: Option): Path {
+  const inclusion = node?.optional ? setting(first) : undefined;
+  const included = inclusion?.options.includes("include");
+  let choice = inclusion ? undefined : setting(first);
+  if (included && node?.kind === "choice") {
+    const named = actual ? setting(actual) : { options: Object.keys(node.options), dflt: node.default };
+    // An explicit "omit" always addresses inclusion. "include" does too unless it names an
+    // authored option, which may conflict with a different option fixed by the parent.
+    const picks = named.options.filter((name) => name !== "omit");
+    if (!Object.hasOwn(node.options, "include")) picks.push("include");
+    choice = { ...named, picks };
+  }
+  // A literal "include" takes precedence over the author's default for an explicit pick.
+  const onInclude = included && choice ? (choice.options.includes("include") ? "include" : choice.dflt) : undefined;
+  const product =
+    node?.kind === "input" || node?.kind === "use"
+      ? node.product
+      : node?.kind === "choice" && onInclude !== undefined
+        ? node.options[onInclude]?.product
+        : undefined;
+  return { path: first.path, dflt, inclusion, choice, onInclude, product };
 }
 
 /** What a recipe's decisions and allergens are across its default expansion and each option chosen. */
@@ -70,15 +113,16 @@ interface Choices {
 
 /** A branch can be reached by several names for an identical pinned use. */
 interface Branch {
-  readonly name: string;
-  readonly aliases: ReadonlySet<string>;
+  readonly name: Option;
+  readonly aliases: ReadonlySet<Option>;
   readonly byDefault: boolean;
 }
 
 interface Definition {
+  readonly path: Path;
   readonly enclosing: ReadonlyMap<string, Branch>;
   readonly node: Pins | undefined;
-  readonly options: readonly string[];
+  readonly options: readonly Option[];
 }
 
 type Definitions = Map<string, Definition[]>;
@@ -97,19 +141,18 @@ type Pins = ReadonlyMap<string, string>;
  * resolved bodies within one Lock, retaining every use-level override. */
 function pins(lib: Library, node: ChoiceNode): Pins {
   const result = new Map<string, string>();
-  if (!node.optional) {
-    for (const [name, use] of Object.entries(node.options)) {
-      if (!("select" in use) || !("implementation" in use.select)) continue;
-      const child = lib.implementations.get(use.select.implementation);
-      if (!child) continue;
-      const select = { ...use.select, implementation: { ...child, id: undefined } };
-      result.set(name, JSON.stringify({ ...use, select }));
-    }
+  for (const [name, use] of Object.entries(node.options)) {
+    if (!("select" in use) || !("implementation" in use.select)) continue;
+    const child = lib.implementations.get(use.select.implementation);
+    if (!child) continue;
+    const select = { ...use.select, implementation: { ...child, id: undefined } };
+    result.set(name, JSON.stringify({ ...use, select }));
   }
   return result;
 }
 
-function samePin(variants: ReadonlySet<Pins>, left: string, right: string) {
+function samePin(variants: ReadonlySet<Pins>, left: Option, right: Option) {
+  if (left === null || right === null) return false;
   for (const node of variants) {
     const a = node.get(left);
     if (!a || a !== node.get(right)) return false;
@@ -132,10 +175,9 @@ function explore(
   const allAllergens = new Set<string>();
   let unresolved = false;
   if (impl.maturity === "L0") return { unresolved, paths, defaultNodes, defaultAllergens, allAllergens };
-  const queue: Record<string, string>[] = [{}];
-  for (let i = 0; i < queue.length; i++) {
-    const choose = queue[i] ?? {};
-    const exp: Expansion = expand(side.lib, side.id, { choose });
+  const queue = [new BranchPicks()];
+  for (const [i, branch] of queue.entries()) {
+    const exp: Expansion = expand(side.lib, side.id, branch);
     // A failed recipe pin becomes a leaf, so that child's ingredients cannot be compared.
     unresolved ||= exp.nodes.some((node) => node.unresolved);
     const found = allergens(exp, side.lib);
@@ -145,15 +187,15 @@ function explore(
     // A shared batch replaces its members' paths. Compare the authored decisions after
     // separating the members, since the batch can contain different uses in each branch.
     if (exp.batches.length) {
-      const separate = { ...choose };
-      for (const batch of exp.batches) separate[batch.path] = "separate";
+      let separate = branch;
+      for (const batch of exp.batches) separate = separate.pick(batch.path, "separate");
       queue.push(separate);
       continue;
     }
 
     // Only enclosing picks distinguish branches. Use the original defaults on both sides so
     // changing a default still compares each branch with the same option in the other recipe.
-    const picks: [string, string][] = [];
+    const picks: [string, Option][] = [];
     const selected = new Map<string, Branch>();
     const absent: string[] = [];
     const unreachable = (path: string) => absent.some((p) => path.startsWith(p + "/"));
@@ -161,16 +203,29 @@ function explore(
       const enclosing = picks.filter(([parent]) => path.startsWith(`${parent}/`));
       return enclosing.length ? JSON.stringify([path, enclosing]) : path;
     };
-    for (const d of exp.decisions) {
-      if (unreachable(d.path)) continue;
-      const key = keyFor(d.path);
+    for (const { first, selected: actual, node: authored, decision } of decisionPaths(side.lib, exp.decisions)) {
+      if (unreachable(first.path)) continue;
+      const key = keyFor(first.path);
       const previous = original?.get(key);
-      const counterpart = other?.get(d.path)?.find((def) => matches(def, selected));
-      if (counterpart && !counterpart.options.includes(d.option)) absent.push(d.path);
-      const id = d.path.slice(d.path.lastIndexOf("/") + 1);
-      const authored = side.lib.implementations.get(d.impl)?.nodes.find((n) => n.id === id);
+      const counterpart = other?.get(first.path)?.find((def) => matches(def, selected));
+      // When an optional use becomes a choice (or vice versa), compare what "include" reaches on
+      // both sides. The independent passes still explore every named alternative for allergens.
+      const gate =
+        authored?.optional && (authored.kind !== "choice" || !counterpart?.path.choice)
+          ? counterpart?.path.inclusion
+          : undefined;
+      const sharedOptions: readonly Option[] | undefined = gate?.options ?? counterpart?.options;
+      const optional = !gate && authored?.kind === "choice" && authored.optional;
+      const { by } = gate ? first : decision;
+      const option = optional ? (actual?.option ?? null) : first.option;
+      const available: readonly Option[] = optional
+        ? [...(first.by === "parent" ? [] : [null]), ...Object.keys(authored.options)]
+        : first.options;
+      const d = { path: first.path, by, option, options: by === "parent" ? [option] : available };
+      if (sharedOptions && !sharedOptions.includes(d.option)) absent.push(d.path);
       let node: Pins | undefined;
-      if (authored?.kind === "choice") {
+      // The inclusion switch is independent of any same-named pin aliases.
+      if (!gate && authored?.kind === "choice") {
         node = signatures.get(authored) ?? pins(side.lib, authored);
         signatures.set(authored, node);
       }
@@ -181,31 +236,35 @@ function explore(
       const aliases = d.options.filter(
         (name) => name === d.option || (d.by !== "parent" && local && samePin(local, name, d.option)),
       );
-      selected.set(d.path, { name: d.option, aliases: new Set(aliases), byDefault: d.by !== "cook" });
+      const name = gate && d.option === "include" ? (counterpart?.path.onInclude ?? d.option) : d.option;
+      selected.set(d.path, { name, aliases: new Set(aliases), byDefault: d.by !== "cook" });
       if (previous ? d.option !== previous.dflt : d.by === "cook") picks.push([d.path, d.option]);
       if (d.by === "cook" || paths.has(key)) continue;
-      paths.set(key, { path: d.path, options: d.options, dflt: d.option });
+      const path = pathOf(first, actual, authored, d.option);
+      paths.set(key, path);
       if (!other) {
         const entries = definitions.get(d.path) ?? [];
-        entries.push({ enclosing, node, options: d.options });
+        entries.push({ path, enclosing, node, options: d.options });
         definitions.set(d.path, entries);
       }
       if (d.by === "parent") continue;
       // Use paired definitions from the matching enclosing branch. A pin split
       // in a different branch must not multiply the work for this one.
-      const seen: string[] = [];
-      const baseline = previous?.dflt ?? d.option;
-      const options = [...d.options].sort(compareCodeUnits);
+      const seen: Option[] = [];
+      const baseline = previous ? previous.dflt : d.option;
+      const options = [...d.options].sort((a, b) =>
+        a === b ? 0 : a === null ? -1 : b === null ? 1 : compareCodeUnits(a, b),
+      );
       for (const option of [baseline, ...options]) {
-        if (!d.options.includes(option) || (counterpart && !counterpart.options.includes(option))) continue;
+        if (!d.options.includes(option) || (sharedOptions && !sharedOptions.includes(option))) continue;
         if (seen.some((name) => name === option || (local && samePin(variants, name, option)))) continue;
         seen.push(option);
-        if (option !== d.option) queue.push({ ...choose, [d.path]: option });
+        if (option !== d.option) queue.push(branch.pick(d.path, option, optional));
       }
     }
     // Keep the Product reached before picking at the node itself, including in non-default branches.
     const remember = (path: string, product: string | undefined) => {
-      if (!unreachable(path) && !Object.hasOwn(choose, path)) defaultNodes.set(keyFor(path), product);
+      if (!unreachable(path) && !Object.hasOwn(branch.choose, path)) defaultNodes.set(keyFor(path), product);
     };
     for (const n of exp.nodes) remember(n.path, n.product);
     // A made use expands directly into its child nodes. Its own Product is on the selection.
@@ -425,9 +484,44 @@ export function interfaceDiff(
       add("choice", path, `${path} is no longer a choice or optional`);
       continue;
     }
-    const lost = pa.options.filter((o) => !pb.options.includes(o));
-    if (lost.length) add("choice", path, `${path} no longer offers ${lost.join(", ")}`);
-    if (pa.dflt !== pb.dflt) add("choice", path, `default of ${path} changed from ${pa.dflt} to ${pb.dflt}`);
+    const checkPick = (pick: string, after: Setting) => {
+      if (!(after.picks ?? after.options).includes(pick))
+        add("choice", path, `${path} no longer accepts ${pick} as an explicit pick`);
+    };
+    const compare = (before: Setting, after: Setting) => {
+      const lost = before.options.filter((o) => !after.options.includes(o));
+      if (lost.length) add("choice", path, `${path} no longer offers ${lost.join(", ")}`);
+      for (const pick of before.picks ?? before.options) if (!lost.includes(pick)) checkPick(pick, after);
+      if (before.dflt !== after.dflt)
+        add("choice", path, `default of ${path} changed from ${before.dflt} to ${after.dflt}`);
+    };
+    if (pa.inclusion && pb.inclusion) compare(pa.inclusion, pb.inclusion);
+    else if (pa.inclusion) add("choice", path, `${path} is no longer optional`);
+    else if (pb.inclusion?.dflt === "omit") add("choice", path, `${path} was always there and is now optional`);
+
+    // An authored parent can only fix a descendant through a use at the head of the path
+    // (buildLibrary). The same path can still be reachable by a Cook through a choice.
+    if (!path.includes("/") && pa.inclusion && !pa.choice && pb.inclusion && pb.choice) {
+      const child = [...ca.paths.values()].find((entry) => entry.path.startsWith(path + "/"));
+      if (child) add("choice", child.path, `a parent can no longer fix ${child.path} through the ${path} choice`);
+    }
+
+    if (pa.choice && pb.choice) {
+      compare(pa.choice, pb.choice);
+      if (
+        pa.choice.dflt === pb.choice.dflt &&
+        pa.onInclude !== undefined &&
+        pb.onInclude !== undefined &&
+        pa.onInclude !== pb.onInclude
+      )
+        add("choice", path, `include at ${path} changed from ${pa.onInclude} to ${pb.onInclude}`);
+    } else if (pa.choice && pb.inclusion?.options.includes("include")) {
+      add("choice", path, `${path} no longer offers ${pa.choice.options.join(", ")}`);
+    } else if (pb.choice && pa.inclusion?.options.includes("include")) {
+      // An old inclusion pick must also pass the new option decision, even if the fixed Product is unchanged.
+      if (pb.inclusion) checkPick("include", pb.choice);
+      if (pa.product !== pb.product) add("choice", path, `${path} now has another default when included`);
+    }
   }
   for (const [key, { path }] of cb.paths) {
     if (ca.paths.has(key) || !ca.defaultNodes.has(key)) continue;

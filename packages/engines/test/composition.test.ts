@@ -23,6 +23,7 @@ import { maturitySuggestions } from "../src/lint/index.ts";
 import { lintImplementation } from "../src/lint/index.ts";
 import { renderExpansion, renderImplementation } from "../src/render/index.ts";
 import { panAreaScale, shoppingList } from "../src/scale/index.ts";
+import { combineCooks } from "../src/schedule/index.ts";
 
 const dir = join(import.meta.dirname, "../../../fixtures/recipes");
 const bundles = readdirSync(dir)
@@ -1515,6 +1516,58 @@ describe("menu composition", () => {
     ]);
     expect(line(exp, "sugar-granulated")).toBe("150 g");
     expect(node(exp, "mix")!.inputs.map((e) => e.from)).toEqual(["a", "b", "c"]);
+
+    // Resolve the same option three ways. The nested batch must retain all the original paths and owners.
+    const y = leaf("y-make", "py");
+    y.nodes.push({ id: "salt", kind: "input", product: productId("salt"), qty: "1 g", optional: true });
+    const parent = Implementation.parse({
+      ...root,
+      nodes: root.nodes.map((n) => (n.id === "a" ? { ...n, choose: { "y/salt": "omit" } } : n)),
+    });
+    const nested = expand(withImpls(parent, x, y), parent.id, { choose: { "c/salt": "omit" } });
+    expect(nested.issues).toEqual([]);
+    const choice = decided(nested, "batch:y-make/salt");
+    expect(choice).toMatchObject({
+      members: [
+        { path: "c/salt", by: "cook", option: "omit" },
+        { path: "a/y/salt", by: "parent", option: "omit" },
+        { path: "b/y/salt", by: "default", option: "omit" },
+      ],
+    });
+    const { expansion } = combineCooks([{ name: "mon", expansion: nested }]);
+    expect(decided(expansion, "mon/batch:y-make/salt")?.members?.map((d) => d.path)).toEqual([
+      "mon/c/salt",
+      "mon/a/y/salt",
+      "mon/b/y/salt",
+    ]);
+
+    // An optional choice records both the inclusion and the selected option at the same path.
+    y.nodes.push({
+      id: "flavor",
+      kind: "choice",
+      optional: true,
+      default: "include",
+      options: {
+        include: { product: productId("sugar-granulated"), qty: "1 g" },
+        chocolate: { product: productId("chocolate"), qty: "5 g" },
+      },
+    });
+    const flavored = expand(withImpls(parent, x, y), parent.id, {
+      choose: { "a/y/flavor": "include", "b/y/flavor": "include", "c/flavor": "include" },
+    });
+    expect(flavored.issues).toEqual([]);
+    const decisions = flavored.decisions.filter((d) => d.path === "batch:y-make/flavor");
+    expect(decisions.map((d) => d.options)).toEqual([
+      ["omit", "include"],
+      ["include", "chocolate"],
+    ]);
+    for (const d of decisions) {
+      expect(d.members?.map((m) => [m.path, m.options])).toEqual([
+        ["c/flavor", d.options],
+        ["a/y/flavor", d.options],
+        ["b/y/flavor", d.options],
+      ]);
+    }
   });
 
   it("uses that bind parent inputs never batch", () => {
