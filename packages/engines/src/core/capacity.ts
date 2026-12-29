@@ -115,12 +115,15 @@ function inUnits(measure: BatchMeasure, lib: Library, like: Quantity): Quantity 
   return convertBatchQuantity(demand, like, facts);
 }
 
+// The Cook needs details to repair an assignment. The household shopping list only needs the reason.
+type BatchGap = string | { issue: string; shopping: string };
+
 /** Resolve a single op. Zero demand needs no plan and has no gaps. */
 function batchCounts(
   req: BatchMeasure & Pick<CapacityRequirement, "items" | "usableCapacity" | "nominalCapacity">,
   lib: Library,
   draws: readonly BatchInput[],
-  gaps: string[],
+  gaps: BatchGap[],
 ) {
   const { demand, usableCapacity } = req;
   const measured = point(demand);
@@ -139,10 +142,12 @@ function batchCounts(
   if (!measured || !point(like)) return undefined;
   const converted = inUnits(req, lib, like);
   if (!converted) {
-    gaps.push(
-      `demand ${formatQuantity(demand)} not comparable with ${formatQuantity(like)}` +
+    gaps.push({
+      issue:
+        `demand ${formatQuantity(demand)} not comparable with ${formatQuantity(like)}` +
         (req.product ? ` for ${req.product} in the measured state` : " without a measured Product"),
-    );
+      shopping: "demand and usable fill limit are not comparable in the measured state",
+    });
     return undefined;
   }
   if (!usable || !items) return undefined;
@@ -385,7 +390,7 @@ function assignedCounts(
   { kitchen, registry, confirmed }: CookBatchBindings,
   { from, slot, assignments = [] }: CookBatchBinding,
   draws: readonly BatchInput[],
-  gaps: string[],
+  gaps: BatchGap[],
 ) {
   // Bind the exact expanded edge, and require the draw to be unique under both port spellings.
   const [edge, duplicate] = step.inputs.filter((e) => e.from === from);
@@ -393,13 +398,19 @@ function assignedCounts(
   const measure =
     draw && !step.inputs.some((e) => e !== edge && inputs.get(e)?.ref === draw.ref) ? draw.measure : undefined;
   if (!measure || !point(measure.demand)) {
-    gaps.push(`need a single scaled input draw for batch demand within the selected supply at ${from}`);
+    gaps.push({
+      issue: `need a single scaled input draw for batch demand within the selected supply at ${from}`,
+      shopping: "need a single scaled input draw for batch demand",
+    });
     return undefined;
   }
   if (cmp(measure.demand.terms[0].lo, ZERO) === 0) return undefined;
   const spec = lib.implementations.get(step.impl)?.equipment?.[slot];
   if (!spec || step.node.kind !== "op" || !step.node.uses?.includes(slot) || draws.some((d) => d.slot !== slot)) {
-    gaps.push(`cannot verify ${slot} as this operation's batch slot`);
+    gaps.push({
+      issue: `cannot verify ${slot} as this operation's batch slot`,
+      shopping: "cannot verify the assigned batch slot",
+    });
     return undefined;
   }
   if (!confirmed || !kitchen || kitchen.issues.length || registry.issues.length) {
@@ -421,9 +432,10 @@ function assignedCounts(
   );
   if (!counts) return undefined;
   if (cmp(counts.batches, rat(assignments.length)) !== 0) {
-    gaps.push(
-      `need one assignment per batch (expected ${formatRational(counts.batches)}, received ${assignments.length})`,
-    );
+    gaps.push({
+      issue: `need one assignment per batch (expected ${formatRational(counts.batches)}, received ${assignments.length})`,
+      shopping: "need one assignment per batch",
+    });
     return undefined;
   }
   return { ...counts, rounds: checked.rounds };
@@ -436,7 +448,7 @@ function checkAssignments(
   registry: EquipmentRegistry,
   types: readonly string[],
   slot: string,
-  gaps: string[],
+  gaps: BatchGap[],
 ) {
   // Report demand in batch 1's fill units even if the Cook entered the assignments out of order.
   const numbered = assignments.toSorted((a, b) => a.batch - b.batch);
@@ -456,12 +468,18 @@ function checkAssignments(
     const { batch, row, unit, usableCapacity } = assignment;
     const item = Number.isSafeInteger(row) && row >= 0 ? kitchen.items[row] : undefined;
     if (!item || !Number.isSafeInteger(item.count) || !Number.isSafeInteger(unit) || unit < 0 || unit >= item.count) {
-      gaps.push(`batch ${batch} needs an item in this Cook's inventory`);
+      gaps.push({
+        issue: `batch ${batch} needs an item in this Cook's inventory`,
+        shopping: "each batch needs an item in this Cook's inventory",
+      });
       return undefined;
     }
     const type = registry.types.get(item.type);
     if (!type || type.consumable || !types.some((need) => canServe(registry, item.type, need))) {
-      gaps.push(`the item assigned to batch ${batch} cannot serve slot ${slot}`);
+      gaps.push({
+        issue: `the item assigned to batch ${batch} cannot serve slot ${slot}`,
+        shopping: "an assigned item cannot serve the batch slot",
+      });
       return undefined;
     }
     if (!usableFill(usableCapacity) || compareQuantities(usableCapacity, limit) !== 0) {
@@ -484,11 +502,11 @@ interface OperationBatches {
 
 function planBatches(
   exp: Expansion,
-  resolve: (step: XNode, draws: readonly BatchInput[], gaps: string[]) => OperationBatches | undefined,
+  resolve: (step: XNode, draws: readonly BatchInput[], gaps: BatchGap[]) => OperationBatches | undefined,
 ): {
   plans: readonly CapacityPlan[];
   issues: readonly string[];
-  /** Requirements whose total is unknown. Keep the written rate for shopping. */
+  /** Requirements whose total is unknown. Keep the written rate and omit private assignment details from gaps. */
   unresolved?: readonly (BatchInput & { gaps: readonly string[] })[];
 } {
   const plans: CapacityPlan[] = [];
@@ -506,12 +524,18 @@ function planBatches(
     const { path, node, inputs } = step;
     if (node.kind !== "op") continue;
     const draws = inputs.flatMap(({ from }) => declared.get(from) ?? []);
-    const gaps: string[] = [];
-    const req = resolve(step, draws, gaps);
+    const reasons: BatchGap[] = [];
+    const req = resolve(step, draws, reasons);
     const counts = req?.counts;
     if (!counts) {
-      if (gaps.length === 0) continue;
-      for (const msg of gaps) issues.push(`${path}: ${msg}`);
+      if (reasons.length === 0) continue;
+      // Only Cook bindings carry an assigned slot. Keep the original diagnostics for unbound capacity checks.
+      const gaps = [];
+      for (const reason of reasons) {
+        const detail = typeof reason === "string" ? reason : reason.issue;
+        issues.push(`${path}: ${detail}`);
+        gaps.push(typeof reason !== "string" && req?.slot !== undefined ? reason.shopping : detail);
+      }
       for (const draw of draws) unresolved.push({ ...draw, gaps });
       if (req?.slot !== undefined) {
         for (const extra of req.perBatch) unresolved.push({ ...extra, input: path, slot: req.slot, gaps });

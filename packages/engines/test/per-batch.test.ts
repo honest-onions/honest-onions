@@ -205,6 +205,43 @@ describe("explicit batch assignments for a Cook (#132)", () => {
     },
   );
 
+  it("checks the same Implementation id in each Cook's pinned library before combining demand", () => {
+    const { exp, lib } = packing("2 L");
+    const later = portion({ per_batch: "tray" }, { uses: ["tray"] });
+    later.equipment = { tray: { type: tub } };
+    const library = buildLibrary([{ format: FORMAT, products: [...lib.products.values()], implementations: [later] }]);
+    expect(library.issues).toEqual([]);
+    const lunch = { cook: "lunch", exp, library: lib, batchBindings: bind([assignment(1), assignment(2)]) };
+    const dinner = {
+      cook: "dinner",
+      exp: expand(library, later.id, { includeOptional: true }),
+      library,
+      batchBindings: bind([assignment(1)], { slot: "tray" }),
+    };
+    const pantry = [{ product: liner, qty: parseQuantity("1 {liner}") }];
+    for (const cooks of [
+      [lunch, dinner],
+      [dinner, lunch],
+    ]) {
+      const result = shoppingListForCooks(cooks, cooks[0]!.library, pantry);
+      expect(result.issues).toBeUndefined();
+      expect(result.list.lines.find((line) => line.product === liner)).toMatchObject({
+        totals: ["2 liners"],
+        unquantified: [],
+      });
+    }
+  });
+
+  it("keeps assignment details on the Cook and gives shoppers a reason for each unknown total", () => {
+    const { exp, lib } = packing("2 L");
+    const batchBindings = bind([assignment(1, 0, 0, "500 g")]);
+    const result = shoppingListForCooks([{ cook: "lunch", exp, batchBindings }], lib);
+    expect(result.issues).toEqual([expect.stringContaining("not comparable with 500 g")]);
+    const gap = result.list.lines.find((line) => line.product === liner)?.unquantified[0]?.text;
+    expect(gap).toMatch(/1 liner per box batch.*not comparable.*measured state/);
+    expect(gap).not.toContain("500 g");
+  });
+
   it("never picks even the sole available container or fills a missing assignment", () => {
     const { exp, lib } = packing("2 L");
     const single = { ...kitchen, items: kitchen.items.slice(2) };
