@@ -4,6 +4,7 @@ import { expect, test } from "vitest";
 import { json, renderAt } from "./render.tsx";
 
 const added = "Added to your grocery list.";
+const empty = "No items were added to your grocery list.";
 const failed = "Couldn't add to your grocery list. Try again.";
 const success = () => json({ ids: ["flour"] }, 201);
 const failure = () => json({ status: 500 }, 500);
@@ -73,6 +74,7 @@ function renderPie(first: Response | Promise<Response>) {
   };
   const addAgain = async (next: typeof initial) => {
     expect(screen.queryByText(added)).toBeNull();
+    expect(screen.queryByText(empty)).toBeNull();
     expect(screen.queryByText(failed)).toBeNull();
     await add();
     await screen.findByText(added);
@@ -91,6 +93,15 @@ test.each([
   await screen.findByText(message);
   await page.change(next);
   await page.addAgain(next);
+});
+
+test("a recipe that added no groceries says so until the cook changes a choice", async () => {
+  const page = renderPie(json({ ids: [] }, 201));
+  await page.add();
+  expect((await screen.findByRole("status")).textContent).toBe(empty);
+  expect(screen.queryByText(added)).toBeNull();
+  await page.change(picked);
+  await page.addAgain(picked);
 });
 
 async function startPendingAdd() {

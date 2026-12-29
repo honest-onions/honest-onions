@@ -1,8 +1,9 @@
-import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { basename, isAbsolute, join, relative, sep } from "node:path";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
-import { Implementation, parseStrictJson, StrictJsonError } from "@honestonions/recipe-schema";
+import { Implementation, StrictJsonError } from "@honestonions/recipe-schema";
 import manifest from "../gold-manifest.json" with { type: "json" };
+import { privateDirectory, readGoldJson } from "./gold-run.ts";
 import { reviewGold, invalid, type GoldReview } from "./review-gold.ts";
 
 const usage =
@@ -12,9 +13,9 @@ const usage =
 function readPair(root: string, id: string): GoldReview {
   let file = `${id}.json`;
   try {
-    const bundle = parseStrictJson(readFileSync(join(root, file), "utf8"));
+    const bundle = readGoldJson(root, file);
     file = `sources/${id}.json`;
-    const source = parseStrictJson(readFileSync(join(root, file), "utf8"));
+    const source = readGoldJson(root, file);
     file = "";
     return reviewGold(id, source, bundle);
   } catch (error) {
@@ -31,10 +32,8 @@ function main(): number {
     args: process.argv.slice(2).filter((arg) => arg !== "--"),
     options: { gold: { type: "string" } },
   });
-  if (!gold || !isAbsolute(gold)) throw new Error(usage);
-  const root = realpathSync(gold);
-  const path = relative(join(import.meta.dirname, "../../.."), root);
-  if (!isAbsolute(path) && path !== ".." && !path.startsWith(".." + sep)) throw new Error(usage);
+  if (!gold) throw new Error(usage);
+  const root = privateDirectory(gold);
 
   const directory = mkdtempSync(join(root, "review-"));
   const write = (name: string, content: string) => {

@@ -18,6 +18,7 @@
     "@honestonions/converters": "workspace:*",
     "@honestonions/db": "workspace:*",
     "@honestonions/engines": "workspace:*",
+    "@honestonions/household-sync": "workspace:*",
     "@honestonions/recipe-schema": "workspace:*",
     "@honestonions/reference-data": "workspace:*",
     "@honestonions/techniques": "workspace:*",

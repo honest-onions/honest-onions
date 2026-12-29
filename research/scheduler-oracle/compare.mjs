@@ -38,13 +38,18 @@ function matchesDuration(windows, op, placed, grouped) {
 }
 
 export function compare(problem, exp, lib, opts, python) {
-  const { root, mode } = problem;
   const oracle = JSON.parse(
     execFileSync(python, ["-B", join(import.meta.dirname, "oracle.py"), "--optimize"], {
       input: JSON.stringify(problem),
       encoding: "utf8",
     }),
   );
+  return compareResult(problem, exp, lib, opts, oracle);
+}
+
+// Replay a solver result independently of the optional Python process.
+export function compareResult(problem, exp, lib, opts, oracle) {
+  const { root, mode } = problem;
   // Both schedule() and validateTimeline() require successful grouping.
   if (!problem.forcedWaitsAvailable) {
     return { root, mode, oracle, heuristic: { status: "unavailable", issues: problem.issues } };
@@ -59,14 +64,25 @@ export function compare(problem, exp, lib, opts, python) {
       buildGroups(ops, new Map(), pools).flatMap(({ offsets }) => (offsets.size > 1 ? [...offsets.keys()] : [])),
     );
     // Rebuild single-lane bindings. validateTimeline reconstructs additions.
+    if (oracle.schedule.length !== problem.tasks.length) throw new Error("wrong number of oracle tasks");
     const placements = new Map(oracle.schedule.map((p) => [p.node, p]));
-    const tasks = problem.tasks.map(({ node, range, load, needs, assignment }) => {
+    const tasks = problem.tasks.map(({ node, range, load, needs, assignment, cleaning }) => {
       const placed = placements.get(node);
-      if (!placed || !matchesDuration(windows, ops.get(node), placed, grouped.has(node))) {
+      const op = ops.get(node);
+      // Only recipe steps have a raw op with no inferred action. The solver supplies times alone.
+      if (
+        !op ||
+        op.action ||
+        cleaning ||
+        !placed ||
+        (placed.kind !== undefined && placed.kind !== "step") ||
+        !matchesDuration(windows, op, placed, grouped.has(node))
+      ) {
         throw new Error("bad oracle task " + node);
       }
       const resources = [...(load ? ["cook"] : []), ...needs.flatMap((n) => n.lanes)];
-      return { ...placed, range, load, resources, ...(assignment ? { assignment } : {}) };
+      const { start, end } = placed;
+      return { node, kind: "step", start, end, range, load, resources, ...(assignment ? { assignment } : {}) };
     });
     const timeline = { tasks, mode, goals: oracle.goals, issues: [] };
     // Steps with a single storage limit can still require a named condition.

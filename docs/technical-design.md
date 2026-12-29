@@ -112,7 +112,7 @@ Prices and limits are order-of-magnitude figures as of 2026-10. Verify them befo
   - deterministic;
   - golden tests and property-based tests (fast-check).
 - **Why:** offline-first needs them on the device, and pure engines are the best target for unsupervised AI agents.
-- **Golden corpus:** `fixtures/recipes/`, hand-authored hard cases (see the R4 close-out epic, [#1](https://github.com/richard-berg/honest-onions/issues/1)).
+- The [golden recipe fixtures](../fixtures/recipes/) are hand-written examples of difficult cases.
 
 ## ADR-005 Two sync models (Settled)
 
@@ -135,7 +135,7 @@ Recipes were settled by use on 2026-12-20. The household decision follows the [f
   - device: SQLite (expo-sqlite);
   - web: SQLite-WASM on OPFS.
   - **M0 (*Settled* 2026-10-11, D1):** the web client is online-only. Offline storage arrives with the Expo apps in v1.0. A web PWA with offline support is reconsidered after v1.0.
-  - **M0 household state (*Settled* 2026-10-11):** plain server state (Postgres plus refetch or push). The R6 prototype runs separately from the app.
+  - **M0 household state (*Settled* 2026-10-11):** plain server state (Postgres plus refetch or push). The [grocery API](research/household-sync.md#grocery-storage-104) uses the household sync table and clock. The web client still refetches the list.
 
 ## ADR-006 Import and conversion pipeline (Settled 2026-10-11, revised 2026-12-25)
 - **Runtime** ([#56](https://github.com/richard-berg/honest-onions/issues/56)). Production imports stay in TypeScript, with no Python sidecar or new in-house port.
@@ -181,7 +181,13 @@ Recipes were settled by use on 2026-12-20. The household decision follows the [f
   - charged against the per-user quota; patrons get higher quotas (*Settled*).
 - **Self-host:** an LLM adapter with an OpenAI-compatible default, so an open-weight model can be pointed at it.
 
-## ADR-007 Crawl index (Proposed; blocked on legal review G2)
+<a name="adr-007-crawl-index-proposed-blocked-on-legal-review-g2"></a>
+
+## ADR-007 Crawl index (Proposed)
+
+[Planning and offline tests](https://github.com/honest-onions/honest-onions/issues/114) can proceed independently of the [legal consultation](#open-items-in-phase-order).
+A live crawl requires a separate decision.
+
 - **Crawler:**
   - polite: robots.txt, per-host rate limits, an honest UA with a contact URL, and an opt-out registry;
   - stores only facts and pointers (see the domain model's crawl index section);
@@ -193,10 +199,9 @@ Recipes were settled by use on 2026-12-20. The household decision follows the [f
 - **App and server code** uses AGPL-3.0-only. See the [directory license map](../README.md#license) for reusable packages and data.
 - **Schema and SDK:** MIT.
 - **Commons data:** CC0 (recipes and reference data). The Technique lexicon is CC BY 4.0.
-- **Data contributor terms:** a CC0 dedication on publish, plus a **relicense clause** that lets the operator relicense contributions under any other free and open license (the OSM contributor-terms model).
-- **Contributor terms (D2):**
-  1. an AGPL §7 additional permission for app-store distribution (adopted 2026-12-22: [`LICENSE.app-store`](../LICENSE.app-store), [rationale](legal/app-store-permission.md));
-  2. a **CLA**: a lightweight, Apache-style individual agreement through CLA-assistant, which keeps relicensing or sale possible.
+- The [data contributor terms](legal/data-contributor-terms.md) are inactive. They specify a CC0 dedication on publication and let the operator relicense contributions under any other free and open license.
+- The [AGPL §7 permission](../LICENSE.app-store) for app-store distribution is in force. See the [rationale](legal/app-store-permission.md).
+- The [individual contributor license agreement](legal/cla.md) is active. [CLA assistant](../CONTRIBUTING.md#signing-the-individual-cla) checks pull requests to `main`. The agreement keeps relicensing or sale possible.
 - Tactus should adopt the same.
 - **License for each public surface** (D5; see ADR-013):
 
@@ -245,7 +250,7 @@ Recipes were settled by use on 2026-12-20. The household decision follows the [f
   - Other national tables (e.g. UK CoFID, Canada CNF): merged only if public domain or CC0; otherwise linked. Check each one.
   - **Open Food Facts:** branded, barcoded products (pantry and barcode features, v1.0). A **linked ODbL dataset**, never merged into the CC0 layers.
     - ✅ verified 2026-10-11 on its terms page: the database is ODbL, individual contents are DbCL, and images are CC BY-SA 3.0. Attribution must link to OFF or the product page.
-    - ODbL §4.5 should allow it inside a Collective Database next to our independent CC0 databases without share-alike spreading to them ⚠️ (to verify in the legal brief, [#88](https://github.com/richard-berg/honest-onions/issues/88)).
+    - **Open** — Does ODbL §4.5 allow a [Collective Database](legal-posture.md#6-open-food-facts-next-to-cc0-data) without extending share-alike to our CC0 data?
 - **Exposure:** in the data model from L1. The UI follows the scope decision (G1).
 
 ## ADR-012 Telemetry privacy (Settled posture)
@@ -260,12 +265,12 @@ Recipes were settled by use on 2026-12-20. The household decision follows the [f
 
 | # | Surface | Hard to change because… | When |
 |---|---|---|---|
-| 1 | **Format spec**, versioned independently (semver) from the app: JSON Schema plus a **conformance suite** (golden fixtures and expected engine outputs) | Other tools and papers encode against it | R4 (schema v0) |
-| 2 | **Canonicalization and hashing** of Versions | Changing it breaks every content address, lock, and mirror | R4; frozen per format major version from first public release |
+| 1 | **Format specification** with its own semantic version, JSON Schema and [conformance suite](../conformance/README.md) | Other tools and papers encode against it | [recipe-graph 1.0 prerelease](spec/recipe-graph-1.md) |
+| 2 | **Canonicalization and hashing** of Versions | Changing it breaks every content address, lock, and mirror | The [version policy](spec/recipe-graph-1.md#20-version-policy) freezes them per format major version from the first public release |
 | 3 | **Stable IDs for shared reference data:** Products, Techniques, EquipmentTypes. [Never-reused opaque IDs](spec/reference-ids.md) have permanent IRIs. The ID and prior slugs redirect with HTTP 301 to the current canonical slug. | External datasets, the lexicon co-authors, and other apps will link to them | R7 and R10 |
 | 4 | **Converters** (import and export): schema.org, Cooklang, Paprika, RecipeSage JSON-LD, r-FG flow graphs | They are the on-ramp for other apps and for academic evaluation | R3 and R4 |
 | 5 | **Object sync protocol** (have/want of objects plus CAS on refs; ADR-005) as a documented API | CLIs, an Obsidian plugin, the GitHub mirror, and self-hosted instances all speak it; it also makes later federation cheap | M0 |
-| 6 | **Engine APIs** (`scale`, `schedule`, `lint`, `render`), published as subpath exports of `packages/engines` (ADR-004) | Third parties embed them. Mark them `@experimental` until v1.0 | R5 |
+| 6 | **Engine APIs** (`scale`, `schedule`, `lint`, `render`) | Third parties embed them | Available as [subpath exports](../packages/engines/package.json) marked `@experimental` until v1.0 |
 | 7 | **Lint-rule plugin interface:** pure functions over the AST that return suggestions or patches (ESLint-style) | Community refactoring rules are the long tail of maturity work | After R5 |
 | 8 | **Importer interface:** declarative site extractors (data, not code) plus a sandboxed escape hatch | Untrusted community code must never run in-process on the server | M0 |
 | 9 | **Timing-telemetry export schema:** anonymized and keyed by stable node IDs | Research partners (NAIST) need a stable shape | v1.0 |
@@ -390,10 +395,18 @@ and pinned workflow actions through its checks.
 - No cross-request cache without namespace and viewer in the key (inherited from Tactus ADR-006).
 
 ## Open items (in phase order)
-Tracked in the [Honest Onions Project](https://github.com/users/richard-berg/projects/2):
-1. Evaluate parser-assisted refinement on the reviewed gold set ([#162](https://github.com/richard-berg/honest-onions/issues/162)) following the [R3 conversion spike](research/conversion-spike.md) ([#49](https://github.com/richard-berg/honest-onions/issues/49)).
-2. Golden fixtures and schema v0, R4 ([#1](https://github.com/richard-berg/honest-onions/issues/1)); format spec and conformance ([#14](https://github.com/richard-berg/honest-onions/issues/14)).
-3. Prototype engines: scale and schedule, R5 ([#22](https://github.com/richard-berg/honest-onions/issues/22)).
-4. Before shipping offline support, revisit the [R6 findings](research/household-sync.md) for shared household state (ADR-005).
-5. Legal consult, G2 ([#88](https://github.com/richard-berg/honest-onions/issues/88), [#89](https://github.com/richard-berg/honest-onions/issues/89)); licensing mechanics, G3 ([#77](https://github.com/richard-berg/honest-onions/issues/77), [#78](https://github.com/richard-berg/honest-onions/issues/78)).
-6. Choosing an SSR framework for the commons, later ([#113](https://github.com/richard-berg/honest-onions/issues/113)).
+
+The [project](https://github.com/users/richard-berg/projects/2) tracks this work by phase.
+[Independent work can proceed across phases](decision-log.md).
+
+1. **Recipe conversion.** The [private set of 20 Paprika recipes](../CONTRIBUTING.md#reviewing-the-private-gold-set) needs [operator review and acceptance](https://github.com/honest-onions/honest-onions/issues/160).
+   After acceptance, [compare conversion models](https://github.com/honest-onions/honest-onions/issues/162) on the same recipes with and without parser suggestions.
+   Get separate operator approval before sending private text to a provider or spending money. The operator chooses the default model.
+2. **Offline groceries.** The [grocery API](research/household-sync.md#grocery-storage-104) uses the household sync table. The web client stays online-only.
+   The [mobile tests](../apps/mobile/README.md#offline-grocery-tests) use SQLite under Node.
+   Before [releasing offline support](https://github.com/honest-onions/honest-onions/issues/104), authenticate device writes and keep Product IDs and recipe sources under server control.
+   [Check recovery and conflicts](research/household-sync.md#before-shipping-offline-support) on native devices.
+3. **Public commons.** Use the [offline previews](domain-model.md#maturity-levels) to decide which recipes qualify for publication and [choose a framework for server-rendered pages](https://github.com/honest-onions/honest-onions/issues/113).
+   Confirm consent, content rights and attribution before enabling public posts.
+
+**Independent follow-up.** Once reviewers can try the app and explore a consumer-ready website, the operator updates the [legal brief](legal-posture.md) and [seeks legal advice](https://github.com/honest-onions/honest-onions/issues/89).

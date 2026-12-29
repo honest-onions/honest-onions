@@ -1,13 +1,21 @@
-// Paprika and URL jobs, progress and review of locally staged cookbook pages. Each household sees only
-// its own imports. The browser cannot stage a capture, choose a namespace or start a provider here.
+// Paprika and URL jobs, progress, optional local capture and review of cookbook pages.
+// Household membership determines the namespace for every operation.
+import { createHash } from "node:crypto";
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import { enqueueJob, schema, withNamespace } from "@honestonions/db";
 import { and, eq } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { AppEnv } from "../context.ts";
-import { ReviewedLines } from "../page-draft.ts";
-import { createPageImports, PageReviewError } from "../page-import.ts";
-import { problem, problemResponses } from "../problems.ts";
+import { PageScope, ReviewedLines } from "../page-draft.ts";
+import {
+  createPageImports,
+  localPageProvider,
+  MAX_CAPTURE_BYTES,
+  MAX_PDF_PAGES,
+  PageReviewError,
+  type LocalPageExtractor,
+} from "../page-import.ts";
+import { problem, problemResponses, toValidationErrors } from "../problems.ts";
 import { householdOf, jsonOf } from "../request.ts";
 
 export const ImportStatusSchema = z.enum(["queued", "running", "done", "failed"]).openapi("ImportStatus", {
@@ -117,6 +125,54 @@ export const getImport = createRoute({
   },
 });
 
+const CAPTURE_HEADER = "X-Local-Page-Capture";
+
+// A precondition only. The authenticated membership still supplies the namespace on every request.
+function captureScope(userId: string | undefined, householdId: string) {
+  if (userId === undefined) return undefined;
+  return createHash("sha256")
+    .update(JSON.stringify([userId, householdId]))
+    .digest("hex");
+}
+
+const CaptureParams = z.object({ id: PageScope.shape.importId });
+const PageFile = z.string().openapi({ type: "string", format: "binary" });
+
+const capturePage = createRoute({
+  method: "post",
+  path: "/api/v1/imports/{id}/capture",
+  operationId: "capturePage",
+  tags: ["imports"],
+  summary: "Stage a private cookbook transcription for review",
+  description:
+    `Send one photo or a PDF of up to ${MAX_PDF_PAGES} pages as raw bytes (maximum ${MAX_CAPTURE_BYTES} bytes). ` +
+    "Choose a fresh UUID per import and reuse it on retries. Requires a local extractor (409 when disabled). " +
+    "Review, acceptance and conversion are separate actions.",
+  request: {
+    params: CaptureParams,
+    headers: z.object({
+      [CAPTURE_HEADER]: z.string().optional().openapi({
+        description: "Echo the offer from listPageReviews. A changed user or household returns 409 before extraction.",
+      }),
+    }),
+    body: {
+      required: true,
+      content: {
+        "image/jpeg": { schema: PageFile },
+        "image/png": { schema: PageFile },
+        "application/pdf": { schema: PageFile },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: "The import id of the new or previously captured recipe.",
+      content: { "application/json": { schema: z.object({ id: z.uuid() }) } },
+    },
+    ...problemResponses,
+  },
+});
+
 const PendingPage = z.object({
   id: z.string(),
   title: z.string(),
@@ -146,6 +202,12 @@ const listPageReviews = createRoute({
   responses: {
     200: {
       description: "Pending imports, newest first.",
+      headers: {
+        [CAPTURE_HEADER]: {
+          description: "Only present when local extraction is available. Echo this value on capturePage.",
+          schema: { type: "string", pattern: "^[a-f0-9]{64}$" },
+        },
+      },
       content: { "application/json": { schema: z.array(PendingPage) } },
     },
     ...problemResponses,
@@ -206,21 +268,55 @@ function pageUrlOf(body: unknown): string | undefined {
 }
 
 /** Register the imports routes. */
-export function registerImports(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): void {
+export function registerImports(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, extract?: LocalPageExtractor): void {
   app.openAPIRegistry.registerPath(createImport);
   app.openAPIRegistry.registerPath(createUrlImport);
   app.openAPIRegistry.registerPath(getImport);
+  app.openAPIRegistry.registerPath(capturePage);
   app.openAPIRegistry.registerPath(listPageReviews);
   app.openAPIRegistry.registerPath(getPageReview);
   app.openAPIRegistry.registerPath(acceptPageReview);
 
   const pages = createPageImports(db);
 
+  app.post("/api/v1/imports/:id/capture", async (c) => {
+    c.header("Cache-Control", "private, no-store");
+    const namespaceId = await householdOf(c, db);
+    if (typeof namespaceId !== "string") return namespaceId;
+    if (!extract) return problem(c, "conflict", { detail: "no local page extractor is configured" });
+
+    const expected = c.req.header(CAPTURE_HEADER);
+    if (expected !== undefined && expected !== captureScope(c.var.ctx.user?.id, namespaceId)) {
+      return problem(c, "conflict");
+    }
+
+    const params = CaptureParams.safeParse(c.req.param());
+    if (!params.success) return problem(c, "validation-failed", { errors: toValidationErrors("param", params.error) });
+    const bytes = await c.req.raw.bytes().catch(() => undefined);
+    if (!bytes?.length) return problem(c, "malformed-request");
+    // The global middleware can short-circuit on Content-Length. Check the actual bytes too.
+    if (bytes.length > MAX_CAPTURE_BYTES) return problem(c, "payload-too-large");
+    const type = c.req.header("content-type")?.split(";")[0]?.trim().toLowerCase();
+    const file = localPageProvider(type, bytes, extract);
+    if (!file) return problem(c, "unsupported-media-type");
+
+    const importId = params.data.id;
+    const retrieved = new Date().toISOString().slice(0, 10);
+    const result = await pages.capture({ namespaceId, importId, retrieved, kind: file.kind }, file.provider);
+    if (result === "done") return c.json({ id: importId });
+    if (result === "invalid-response") {
+      return problem(c, "validation-failed", { errors: [{ pointer: "/body", code: "custom" }] });
+    }
+    return problem(c, "internal-error");
+  });
+
   app.get("/api/v1/imports/reviews", async (c) => {
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
     c.header("Cache-Control", "private, no-store");
-    return c.json(await pages.pending(householdId));
+    const pending = await pages.pending(householdId);
+    if (extract) c.header(CAPTURE_HEADER, captureScope(c.var.ctx.user?.id, householdId));
+    return c.json(pending);
   });
 
   app.get("/api/v1/imports/:id/review", async (c) => {

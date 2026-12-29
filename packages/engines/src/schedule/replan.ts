@@ -5,6 +5,7 @@ import {
   type ScheduleOptions,
   type Task,
   type Timeline,
+  type Window,
   type Progress,
   type StatefulLanes,
   type Op,
@@ -17,14 +18,15 @@ import {
 import { itemStateIssues } from "./item-states.ts";
 import { lagOf, additionsOf } from "./interjections.ts";
 import { limitedBy, additionsByTask, storageTimingIssues } from "./storage-plan.ts";
-import { occupancyOf, sharedAssignment, serviceBindings, type People } from "./people.ts";
+import { inferredWindowProblems, opWindowProblems } from "./availability.ts";
+import { occupancyOf, sharedAssignment, serviceBindings, type Occupancy, type People } from "./people.ts";
 import {
   buildGroups,
   stepOfTask,
   type GapTask,
   gapNeeded,
   closeAtStations,
-  free,
+  blockingResource,
   holdsOf,
   type Slice,
   slicesOf,
@@ -119,7 +121,8 @@ export function startPrerequisites(
  * Replanning reports steps outside the kitchen's availability windows and broken control edges in
  * `issues` without re-solving those constraints. With a people map, report missing
  * assignments and check each owner's availability and load, including recorded
- * moves and washes. Pending work still uses one cook lane.
+ * moves and washes. Keep supplied overlaps between available owners unless
+ * bindings are incomplete or a walk or hand wash may need the shared lane.
  * @experimental
  */
 export function replan(
@@ -142,11 +145,11 @@ export function replan(
     ...task,
     ...sharedAssignment(ops.get(task.node), task, options.people),
   });
+  const roster = options.people && occupancyOf(ops, timeline, options.people);
   if (missing.length || missingCleanings.length) {
-    const owners = options.people && occupancyOf(ops, timeline, options.people);
     const tasks = timeline.tasks.map(assigned);
-    const retained = retainedIssues(ops, bound, timeline, opts, owners?.occupancy);
-    const current = incompleteWorkIssues(ops, bound, windows, owners?.occupancy);
+    const retained = retainedIssues(ops, bound, timeline, opts, roster?.occupancy);
+    const current = incompleteWorkIssues(ops, bound, windows, roster?.occupancy);
     const { cleaningVariant: _prior, ...saved } = timeline;
     return {
       ...saved,
@@ -158,7 +161,7 @@ export function replan(
           ...missingCleanings,
           ...missing,
           ...serviceIssues,
-          ...(owners?.issues ?? []),
+          ...(roster?.issues ?? []),
           ...current,
         ]),
       ],
@@ -168,6 +171,15 @@ export function replan(
   const groups = buildGroups(ops, forced, pools);
   const planned = new Map(timeline.tasks.map((t) => [t.node, t] as const));
   const shapes = new Map(bound.map((p) => [p.path, p] as const));
+  const parallel =
+    roster &&
+    !roster.issues.length &&
+    !serviceIssues.length &&
+    new Set(timeline.tasks.map((task) => roster.occupancy(task.node))).size > 1 &&
+    !needsSharedLane(bound, move)
+      ? roster.occupancy
+      : undefined;
+  const lanes = parallel && plannedLanes(ops, shapes, windows, parallel);
   const heatFor = (node: string) => (heat.get(node) ?? []).map((edge) => earliestSetter(edge, placed));
   const waitsFor = (node: string) => {
     const preds = ops.get(node)?.preds.filter((e) => planned.has(e.op)) ?? [];
@@ -268,7 +280,7 @@ export function replan(
           })
         : taken;
     const shape = must(shapes, t.node);
-    const available = (at: number) => firstFree(busy, at, dur, shape, op, stateful, move, wash, close);
+    const available = (at: number) => firstFree(busy, at, dur, shape, op, stateful, move, wash, close, lanes);
     const start = available(after);
     // Decide from the actual gap and current stations, just as movesFor will.
     if (recorded.size && move > 0 && shape.load > 0) {
@@ -384,7 +396,7 @@ export function replan(
     // dish or introduce another new constraint violation. Serving can slip.
     const problems = (work: Map<string, Placed>) =>
       new Set(
-        validate(ops, [...work.values()], forced, stateful, windows).filter(
+        validate(ops, [...work.values()], forced, stateful, windows, parallel).filter(
           (issue) => !issue.endsWith(": ends after serving"),
         ),
       );
@@ -670,6 +682,45 @@ function heatWaits(
   return waits;
 }
 
+// Reordering can require a walk or a wash even if the saved plan had none.
+// The shared lane keeps those transitions and their handoffs in order.
+function needsSharedLane(bound: readonly Placed[], move: number): boolean {
+  if (bound.some((step) => isTransition(step.action) || step.raw)) return true;
+  const stations = bound.flatMap((step) => (step.load > 0 && step.station ? [step.station] : []));
+  return move > 0 && new Set(stations).size > 1;
+}
+
+type Lanes = (step: Placed, taken: readonly Placed[]) => Occupancy | undefined;
+
+// Use separate lanes for work already planned together, including additions
+// to passive steps. Check availability at the actual times after any delay.
+function plannedLanes(
+  ops: ReadonlyMap<string, Op>,
+  shapes: ReadonlyMap<string, Placed>,
+  windows: readonly Window[],
+  occupancy: Occupancy,
+): Lanes {
+  const overlaps = (a: Placed, b: Placed) => Math.max(a.start, b.start) < Math.min(a.end, b.end);
+  const available = (step: Placed) => {
+    const owner = occupancy(stepOfTask(step));
+    if (!owner) return false;
+    const op = ops.get(step.path);
+    const fits = (limits: readonly Window[]) =>
+      (op ? opWindowProblems(limits, op, step) : inferredWindowProblems(limits, step.path, step)).length === 0;
+    return fits(windows) && fits(owner.windows);
+  };
+  return (step, taken) => {
+    const saved = shapes.get(step.path);
+    if (!saved || !available(step)) return;
+    for (const other of taken) {
+      if ((other.load === 0 && !other.tethered) || !overlaps(step, other)) continue;
+      const prior = shapes.get(other.path);
+      if (!prior || !overlaps(saved, prior) || !available(other)) return;
+    }
+    return occupancy;
+  };
+}
+
 /** The first time at or after `from` where the cook and the equipment have room for the whole task and its additions, with the gap from an earlier station or raw step. */
 function firstFree(
   placed: readonly Placed[],
@@ -681,6 +732,7 @@ function firstFree(
   move: number,
   wash: number,
   close: ReadonlySet<string>,
+  lanes?: Lanes,
 ): number {
   let start = from;
   for (;;) {
@@ -689,7 +741,7 @@ function firstFree(
     const blocked = spans.find((s, i) => {
       if (s.end <= s.start) return false;
       const taken = i ? [...placed, own] : placed;
-      if (!free(taken, s.start, s.end, s)) return true;
+      if (blockingResource(taken, s.start, s.end, s, true, lanes?.(s, taken)) !== undefined) return true;
       return s.heat.some(({ lane, item }) => {
         const over = taken.filter((x) => x.start < s.end && x.end > s.start);
         const slices = slicesOf([...over, s], lane, item);

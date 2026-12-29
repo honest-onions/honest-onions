@@ -21,10 +21,9 @@ export const getMe = createRoute({
 
 /** Register the current user endpoint. */
 export function registerMe(app: OpenAPIHono<AppEnv>): void {
-  app.openAPIRegistry.registerPath(getMe);
-  app.get("/api/v1/me", (c) => {
+  app.openapi(getMe, (c) => {
     const user = c.var.ctx.user;
     if (user === undefined) return problem(c, "unauthorized");
-    return c.json({ id: user.id, email: user.email, name: user.name });
+    return c.json({ id: user.id, email: user.email, name: user.name }, 200);
   });
 }

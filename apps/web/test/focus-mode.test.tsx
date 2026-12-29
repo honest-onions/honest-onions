@@ -1,7 +1,8 @@
 // Target: apps/web/test/focus-mode.test.tsx
 // @vitest-environment jsdom
+import { setImmediate } from "node:timers/promises";
 import { localReferenceId } from "@honestonions/recipe-schema";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { json, renderAt, type FakeApi } from "./render.tsx";
 
@@ -269,10 +270,13 @@ const view = {
 };
 
 /** A recipe page that can start a Cook, recording what it was asked to start. */
-function startApi(answer: () => Response = () => json({ id: "c1" }, 201)) {
+function startApi(answer: () => Response | Promise<Response> = () => json({ id: "c1" }, 201)) {
   const started: unknown[] = [];
   const fake: FakeApi = {
-    "GET /api/v1/recipes/apple-pie/view": () => json(view),
+    "GET /api/v1/recipes/apple-pie/view": (request) => {
+      const syrup = new URL(request.url).searchParams.get("choose") === "syrup=maple" ? "maple" : "sorghum";
+      return json({ ...view, choices: view.choices.map((choice) => ({ ...choice, option: syrup })) });
+    },
     "GET /api/v1/cooks/c1": () => json(cook()),
     "POST /api/v1/cooks": async (request) => {
       started.push(await request.json());
@@ -285,6 +289,36 @@ function startApi(answer: () => Response = () => json({ id: "c1" }, 201)) {
 const serveAt = async (value: string) => {
   fireEvent.change(await screen.findByLabelText("Serve at"), { target: { value } });
 };
+
+const startResults = [
+  { result: "success", answer: () => json({ id: "c1" }, 201) },
+  { result: "server error", answer: () => json({ status: 500 }, 500) },
+  { result: "network error", answer: () => Promise.reject(new TypeError("offline")) },
+];
+
+async function pendingStart(
+  answer: () => Response | Promise<Response> = () => json({ id: "c1" }, 201),
+  path = "/recipes/apple-pie",
+) {
+  const pending = Promise.withResolvers<undefined>();
+  const api = startApi(() => pending.promise.then(answer));
+  const { user, router } = renderAt(path, {
+    ...api.fake,
+    "GET /api/v1/recipes/pear-pie/view": () => json({ ...view, ref: "pear-pie", title: "Pear Pie" }),
+    "GET /api/v1/grocery": () => json({ items: [] }),
+  });
+  await serveAt("2026-12-25T18:00");
+  await user.click(screen.getByRole("button", { name: "Start cooking" }));
+  await waitFor(() => {
+    expect(api.started).toHaveLength(1);
+  });
+  const finish = () =>
+    act(async () => {
+      pending.resolve(undefined);
+      await pending.promise;
+    });
+  return { user, router, finish };
+}
 
 describe("starting a Cook from a recipe", () => {
   test("starts at the address's scale and choices, and opens focus mode", async () => {
@@ -306,6 +340,114 @@ describe("starting a Cook from a recipe", () => {
         choose: { syrup: "sorghum" },
       },
     ]);
+  });
+
+  test.each(["/grocery", "/recipes/apple-pie?choose=syrup%3Dmaple"])(
+    "a Cook response respects navigation to %s before React commits the new screen",
+    async (destination) => {
+      const { router, finish } = await pendingStart();
+      await act(async () => {
+        await router.navigate(destination);
+        expect(router.state.location.pathname + router.state.location.search).toBe(destination);
+        await finish();
+        await setImmediate();
+      });
+      expect(router.state.location.pathname + router.state.location.search).toBe(destination);
+    },
+  );
+
+  test.each(startResults)("Grocery then Back in one render ignores a late Cook $result", async ({ answer }) => {
+    const { router, finish } = await pendingStart(answer);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("link", { name: "Grocery" }));
+      await setImmediate();
+      expect(router.state.location.pathname).toBe("/grocery");
+      await router.navigate(-1);
+      expect(router.state.location.pathname).toBe("/recipes/apple-pie");
+    });
+    await screen.findByLabelText("Serve at");
+    await finish();
+    expect(router.state.location.pathname).toBe("/recipes/apple-pie");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("button", { name: "Start cooking" })).toHaveProperty("disabled", false);
+  });
+
+  test("a late Cook response leaves a new grocery draft alone", async () => {
+    const { user, router, finish } = await pendingStart();
+    await user.click(screen.getByRole("link", { name: "Grocery" }));
+    await user.type(await screen.findByLabelText("Add an item"), "eggs");
+    await finish();
+    expect(router.state.location.pathname).toBe("/grocery");
+    expect(screen.getByLabelText("Add an item")).toHaveProperty("value", "eggs");
+  });
+
+  test("a late Cook response leaves the new serving time in place", async () => {
+    const { router, finish } = await pendingStart();
+    await serveAt("2026-12-25T19:00");
+    await finish();
+    expect(router.state.location.pathname).toBe("/recipes/apple-pie");
+    expect(screen.getByLabelText("Serve at")).toHaveProperty("value", "2026-12-25T19:00");
+    expect(screen.getByRole("button", { name: "Start cooking" })).toHaveProperty("disabled", false);
+  });
+
+  test("a late Cook response leaves a changed recipe choice in place", async () => {
+    const { user, router, finish } = await pendingStart();
+    await user.selectOptions(screen.getByLabelText("syrup"), "maple");
+    await screen.findByDisplayValue("maple");
+    await finish();
+    expect(router.state.location.pathname).toBe("/recipes/apple-pie");
+    expect(screen.getByLabelText("syrup")).toHaveProperty("value", "maple");
+  });
+
+  test("a late Cook response preserves an unsubmitted scale draft", async () => {
+    const { router, finish } = await pendingStart();
+    fireEvent.change(screen.getByLabelText("pies"), { target: { value: "3 {pie}" } });
+    await finish();
+    expect(router.state.location.pathname).toBe("/recipes/apple-pie");
+    expect(router.state.location.search).toBe("");
+    expect(screen.getByLabelText("pies")).toHaveProperty("value", "3 {pie}");
+  });
+
+  test("a late Cook response preserves a new fork ID", async () => {
+    const { user, router, finish } = await pendingStart();
+    await user.click(screen.getByRole("button", { name: "Recipe forks" }));
+    await user.type(screen.getByLabelText("New recipe ID"), "family-pie");
+    await finish();
+    expect(router.state.location.pathname).toBe("/recipes/apple-pie");
+    expect(screen.getByLabelText("New recipe ID")).toHaveProperty("value", "family-pie");
+  });
+
+  test.each(startResults)("a late Cook $result leaves another recipe alone", async ({ answer }) => {
+    const { router, finish } = await pendingStart(answer);
+    await act(() => router.navigate("/recipes/pear-pie"));
+    await screen.findByRole("heading", { name: "Pear Pie" });
+    await finish();
+    expect(router.state.location.pathname).toBe("/recipes/pear-pie");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("button", { name: "Start cooking" })).toHaveProperty("disabled", false);
+  });
+
+  test.each(startResults)("Update without edits keeps the pending Cook $result", async ({ result, answer }) => {
+    const query = new URLSearchParams({ param: "pies=2 {pie}", choose: "syrup=sorghum" });
+    const { user, router, finish } = await pendingStart(answer, `/recipes/apple-pie?${query.toString()}`);
+    await user.click(screen.getByRole("button", { name: "Update" }));
+    await screen.findByLabelText("Serve at");
+    expect([...new URLSearchParams(router.state.location.search)]).toEqual([
+      ["choose", "syrup=sorghum"],
+      ["param", "pies=2 {pie}"],
+    ]);
+    await finish();
+    if (result === "success") expect(router.state.location.pathname).toBe("/cooks/c1");
+    else expect(screen.queryByRole("alert")?.textContent).toBe("Couldn't start cooking. Try again.");
+  });
+
+  test("changing a choice clears a previous Cook error", async () => {
+    const { user, finish } = await pendingStart(() => json({ status: 500 }, 500));
+    await finish();
+    expect(screen.getByRole("alert").textContent).toBe("Couldn't start cooking. Try again.");
+    await user.selectOptions(screen.getByLabelText("syrup"), "maple");
+    await screen.findByDisplayValue("maple");
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   test("asks for a time to serve before starting", async () => {

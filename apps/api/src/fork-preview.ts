@@ -87,7 +87,7 @@ export async function previewFork(db: NodePgDatabase, namespaceId: string, origi
       base,
       version,
       path.map((id) => steps.get(id)).filter((step) => step !== undefined),
-    );
+    ).map((record) => ({ ...record, from: [...record.from], to: [...record.to] }));
   const descendants: { newer: string; older: string }[] = [];
   for (const [at, left] of Object.entries(local.version.lock)) {
     const right = incoming.version.lock[at];
@@ -113,6 +113,10 @@ export async function previewFork(db: NodePgDatabase, namespaceId: string, origi
     lineage: { ours: lineage(localPath, local.version), theirs: lineage(incomingPath, incoming.version) },
     descendants,
     compatibility,
-    uses,
+    uses: uses.map(({ oldPort, newPort, ...use }) => ({
+      ...use,
+      ...(oldPort === undefined ? {} : { oldPort }),
+      ...(newPort === undefined ? {} : { newPort }),
+    })),
   };
 }

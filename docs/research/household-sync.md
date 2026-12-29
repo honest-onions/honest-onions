@@ -88,7 +88,7 @@ The original comparison asked four questions about a shared grocery list. The ho
 - "Last" means last to arrive. A device that comes back after a day overwrites a newer edit to the same field.
 - A delete wins over a concurrent edit.
 - Two devices that add the same Product offline make two items. The list would have to merge them when it shows them, or derive an item's id from its Product.
-- One generic table is not the current `grocery_items` table. Adopting this means either moving household state into it, losing typed columns, or giving each real table a sequence number and delete markers, which makes item 3 no longer free.
+- Sharing one sync table gives up the grocery-specific columns in `grocery_items`. The application has to validate the fields for each kind of state.
 
 ## Two-device replay ([#644](https://github.com/richard-berg/honest-onions/issues/644))
 
@@ -102,8 +102,44 @@ The [mobile tests](../../apps/mobile/test/groceries.test.ts) reopen four separat
 
 The [mobile adapter](../../apps/mobile/README.md#offline-grocery-tests) saves pending operations with confirmed rows and the cursor in one write. Tests cover failed writes, edits during sync, account and household changes, sign-out with pending edits and damaged local data.
 
+## Grocery storage ([#104](https://github.com/richard-berg/honest-onions/issues/104))
+
+**Decision.** Move grocery state to the generic sync table. The web client stays online-only.
+
+[Migration 0019](../../packages/db/migrations/0019_household_sync.sql) creates the household clock, the latest rows and the operation IDs. Each table references a namespace. [Migration 0020](../../packages/db/migrations/0020_protect_household_sync.sql) forces row-level security on all three. The app role retains operation IDs and records deletions as empty markers.
+
+The [server](../../packages/household-sync/src/server.ts) locks the clock before reading state for a write. All kinds in a household share one integer cursor. An edit preserves the row’s original creation time. A retry or a change to a deleted row consumes no sequence number. A failed batch rolls back its operation IDs, rows and cursor together.
+
+[Migration 0021](../../packages/db/migrations/0021_sync_groceries.sql) copies the existing lists into `household_sync_rows` and retires `grocery_items` in one transaction. It preserves IDs, creation times, checked state, Product IDs and item text. The [runbook](../runbook.md#grocery-maintenance-for-104) covers the maintenance window and recovery.
+
+The [online grocery routes](../../apps/api/src/routes/grocery.ts) use live `grocery` rows ordered by creation time and then row ID. Only the server appends [recipe sources](../../apps/api/src/groceries.ts). Each addition gets its own numbered field (`source:1`, `source:2`, …) containing the ref, pinned Version, params and choices as a JSON string. Reading the fields by number preserves order and repeated additions. An untick folds other unchecked items for that Product into the selected item and leaves a delete marker for each absorbed row.
+
+## Authenticated grocery exchange
+
+[POST `/api/v1/grocery/sync`](../../apps/api/src/routes/grocery-sync.ts) accepts JSON with `account`, `household`, `cursor` and `ops`. Send the queue’s original user ID from `/api/v1/me` and household ID from `/api/v1/household` on every request. The session and current membership determine access. A missing session returns 401. A mismatch or missing membership returns 404, even after switching to another account in the same household.
+
+- Start at cursor 0. Send an empty array to pull, or up to 256 operations in queue order within the API’s 1 MiB request limit. Each operation carries `kind: "grocery"`, a `type` of `put` or `delete`, a row UUID in `rowId` and a distinct operation UUID in `opId`. Retry a lost reply with the original IDs and cursor.
+- A `put` supplies `fields` with a nonblank `text` (up to 1,024 UTF-16 code units, without NUL or unpaired surrogates), a boolean `checked`, or both. Creating a manual item requires text. Only manual items can be renamed. Unticking a recipe item combines open demand just as on the web. A `delete` has no `fields`.
+- Invalid operations or a cursor ahead of the household clock return 422. The transaction rolls back the entire queue, including operation IDs and any merged items.
+
+The reply contains `cursor` and `rows`. Each changed grocery appears once, ordered by its latest sequence. A live row carries `kind`, `rowId`, `deleted: false` and `fields` with text and the stored checked flag, if present. An absent flag means unchecked. A deletion has `deleted: true` and empty fields. Product IDs, recipe sources and other kinds of household state stay on the server.
+
+The cursor advances to the last returned sequence. Other kinds can leave gaps. An empty reply keeps the previous cursor so the [mobile queue](../../apps/mobile/src/groceries.ts) can verify that every advance includes visible changes. The [integration tests](../../apps/web/test/grocery-sync.test.ts) exchange edits alongside the web client against a temporary database. The Expo demo still uses its synthetic server.
+
+The [mobile adapter](../../apps/mobile/README.md#opting-into-the-grocery-api) accepts an authorized transport. It sends the largest ordered batch that fits both limits. Each verified reply commits its rows, cursor and remaining queue together before the next request. A lost reply leaves the unacknowledged batch at the front of the queue for retry with its original IDs. New edits wait for the next sync. A refused batch stops the exchange and stays on the device.
+
+## Online household pantry (#106)
+
+On the grocery page, **Check pantry** still starts with empty fields. **Load household pantry** replaces the entries with the last saved usable amounts for the current unchecked Products. Review the amounts before using **Preview purchases**. A preview, a purchase and a new grocery item all leave stored balances unchanged. A replacement item starts blank until someone explicitly loads the pantry again.
+
+After loading, **Save household pantry** shares changed amounts with other members. Enter an exact quantity such as `1/3 [cup_us]` or `0 g` for none. A blank leaves the saved amount alone. The household decides what is usable. Saving makes no reservations and sets no expiry.
+
+The [online API](../../apps/api/src/routes/pantry.ts) takes the `household` from the displayed grocery list as a query parameter on `GET` and `PATCH /api/v1/household/pantry`. It checks membership again after locking the household clock. Each `pantry` row holds a Product ID and the canonical quantity text. The mobile grocery exchange skips these rows.
+
+The load returns each unchecked grocery item's ID, Product ID, quantity (null if unknown) and revision. The revision is the latest sequence of the grocery item and the Product's balance. Send up to 256 changed entries in `stock` with those same IDs and revisions. A stale revision returns 409. A missing, checked or mismatched item returns 404. Either failure leaves the entire batch unchanged. After an interrupted save, load again to check what was recorded.
+
 ## Before shipping offline support
 
-Revisit how to present stale overwrites, deletions and duplicate adds. Decide how long to retain operation IDs and delete markers, how to handle older clients and whether to keep typed tables. Add an authenticated route, field validation and a way to notify devices of changes.
+Revisit how to present stale overwrites, deletions and duplicate adds. Decide how long to retain operation IDs and delete markers and how to handle older clients. Add a way to notify devices of changes and let people review rejected batches.
 
 The SQLite tests run under Node. Check storage, restart recovery, account isolation and sign-out on native Expo devices. Decide how to handle unsent edits and storage errors in the app. The web client has no offline store. Test browser persistence separately if offline web support is adopted.

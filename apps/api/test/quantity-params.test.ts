@@ -133,7 +133,7 @@ describe.each([
       });
       await withNamespace(db, household, async (tx) => {
         expect(await tx.$count(schema.cooks)).toBe(0);
-        expect(await tx.$count(schema.groceryItems)).toBe(0);
+        expect(await tx.$count(schema.householdSyncRows)).toBe(0);
       });
     });
   });

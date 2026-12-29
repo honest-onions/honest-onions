@@ -1,5 +1,5 @@
-import { useCallback, useState, type SubmitEvent } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { useCallback, useLayoutEffect, useRef, useState, type SubmitEvent } from "react";
+import { Link, useBlocker, useNavigate, useParams, useSearchParams } from "react-router";
 import type { Schemas } from "../api/client.ts";
 import { useApi } from "../api/context.ts";
 import { useLoad } from "../api/useLoad.ts";
@@ -31,12 +31,31 @@ function failureOf(status: number): string | undefined {
   return undefined;
 }
 
+function selectionOf(ref: string, searchParams: URLSearchParams) {
+  /** The address's `name=value` entries under one key, split at the first `=`, as the API reads them. */
+  const entriesOf = (key: string): Record<string, string> =>
+    Object.fromEntries(
+      searchParams.getAll(key).map((entry) => {
+        const at = entry.indexOf("=");
+        return at < 0 ? [entry, ""] : [entry.slice(0, at), entry.slice(at + 1)];
+      }),
+    );
+
+  return { ref, params: entriesOf("param"), choose: entriesOf("choose") };
+}
+
 /** Update can reorder the address without changing the submitted params or choices. */
 function sameEntries(left: Record<string, string>, right: Record<string, string>): boolean {
   return (
     Object.keys(left).length === Object.keys(right).length &&
     Object.entries(left).every(([name, value]) => right[name] === value)
   );
+}
+
+type Selection = ReturnType<typeof selectionOf>;
+
+function sameSelection(left: Selection, right: Selection): boolean {
+  return left.ref === right.ref && sameEntries(left.params, right.params) && sameEntries(left.choose, right.choose);
 }
 
 /** A recipe's card, its expansion at the chosen scale and choices, its shopping list, and its problems. */
@@ -51,6 +70,7 @@ export function RecipePage() {
   const navigate = useNavigate();
   const [serveAt, setServeAt] = useState("");
   const { saving: starting, message: startMessage, write } = useWrite();
+
   // The address holds the params and choices, as `name=value` entries the API reads as they are.
   const load = useCallback(
     (signal: AbortSignal) => {
@@ -65,27 +85,39 @@ export function RecipePage() {
   const view = useLoad(load);
   const current = view.state === "ready" ? view.data : undefined;
 
-  /** The address's `name=value` entries under one key, split at the first `=`, as the API reads them. */
-  const entriesOf = (key: string): Record<string, string> =>
-    Object.fromEntries(
-      searchParams.getAll(key).map((entry) => {
-        const at = entry.indexOf("=");
-        return at < 0 ? [entry, ""] : [entry.slice(0, at), entry.slice(at + 1)];
-      }),
-    );
+  const selection = selectionOf(ref, searchParams);
 
-  const selection = { ref, params: entriesOf("param"), choose: entriesOf("choose") };
+  // Keep the submitted selection through a reordered address. Leaving or editing a draft ends this attempt.
+  const activeStart = useRef<Selection | undefined>(undefined);
+  const [showStartMessage, setShowStartMessage] = useState(false);
+  const invalidateStart = () => {
+    activeStart.current = undefined;
+    setShowStartMessage(false);
+  };
+  // Observe each navigation, even if React renders only the last one. Never block it.
+  useBlocker(({ currentLocation, nextLocation }) => {
+    const submitted = activeStart.current;
+    if (
+      submitted &&
+      (currentLocation.pathname !== nextLocation.pathname ||
+        !sameSelection(submitted, selectionOf(submitted.ref, new URLSearchParams(nextLocation.search))))
+    ) {
+      invalidateStart();
+    }
+    return false;
+  });
+  useLayoutEffect(() => {
+    return () => {
+      activeStart.current = undefined;
+    };
+  }, []);
+
   const [grocery, setGrocery] = useState<{
-    readonly selection: typeof selection;
-    readonly status: "adding" | "added" | "failed";
+    readonly selection: Selection;
+    readonly status: "adding" | "added" | "empty" | "failed";
   }>();
   // Only the submitted selection gets the result, but a pending add disables the button for all selections.
-  const groceryStatus =
-    grocery?.selection.ref === ref &&
-    sameEntries(grocery.selection.params, selection.params) &&
-    sameEntries(grocery.selection.choose, selection.choose)
-      ? grocery.status
-      : undefined;
+  const groceryStatus = grocery && sameSelection(grocery.selection, selection) ? grocery.status : undefined;
 
   /** Keeps existing overrides and adds edits so the engine can scale untouched quantities. */
   const updateScale = (event: SubmitEvent<HTMLFormElement>, params: readonly Param[]) => {
@@ -110,26 +142,29 @@ export function RecipePage() {
     event.preventDefault();
     // An empty field can't be read as a time, so there is nothing to start yet.
     if (serveAt === "") return;
+    activeStart.current = selection;
+    setShowStartMessage(true);
+    const failed = "Couldn't start cooking. Try again.";
     await write(async () => {
       const date = readServeTime(serveAt);
       if (typeof date === "string") return date;
       const { data, response } = await api.POST("/api/v1/cooks", {
         body: { ...selection, serveBy: date.toISOString() },
       });
-      if (response.ok && data !== undefined) {
-        void navigate(`/cooks/${data.id}`);
-        return undefined;
-      }
-      return "Couldn't start cooking. Try again.";
-    }, "Couldn't start cooking. Try again.");
+      if (activeStart.current !== selection) return undefined;
+      if (!response.ok || data === undefined) return failed;
+      void navigate(`/cooks/${data.id}`);
+      return undefined;
+    }, failed);
   };
 
   /** Adds this recipe's shopping list, at the address's scale and choices, to the household's grocery list. */
   const addToGrocery = async () => {
     setGrocery({ selection, status: "adding" });
     try {
-      const { response } = await api.POST("/api/v1/grocery/from-recipe", { body: selection });
-      setGrocery({ selection, status: response.ok ? "added" : "failed" });
+      const { data, response } = await api.POST("/api/v1/grocery/from-recipe", { body: selection });
+      if (response.ok && data !== undefined) setGrocery({ selection, status: data.ids.length ? "added" : "empty" });
+      else setGrocery({ selection, status: "failed" });
     } catch {
       setGrocery({ selection, status: "failed" });
     }
@@ -153,7 +188,7 @@ export function RecipePage() {
       <p>
         <Link to={`${recipePath(ref)}/edit`}>Edit</Link>
       </p>
-      <section>
+      <section onChangeCapture={invalidateStart}>
         {current && (
           <>
             <p>
@@ -193,7 +228,7 @@ export function RecipePage() {
             </button>
           </form>
         </HouseholdKitchen>
-        {current && startMessage !== undefined && <p role="alert">{startMessage}</p>}
+        {current && showStartMessage && startMessage !== undefined && <p role="alert">{startMessage}</p>}
       </section>
       <Loaded load={view} failure={failureOf}>
         {(data) => (
@@ -216,11 +251,12 @@ export function RecipePage() {
                   Add to grocery list
                 </button>
                 {groceryStatus === "failed" ? <p role="alert">Couldn't add to your grocery list. Try again.</p> : null}
+                {groceryStatus === "empty" ? <p role="status">No items were added to your grocery list.</p> : null}
                 {groceryStatus === "added" ? <p>Added to your grocery list.</p> : null}
               </section>
             )}
             {data.expanded === null ? null : (
-              <section>
+              <section onChangeCapture={invalidateStart}>
                 <h2>At this scale</h2>
                 {data.params.length === 0 ? null : (
                   <form

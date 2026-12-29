@@ -27,8 +27,44 @@ function lineOf(item: Item): string {
   return amounts.length === 0 ? item.text : `${item.text}: ${amounts.join(", ")}`;
 }
 
+/** Only this button's request controls its pending state. Any fresh list dismisses the whole warning. */
+function RefreshWarning({ earlier, refresh }: { earlier: boolean; refresh: () => Promise<void> }) {
+  const [pending, setPending] = useState(false);
+  const retry = async () => {
+    setPending(true);
+    await refresh();
+    setPending(false);
+  };
+  return (
+    <>
+      <p role="alert">
+        {earlier ? "An earlier change was saved" : "Your change was saved"}, but the grocery list may be out of date.
+      </p>
+      <button
+        type="button"
+        disabled={pending}
+        onClick={() => {
+          void retry();
+        }}
+      >
+        {pending ? "Refreshing…" : "Refresh list"}
+      </button>
+    </>
+  );
+}
+
 /** The list itself: every item, the box for a new one, and the button that clears what's bought. */
-function Items({ items, refresh }: { items: readonly Item[]; refresh: () => Promise<void> }) {
+function Items({
+  household,
+  items,
+  onSaved,
+  retry,
+}: {
+  household: string;
+  items: readonly Item[];
+  onSaved: () => Promise<void>;
+  retry: (() => Promise<void>) | undefined;
+}) {
   const api = useApi();
   const [typed, setTyped] = useState("");
   // Retyping the same words can start another item.
@@ -48,7 +84,7 @@ function Items({ items, refresh }: { items: readonly Item[]; refresh: () => Prom
       const response = await send();
       if (!response.ok) return FAILED_WRITE;
       saved?.();
-      await refresh();
+      await onSaved();
       return undefined;
     }, FAILED_WRITE);
 
@@ -76,7 +112,8 @@ function Items({ items, refresh }: { items: readonly Item[]; refresh: () => Prom
 
   return (
     <>
-      <PantryPreview items={sorted}>
+      {retry && <RefreshWarning earlier={saving || message !== undefined} refresh={retry} />}
+      <PantryPreview household={household} items={sorted}>
         {(purchases) => (
           <section aria-label="Items">
             {sorted.length === 0 ? (
@@ -154,24 +191,33 @@ export function GroceryPage() {
   const first = useLoad(useCallback((signal: AbortSignal) => api.GET("/api/v1/grocery", { signal }), [api]));
   // Keep the initial loading or error message until a refresh succeeds.
   const [refreshed, setRefreshed] = useState<typeof first>();
-  // Numbers the requests as they are sent, and remembers the last answer shown, so a slow older answer is dropped.
+  const [stale, setStale] = useState(false);
+  // The first read after a save can confirm it, but only once that read succeeds.
   const sent = useRef(0);
+  const afterSave = useRef(0);
   const shown = useRef(0);
 
-  const refresh = useCallback(async () => {
-    sent.current += 1;
-    const request = sent.current;
-    try {
-      const { data, response } = await api.GET("/api/v1/grocery");
-      if (request < shown.current) return;
-      if (response.ok && data !== undefined) {
-        shown.current = request;
-        setRefreshed({ state: "ready", data });
+  const refresh = useCallback(
+    async (reason: "saved" | "read" = "read") => {
+      const request = ++sent.current;
+      if (reason === "saved") afterSave.current = request;
+      try {
+        const { data, response } = await api.GET("/api/v1/grocery");
+        if (response.ok && data !== undefined) {
+          if (request < afterSave.current || request < shown.current) return;
+          shown.current = request;
+          setRefreshed({ state: "ready", data });
+          setStale(false);
+          return;
+        }
+      } catch {
+        // A failed read leaves the last list on screen.
       }
-    } catch {
-      // A refetch that fails leaves the list on screen as it is.
-    }
-  }, [api]);
+      // Only warn for a saved change that no concurrent read has confirmed.
+      if (reason === "saved" && request === afterSave.current && shown.current < request) setStale(true);
+    },
+    [api],
+  );
 
   useEffect(() => {
     const look = () => {
@@ -194,7 +240,15 @@ export function GroceryPage() {
   return (
     <Page title="Grocery list">
       <Loaded load={refreshed ?? first} failure={failureOf}>
-        {(loaded) => <Items items={loaded.items} refresh={refresh} />}
+        {(loaded) => (
+          <Items
+            key={loaded.household}
+            household={loaded.household}
+            items={loaded.items}
+            onSaved={() => refresh("saved")}
+            retry={stale ? refresh : undefined}
+          />
+        )}
       </Loaded>
     </Page>
   );

@@ -9,12 +9,12 @@ import type { AppEnv } from "../context.ts";
 import { queueConversion } from "../conversion.ts";
 import { getRef, getVersion } from "../objects.ts";
 import { problem, problemResponses } from "../problems.ts";
-import { householdOf, jsonOf } from "../request.ts";
+import { householdOf, jsonOf, requireHousehold } from "../request.ts";
 
 /** One reply that failed the pipeline's checks: the stage it answered, and what was wrong with it. */
 const ConversionFailureSchema = z.object({
   stage: z.enum(["build", "infer"]).openapi({ description: "The pipeline stage whose reply failed the checks." }),
-  problems: z.array(z.string()).openapi({ description: "What about the reply did not match the checks." }),
+  problems: z.array(z.string()).readonly().openapi({ description: "What about the reply did not match the checks." }),
 });
 
 export const ConversionSchema = z
@@ -78,7 +78,6 @@ export const getConversion = createRoute({
 /** Register conversion routes. Without a configured model, queue requests return a conflict. */
 export function registerConversions(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, model: string | undefined): void {
   app.openAPIRegistry.registerPath(createConversion);
-  app.openAPIRegistry.registerPath(getConversion);
 
   app.post("/api/v1/conversions", async (c) => {
     const householdId = await householdOf(c, db);
@@ -104,10 +103,9 @@ export function registerConversions(app: OpenAPIHono<AppEnv>, db: NodePgDatabase
     return c.json(queued, 202);
   });
 
-  app.get("/api/v1/conversions/:id", async (c) => {
-    const householdId = await householdOf(c, db);
-    if (typeof householdId !== "string") return householdId;
-    const id = c.req.param("id");
+  app.openapi({ ...getConversion, middleware: requireHousehold(db) }, async (c) => {
+    const { householdId } = c.var;
+    const { id } = c.req.valid("param");
     // A non-uuid id never reaches Postgres, where it would be a type error rather than a missing row.
     if (!z.uuid().safeParse(id).success) return problem(c, "not-found");
     const [row] = await withNamespace(db, householdId, (tx) =>
@@ -127,6 +125,6 @@ export function registerConversions(app: OpenAPIHono<AppEnv>, db: NodePgDatabase
         .limit(1),
     );
     if (row === undefined) return problem(c, "not-found");
-    return c.json(row);
+    return c.json(row, 200);
   });
 }

@@ -9,6 +9,7 @@ import { createPageFetcher, PageError } from "../src/fetch-page.ts";
 import { createHousehold } from "../src/household.ts";
 import { importTasks } from "../src/imports.ts";
 import { openApiDocument } from "../src/openapi.ts";
+import { failQueuedJob } from "./queued-job.ts";
 
 const ORIGIN = "http://localhost";
 const PROBLEMS = "https://honestonions.org/problems/";
@@ -78,7 +79,9 @@ async function setup(pages: Readonly<Record<string, string>> = { [URL_]: page(sc
     expect(res.status).toBe(202);
     const created = (await res.json()) as { id: string };
     await runDueJobs(database.migratorUrl, tasks);
-    return (await get(`/imports/${created.id}`)).json();
+    const result = (await (await get(`/imports/${created.id}`)).json()) as { status: string };
+    if (result.status === "queued") return failQueuedJob(database, created.id);
+    return result;
   };
   const library = async () => ((await (await get("/library")).json()) as { recipes: unknown[] }).recipes;
   return { app, database, id, fetched, post, get, imported, library };
@@ -242,6 +245,28 @@ describe("URL import", () => {
       body: JSON.stringify({ url: URL_ }),
     });
     await problemOf(res, 401, "unauthorized");
+  });
+
+  test("a stalled import reports only the matching job's queue state", async () => {
+    const { database, imported } = await setup();
+    // Leave an unrelated job in the queue and put this import into retry backoff before the worker starts.
+    await database.migrator.query(`
+      select graphile_worker.add_job('convert.l2');
+      create function postpone_import() returns trigger language plpgsql as $$
+      begin
+        new.run_at := now() + interval '1 day';
+        new.attempts := 1;
+        new.last_error := 'private error text';
+        return new;
+      end $$;
+      create trigger postpone_import before insert on graphile_worker._private_jobs
+        for each row execute function postpone_import()
+    `);
+
+    await expect(imported(URL_)).rejects.toMatchObject({
+      message:
+        'Still queued after runDueJobs. Matching jobs [{"attempts":1,"due":false,"locked":false,"hasError":true}]',
+    });
   });
 
   test("is in the OpenAPI document", async () => {

@@ -573,6 +573,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/grocery/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Exchange offline grocery edits
+         * @description Send the queue's original account and household, the last cursor (initially zero) and ordered edits. A new row needs text. Only manual rows can be renamed. Retry with the same operation IDs.
+         */
+        post: operations["syncGrocery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/household/pantry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Load household balances for unchecked grocery Products
+         * @description A null quantity means no balance has been recorded. Loading never changes the shopping list.
+         */
+        get: operations["loadPantry"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Save current usable stock for selected Products
+         * @description Send only changed items, once per Product. Zero records none on hand. A stale revision refuses the entire save with 409.
+         */
+        patch: operations["savePantry"];
+        trace?: never;
+    };
     "/api/v1/imports": {
         parameters: {
             query?: never;
@@ -627,6 +671,26 @@ export interface paths {
         get: operations["getImport"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/{id}/capture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stage a private cookbook transcription for review
+         * @description Send one photo or a PDF of up to 8 pages as raw bytes (maximum 5242880 bytes). Choose a fresh UUID per import and reuse it on retries. Requires a local extractor (409 when disabled). Review, acceptance and conversion are separate actions.
+         */
+        post: operations["capturePage"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1474,6 +1538,8 @@ export interface components {
         };
         /** @description A household's grocery list, in the order items were added. */
         GroceryList: {
+            /** Format: uuid */
+            household: string;
             items: components["schemas"]["GroceryItem"][];
         };
         /** @description One line of a household's grocery list, with its amounts as computed. */
@@ -1537,6 +1603,80 @@ export interface components {
         /** @description Whether the item is ticked off. */
         CheckGroceryItem: {
             checked: boolean;
+        };
+        GroceryChanges: {
+            cursor: number;
+            rows: ({
+                /** @enum {string} */
+                kind: "grocery";
+                /** Format: uuid */
+                rowId: string;
+                /** @enum {boolean} */
+                deleted: false;
+                fields: {
+                    text: string;
+                    checked?: boolean;
+                };
+            } | {
+                /** @enum {string} */
+                kind: "grocery";
+                /** Format: uuid */
+                rowId: string;
+                /** @enum {boolean} */
+                deleted: true;
+                fields: Record<string, never>;
+            })[];
+        };
+        GrocerySyncRequest: {
+            /** @description User ID that owns the queue. */
+            account: string;
+            /**
+             * Format: uuid
+             * @description Household ID that owns the queue.
+             */
+            household: string;
+            cursor: number;
+            ops: ({
+                /** @enum {string} */
+                kind: "grocery";
+                /** Format: uuid */
+                rowId: string;
+                /** Format: uuid */
+                opId: string;
+                /** @enum {string} */
+                type: "put";
+                fields: {
+                    text: string;
+                } | {
+                    checked: boolean;
+                } | {
+                    text: string;
+                    checked: boolean;
+                };
+            } | {
+                /** @enum {string} */
+                kind: "grocery";
+                /** Format: uuid */
+                rowId: string;
+                /** Format: uuid */
+                opId: string;
+                /** @enum {string} */
+                type: "delete";
+            })[];
+        };
+        HouseholdPantry: {
+            stock: {
+                product: string;
+                /** @description Usable stock as an exact canonical quantity, such as 250 g. */
+                qty: string | null;
+                /**
+                 * Format: uuid
+                 * @description Current unchecked grocery item for this Product.
+                 */
+                id: string;
+                /** @description Revision loaded with this item and its balance. Changes to either invalidate the revision. */
+                revision: number;
+            }[];
         };
         /** @description A queued import's id. */
         CreatedImport: {
@@ -1673,6 +1813,12 @@ export interface components {
         };
         /** @description What the client wants and what it has. */
         SyncFetchBody: {
+            /** @description Require the session's user ID and current household UUID to match this cache on every page. A mismatch returns 404. */
+            scope?: {
+                account: string;
+                /** Format: uuid */
+                household: string;
+            };
             /** @description The objects to reach from; every ref's target when omitted. */
             want?: string[];
             /** @description Objects the client holds, along with everything they need. */
@@ -2816,6 +2962,11 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    /**
+                     * Format: uuid
+                     * @description If present, must still be the caller's household.
+                     */
+                    household?: string;
                     stock: {
                         /**
                          * Format: uuid
@@ -3058,6 +3209,147 @@ export interface operations {
             };
         };
     };
+    syncGrocery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GrocerySyncRequest"];
+            };
+        };
+        responses: {
+            /** @description Latest changes in server order, including delete markers, and the next grocery cursor. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroceryChanges"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    loadPantry: {
+        parameters: {
+            query: {
+                /** @description Household on the displayed grocery list. */
+                household: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current balances. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HouseholdPantry"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    savePantry: {
+        parameters: {
+            query: {
+                /** @description Household on the displayed grocery list. */
+                household: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    stock: {
+                        product: string;
+                        /** @description Usable stock as an exact canonical quantity, such as 250 g. */
+                        qty: string;
+                        /**
+                         * Format: uuid
+                         * @description Current unchecked grocery item for this Product.
+                         */
+                        id: string;
+                        /** @description Revision loaded with this item and its balance. Changes to either invalidate the revision. */
+                        revision: number;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description Saved balances and new revisions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HouseholdPantry"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     createImport: {
         parameters: {
             query?: never;
@@ -3182,6 +3474,58 @@ export interface operations {
             };
         };
     };
+    capturePage: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Echo the offer from listPageReviews. A changed user or household returns 409 before extraction. */
+                "X-Local-Page-Capture"?: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "image/jpeg": string;
+                "image/png": string;
+                "application/pdf": string;
+            };
+        };
+        responses: {
+            /** @description The import id of the new or previously captured recipe. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                    };
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     listPageReviews: {
         parameters: {
             query?: never;
@@ -3194,6 +3538,8 @@ export interface operations {
             /** @description Pending imports, newest first. */
             200: {
                 headers: {
+                    /** @description Only present when local extraction is available. Echo this value on capturePage. */
+                    "X-Local-Page-Capture"?: string;
                     [name: string]: unknown;
                 };
                 content: {

@@ -147,6 +147,10 @@ export function fromPaprika(
   const skipped: SkippedRecipe[] = [];
   const taken = new Set<string>(source.takenStems ?? []);
   const takenProductIds = new Set(source.takenProductIds);
+  const savedStems = new Map<string, string>();
+  for (const [stem, uid] of source.savedUids ?? []) {
+    if (uid !== null) savedStems.set(uid, stem);
+  }
   const skip = new Set<string>(source.skipUids ?? []);
   let duplicates = 0;
   let gunzippedTotal = 0;
@@ -171,7 +175,10 @@ export function fromPaprika(
         );
       };
       const base = idStemOf(name);
-      const stem = nextFree({ has: occupied }, base);
+      // A Product alias may have become free since the first attempt. Replay the saved uid under
+      // its original stem once, even when an earlier suffix or the base name is now available.
+      const savedStem = uid === undefined ? undefined : savedStems.get(uid);
+      const stem = savedStem !== undefined && !taken.has(savedStem) ? savedStem : nextFree({ has: occupied }, base);
       const rebuild = (slug: string) =>
         withNotes(
           fromSchemaOrg(forConversion(held), {

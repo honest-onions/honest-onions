@@ -1,9 +1,20 @@
 import { localReferenceId } from "@honestonions/recipe-schema";
 import { randomUUID } from "node:crypto";
-import { checkConventions } from "@honestonions/db";
+import { checkConventions, migrate, schema, withNamespace } from "@honestonions/db";
 import { startTestServer, type TestDatabase, type TestServer } from "@honestonions/db/testing";
+import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { edit, emptyReplica, receive, SCHEMA_SQL, sync, view, type Fields, type Replica } from "../src/index.ts";
+import {
+  edit,
+  emptyReplica,
+  receive,
+  sync,
+  view,
+  withHouseholdSync,
+  type Fields,
+  type Op,
+  type Replica,
+} from "../src/index.ts";
 
 const HOME = "00000000-0000-4000-8000-000000000001";
 const NEIGHBOR = "00000000-0000-4000-8000-000000000002";
@@ -18,7 +29,7 @@ afterAll(async () => {
 
 async function freshDatabase(): Promise<TestDatabase> {
   const database = await server.freshDatabase();
-  await database.migrator.query(SCHEMA_SQL);
+  await database.db.insert(schema.namespace).values([HOME, NEIGHBOR].map((id) => ({ id, kind: "household" })));
   return database;
 }
 
@@ -218,5 +229,136 @@ describe("cursors and other state", () => {
 
     expect(tablet.list("pantry")).toEqual([{ id: flour, product: localReferenceId("p", "flour"), amount: "2 kg" }]);
     expect(tablet.list()).toEqual([]);
+  });
+});
+
+describe("migrated sync storage", () => {
+  const { householdSyncClock: clock, householdSyncRows: rows, householdSyncOps: ops } = schema;
+  const milk = {
+    type: "put",
+    kind: "grocery",
+    rowId: randomUUID(),
+    opId: randomUUID(),
+    fields: { text: "milk", "source:a": null },
+  } satisfies Op;
+
+  test("RLS hides every table without a matching namespace, even without an application filter", async () => {
+    const { db } = await freshDatabase();
+    await sync(db, HOME, { cursor: 0, ops: [milk] });
+    for (const table of [clock, rows, ops]) {
+      const all = sql`select * from ${table}`;
+      expect((await withNamespace(db, HOME, (tx) => tx.execute(all))).rows).toHaveLength(1);
+      expect((await withNamespace(db, NEIGHBOR, (tx) => tx.execute(all))).rows).toEqual([]);
+      expect((await db.execute(all)).rows).toEqual([]);
+    }
+  });
+
+  test("writes require both a matching tenant and an existing namespace", async () => {
+    const { db } = await freshDatabase();
+    const unknown = randomUUID();
+    for (const [tenant, namespace, code] of [
+      [HOME, NEIGHBOR, "42501"],
+      [unknown, unknown, "23503"],
+    ] as const) {
+      for (const insert of [
+        sql`insert into ${clock} (namespace_id) values (${namespace})`,
+        sql`insert into ${ops} (namespace_id, op_id) values (${namespace}, ${milk.opId})`,
+        sql`insert into ${rows} (namespace_id, kind, row_id, fields, deleted, seq)
+          values (${namespace}, 'grocery', ${milk.rowId}, '{}', false, 1)`,
+      ]) {
+        await expect(withNamespace(db, tenant, (tx) => tx.execute(insert))).rejects.toMatchObject({ cause: { code } });
+      }
+    }
+  });
+
+  test("the app role cannot delete sync records or rewrite operation IDs", async () => {
+    const { db } = await freshDatabase();
+    await sync(db, HOME, { cursor: 0, ops: [{ type: "delete", kind: milk.kind, rowId: milk.rowId, opId: milk.opId }] });
+    for (const query of [
+      sql`delete from ${clock}`,
+      sql`delete from ${rows}`,
+      sql`delete from ${ops}`,
+      sql`update ${ops} set op_id = gen_random_uuid()`,
+    ]) {
+      await expect(withNamespace(db, HOME, (tx) => tx.execute(query))).rejects.toMatchObject({
+        cause: { code: "42501" },
+      });
+    }
+  });
+
+  test("a row has a kind, a positive sequence, a flat field map and no fields after deletion", async () => {
+    const { db } = await freshDatabase();
+    function insert(fields: string, deleted = false, seq = 1, kind = "grocery") {
+      return withNamespace(db, HOME, (tx) =>
+        tx.execute(sql`
+        insert into ${rows} (namespace_id, kind, row_id, fields, deleted, seq)
+        values (${HOME}, ${kind}, ${milk.rowId}, ${fields}, ${deleted}, ${seq})`),
+      );
+    }
+    const invalid = { cause: { code: "23514" } };
+    await expect(
+      withNamespace(db, HOME, (tx) => tx.insert(clock).values({ namespaceId: HOME, seq: -1 })),
+    ).rejects.toMatchObject(invalid);
+    await expect(insert("{}", false, 0)).rejects.toMatchObject(invalid);
+    await expect(insert("{}", false, 1, "")).rejects.toMatchObject(invalid);
+    await expect(insert('{"text":"milk"}', true)).rejects.toMatchObject(invalid);
+    for (const fields of [
+      "[]",
+      "null",
+      '{"count":1}',
+      '{"text":[]}',
+      '{"text":["milk"]}',
+      '{"source":{}}',
+      '{"__proto__":null}',
+    ]) {
+      await expect(insert(fields), fields).rejects.toMatchObject(invalid);
+    }
+    await insert('{"text":"milk","checked":false,"source:a":null}');
+    await expect(insert("{}", false, 1, "pantry")).rejects.toMatchObject({
+      cause: { code: "23505", constraint: "household_sync_rows_namespace_seq" },
+    });
+  });
+
+  test("rerunning migrations preserves operation IDs, clocks, rows and the original creation time", async () => {
+    const { db, migratorUrl } = await freshDatabase();
+    const request = { cursor: 0, ops: [milk] };
+    const first = await sync(db, HOME, request);
+    const [original] = await withNamespace(db, HOME, (tx) => tx.select().from(rows));
+    expect(original?.createdAt).toBeInstanceOf(Date);
+    await migrate(migratorUrl);
+    expect(await sync(db, HOME, request)).toEqual(first);
+    const tick = { ...milk, opId: randomUUID(), fields: { checked: true } };
+    await withHouseholdSync(db, HOME, async (tx, locked) => {
+      expect(locked.cursor).toBe(1);
+      await locked.apply(tick);
+      expect(await tx.select().from(rows)).toEqual([
+        { ...original, fields: { text: "milk", "source:a": null, checked: true }, seq: 2 },
+      ]);
+    });
+    expect(await sync(db, HOME, { cursor: 2, ops: [] })).toEqual({ cursor: 2, rows: [] });
+  });
+
+  test("rejects a malformed or future cursor before accepting any edits", async () => {
+    const { db } = await freshDatabase();
+    for (const cursor of [-1, 0.5, 1, Number.NaN]) {
+      await expect(sync(db, HOME, { cursor, ops: [milk] })).rejects.toThrow(RangeError);
+    }
+    expect(await sync(db, HOME, { cursor: 0, ops: [] })).toEqual({ cursor: 0, rows: [] });
+  });
+
+  test("overflow rolls back the entire batch including operation IDs, and the last valid cursor still works", async () => {
+    const { db } = await freshDatabase();
+    const maximum = 2_147_483_647;
+    const cursor = maximum - 1;
+    await withNamespace(db, HOME, (tx) => tx.insert(clock).values({ namespaceId: HOME, seq: cursor }));
+    const second = { ...milk, opId: randomUUID(), rowId: randomUUID() };
+    await expect(sync(db, HOME, { cursor, ops: [milk, second] })).rejects.toMatchObject({ cause: { code: "22003" } });
+    expect(await sync(db, HOME, { cursor, ops: [] })).toEqual({ cursor, rows: [] });
+    expect(await withNamespace(db, HOME, (tx) => tx.select().from(ops))).toEqual([]);
+    expect(await sync(db, HOME, { cursor, ops: [milk] })).toEqual({
+      cursor: maximum,
+      rows: [{ rowId: milk.rowId, kind: "grocery", deleted: false, fields: { text: "milk", "source:a": null } }],
+    });
+    expect(await sync(db, HOME, { cursor: maximum, ops: [milk] })).toEqual({ cursor: maximum, rows: [] });
   });
 });

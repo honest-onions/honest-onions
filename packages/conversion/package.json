@@ -11,6 +11,7 @@
   "scripts": {
     "start": "tsx src/cli.ts",
     "eval": "tsx src/eval-cli.ts",
+    "prepare-gold": "tsx src/prepare-gold-cli.ts",
     "review-gold": "tsx src/review-gold-cli.ts",
     "intermediates": "tsx src/intermediates-cli.ts"
   },

@@ -14,3 +14,15 @@ export function containsInvalidJsonbText(value: unknown): boolean {
   }
   return false;
 }
+
+/**
+ * Cooks store these maps as jsonb. Grocery sources first stringify them, which
+ * can hide malformed text until the list is read. Check the request before
+ * z.record can omit a literal "__proto__" entry.
+ */
+export function invalidRecipeMap(body: unknown): "params" | "choose" | undefined {
+  if (body === null || typeof body !== "object") return undefined;
+  if ("params" in body && containsInvalidJsonbText(body.params)) return "params";
+  if ("choose" in body && containsInvalidJsonbText(body.choose)) return "choose";
+  return undefined;
+}

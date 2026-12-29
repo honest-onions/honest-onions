@@ -3,13 +3,14 @@ import { privateProductId, localReferenceId } from "@honestonions/recipe-schema"
 import { runDueJobs, schema, withNamespace } from "@honestonions/db";
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
 import { gzipSync, strToU8, zipSync } from "fflate";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { createApp } from "../src/app.ts";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import { createApp, MAX_BODY_BYTES } from "../src/app.ts";
+import type { AppDeps } from "../src/context.ts";
 import { createAuth, createInvite } from "../src/auth.ts";
 import { createHousehold } from "../src/household.ts";
 import { importTasks, MAX_IMPORT_BYTES } from "../src/imports.ts";
 import { openApiDocument } from "../src/openapi.ts";
-import { createPageImports } from "../src/page-import.ts";
+import type { LocalPageExtractor } from "../src/page-import.ts";
 
 const ORIGIN = "http://localhost";
 const PROBLEMS = "https://honestonions.org/problems/";
@@ -43,10 +44,11 @@ interface Library {
 }
 
 /** A fresh database with two signed-in household owners. */
-async function setup() {
+async function setup(deps: Pick<AppDeps, "localPageExtractor" | "conversionModel"> = {}) {
   const database = await server.freshDatabase();
   const auth = createAuth({ db: database.db, secret: "test-secret-that-is-at-least-32-characters", baseURL: ORIGIN });
-  const app = createApp({ logger: { error: () => undefined }, auth, db: database.db });
+  const error = vi.fn();
+  const app = createApp({ logger: { error }, auth, db: database.db, ...deps });
   const owner = async (name: string) => {
     const id = await createHousehold(database.db, name);
     const expiresAt = new Date(Date.now() + 3_600_000);
@@ -89,7 +91,19 @@ async function setup() {
   };
   const library = async (session = mine.session) =>
     ((await (await get("/library", session)).json()) as Library).recipes;
-  return { app, database, mine, theirs, get, post, upload, work, imported, library };
+  const capture = (
+    id: string,
+    bytes: Uint8Array,
+    type: string,
+    session = mine.session,
+    headers: Record<string, string> = {},
+  ) =>
+    app.request(`/api/v1/imports/${id}/capture`, {
+      method: "POST",
+      headers: { Cookie: session, Origin: ORIGIN, "Content-Type": type, ...headers },
+      body: new Uint8Array(bytes),
+    });
+  return { app, database, mine, theirs, get, post, upload, work, imported, library, capture, error };
 }
 
 async function problemOf(res: Response, status: number, slug: string) {
@@ -98,6 +112,16 @@ async function problemOf(res: Response, status: number, slug: string) {
   expect(body).toMatchObject({ type: `${PROBLEMS}${slug}` });
   return body;
 }
+
+// Signature and marker bytes for the fake local extractor. No real page or decoder.
+const photo = new Uint8Array([0xff, 0xd8, 0xff, ...strToU8("SYNTHETIC-IMAGE"), 0xff, 0xd9]);
+const pdf = strToU8("%PDF-1.7\nSYNTHETIC-PDF\n%%EOF");
+const page = {
+  page: 8,
+  header: "My beans",
+  ingredients: [{ text: "? g SCAN", quantity: "unreadable" as const }],
+  steps: ["Stir."],
+};
 
 describe("import API", () => {
   test("an upload is queued, then a job imports it and reports what it did", async () => {
@@ -318,18 +342,142 @@ describe("import API", () => {
     await problemOf(await upload(new Uint8Array(MAX_IMPORT_BYTES)), 413, "payload-too-large");
   });
 
+  test("capture stays disabled and keeps the usual request limit without an injected extractor", async () => {
+    const { capture, get } = await setup();
+    const id = crypto.randomUUID();
+    await problemOf(await capture(id, photo, "image/jpeg"), 409, "conflict");
+    await problemOf(await capture(id, new Uint8Array(MAX_BODY_BYTES + 1), "image/jpeg"), 413, "payload-too-large");
+    const pending = await get("/imports/reviews");
+    expect(pending.headers.has("X-Local-Page-Capture")).toBe(false);
+    expect(await pending.json()).toEqual([]);
+  });
+
+  test("local capture is offered only to members and rejects a change of user or household before extraction", async () => {
+    const extract = vi.fn<LocalPageExtractor>(() => Promise.resolve({ pages: [page] }));
+    const { capture, get, database, mine, theirs } = await setup({ localPageExtractor: extract });
+    const header = "X-Local-Page-Capture";
+    const list = "/imports/reviews";
+    expect((await get(list, "")).headers.has(header)).toBe(false);
+    const offered = await get(list);
+    expect(offered.headers.get("cache-control")).toContain("no-store");
+    const scope = offered.headers.get(header);
+    expect(scope).toMatch(/^[a-f0-9]{64}$/u);
+    const otherScope = (await get(list, theirs.session)).headers.get(header);
+    expect(otherScope).toMatch(/^[a-f0-9]{64}$/u);
+    const id = crypto.randomUUID();
+    const send = (session: string, expected: string) =>
+      capture(id, photo, "image/jpeg", session, { [header]: expected });
+
+    await problemOf(await send(theirs.session, scope!), 409, "conflict");
+    // A stale offer fails before reading the empty body, which would otherwise give a 400.
+    await problemOf(
+      await capture(id, new Uint8Array(), "image/jpeg", theirs.session, { [header]: scope! }),
+      409,
+      "conflict",
+    );
+    await problemOf(await send(mine.session, ""), 409, "conflict");
+    // Keep the same signed-in user, but move them to the first household.
+    await database.migrator.query("update member set household_id = $1 where household_id = $2", [mine.id, theirs.id]);
+    await problemOf(await send(theirs.session, otherScope!), 409, "conflict");
+    await problemOf(await send(theirs.session, scope!), 409, "conflict");
+    expect(extract).not.toHaveBeenCalled();
+    expect(await (await get(list)).json()).toEqual([]);
+    expect((await send(mine.session, scope!)).status).toBe(200);
+    expect(extract).toHaveBeenCalledOnce();
+
+    await database.migrator.query("delete from member where household_id = $1", [mine.id]);
+    expect((await get(list)).headers.has(header)).toBe(false);
+    await problemOf(await send(mine.session, scope!), 404, "not-found");
+  });
+
+  test("capture requires a household, stable UUID and bounded bytes matching the declared media type", async () => {
+    const extract = vi.fn<LocalPageExtractor>(() => Promise.resolve({ pages: [page] }));
+    const { app, capture, get, database, mine, theirs } = await setup({ localPageExtractor: extract });
+    const id = crypto.randomUUID();
+    await problemOf(await capture(id, photo, "image/jpeg", ""), 401, "unauthorized");
+    await database.migrator.query("delete from member where household_id = $1", [theirs.id]);
+    await problemOf(await capture(id, photo, "image/jpeg", theirs.session), 404, "not-found");
+    await problemOf(await capture("bad-id", photo, "image/jpeg"), 422, "validation-failed");
+    await problemOf(await capture(id, new Uint8Array(), "image/jpeg"), 400, "malformed-request");
+    await problemOf(await capture(id, photo, "image/svg+xml"), 415, "unsupported-media-type");
+    await problemOf(await capture(id, pdf, "image/jpeg"), 415, "unsupported-media-type");
+    await problemOf(await capture(id, strToU8("%PDF-"), "application/pdf"), 415, "unsupported-media-type");
+    await problemOf(await capture(id, photo, "application/pdf"), 415, "unsupported-media-type");
+    await problemOf(await capture(id, strToU8("garbage"), "image/png"), 415, "unsupported-media-type");
+    const bytes = new Uint8Array(5 * 1_048_576 + 1);
+    bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    await problemOf(await capture(id, bytes, "image/png"), 413, "payload-too-large");
+    await problemOf(
+      await capture(id, bytes, "image/png", undefined, { "Content-Length": "6" }),
+      413,
+      "payload-too-large",
+    );
+    const review = await app.request(`/api/v1/imports/${id}/review`, {
+      method: "POST",
+      headers: { Cookie: mine.session, Origin: ORIGIN, "Content-Type": "application/json" },
+      body: " ".repeat(MAX_BODY_BYTES + 1),
+    });
+    await problemOf(review, 413, "payload-too-large");
+    expect(extract).not.toHaveBeenCalled();
+    expect(await (await get("/imports/reviews")).json()).toEqual([]);
+    expect((await capture(id, bytes.subarray(0, -1), "image/png")).status).toBe(200);
+    expect(extract.mock.calls[0]?.[0].bytes.byteLength).toBe(5 * 1_048_576);
+  });
+
+  test("a retry after extraction failure or invalid pages stages one complete private PDF without diagnostics", async () => {
+    const pages = Array.from({ length: 8 }, (_, i) => ({ ...page, page: i + 1 }));
+    const leaked = { ...page, image: "SYNTHETIC-IMAGE" };
+    const extract = vi.fn<LocalPageExtractor>().mockRejectedValueOnce(new Error("SYNTHETIC-PDF SCAN"));
+    const { capture, get, error, database, mine, theirs } = await setup({ localPageExtractor: extract });
+    const id = crypto.randomUUID();
+    const send = () => capture(id, pdf, "application/pdf");
+    const failures = [await problemOf(await send(), 500, "internal-error")];
+    for (const invalid of [
+      undefined,
+      { pages: [leaked] },
+      { pages: [...pages, { ...page, page: 9 }] },
+      { pages: [{ ...page, steps: [] }] },
+    ]) {
+      extract.mockResolvedValueOnce(invalid);
+      failures.push(await problemOf(await send(), 422, "validation-failed"));
+    }
+    extract.mockResolvedValue({ pages });
+    failures.push(await problemOf(await capture(id, photo, "image/jpeg"), 422, "validation-failed"));
+    expect(JSON.stringify(failures)).not.toMatch(/SYNTHETIC|SCAN/);
+    expect(error).not.toHaveBeenCalled();
+    await problemOf(await get(`/imports/${id}`), 404, "not-found");
+    expect((await send()).status).toBe(200);
+    expect(extract).toHaveBeenLastCalledWith({ mediaType: "application/pdf", bytes: pdf, maxPages: 8 });
+    const review = await get(`/imports/${id}/review`);
+    expect(await review.json()).toHaveLength(8);
+    expect(await (await get("/imports/reviews")).json()).toMatchObject([{ id, kind: "pdf" }]);
+    const rows = await withNamespace(database.db, mine.id, (tx) => tx.select().from(schema.imports));
+    expect(rows).toHaveLength(1);
+    expect(JSON.stringify(rows)).not.toContain("SYNTHETIC-PDF");
+    expect(JSON.stringify(rows)).not.toContain(Buffer.from(pdf).toString("base64"));
+    expect((await capture(id, pdf, "application/pdf", theirs.session)).status).toBe(200);
+    expect(extract).toHaveBeenCalledTimes(failures.length + 2);
+  });
+
   test("only the staging household can review a photo and accept its corrected lines as one L0", async () => {
-    const { app, database, mine, theirs, get, library } = await setup();
+    const extract = vi.fn<LocalPageExtractor>(() => Promise.resolve({ pages: [page] }));
+    const { app, database, mine, theirs, get, library, capture, error } = await setup({
+      localPageExtractor: extract,
+      conversionModel: "fake:small",
+    });
     const importId = crypto.randomUUID();
-    const { capture } = createPageImports(database.db);
-    const request = { namespaceId: mine.id, importId, kind: "photo", retrieved: "2026-12-20" };
-    const page = {
-      page: 8,
-      header: "My beans",
-      ingredients: [{ text: "? g SCAN", quantity: "unreadable" }],
-      steps: ["Stir."],
-    };
-    expect(await capture(request, () => Promise.resolve({ pages: [page] }))).toBe("done");
+    const before = new Date().toISOString().slice(0, 10);
+    const send = () => capture(importId, photo, "image/jpeg", mine.session, { "X-Namespace-Id": theirs.id });
+    const responses = await Promise.all([send(), send()]);
+    const after = new Date().toISOString().slice(0, 10);
+    for (const response of responses) {
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toContain("no-store");
+      expect(await response.json()).toEqual({ id: importId });
+    }
+    expect(extract).toHaveBeenCalledOnce();
+    expect(extract).toHaveBeenCalledWith({ mediaType: "image/jpeg", bytes: photo, maxPages: 1 });
+    expect(await library()).toEqual([]);
     const path = `/imports/${importId}/review`;
     const lines = [
       { pageId: "8", line: 1, text: "Black beans" },
@@ -351,7 +499,9 @@ describe("import API", () => {
     expect(await (await get("/imports/reviews", theirs.session)).json()).toEqual([]);
     const list = await get("/imports/reviews");
     expect(list.headers.get("cache-control")).toContain("no-store");
-    expect(await list.json()).toEqual([{ id: importId, title: "My beans", kind: "photo", retrieved: "2026-12-20" }]);
+    const listed = await list.json();
+    expect(listed).toEqual([{ id: importId, title: "My beans", kind: "photo", retrieved: expect.any(String) }]);
+    expect([before, after]).toContain((listed as { retrieved: string }[])[0]?.retrieved);
     const pending = await get(path);
     expect(pending.status).toBe(200);
     expect(pending.headers.get("cache-control")).toContain("no-store");
@@ -384,8 +534,27 @@ describe("import API", () => {
       version: { implementation: { raw_ingredients: ["125/2 g beans"] } },
     });
     expect(await library(theirs.session)).toEqual([]);
-    const conversions = await withNamespace(database.db, mine.id, (tx) => tx.select().from(schema.conversions));
-    expect(conversions).toEqual([]);
+    expect(await (await send()).json()).toEqual({ id: importId });
+    expect(extract).toHaveBeenCalledOnce();
+    expect(error).not.toHaveBeenCalled();
+    const stored = await withNamespace(database.db, mine.id, async (tx) => ({
+      conversions: await tx.select().from(schema.conversions),
+      imports: await tx.select().from(schema.imports),
+      sources: await tx.select().from(schema.sources),
+    }));
+    expect(stored.conversions).toEqual([]);
+    expect(stored.imports).toMatchObject([{ archive: null, status: "done", imported: 1 }]);
+    expect(stored.sources).toMatchObject([{ body: { ingredients: ["125/2 g beans"] } }]);
+    expect(JSON.stringify(stored)).not.toContain("SYNTHETIC-IMAGE");
+    expect(JSON.stringify(stored)).not.toContain(Buffer.from(photo).toString("base64"));
+    const convert = await app.request("/api/v1/conversions", {
+      method: "POST",
+      headers: { Cookie: mine.session, Origin: ORIGIN, "Content-Type": "application/json" },
+      body: JSON.stringify({ ref: recipe.ref }),
+    });
+    expect(convert.status).toBe(202);
+    const { id } = (await convert.json()) as { id: string };
+    expect(await (await get(`/conversions/${id}`)).json()).toMatchObject({ ref: recipe.ref, status: "queued" });
   });
 
   test("the API document describes import operations", async () => {
@@ -394,6 +563,7 @@ describe("import API", () => {
       "/api/v1/imports": { post: { operationId: "createImport" } },
       "/api/v1/imports/{id}": { get: { operationId: "getImport" } },
       "/api/v1/imports/reviews": { get: { operationId: "listPageReviews" } },
+      "/api/v1/imports/{id}/capture": { post: { operationId: "capturePage" } },
       "/api/v1/imports/{id}/review": {
         get: { operationId: "getPageReview" },
         post: { operationId: "acceptPageReview" },

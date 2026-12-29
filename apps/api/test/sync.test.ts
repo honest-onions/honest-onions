@@ -1,12 +1,11 @@
-import { startTestServer, type TestServer } from "@honestonions/db/testing";
-import { localReferenceId, FORMAT, Version, versionId } from "@honestonions/recipe-schema";
+import { schema } from "@honestonions/db";
+import { Version, versionId } from "@honestonions/recipe-schema";
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { z } from "zod";
-import { createApp } from "../src/app.ts";
-import { createAuth, createInvite } from "../src/auth.ts";
-import { createHousehold } from "../src/household.ts";
 import { SyncFetchBodySchema } from "../src/routes/sync.ts";
 import { closureOf, SYNC_BATCH } from "../src/sync.ts";
+import { soupHistory, startTestServer, syncHouseholds, type TestServer, version } from "./sync-fixture.ts";
 
 const ORIGIN = "http://localhost";
 
@@ -18,30 +17,6 @@ afterAll(async () => {
   await server.stop();
 });
 
-/** A Version, distinct by `message`, and its content id. */
-function version(
-  message: string,
-  parents: string[] = [],
-  lock: Record<string, string> = {},
-  implementation: Partial<Version["implementation"]> = {},
-) {
-  const body = Version.parse({
-    format: FORMAT,
-    implementation: {
-      id: "t",
-      params: {},
-      produces: [{ port: "out", product: localReferenceId("p", "p") }],
-      nodes: [{ id: "water", kind: "input", product: localReferenceId("p", "water"), qty: "1 g" }],
-      outputs: { out: { from: "water" } },
-      ...implementation,
-    },
-    parents,
-    lock,
-    meta: { message },
-  });
-  return { id: versionId(body), body };
-}
-
 const Fetched = z.object({
   refs: z.array(z.object({ name: z.string(), target: z.string(), seq: z.number() })),
   objects: z.array(z.object({ id: z.string(), body: z.unknown() })),
@@ -51,42 +26,24 @@ const Fetched = z.object({
 /** A fresh database with two signed-in household owners. */
 async function setup() {
   const database = await server.freshDatabase();
-  const auth = createAuth({ db: database.db, secret: "test-secret-that-is-at-least-32-characters", baseURL: ORIGIN });
-  const app = createApp({ logger: { error: () => undefined }, auth, db: database.db });
-  const owner = async (name: string) => {
-    const id = await createHousehold(database.db, name);
-    const expiresAt = new Date(Date.now() + 3_600_000);
-    const invite = await createInvite(database.db, { expiresAt, householdId: id, role: "owner" });
-    const res = await app.request("/api/auth/sign-up/email", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Origin: ORIGIN },
-      body: JSON.stringify({ name, email: `${name}@example.com`, password: "correct horse battery", invite }),
-    });
-    expect(res.status).toBe(200);
-    return res.headers
-      .getSetCookie()
-      .map((cookie) => cookie.split(";")[0])
-      .join("; ");
-  };
-  const mine = await owner("mine");
-  const theirs = await owner("theirs");
-  const post = (path: "fetch" | "push", body: unknown, session = mine) =>
+  const { app, mine, theirs } = await syncHouseholds(database);
+  const post = (path: "fetch" | "push", body: unknown, session = mine.session) =>
     app.request(`/api/v1/sync/${path}`, {
       method: "POST",
       headers: { Cookie: session, Origin: ORIGIN, "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-  const push = async (objects: unknown[], refs: unknown[] = [], session = mine) => {
+  const push = async (objects: unknown[], refs: unknown[] = [], session = mine.session) => {
     const res = await post("push", { objects, refs }, session);
     expect(res.status).toBe(200);
     return res.json();
   };
-  const fetched = async (body: { want?: string[]; have: string[] }, session = mine) => {
+  const fetched = async (body: { want?: string[]; have: string[] }, session = mine.session) => {
     const res = await post("fetch", body, session);
     expect(res.status).toBe(200);
     return Fetched.parse(await res.json());
   };
-  return { app, mine, theirs, post, push, fetched };
+  return { database, scope: mine.scope, otherScope: theirs.scope, theirs: theirs.session, post, push, fetched };
 }
 
 const ids = (fetched: z.infer<typeof Fetched>) => fetched.objects.map((object) => object.id);
@@ -199,28 +156,60 @@ describe("sync push", () => {
 });
 
 describe("sync fetch", () => {
+  test("a scope requires both the signed-in account and its current household", async () => {
+    const { scope, otherScope, post, push, fetched, theirs } = await setup();
+    const soup = version("private soup");
+    await push([soup], [{ name: "soup", expected: null, target: soup.id }]);
+    const request = { have: [], want: [soup.id], scope };
+    const page = await post("fetch", request);
+    expect(page.status).toBe(200);
+    expect(await page.json()).toEqual(await fetched({ have: [] }));
+    expect((await post("fetch", request, "")).status).toBe(401);
+    expect((await post("fetch", request, theirs)).status).toBe(404);
+    for (const mismatch of [
+      { ...scope, account: otherScope.account },
+      { ...scope, household: otherScope.household },
+    ]) {
+      const refused = await post("fetch", { ...request, scope: mismatch });
+      expect(refused.status).toBe(404);
+      expect(await refused.text()).not.toContain(soup.id);
+    }
+    for (const invalid of [
+      null,
+      { account: scope.account },
+      { household: scope.household },
+      { ...scope, household: "home" },
+      { ...scope, role: "owner" },
+    ]) {
+      expect((await post("fetch", { ...request, scope: invalid })).status).toBe(422);
+    }
+  });
+
+  test("a household move pending during a scoped fetch prevents the old page from being returned", async () => {
+    const { database, scope, otherScope, post } = await setup();
+    const { response } = await database.db.transaction(async (tx) => {
+      await tx
+        .update(schema.member)
+        .set({ householdId: otherScope.household })
+        .where(eq(schema.member.userId, scope.account));
+      // The initial membership lookup sees the previous committed household.
+      // The page must wait for the membership row before reading recipes.
+      const response = post("fetch", { have: [], scope });
+      const blocked = async () =>
+        (
+          await database.app.query(
+            "select pid from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'",
+          )
+        ).rowCount;
+      await expect.poll(blocked, { timeout: 5000 }).toBe(1);
+      return { response };
+    });
+    expect((await response).status).toBe(404);
+  });
+
   test("returns only what `have` doesn't reach, through parents and the Lock, with verifiable bodies", async () => {
     const { push, fetched } = await setup();
-    const child = version("child", [], {}, { id: "stock" });
-    const one = version("one");
-    const two = version(
-      "two",
-      [one.id],
-      { use: child.id },
-      {
-        nodes: [
-          {
-            id: "use",
-            kind: "use",
-            product: localReferenceId("p", "p"),
-            qty: "1 g",
-            measured: "after",
-            select: { implementation: "stock" },
-          },
-        ],
-        outputs: { out: { from: "use" } },
-      },
-    );
+    const { child, one, two } = soupHistory();
     await push([two, one, child], [{ name: "soup", expected: null, target: two.id }]);
 
     const all = await fetched({ have: [] });

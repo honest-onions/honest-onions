@@ -5,17 +5,20 @@ import { HTTPException } from "hono/http-exception";
 import type { AppDeps, AppEnv } from "./context.ts";
 import { MAX_IMPORT_BYTES } from "./imports.ts";
 import { openApiDocument } from "./openapi.ts";
+import { MAX_CAPTURE_BYTES } from "./page-import.ts";
 import { problem, ProblemSchema, toValidationErrors, type ProblemSlug } from "./problems.ts";
 import { registerConversions } from "./routes/conversions.ts";
 import { registerCooks } from "./routes/cooks.ts";
 import { registerDrafts } from "./routes/drafts.ts";
 import { registerForks } from "./routes/forks.ts";
 import { registerGrocery } from "./routes/grocery.ts";
+import { registerGrocerySync } from "./routes/grocery-sync.ts";
 import { registerHealth } from "./routes/health.ts";
 import { registerHousehold } from "./routes/household.ts";
 import { registerImports } from "./routes/imports.ts";
 import { registerLibrary } from "./routes/library.ts";
 import { registerMe } from "./routes/me.ts";
+import { registerPantry } from "./routes/pantry.ts";
 import { registerSync } from "./routes/sync.ts";
 import { serveWeb } from "./web.ts";
 
@@ -57,9 +60,16 @@ export function createApp(deps: AppDeps): OpenAPIHono<AppEnv> {
     bodyLimit({ maxSize, onError: (c: Context<AppEnv>) => problem(c, "payload-too-large") });
   const smallBody = limit(MAX_BODY_BYTES);
   const uploadBody = limit(MAX_IMPORT_BYTES);
-  app.use((c, next) =>
-    c.req.method === "POST" && c.req.path === "/api/v1/imports" ? uploadBody(c, next) : smallBody(c, next),
-  );
+  const captureBody = deps.auth && deps.db && deps.localPageExtractor ? limit(MAX_CAPTURE_BYTES) : undefined;
+  app.use((c, next) => {
+    if (c.req.method === "POST") {
+      if (c.req.path === "/api/v1/imports") return uploadBody(c, next);
+      if (captureBody && /^\/api\/v1\/imports\/[^/]+\/capture$/u.test(c.req.path)) {
+        return captureBody(c, next);
+      }
+    }
+    return smallBody(c, next);
+  });
 
   if (deps.auth !== undefined) {
     const auth = deps.auth;
@@ -81,7 +91,9 @@ export function createApp(deps: AppDeps): OpenAPIHono<AppEnv> {
       registerForks(app, deps.db);
       registerCooks(app, deps.db);
       registerGrocery(app, deps.db);
-      registerImports(app, deps.db);
+      registerGrocerySync(app, deps.db);
+      registerPantry(app, deps.db);
+      registerImports(app, deps.db, deps.localPageExtractor);
       registerConversions(app, deps.db, deps.conversionModel);
       registerDrafts(app, deps.db);
       registerSync(app, deps.db);

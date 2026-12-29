@@ -8,9 +8,11 @@ import {
   type Changes,
   type Op,
   type Replica,
+  type Row,
 } from "@honestonions/household-sync/client";
 import { parseStrictJson } from "@honestonions/recipe-schema";
 import { z } from "zod";
+import { groceryBatch, GrocerySyncError } from "./grocery-exchange.ts";
 import type { Device, Library, Scope } from "./library.ts";
 
 export type Exchange = (scope: Scope, request: { cursor: number; ops: readonly Op[] }) => Promise<Changes>;
@@ -36,7 +38,7 @@ const row = z
   .strictObject({ kind: text, rowId: uuid, fields, deleted: z.boolean() })
   .refine((r) => !r.deleted || Object.keys(r.fields).length === 0)
   .readonly();
-// The prototype stores both the clock and row sequence in Postgres integer columns.
+// The clock and row sequences are Postgres integers.
 const changes = z.strictObject({ cursor: z.int32().nonnegative(), rows: z.array(row) });
 const snapshot = changes.extend({ key: z.string(), pending: z.array(operation) });
 
@@ -89,6 +91,45 @@ function checkReply(before: Replica, sent: readonly Op[], result: Changes) {
   check(minimumChanges <= result.cursor - before.cursor);
 }
 
+// Keep only row IDs and affected field names in this session. The reply
+// reveals the final values, not who changed them or any intermediate writes.
+function lostEdits(start: Replica, sent: ReadonlyMap<string, Row>, next: Replica) {
+  const deleted = new Set<string>();
+  const overwritten = new Map<string, Set<string>>();
+  for (const [id, local] of sent) {
+    const remote = next.confirmed.get(id);
+    if (local.deleted || !remote || start.confirmed.get(id)?.deleted) continue;
+    if (remote.deleted) {
+      deleted.add(local.rowId);
+      continue;
+    }
+    const changed = Object.keys(local.fields).filter((name) => local.fields[name] !== remote.fields[name]);
+    if (changed.length > 0) overwritten.set(local.rowId, new Set(changed));
+  }
+  // A new delete marker also defeats edits made during the exchange.
+  // Their next push will see the marker locally and get no new row.
+  for (const op of next.pending) {
+    if (op.type !== "put") continue;
+    const id = rowKey(op.kind, op.rowId);
+    if (next.confirmed.get(id)?.deleted && !start.confirmed.get(id)?.deleted && !sent.get(id)?.deleted) {
+      deleted.add(op.rowId);
+    }
+  }
+  return { deleted, overwritten };
+}
+
+function supersede(conflicts: ReturnType<typeof lostEdits>, op: Op) {
+  if (op.type === "delete") {
+    conflicts.deleted.delete(op.rowId);
+    conflicts.overwritten.delete(op.rowId);
+    return;
+  }
+  const names = conflicts.overwritten.get(op.rowId);
+  if (!names) return;
+  for (const name of Object.keys(op.fields)) names.delete(name);
+  if (names.size === 0) conflicts.overwritten.delete(op.rowId);
+}
+
 function restore(key: string, saved: string | undefined): Replica {
   if (saved === undefined) return emptyReplica;
   const data = snapshot.parse(parseStrictJson(saved));
@@ -116,6 +157,8 @@ export function eraseGroceries(cache: Device["cache"], scopeKey: string) {
 export function groceryList(session: Pick<Library, "scope" | "active">, cache: Device["cache"], scopeKey: string) {
   const key = groceryKey(scopeKey);
   let replica: Replica | undefined;
+  let conflicts: ReturnType<typeof lostEdits> | undefined;
+  let failure: GrocerySyncError["reason"] | undefined;
   let syncing = false;
 
   function current(): Replica {
@@ -137,27 +180,53 @@ export function groceryList(session: Pick<Library, "scope" | "active">, cache: D
     get queued() {
       return session.active ? current().pending.length : 0;
     },
+    get syncFailure() {
+      return session.active ? failure : undefined;
+    },
+    get conflicts() {
+      if (!session.active || !conflicts) return { deleted: 0, overwritten: new Set<string>() };
+      return { deleted: conflicts.deleted.size, overwritten: new Set(conflicts.overwritten.keys()) };
+    },
     edit(op: Op) {
       const before = current();
       const change = operation.parse(op);
       check(!before.pending.some((pending) => pending.opId === change.opId));
       commit(edit(before, change));
+      if (conflicts) supersede(conflicts, change);
     },
     async sync(exchange: Exchange): Promise<boolean> {
       if (syncing || !session.active) return false;
       syncing = true;
+      failure = undefined;
       try {
-        const { cursor, pending } = current();
-        const sent = Object.freeze([...pending]);
-        const reply = await exchange(session.scope, { cursor, ops: sent });
-        // Recheck the session and include edits made while the exchange was in flight.
-        const before = current();
-        const result = changes.parse(reply);
-        checkReply(before, sent, result);
-        commit(receive(before, sent, result));
+        const start = current();
+        const sent = new Map<string, Row>();
+        let offset = 0;
+        do {
+          const { cursor } = current();
+          const batch = groceryBatch(session.scope, cursor, start.pending, offset);
+          const reply = await exchange(session.scope, { cursor, ops: batch });
+          // Recheck the session and retain edits appended while waiting.
+          const before = current();
+          const result = changes.parse(reply);
+          checkReply(before, batch, result);
+          const next = receive(before, batch, result);
+          // A later reply may change a field written in an earlier batch.
+          // Compare only this sync's last local value for each sent field.
+          for (const op of batch) {
+            const id = rowKey(op.kind, op.rowId);
+            sent.set(id, applyOp(sent.get(id), op));
+          }
+          const lost = lostEdits(start, sent, next);
+          for (const op of next.pending) supersede(lost, op);
+          commit(next);
+          conflicts = lost;
+          offset += batch.length;
+        } while (offset < start.pending.length);
         return true;
-      } catch {
+      } catch (error) {
         // The last committed cursor and original operation IDs remain available for retry.
+        failure = error instanceof GrocerySyncError ? error.reason : "unavailable";
         return false;
       } finally {
         syncing = false;
