@@ -337,7 +337,7 @@ export function storageSteps(
       if (!timing) return [];
       const { node, dur, range, load, safe } = timing;
       const [start, end] = dir === 1 ? [from, from + dur] : [from - dur, from];
-      windowIssues.push(...windowProblem(windows, { node, load: safe ? 0 : 100, safe }, { start, end }));
+      windowIssues.push(...windowProblem(windows, { node, load, safe }, { start, end }));
       return [
         {
           path: node,

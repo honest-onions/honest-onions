@@ -151,6 +151,19 @@ describe("intermittent storage steps (#141)", () => {
     );
   });
 
+  it("reports an unattended fallback exit consistently without a lexicon", () => {
+    const { exp, lib } = build({ exit }, true);
+    const opts = { available: windows(H, 12 * 60) };
+    const tl = schedule(exp, lib, opts);
+    const unattended = "make:exit: can't be left unattended, but runs while the cook is away";
+    expect(by(tl, "make:exit")).toMatchObject({ load: 0, resources: [] });
+    expect(tl.issues).toEqual([
+      "1 intermittent step(s) are treated as hands-off without a Technique lexicon: make:exit",
+      unattended,
+    ]);
+    expect(validateTimeline(exp, lib, tl, opts)).toEqual([unattended]);
+  });
+
   it("reports missing defaults only when storage is used", () => {
     const { exp, lib } = build({ enter: step("x", "intermittent", "10 min") });
     expect(schedule(exp, lib, { lexicon }).issues).toEqual([]);
