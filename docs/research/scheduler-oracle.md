@@ -126,6 +126,8 @@ done
 - `infeasible` requires a CP-SAT proof. For an unsupported export the script checks only `mandatoryOutputLoads` against cook capacity. These are fixed-duration outputs with zero wait and no storage alternative or transition. Dropping all other work can only free capacity.
 - `inconclusive` covers an unsupported export without that contradiction, an unknown solver result (including timeouts), or an invalid model. The script uses one worker and a ten-second limit per solve. No schedule is returned in these cases.
 
+For each supported recipe step the oracle returns only its node, start and end. The adapter checks the node against the original operations and restores `kind: "step"` before storage selection and timeline validation. The [Node regression](../../research/scheduler-oracle/compare.test.mjs) replays an Irish coffee schedule with a 15-second fridge wait in `pnpm test` without starting Python.
+
 The comparison adapter replays the engine's duration rules on each witness because `validateTimeline` checks availability without choosing a duration. After validation, the engine’s `measure` scores that same schedule, including additions. `engineGoals` gives this second result alongside the integer model’s `oracle.goals`. A disagreement lists the affected goals in `scoreMismatch` and suppresses both `gap` and `comparison`. If grouping cannot determine forced waits, the adapter keeps the oracle result and marks `heuristic.status` as `unavailable` without attempting placement or validation.
 
 ### Rounding boundaries
