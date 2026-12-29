@@ -17,8 +17,8 @@ import {
   type Rational,
   type Term,
 } from "@honestonions/recipe-schema";
-import { useId, useMemo, useRef, useState } from "react";
-import { takesAmount } from "./draft.ts";
+import { useId, useRef, useState } from "react";
+import { amountOf, productOf, takesAmount } from "./draft.ts";
 
 const measures = [...UNITS.values()].filter(({ dimension }) => dimension === "mass" || dimension === "volume");
 
@@ -55,6 +55,39 @@ function amountChoices(node: Node, params: Implementation["params"]) {
     if (takesAmount(node, ref)) references.set(ref, qty);
   }
   return { rates, references };
+}
+
+function amountFields(node: Node, params: Implementation["params"], amount: string) {
+  const { rates, references } = amountChoices(node, params);
+  const rate = parseRate(amount);
+  const reference = references.get(amount);
+  // A reference has no editable measures. Its exact default starts the amount if the author unlinks it.
+  const qty = reference ?? rate?.qty ?? (amount.startsWith("$") ? undefined : parseQuantity(amount));
+  const supported = qty !== undefined && editable(qty) && (!rate || rates.has(rate.per));
+  return { amount, rates, references, rate, reference, qty: supported ? qty : undefined };
+}
+
+export type AmountFields = ReturnType<typeof amountFields> & { readonly named: ReadonlySet<string> };
+
+/** Share only the Product's literal measures in Simple, never parameter defaults or rate denominators. */
+export function editorAmounts({ nodes, params }: Implementation): ReadonlyMap<Node, AmountFields> {
+  const amounts = new Map<Node, AmountFields>();
+  const byProduct = new Map<string, Set<string>>();
+  for (const node of nodes) {
+    const product = productOf(node);
+    const amount = amountOf(node);
+    if (product === undefined || amount === undefined) continue;
+    const fields = amountFields(node, params, amount);
+    const named = byProduct.get(product) ?? new Set<string>();
+    byProduct.set(product, named);
+    if (fields.qty && !fields.reference) {
+      for (const { unit } of fields.qty.terms) {
+        if (unit && isNamedUnit(unit)) named.add(unit);
+      }
+    }
+    amounts.set(node, { ...fields, named });
+  }
+  return amounts;
 }
 
 function withRate(qty: Quantity, per: string | undefined): string {
@@ -120,22 +153,17 @@ function changeKind(measure: Measure, kind: Measure["kind"]): Measure {
 
 export function EditorAmount(props: {
   readonly node: Node;
-  readonly params: Implementation["params"];
   readonly product: string;
-  readonly amount: string;
+  readonly fields: AmountFields;
   readonly bad: boolean;
   readonly onCommit: (qty: string | undefined) => void;
 }) {
-  const { node, params, product, amount, bad, onCommit } = props;
+  const { node, product, fields, bad, onCommit } = props;
+  const { amount, rates, references, rate, reference, qty } = fields;
   const id = node.id;
   const perBatch = node.kind === "input" && !!node.per_batch;
   const error = useId();
-  const { rates, references } = useMemo(() => amountChoices(node, params), [node, params]);
-  const rate = parseRate(amount);
-  const reference = references.get(amount);
-  // A reference has no editable measures. Its exact default starts the amount if the author unlinks it.
-  const qty = reference ?? rate?.qty ?? (amount.startsWith("$") ? undefined : parseQuantity(amount));
-  const supported = qty !== undefined && editable(qty) && (!rate || rates.has(rate.per));
+  const supported = qty !== undefined;
   const [advanced, setAdvanced] = useState(!supported);
   const focusMeasure = useRef<{ index: number; field: "lo" | "hi" } | undefined>(undefined);
   // Follow view changes, added or removed measures and the new endpoint of a range.
@@ -173,6 +201,7 @@ export function EditorAmount(props: {
     }
   };
 
+  const unitOptions = new Set([...named, ...fields.named]);
   const toggle = (
     <button
       type="button"
@@ -286,7 +315,7 @@ export function EditorAmount(props: {
                   }}
                 >
                   <option value="">Count</option>
-                  {[...named].map((code) => (
+                  {[...unitOptions].map((code) => (
                     <option key={code} value={code}>
                       {code.slice(1, -1)} (count)
                     </option>
