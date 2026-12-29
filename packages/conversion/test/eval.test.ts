@@ -38,6 +38,8 @@ describe("score", () => {
     expect(result.dataRecall).toEqual({ hit: 5, total: 5 });
     expect(result.dataPrecision).toEqual({ hit: 5, total: 5 });
     expect(result.eqRecall).toEqual({ hit: 1, total: 1 });
+    expect(result.ingredientEdgePrecision).toEqual({ hit: 3, total: 3 });
+    expect(result.stepEdgePrecision).toEqual({ hit: 2, total: 2 });
     expect(result.stepEdgeRecall).toEqual({ hit: 2, total: 2 });
     expect(result.afterRecall).toEqual({ hit: 1, total: 1 });
     expect(result.orderRecall).toEqual(result.orderPrecision);
@@ -61,6 +63,26 @@ describe("score", () => {
     expect(result.merged).toBe(1);
     expect(result.dataRecall).toEqual({ hit: 4, total: 5 });
     expect(result.dataPrecision).toEqual({ hit: 4, total: 5 });
+    expect(result.ingredientEdgePrecision).toEqual({ hit: 2, total: 3 });
+    expect(result.ingredientEdgeRecall).toEqual({ hit: 2, total: 3 });
+    expect(result.stepEdgePrecision).toEqual({ hit: 2, total: 2 });
+  });
+
+  test("an after edge and a data edge with the same endpoints are different predictions", () => {
+    const changed = score(
+      {
+        ...corpusGold,
+        edges: corpusGold.edges.map((edge) =>
+          edge.to === "bake" ? { ...edge, label: edge.label === "after" ? "data" : "after" } : edge,
+        ),
+      },
+      example(),
+    );
+    expect(changed.stepEdgePrecision).toEqual({ hit: 1, total: 2 });
+    expect(changed.stepEdgeRecall).toEqual({ hit: 1, total: 2 });
+    expect(changed.afterPrecision).toEqual({ hit: 0, total: 1 });
+    expect(changed.afterRecall).toEqual({ hit: 0, total: 1 });
+    expect(f1(changed.afterPrecision, changed.afterRecall)).toBe("0.0");
   });
 
   test("a step the source doesn't say is bypassed, not scored", () => {
@@ -110,9 +132,77 @@ describe("score", () => {
     expect(other.quantity).toEqual({ hit: 3, total: 3 });
     expect(other.unit).toEqual({ hit: 2, total: 3 });
   });
+
+  test("scores rates before whole-count rounding and treats an unresolved prediction as missing", () => {
+    const bread = (qty: string): Bundle => {
+      const bundle = example();
+      const input = bundle.implementations[0]?.nodes.find((node) => node.id === "bread");
+      if (input?.kind !== "input") throw new Error("missing bread");
+      input.qty = qty;
+      const product = bundle.products?.find((p) => p.id === input.product);
+      if (!product) throw new Error("missing Product");
+      product.round_to = "1 {slice}";
+      return Bundle.parse(bundle);
+    };
+    // The recipe yields two slices. A quarter per slice gives exactly half a slice before rounding.
+    const gold = bundleGraph(bread("1/2 {slice}"));
+    expect(score(gold, bread("1/4 {slice} per {slice}")).quantity).toEqual({ hit: 3, total: 3 });
+    expect(score(gold, bread("1/2 {slice} per {slice}")).quantity).toEqual({ hit: 2, total: 3 });
+    expect(score(gold, bread("$missing")).quantity).toEqual({ hit: 2, total: 3 });
+  });
+
+  test("a rate range collapsed by a zero parameter counts as missing on either side", () => {
+    const bundle = example();
+    const impl = bundle.implementations[0]!;
+    impl.params["guests"] = { kind: "quantity", default: "0 {guest}" };
+    const bread = impl.nodes.find((node) => node.id === "bread");
+    if (bread?.kind !== "input") throw new Error("missing bread");
+    bread.qty = "1-2 {slice} per {guest}";
+    const collapsed = Bundle.parse(bundle);
+    const result = score(bundleGraph(example()), collapsed);
+    expect(result.quantity).toEqual({ hit: 2, total: 3 });
+    expect(result.unit).toEqual({ hit: 2, total: 3 });
+    expect(score(bundleGraph(collapsed), example()).quantity).toEqual({ hit: 2, total: 2 });
+  });
 });
 
 describe("resultsTable", () => {
+  test("uses each side's edge counts, including unmatched predictions, and leaves coreference recall-only", () => {
+    const partial = score(
+      {
+        ...corpusGold,
+        ingredients: corpusGold.ingredients.filter((i) => i.id !== "f3"),
+        edges: [
+          ...corpusGold.edges.filter((e) => e.from !== "f3" && e.from !== "spread"),
+          { from: "heat", to: "mix", label: "after" },
+        ],
+      },
+      example(),
+    );
+    expect(partial.ingredientEdgePrecision).toEqual({ hit: 2, total: 3 });
+    expect(partial.stepEdgePrecision).toEqual({ hit: 1, total: 2 });
+    expect(partial.afterPrecision).toEqual({ hit: 1, total: 1 });
+    expect(partial.afterRecall).toEqual({ hit: 1, total: 2 });
+    const records = [partial, score(corpusGold, example())].map((s) => ({
+      valid: true,
+      firstTry: true,
+      calls: 3,
+      costUsd: 0,
+      score: s,
+    }));
+    const table = resultsTable([{ name: "m", records }]);
+    expect(table).toContain("| Precision: ingredient to step | 83.3% |");
+    expect(table).toContain("| Recall: ingredient to step | 100.0% |");
+    expect(table).toContain("| F1: ingredient to step | 90.9 |");
+    expect(table).toContain("| Precision: step to step | 75.0% |");
+    expect(table).toContain("| Recall: step to step | 100.0% |");
+    expect(table).toContain("| F1: step to step | 85.7 |");
+    expect(table).toContain("| After edge precision / recall | 100.0% / 66.7% |");
+    expect(table).toContain("| After edge F1 | 80.0 |");
+    expect(table).toContain("| Recall: identity (eq) | 100.0% |");
+    expect(table).not.toMatch(/(?:[Pp]recision|F1).*identity/);
+  });
+
   test("a column per run, with counts added across recipes", () => {
     const one = score(corpusGold, example());
     expect(total([one, one])?.dataRecall).toEqual({ hit: 10, total: 10 });

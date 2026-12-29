@@ -1,44 +1,51 @@
-// `pnpm --filter @honestonions/conversion eval [--corpus yamakata-r-100] [--gold <dir>]`: scores every cached
+// `pnpm --filter @honestonions/conversion eval [--corpus yamakata-r-100] [--gold <dir>]`: scores each current
 // conversion in research/data/conversions/ and prints a markdown table, a column per model and prompt version.
 // Gold is the corpus's flow graphs, or with --gold a directory of hand-converted bundles of the corpus's
 // recipes (one each, its Implementation id the title's slug). No model calls, and no recipe text in the output.
 import { existsSync, readdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { flowGraph, type CorpusRecipe } from "@honestonions/corpora";
 import { Bundle, parseStrictJson } from "@honestonions/recipe-schema";
 import * as z from "zod";
+import { conversionEntry, corpusSource } from "./cache.ts";
 import { bundleGraph, score, type ScoredGraph } from "./eval.ts";
 import { resultsTable, type EvalRecord, type EvalRun } from "./report.ts";
 import { slug } from "./source.ts";
 
-const DATA = fileURLToPath(new URL("../../../research/data/", import.meta.url));
+/** Only fixed diagnostics from this CLI may be shown. Parser and engine errors can quote private text. */
+class EvalInputError extends Error {}
 
-const { values } = parseArgs({
-  args: process.argv.slice(2).filter((arg) => arg !== "--"),
-  options: { corpus: { type: "string", default: "yamakata-r-100" }, gold: { type: "string" } },
-});
+interface GoldRecipe {
+  readonly id: string;
+  readonly graph: ScoredGraph;
+}
 
 const corpusSchema = z.array(
-  z.object({
-    corpus: z.string(),
-    id: z.string(),
-    title: z.string(),
-    url: z.string().optional(),
-    ingredients: z.array(z.string()),
+  corpusSource.extend({
     steps: z.array(z.object({ number: z.number(), text: z.string() })),
     entities: z.array(z.object({ id: z.string(), tag: z.string(), text: z.string(), step: z.number() })),
     edges: z.array(z.object({ from: z.string(), to: z.string(), label: z.string() })),
   }),
 );
-const conversionSchema = z.object({
-  bundle: z.unknown().optional(),
-  failures: z.array(z.unknown()),
-  calls: z.number(),
-  costUsd: z.number(),
-  seconds: z.number().optional(),
-});
+const conversionSchema = z
+  .object({
+    bundle: Bundle.optional(),
+    failures: z.array(z.object({ stage: z.enum(["build", "infer"]), problems: z.array(z.string().min(1)).min(1) })),
+    calls: z.int().positive(),
+    costUsd: z.number().nonnegative(),
+    seconds: z.number().nonnegative().optional(),
+  })
+  .refine(({ bundle, failures, calls }) => {
+    // Analysis costs one call. A failed build never reaches inference. Failed inference keeps the draft.
+    const infer = failures.findIndex((f) => f.stage === "infer");
+    if (bundle === undefined) return failures.length > 0 && infer < 0 && calls >= 1 + failures.length;
+    if (infer >= 0 && failures.slice(infer).some((f) => f.stage === "build")) return false;
+    // One successful build, and at least one inference call even if no failure was recorded.
+    return calls >= 2 + failures.length + (infer < 0 ? 1 : 0);
+  });
 
 /** The corpus's gold graph, with its step numbers as the positions that provenance cites. */
 function corpusGold(recipe: CorpusRecipe): ScoredGraph {
@@ -56,50 +63,120 @@ async function handGold(directory: string): Promise<Map<string, ScoredGraph>> {
   const byId = new Map<string, ScoredGraph>();
   for (const file of readdirSync(directory).filter((f) => f.endsWith(".json"))) {
     const bundle = Bundle.parse(parseStrictJson(await readFile(`${directory}/${file}`, "utf8")));
-    byId.set(bundle.implementations[0]?.id ?? file, bundleGraph(bundle));
+    const [impl] = bundle.implementations;
+    if (impl === undefined || bundle.implementations.length !== 1 || byId.has(impl.id)) {
+      throw new EvalInputError("Expected one Implementation per gold file and a distinct id for each.");
+    }
+    byId.set(impl.id, bundleGraph(bundle));
   }
   return byId;
 }
 
-/**
- * The gold graph of the recipe a conversion's file is for, failed or not; undefined when it has none, so the
- * conversion is left out. The file name starts with the corpus and recipe ids, and hand-converted bundles
- * name the recipe by the Implementation id the pipeline gives it (its title's slug).
- */
-async function goldGraphs(): Promise<(file: string) => ScoredGraph | undefined> {
-  const corpus = corpusSchema.parse(JSON.parse(await readFile(`${DATA}normalized/${values.corpus}.json`, "utf8")));
-  const hand = values.gold === undefined ? undefined : await handGold(values.gold);
-  const byName = corpus.flatMap((r) => {
-    const graph = hand === undefined ? corpusGold({ ...r, url: r.url }) : hand.get(slug(r.title));
-    return graph === undefined ? [] : [[`${slug(`${r.corpus}-${r.id}`)}-`, graph] as const];
-  });
-  return (file) =>
-    byName.find(([name]) => file.startsWith(name) && /^[0-9a-f]{12}\.json$/.test(file.slice(name.length)))?.[1];
+/** Hand gold names a recipe by the source id assigned to its Implementation. */
+async function goldGraphs(data: string, corpusName: string, goldDirectory?: string) {
+  let corpus: z.infer<typeof corpusSchema>;
+  try {
+    const json = await readFile(join(data, "normalized", corpusName + ".json"), "utf8");
+    corpus = corpusSchema.parse(JSON.parse(json));
+  } catch {
+    throw new EvalInputError("Cannot load the normalized corpus. Check --corpus and the normalized JSON file.");
+  }
+  let hand: Map<string, ScoredGraph> | undefined;
+  if (goldDirectory !== undefined) {
+    try {
+      hand = await handGold(goldDirectory);
+    } catch (error) {
+      if (error instanceof EvalInputError) throw error;
+      throw new EvalInputError(
+        "Cannot load hand-converted gold. Check --gold and the recipe bundles in that directory.",
+      );
+    }
+  }
+  const byFile = new Map<string, GoldRecipe>();
+  const matched = new Set<string>();
+  for (const recipe of corpus) {
+    const { source, file } = conversionEntry(recipe);
+    const graph = hand === undefined ? corpusGold({ ...recipe, url: recipe.url }) : hand.get(source.id);
+    if (graph === undefined) continue;
+    if (byFile.has(file) || (hand !== undefined && matched.has(source.id))) {
+      throw new EvalInputError("Multiple corpus recipes match the same gold recipe.");
+    }
+    matched.add(source.id);
+    byFile.set(file, { id: source.id, graph });
+  }
+  return { byFile, expected: hand?.size ?? byFile.size };
 }
 
-const gold = await goldGraphs();
-const runs: EvalRun[] = [];
-const root = `${DATA}conversions/`;
-for (const model of existsSync(root) ? readdirSync(root).sort() : []) {
-  for (const prompt of readdirSync(`${root}${model}`).sort()) {
-    const records: EvalRecord[] = [];
-    for (const file of readdirSync(`${root}${model}/${prompt}`).sort()) {
-      const graph = gold(file);
-      if (graph === undefined) continue;
-      const conversion = conversionSchema.parse(
-        JSON.parse(await readFile(`${root}${model}/${prompt}/${file}`, "utf8")),
-      );
-      const bundle = conversion.bundle === undefined ? undefined : Bundle.parse(conversion.bundle);
-      records.push({
-        valid: bundle !== undefined,
-        firstTry: bundle !== undefined && conversion.failures.length === 0,
-        calls: conversion.calls,
-        costUsd: conversion.costUsd,
-        seconds: conversion.seconds,
-        score: bundle === undefined ? undefined : score(graph, bundle),
-      });
+function directories(root: string): string[] {
+  return readdirSync(root, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort();
+}
+
+/** Keep even failures during expansion and scoring local to this file. Report only the unusable count. */
+async function cachedRecord(path: string, gold: GoldRecipe): Promise<EvalRecord | undefined> {
+  try {
+    const conversion = conversionSchema.parse(JSON.parse(await readFile(path, "utf8")));
+    const { bundle } = conversion;
+    if (bundle !== undefined && (bundle.implementations.length !== 1 || bundle.implementations[0]?.id !== gold.id)) {
+      return undefined;
     }
-    if (records.length > 0) runs.push({ name: `${model}, ${prompt}`, records });
+    return {
+      valid: bundle !== undefined,
+      firstTry: bundle !== undefined && conversion.failures.length === 0,
+      calls: conversion.calls,
+      costUsd: conversion.costUsd,
+      seconds: conversion.seconds,
+      score: bundle === undefined ? undefined : score(gold.graph, bundle),
+    };
+  } catch {
+    return undefined;
   }
 }
-process.stdout.write(`${runs.length === 0 ? "No conversions to score." : resultsTable(runs)}\n`);
+
+/** Score one normalized corpus against the local conversion cache, without any model calls. */
+export async function evaluationReport(data: string, corpusName: string, goldDirectory?: string): Promise<string> {
+  const { byFile, expected } = await goldGraphs(data, corpusName, goldDirectory);
+  const runs: EvalRun[] = [];
+  const root = join(data, "conversions");
+  // Only directory names the conversion writer can produce may appear in the report.
+  for (const model of existsSync(root) ? directories(root) : []) {
+    if (model !== slug(model)) continue;
+    for (const prompt of directories(join(root, model))) {
+      if (!/^prompt-[1-9][0-9]*$/.test(prompt)) continue;
+      const directory = join(root, model, prompt);
+      const records: EvalRecord[] = [];
+      let unusable = 0;
+      for (const file of readdirSync(directory).sort()) {
+        const gold = byFile.get(file);
+        if (gold === undefined) continue;
+        const record = await cachedRecord(join(directory, file), gold);
+        if (record === undefined) unusable++;
+        else records.push(record);
+      }
+      runs.push({ name: `${model}, ${prompt}`, records, unusable });
+    }
+  }
+  return runs.length === 0
+    ? `No conversions to score for ${expected} gold ${expected === 1 ? "recipe" : "recipes"}.`
+    : resultsTable(runs, expected);
+}
+
+if (import.meta.main) {
+  try {
+    const data = fileURLToPath(new URL("../../../research/data/", import.meta.url));
+    const { values } = parseArgs({
+      args: process.argv.slice(2).filter((arg) => arg !== "--"),
+      options: { corpus: { type: "string", default: "yamakata-r-100" }, gold: { type: "string" } },
+    });
+    process.stdout.write(`${await evaluationReport(data, values.corpus, values.gold)}\n`);
+  } catch (error) {
+    const message =
+      error instanceof EvalInputError
+        ? error.message
+        : "Evaluation failed. Check the conversion cache and run eval [--corpus <name>] [--gold <directory>].";
+    process.stderr.write(`${message}\n`);
+    process.exitCode = 1;
+  }
+}

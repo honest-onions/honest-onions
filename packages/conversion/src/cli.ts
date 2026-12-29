@@ -2,34 +2,25 @@
 // local corpora (`pnpm --filter @honestonions/corpora start` first) to draft L2 bundles in research/data/, one
 // file per (model, prompt version, recipe, source text), so a run resumes where it stopped. Needs
 // OPENROUTER_API_KEY. Recipe text goes only to the model; nothing here is committed (ADR-016).
-import { createHash } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
 import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { Bundle, parseStrictJson } from "@honestonions/recipe-schema";
 import * as z from "zod";
+import { conversionEntry, corpusSource } from "./cache.ts";
 import { openRouter } from "./openrouter.ts";
 import { convert } from "./pipeline.ts";
 import { PROMPT_VERSION } from "./prompts.ts";
 import { productBindings } from "./references.ts";
-import { slug, type ConversionSource } from "./source.ts";
+import { slug } from "./source.ts";
 import { meter, SpendLimitError } from "./spend.ts";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const DATA = `${ROOT}research/data/`;
 const LEDGER = `${DATA}spend.jsonl`;
 
-const corpusSchema = z.array(
-  z.object({
-    corpus: z.string(),
-    id: z.string(),
-    title: z.string(),
-    url: z.string().optional(),
-    ingredients: z.array(z.string()),
-    steps: z.array(z.object({ text: z.string() })),
-  }),
-);
+const corpusSchema = z.array(corpusSource);
 const ledgerLine = z.object({ costUsd: z.number() });
 
 const { values } = parseArgs({
@@ -79,15 +70,8 @@ const queue = corpus.slice(0, Number(values.limit));
 
 async function convertNext(): Promise<void> {
   for (let recipe = queue.shift(); recipe !== undefined; recipe = queue.shift()) {
-    const source: ConversionSource = {
-      id: slug(recipe.title),
-      title: recipe.title,
-      url: recipe.url,
-      ingredients: recipe.ingredients,
-      steps: recipe.steps.map((step) => step.text),
-    };
-    const hash = createHash("sha256").update(JSON.stringify(source)).digest("hex").slice(0, 12);
-    const path = `${directory}/${slug(`${recipe.corpus}-${recipe.id}`)}-${hash}.json`;
+    const { source, file } = conversionEntry(recipe);
+    const path = `${directory}/${file}`;
     if (existsSync(path)) {
       const cached = z.object({ bundle: z.unknown().optional() }).parse(JSON.parse(await readFile(path, "utf8")));
       if (cached.bundle !== undefined || !values["retry-failed"]) continue;

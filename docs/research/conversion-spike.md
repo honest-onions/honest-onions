@@ -129,14 +129,27 @@ Every model call is added to `research/data/spend.jsonl`. The commands warn when
 
 ## Eval harness (#53)
 
-`pnpm --filter @honestonions/conversion eval` scores every cached conversion in `research/data/` and prints a table with a column per model and prompt version. Gold is the corpus's flow graphs, or with `--gold <dir>` a set of hand-converted bundles, which also scores quantities, units, and Products (r-FG has none of those). Scoring is in `packages/conversion/src/eval.ts`.
+`pnpm --filter @honestonions/conversion eval` reads the local cache in `research/data/` without calling a model. It prints aggregate results for directories matching `conversions/<model-slug>/prompt-<positive integer>`, including empty runs. Gold is the corpus's flow graphs, or with `--gold <dir>` a set of hand-converted bundles, which also scores quantities, units, and Products (r-FG has none of those). Scoring is in `packages/conversion/src/eval.ts`.
+
+Check coverage before comparing columns. Each gold recipe counts once. A hand-converted bundle needs one Implementation whose id matches the source title's slug. Ambiguous matches stop the eval.
+
+- **Missing conversions** have no file for the current source. The evaluator uses the same corpus id, recipe id and source hash as `start`. It ignores older source revisions. A gold recipe absent from the normalized corpus also counts as missing.
+- **Unusable cache files** match the current source but cannot be read, validated or scored, or contain a bundle for a different Implementation. The evaluator counts each such file and continues with the others. If it cannot load the normalized corpus or gold set, it stops with a diagnostic that omits paths and recipe text.
+- The evaluator checks the failure stages, problem lists and minimum call count for the three-stage pipeline. A failed build leaves no bundle. Failed inference keeps the built draft. Older records may omit elapsed time.
+- **Recipes** counts usable records, including failed conversions. This is the denominator for validity and the means for calls and cost. Only records with elapsed time contribute to **Seconds per recipe**. Only valid conversions contribute to the scores.
+- A model and prompt with no directory has no column. Check the expected runs separately.
 
 How graphs are compared (*Proposed*):
 
 - **Alignment.** Each gold step goes to a converted step that cites the same source step, by its verb, else by its place there. Several gold steps may share one converted step (ours are coarser), and edges inside one are counted apart, as neither hit nor miss. Ingredients align by shared words.
 - **Inferred steps** (`provenance.inferred`, no spans) are bypassed: no gold graph can have them.
+- Discards have no aligned step. Edges to or from a `discard` are excluded on both sides before bypassing inferred steps.
+- Ingredient rates and references to quantity parameters use the recipe's default yield, with optional ingredients included. The comparison uses the amount before rounding to whole counts. An unresolved amount counts as missing, including a rate range whose endpoints coincide after scaling. The accuracy denominator covers gold ingredients with a resolved amount.
+- If a state guard removes an ingredient from the default expansion, its rate or parameter reference cannot be resolved. A literal quantity remains available from the authored recipe.
+- Quantity accuracy compares the lower endpoint of each range. A point amount equal to that endpoint can score a match even when the upper endpoint is missing.
 - **Partial orders.** "Order" compares the pairs "this step comes before that one" that each graph implies, so a different but compatible sequence isn't penalized (Nevens et al. 2024).
-- Edge metrics are micro-averaged over the valid conversions; failures show in "Valid".
+- Edge precision, recall and F1 use counts summed across the scored recipes. They cover `data` and `after` separately, and split `data` by whether the source is an ingredient or a step. A zero denominator gives `n/a`.
+- Direct and coreference recall use the gold annotations. Only r-FG distinguishes identity (`eq`), part and set. Converted bundles carry no such labels, so these groups have no precision or F1.
 
 ### First results
 
