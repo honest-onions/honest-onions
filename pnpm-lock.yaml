@@ -236,6 +236,9 @@ importers:
 
   apps/mobile:
     dependencies:
+      '@honestonions/household-sync':
+        specifier: workspace:*
+        version: link:../../packages/household-sync
       '@honestonions/recipe-schema':
         specifier: workspace:*
         version: link:../../packages/recipe-schema
@@ -248,7 +251,13 @@ importers:
       react-native:
         specifier: 0.88.2
         version: 0.88.2(@babel/core@7.29.21(supports-color@10.2.2))(@types/react@19.3.4)(react@19.3.0)(supports-color@10.2.2)
+      zod:
+        specifier: ^4.6.5
+        version: 4.6.7
     devDependencies:
+      '@honestonions/db':
+        specifier: workspace:*
+        version: link:../../packages/db
       '@types/react':
         specifier: ^19.3.4
         version: 19.3.4

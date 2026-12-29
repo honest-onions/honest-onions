@@ -71,7 +71,7 @@ The original comparison asked four questions about a shared grocery list. The ho
 
 ## Prototype: hand-rolled ([#478](https://github.com/richard-berg/honest-onions/issues/478), 2026-12-23)
 
-`packages/household-sync` is the grocery list on hand-rolled LWW per field. No app imports it.
+`packages/household-sync` is the grocery list on hand-rolled LWW per field. The mobile prototype imports its device code through `@honestonions/household-sync/client`.
 
 **The design.** A device queues operations, `put` (the fields it changed) and `delete`, with ids it chose. One request pushes the queue and pulls the rows changed since the device's cursor, in one transaction under RLS. A list, such as the recipes that added an item, is one field per entry.
 
@@ -96,8 +96,14 @@ The [replay tests](../../packages/household-sync/test/offline-grocery.test.ts) c
 
 A stale tick cannot revive a deleted item. Two new rows with different IDs for the same milk survive as two items. Retrying one add with the same operation ID leaves just that add.
 
+## Four devices with local storage ([#104](https://github.com/richard-berg/honest-onions/issues/104))
+
+The [mobile tests](../../apps/mobile/test/groceries.test.ts) reopen four separate SQLite files and replay synthetic edits against the same temporary Postgres database. One device loses a reply and retries after another has renamed the item. All four converge on the later name and a concurrent tick. They keep both independent adds and the delete marker that prevents a stale edit from reviving a row.
+
+The [mobile adapter](../../apps/mobile/README.md#offline-grocery-tests) saves pending operations with confirmed rows and the cursor in one write. Tests cover failed writes, edits during sync, account and household changes, sign-out with pending edits and damaged local data.
+
 ## Before shipping offline support
 
 Revisit how to present stale overwrites, deletions and duplicate adds. Decide how long to retain operation IDs and delete markers, how to handle older clients and whether to keep typed tables. Add an authenticated route, field validation and a way to notify devices of changes.
 
-The tests use in-memory device queues. Check durable storage and restart recovery on Expo, isolation when switching accounts and behavior on four devices. The web client has no offline store. Test browser persistence separately if offline web support is adopted.
+The SQLite tests run under Node. Check storage, restart recovery, account isolation and sign-out on native Expo devices. Decide how to handle unsent edits and storage errors in the app. The web client has no offline store. Test browser persistence separately if offline web support is adopted.
