@@ -162,6 +162,8 @@ Every node has `id`, `kind`, and optionally `optional` (boolean), `note`, and `p
 | `technique` (REQUIRED) | Id of the verb |
 | `text` (REQUIRED) | The instruction. `{name}` refers to a state param |
 | `actor` | `cook` (default), `food`, or `appliance` |
+| `place` | Required place for the op, given as an id such as `table` or `outdoor-grill` (6.7) |
+| `role` | Required performer role for human work, one of `cook`, `server` or `guest` (6.7) |
 | `in` | Data edges (6.3) |
 | `after` | Node ids that finish first, with no food passed |
 | `control` | Control edges (6.4) |
@@ -230,6 +232,12 @@ An op MAY supplement its instruction with a non-empty ordered list of `placement
 - `{ "relation": "atop", "target": "powder_10" }` locates the subject relative to another occurrence. The relation is `atop`, `beside` or `underneath`. The target MUST name an earlier placement in this list. Omit `at` to name a target whose own position is unspecified.
 
 A Reader MUST reject invalid references. List order is for presentation. Placements add no draws, resource requirements or execution dependencies.
+
+### 6.7 Service requirements
+
+Any op MAY require a `place`. A human op (`actor` omitted or `"cook"`) MAY independently require a `role`. A Reader MUST reject `role` on a `food` or `appliance` op. An omitted field adds no requirement. For example, `"place": "table"` alone leaves the performer open. An op with `"role": "guest"` still has a human actor.
+
+These requirements travel with the recipe. Each Cook supplies the actual people and places. A place does not identify an equipment slot or set an equipment station. Neither field changes the op's timing, attention or dependencies.
 
 ## 7. Params and scaling
 

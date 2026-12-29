@@ -1,4 +1,4 @@
-import { type PrintOptions, printRecipe } from "./print.ts";
+import { type PrintOptions, printRecipe, WRITTEN_MEASURE } from "./print.ts";
 import {
   type Implementation,
   type Node,
@@ -121,16 +121,16 @@ export function fillText(
   impl: Implementation,
   lib: Library,
   state: Readonly<Record<string, string>> = {},
-  amountOf: (id: string) => string | IngredientAmount | undefined = () => undefined,
+  amountOf: (id: string, offset: number) => string | IngredientAmount | undefined = () => undefined,
   optionOf: (id: string) => string | undefined = () => undefined,
   boundProductOf?: (id: string) => string | undefined,
 ): string {
   const byId = new Map(impl.nodes.map((n) => [n.id, n]));
-  return text.replace(/\{([a-z0-9_-]+)\}/g, (whole, id: string) => {
+  return text.replace(/\{([a-z0-9_-]+)\}/g, (whole, id: string, offset: number) => {
     if (state[id] !== undefined) return state[id];
     const n = byId.get(id);
     if (!n) return whole;
-    const shown = amountOf(id);
+    const shown = amountOf(id, offset);
     const { amount, suffix } = typeof shown === "object" ? shown : { amount: shown, suffix: "" };
     const named = (name: string) => (amount ? amountWithName(amount, name) + suffix : name);
     if (n.kind === "input" || n.kind === "use") {
@@ -143,6 +143,11 @@ export function fillText(
     }
     return amount ? `${amount} ${id.replace(/_/g, " ")}` : `the ${id.replace(/_/g, " ")}`;
   });
+}
+
+/** A recipe names requirements. The people and places belong to a particular Cook. */
+function serviceText({ place, role }: OpNode): string {
+  return [place && `Place — ${place.replaceAll(/[-_]/g, " ")}.`, role && `Role — ${role}.`].filter(Boolean).join(" ");
 }
 
 /** Show one line of plating guidance. Omitted components also remove placements relative to them. */
@@ -337,6 +342,7 @@ export function renderImplementation(
             .join(", ")}`
         : "",
       ...controlText(n.control),
+      serviceText(n),
       placementText(n),
       endpointText(n),
       ...endpointWarnings(n),
@@ -633,6 +639,8 @@ function showSourceAmount(src: XNode, edge: XEdge | undefined): boolean {
   return src.bought === true && edge?.asNeeded === true && edge.qty === undefined;
 }
 
+const MEASURE_BEFORE_NAME = new RegExp(`${WRITTEN_MEASURE.source}\\s+of\\s+$`, "i");
+
 /**
  * What one expanded step says, at the cook's params and choices: its words, with Product names and amounts.
  * @experimental
@@ -641,12 +649,21 @@ export function stepText(n: XNode, exp: Expansion, lib: Library): string {
   if (n.node.kind !== "op") return `discard ${n.inputs.map((e) => e.from).join(", ")}`;
   const impl = lib.implementations.get(n.impl)!;
   const prefix = n.path.slice(0, n.path.lastIndexOf("/") + 1);
-  const amountOf = (id: string) => {
+  const op = n.node;
+  const amountOf = (id: string, offset: number) => {
     const path = prefix + id;
     const e = n.inputs.find((x) => nodeOfRef(x.from) === path || x.from.startsWith(`${path}/`));
     const source = e?.qty ? nodeOfRef(e.from) : path;
     const src = exp.nodes.find((x) => x.path === source);
     if (e?.qty) {
+      // "5 tablespoons of {soda}" gives the per-serving amount. Keep the scaled total on the draw line.
+      if (
+        !e.asNeeded &&
+        !src?.equivalent &&
+        MEASURE_BEFORE_NAME.test(op.text.slice(0, offset)) &&
+        op.in?.some((item) => typeof item === "object" && item.from === id && item.qty && parseRate(item.qty))
+      )
+        return undefined;
       const { amount, suffix } = explicitAmount(lib, src, e.qty, e.asNeeded);
       return { amount: `${amount} of the`, suffix };
     }
@@ -654,9 +671,8 @@ export function stepText(n: XNode, exp: Expansion, lib: Library): string {
   };
   const optionOf = (id: string) => exp.decisions.find((d) => d.path === prefix + id)?.option;
   const boundProductOf = (id: string) => exp.nodes.find((x) => x.path === prefix + id)?.product;
-  const text = fillText(n.node.text, impl, lib, n.state, amountOf, optionOf, boundProductOf);
-  const plating = placementText(n.node, n.placementSources);
-  return plating ? `${text} ${plating}` : text;
+  const text = fillText(op.text, impl, lib, n.state, amountOf, optionOf, boundProductOf);
+  return [text, serviceText(op), placementText(op, n.placementSources)].filter(Boolean).join(" ");
 }
 
 /** A use's share taken out of a split batch before the rest goes on to a later state: a step for the cook. */
