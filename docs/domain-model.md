@@ -384,7 +384,9 @@ Pan substitutions stay advisory. For two 9-inch round pans in place of three 8-i
 | Cook | The target for the chosen scale and method, then the amount actually measured. | `3/2 {stick}`, displayed as 1½ sticks or about 170 g |
 | Shopping | The net need and what to buy in available package sizes. | With none on hand and only one-pound boxes available, buy one box. |
 
-**Current behavior.** The recipe format supports `qty`, `measured`, `equivalent` and provenance. Expansion applies the Product's `round_to` to matching input counts and rounds demand up to whole batches where a `step` applies. Both affect what gets used or made. Kitchen-fraction rounding affects only the display. The shopping list combines compatible requirements within an expansion and uses the general `purchase_units` heuristic above (#42). A `buy` pin can name a SKU, but the list has no store availability or pantry balance.
+**Current behavior.** The recipe format supports `qty`, `measured`, `equivalent` and provenance. Expansion applies the Product's `round_to` to matching input counts and rounds demand up to whole batches where a `step` applies. Both affect what gets used or made. Kitchen-fraction rounding affects only the display. The shopping list combines compatible requirements from recipes and planned Cooks. For each unchecked Product, it subtracts the usable pantry balance once before applying the general `purchase_units` heuristic above (#42). A `buy` pin can name a SKU. Store availability remains open.
+
+On the web, **Check pantry** previews purchases from amounts entered for this shopping run. **Shop with these amounts** shows those purchases on the checklist and recalculates them as the household list refreshes. Checking an item updates the shared list. Pantry amounts stay on the page and never carry over to a new item for the same Product.
 
 **Proposed extensions.** The examples below describe settled behavior for future tests. The field layout is illustrative. The current `recipe-graph/1.0` schema does not accept `as_written` on an input.
 
