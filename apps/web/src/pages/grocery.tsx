@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type SubmitEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type SubmitEvent } from "react";
 import type { Schemas } from "../api/client.ts";
 import { useApi } from "../api/context.ts";
 import { useLoad } from "../api/useLoad.ts";
 import { Loaded } from "../ui/loaded.tsx";
 import { Page } from "../ui/page.tsx";
+import { PantryPreview } from "../ui/pantry-preview.tsx";
 import { useWrite } from "../ui/useWrite.ts";
 
 type Item = Schemas["GroceryItem"];
@@ -35,7 +36,7 @@ function Items({ items, refresh }: { items: readonly Item[]; refresh: () => Prom
   const { saving, message, write } = useWrite();
 
   // Aisle-like categories come from Products, which have none yet, so the list is alphabetical.
-  const sorted = [...items].sort((a, b) => a.text.localeCompare(b.text));
+  const sorted = useMemo(() => [...items].sort((a, b) => a.text.localeCompare(b.text)), [items]);
   const clearable = items.some((item) => item.checked);
 
   /**
@@ -129,6 +130,7 @@ function Items({ items, refresh }: { items: readonly Item[]; refresh: () => Prom
         </button>
       ) : null}
       {message === undefined ? null : <p role="alert">{message}</p>}
+      <PantryPreview items={sorted} />
     </>
   );
 }

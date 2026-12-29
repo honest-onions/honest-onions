@@ -143,6 +143,50 @@ const expected = (lines: ReturnType<typeof together>) =>
     lines.map((l) => [l.product, { totals: [...l.totals], unquantified: l.unquantified.map((u) => u.text) }]),
   );
 
+describe("pantry preview for one shopping run", () => {
+  const path = "/grocery/preview";
+  test("deducts once from combined demand and never changes the list", async () => {
+    const { send, items, addRecipe } = await setup();
+    await addRecipe("pie-dough");
+    await addRecipe("pie-dough");
+    const original = await items();
+    const butter = original.find((item) => item.product === "p-s5n6zst43dr");
+    if (!butter) throw new Error("missing butter");
+    const preview = async (qty: string) => {
+      const response = await send("POST", path, { stock: [{ id: butter.id, qty }] });
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    // Two batches use five sticks in all. Stock must not be applied separately to each batch.
+    expect(await preview("3 {stick}")).toEqual({
+      items: [{ id: butter.id, totals: ["2 sticks"], used: ["3 sticks"], surplus: [], unquantified: [] }],
+    });
+    // After spending 3½ of the five sticks, a two-stick purchase leaves half a stick.
+    expect(await preview("7/2 {stick}")).toMatchObject({ items: [{ surplus: ["½ stick"] }] });
+    expect(await preview("9 {stick}")).toMatchObject({ items: [{ totals: [], used: ["5 sticks"] }] });
+    expect(await preview("9 {box}")).toMatchObject({ items: [{ totals: butter.totals, used: [] }] });
+    expect(await items()).toEqual(original);
+  });
+  test("rejects invalid and duplicate balances and hides checked, manual and other household rows", async () => {
+    const { send, theirs, addRecipe, addText } = await setup();
+    const [id] = await addRecipe("pie-dough");
+    if (!id) throw new Error("missing grocery item");
+    const entry = { id, qty: "1 g" };
+    const request = (stock: unknown[], session?: string) => send("POST", path, { stock }, session);
+    for (const qty of ["~1 g", "1-3 g", ">=1/2 g", "5 Cel", "1/0 g", "unknown", "1".repeat(257)]) {
+      const response = await request([{ id, qty }]);
+      expect(await problemOf(response, 422, "validation-failed")).toMatchObject({
+        errors: [{ pointer: "/body/stock/0/qty" }],
+      });
+    }
+    await problemOf(await request([entry, { ...entry, id: id.toUpperCase() }]), 422, "validation-failed");
+    await problemOf(await request([entry], theirs.session), 404, "not-found");
+    await problemOf(await request([entry, { ...entry, id: await addText("butter") }]), 404, "not-found");
+    expect((await send("PATCH", "/grocery/" + id, { checked: true })).status).toBe(204);
+    await problemOf(await request([entry]), 404, "not-found");
+  });
+});
+
 describe("grocery list API", () => {
   test("adds a recipe's shopping list, one unchecked item per Product", async () => {
     const { items, addRecipe } = await setup();
