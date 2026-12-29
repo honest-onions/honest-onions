@@ -24,7 +24,7 @@ import {
   sub,
 } from "@honestonions/recipe-schema";
 import { roundToCount } from "./amounts.ts";
-import { type Library, conversionsOf, pinLabel, portFor } from "./library.ts";
+import { type Library, conversionsOf, isA, pinLabel, portFor } from "./library.ts";
 import { nodeOfRef, refOf, topoOrder } from "./graph.ts";
 import { compareCodeUnits } from "./order.ts";
 import { type Scaling, scaled } from "./scaling.ts";
@@ -911,7 +911,7 @@ class ExpansionBuilder {
     const implId = pin.implementation;
     const child = this.lib.implementations.get(implId);
     // "Make at least one recipe": the minimum is in the use's own units and doesn't scale.
-    const step = child && this.stepOf(use, child, demand, path);
+    const step = child && this.stepOf(use, child, demand, path, state);
     const make = step ? roundUp(demand, step) : demand;
     const problems = !child
       ? [{ text: `unknown implementation ${implId}`, fatal: true }]
@@ -927,9 +927,9 @@ class ExpansionBuilder {
     }
     const port = portFor(this.lib, child, use.product)!.port;
     const pdefault = demandParam(child, use.measured)![1].default;
-    const measure = this.inParamUnits(demand, pdefault, use, child, port)!;
-    const stepMeasure = step && this.inParamUnits(step, pdefault, use, child, port);
-    const makeMeasure = make === demand ? measure : this.inParamUnits(make, pdefault, use, child, port)!;
+    const measure = this.inParamUnits(demand, pdefault, use, child, port, state)!;
+    const stepMeasure = step && this.inParamUnits(step, pdefault, use, child, port, state);
+    const makeMeasure = make === demand ? measure : this.inParamUnits(make, pdefault, use, child, port, state)!;
     const bindings: Record<string, Binding> = {};
     for (const [k, b] of Object.entries(use.bind ?? {})) {
       bindings[k] = {
@@ -954,7 +954,7 @@ class ExpansionBuilder {
       f.approx,
     );
     if (made || make !== demand) {
-      const back = made ? convertQuantity(made, demand, this.outputFacts(use, child, port)) : make;
+      const back = made ? convertQuantity(made, demand, this.outputFacts(use, child, port, state)) : make;
       const surplus = back && minus(back, demand);
       this.selections[at] = { ...sel, made: made ?? makeMeasure, ...(surplus ? { surplus } : {}) };
     }
@@ -975,11 +975,17 @@ class ExpansionBuilder {
   }
 
   /** A use's `step` in its demand's units; undefined (with an issue) when the two don't compare. */
-  private stepOf(use: UseNode, child: Implementation, demand: Quantity, path: string): Quantity | undefined {
+  private stepOf(
+    use: UseNode,
+    child: Implementation,
+    demand: Quantity,
+    path: string,
+    state: Readonly<Record<string, string>>,
+  ): Quantity | undefined {
     if (!use.step || this.opts.trim) return undefined;
     const port = portFor(this.lib, child, use.product);
     if (!port) return undefined;
-    const step = convertQuantity(parseQuantity(use.step), demand, this.outputFacts(use, child, port.port));
+    const step = convertQuantity(parseQuantity(use.step), demand, this.outputFacts(use, child, port.port, state));
     if (!step) this.issues.push(`${path}: step ${use.step} not comparable with ${formatQuantity(demand)}`);
     return step;
   }
@@ -1004,7 +1010,7 @@ class ExpansionBuilder {
     const quantities = new Map<string, Quantity>([[pname, made]]);
     const childState: Record<string, string> = {};
     for (const [k, p] of Object.entries(child.params)) {
-      if (p.kind === "state") childState[k] = state[stateKey(k, p.of)] ?? p.default;
+      if (p.kind === "state") childState[k] = stateValue(k, p, state);
       else if (k !== pname) quantities.set(k, scaled(parseQuantity(p.default), factor, approx));
     }
     this.visit({
@@ -1029,8 +1035,9 @@ class ExpansionBuilder {
     use: UseNode,
     child: Implementation,
     port: string,
+    state: Readonly<Record<string, string>>,
   ): Quantity | undefined {
-    return convertQuantity(demand, parseQuantity(paramDefault), this.outputFacts(use, child, port));
+    return convertQuantity(demand, parseQuantity(paramDefault), this.outputFacts(use, child, port, state));
   }
 
   /** What a child makes for a demand in its param units: whole steps, and under `trim` at least its `applies.min`. */
@@ -1041,11 +1048,26 @@ class ExpansionBuilder {
     return param.step ? roundUp(least, parseQuantity(param.step)) : least;
   }
 
-  private outputFacts(use: UseNode, child: Implementation, port: string) {
-    const made = child.produces.find((p) => p.port === port)!.product;
-    return use.measured === "after"
-      ? [...(child.outputs[port]?.conversions ?? []), ...conversionsOf(this.lib, made)]
-      : [];
+  private outputFacts(use: UseNode, child: Implementation, port: string, state: Readonly<Record<string, string>>) {
+    if (use.measured !== "after") return [];
+    const made = child.produces.find((p) => p.port === port)!;
+    const measured: Record<string, string> = {};
+    for (const [name, param] of Object.entries(child.params)) {
+      if (param.kind !== "state") continue;
+      if (param.of && !isA(this.lib, made.product, param.of.slice(0, param.of.lastIndexOf(".")))) continue;
+      const key = stateKey(name, param.of);
+      measured[key] = stateValue(name, param, state);
+    }
+    for (const [key, value] of Object.entries(made.state ?? {})) {
+      if (typeof value !== "string") continue;
+      if (!value.startsWith("$")) measured[key] = value;
+      else {
+        const name = value.slice(1);
+        const param = child.params[name];
+        if (param?.kind === "state") measured[key] = stateValue(name, param, state);
+      }
+    }
+    return [...(child.outputs[port]?.conversions ?? []), ...conversionsOf(this.lib, made.product, measured)];
   }
 
   /** Why the pinned Implementation can't serve this use. Fatal problems leave the use unexpanded (bought). */
@@ -1064,7 +1086,7 @@ class ExpansionBuilder {
     const dp = demandParam(impl, use.measured);
     if (!dp) return fatal(`no param measuring the ${use.measured === "before" ? "input" : "output"}`);
     const [pname, param] = dp;
-    const measure = this.inParamUnits(demand, param.default, use, impl, port.port);
+    const measure = this.inParamUnits(demand, param.default, use, impl, port.port, state);
     if (!measure) return fatal(`demand ${formatQuantity(demand)} not comparable with ${pname} ${param.default}`);
     for (const [k, v] of Object.entries(state)) {
       const sp = Object.entries(impl.params).find(([name, p]) => p.kind === "state" && stateKey(name, p.of) === k);
@@ -1201,6 +1223,10 @@ function roundUp(q: Quantity, step: Quantity): Quantity {
   const n = ceil(r);
   if (cmp(n, r) === 0 && cmp(n, ZERO) > 0) return q;
   return scaleQuantity(step, cmp(n, ONE) < 0 ? ONE : n);
+}
+
+function stateValue(name: string, param: Implementation["params"][string], state: Readonly<Record<string, string>>) {
+  return state[stateKey(name, param.of)] ?? param.default;
 }
 
 function stateKey(name: string, of: string | undefined): string {

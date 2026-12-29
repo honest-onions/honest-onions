@@ -2890,7 +2890,7 @@
           "id": "avocados",
           "kind": "input",
           "product": "avocado",
-          "state": { "ripeness": "ripe" },
+          "note": "ripe",
           "qty": "6",
           "provenance": { "spans": ["src-alinea-guava § brie and avocado plaque"] }
         },

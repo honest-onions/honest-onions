@@ -170,6 +170,29 @@ describe("hon schedule --serve-by port=HH:MM (#32)", () => {
       },
     );
 
+  it("exports only JSON with the selected mode, previous-day start and named deadlines", () => {
+    const out = hon(
+      "--export-problem",
+      "--mode",
+      "relaxed",
+      "--start",
+      "21:00",
+      "--serve-by",
+      "20:00",
+      "--serve-by",
+      "soup=19:00",
+    );
+    expect(parseStrictJson(out)).toMatchObject({
+      mode: "relaxed",
+      windows: [[-23 * H, 0]],
+      cook: 100,
+      tasks: expect.arrayContaining([
+        expect.objectContaining({ node: "soup/serve", deadline: expect.objectContaining({ at: -H }) }),
+        expect.objectContaining({ node: "plate_dessert", deadline: expect.objectContaining({ at: 0 }) }),
+      ]),
+    });
+  });
+
   it("takes the latest time given as the deadline and serves each named output at its own", () => {
     const out = hon(
       "--serve-by",

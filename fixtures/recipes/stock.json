@@ -271,7 +271,7 @@
         { "id": "carrot", "kind": "input", "product": "carrot", "qty": "200 g", "prep": "trimmed, cut into large pieces", "provenance": { "spans": ["src-stock-chicken ing 4", "src-stock-chicken step 3"] } },
         { "id": "water", "kind": "input", "product": "water", "utility": true, "qty": "3 kg", "provenance": { "spans": ["src-stock-chicken ing 5"] } },
         { "id": "thyme", "kind": "input", "product": "thyme", "qty": "6 g", "provenance": { "spans": ["src-stock-chicken ing 6"] } },
-        { "id": "bay", "kind": "input", "product": "bay-leaf", "state": { "form": "fresh" }, "qty": "1 g", "provenance": { "spans": ["src-stock-chicken ing 7"] } },
+        { "id": "bay", "kind": "input", "product": "bay-leaf", "note": "fresh", "qty": "1 g", "provenance": { "spans": ["src-stock-chicken ing 7"] } },
         {
           "id": "heat_oil",
           "kind": "op",
