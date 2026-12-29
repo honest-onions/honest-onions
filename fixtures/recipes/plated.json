@@ -567,9 +567,18 @@
           "kind": "input",
           "product": "p-sfurzjepwuz",
           "qty": "30 g",
-          "prep": "crusts removed",
           "note": "about 2 slices",
           "provenance": { "spans": ["src-fd-gazpacho § red cabbage gazpacho"] }
+        },
+        {
+          "id": "trim_bread",
+          "kind": "op",
+          "technique": "t-z2cnv4bdqja",
+          "in": ["bread"],
+          "uses": ["board", "knife"],
+          "text": "Cut the crusts off {bread}.",
+          "time": { "attention": "active", "duration": "~1 min" },
+          "provenance": { "spans": ["src-fd-gazpacho § red cabbage gazpacho"], "authored": ["time.duration"] }
         },
         {
           "id": "mayo",
@@ -617,9 +626,9 @@
           "id": "soak",
           "kind": "op",
           "technique": "t-4v97xern4fj",
-          "in": [{ "from": "juice", "qty": "450 g" }, "bread"],
+          "in": [{ "from": "juice", "qty": "450 g" }, "trim_bread"],
           "uses": ["container", "fridge"],
-          "text": "Put {juice} in a container with {bread} and refrigerate for 2 hours.",
+          "text": "Put {juice} in a container with the trimmed bread and refrigerate for 2 hours.",
           "time": { "attention": "passive", "duration": "2 h" },
           "provenance": { "spans": ["src-fd-gazpacho § red cabbage gazpacho"] }
         },
@@ -985,7 +994,11 @@
         "burner": { "type": "e-f3fs3b725qd" },
         "sieve": { "type": "e-cr2buhabrww" },
         "muslin": { "type": "e-panmz38r72m", "note": "several layers, damp" },
-        "container": { "type": "e-qsn5ue8ew3q" }
+        "container": { "type": "e-qsn5ue8ew3q" },
+        "peeler": { "type": "e-s3wtd9mt8g5" },
+        "board": { "type": "e-8r2p5jx8vvc" },
+        "knife": { "type": "e-tp23uaymb8j" },
+        "pin": { "type": "e-nk894ep2rg5" }
       },
       "nodes": [
         {
@@ -1001,49 +1014,105 @@
           "kind": "input",
           "product": "p-88nxkdex3n7",
           "qty": "200 g",
-          "prep": "peeled, finely sliced",
           "provenance": { "spans": ["src-fd-quail § chicken bouillon"] }
+        },
+        {
+          "id": "slice_carrots",
+          "kind": "op",
+          "technique": "t-zukhhjw2hau",
+          "in": ["carrots"],
+          "uses": ["peeler", "board", "knife"],
+          "text": "Peel and finely slice {carrots}.",
+          "time": { "attention": "active", "duration": "~3 min" },
+          "provenance": { "spans": ["src-fd-quail § chicken bouillon"], "authored": ["time.duration"] }
         },
         {
           "id": "onions",
           "kind": "input",
           "product": "p-6jrddhj9j2k",
           "qty": "250 g",
-          "prep": "finely sliced",
           "note": "the source: onions",
           "provenance": { "spans": ["src-fd-quail § chicken bouillon"] }
+        },
+        {
+          "id": "slice_onions",
+          "kind": "op",
+          "technique": "t-zukhhjw2hau",
+          "in": ["onions"],
+          "uses": ["board", "knife"],
+          "text": "Finely slice {onions}.",
+          "time": { "attention": "active", "duration": "~3 min" },
+          "provenance": { "spans": ["src-fd-quail § chicken bouillon"], "authored": ["time.duration"] }
         },
         {
           "id": "celery",
           "kind": "input",
           "product": "p-7j872xdmb2p",
           "qty": "100 g",
-          "prep": "finely sliced",
           "provenance": { "spans": ["src-fd-quail § chicken bouillon"] }
+        },
+        {
+          "id": "slice_celery",
+          "kind": "op",
+          "technique": "t-zukhhjw2hau",
+          "in": ["celery"],
+          "uses": ["board", "knife"],
+          "text": "Finely slice {celery}.",
+          "time": { "attention": "active", "duration": "~2 min" },
+          "provenance": { "spans": ["src-fd-quail § chicken bouillon"], "authored": ["time.duration"] }
         },
         {
           "id": "leek",
           "kind": "input",
           "product": "p-m4bw6dt24q7",
-          "qty": "75 g",
-          "prep": "white and pale green parts only, finely sliced",
-          "provenance": { "spans": ["src-fd-quail § chicken bouillon"] }
+          "qty": "~150 g",
+          "provenance": { "spans": ["src-fd-quail § chicken bouillon"], "authored": ["qty"] },
+          "measured": "before",
+          "equivalent": { "qty": "75 g", "measured": "after" }
+        },
+        {
+          "id": "slice_leek",
+          "kind": "op",
+          "technique": "t-zukhhjw2hau",
+          "in": ["leek"],
+          "uses": ["board", "knife"],
+          "text": "Keep the white and pale green parts of {leek} and slice them finely.",
+          "time": { "attention": "active", "duration": "~2 min" },
+          "provenance": { "spans": ["src-fd-quail § chicken bouillon"], "authored": ["time.duration"] }
         },
         {
           "id": "garlic",
           "kind": "input",
           "product": "p-vttw52qu4hg",
           "qty": "10 g",
-          "prep": "crushed",
           "provenance": { "spans": ["src-fd-quail § chicken bouillon"] }
+        },
+        {
+          "id": "crush_garlic",
+          "kind": "op",
+          "technique": "t-nz8bckpmwtt",
+          "in": ["garlic"],
+          "uses": ["board", "knife"],
+          "text": "Crush {garlic} with the flat of the knife.",
+          "time": { "attention": "active", "duration": "~1 min" },
+          "provenance": { "spans": ["src-fd-quail § chicken bouillon"], "authored": ["time.duration"] }
         },
         {
           "id": "peppercorns",
           "kind": "input",
           "product": "p-8b3xfz6frwx",
           "qty": "10 g",
-          "prep": "freshly crushed",
           "provenance": { "spans": ["src-fd-quail § chicken bouillon"] }
+        },
+        {
+          "id": "crush_peppercorns",
+          "kind": "op",
+          "technique": "t-nz8bckpmwtt",
+          "in": ["peppercorns"],
+          "uses": ["board", "pin"],
+          "text": "Crush {peppercorns} with a rolling pin.",
+          "time": { "attention": "active", "duration": "~1 min" },
+          "provenance": { "spans": ["src-fd-quail § chicken bouillon"], "authored": ["time.duration"] }
         },
         { "id": "thyme", "kind": "input", "product": "p-sg8c5fece8r", "qty": "50 g", "note": "sprigs", "provenance": { "spans": ["src-fd-quail § chicken bouillon"] } },
         {
@@ -1093,9 +1162,9 @@
           "id": "cook",
           "kind": "op",
           "technique": "t-xaabh42arpj",
-          "in": ["simmer", "carrots", "onions", "celery", "leek", "garlic", "peppercorns"],
+          "in": ["simmer", "slice_carrots", "slice_onions", "slice_celery", "slice_leek", "crush_garlic", "crush_peppercorns"],
           "uses": ["stockpot", "burner"],
-          "text": "Add the vegetables and stir in {peppercorns}; simmer gently for 2 hours. Keep to an open pan: under pressure the bouillon turns too gelatinous, and the jelly sets too hard.",
+          "text": "Add the vegetables and stir in the freshly crushed peppercorns; simmer gently for 2 hours. Keep to an open pan: under pressure the bouillon turns too gelatinous, and the jelly sets too hard.",
           "time": { "attention": "passive", "duration": "2 h" },
           "provenance": { "spans": ["src-fd-quail § chicken bouillon"] }
         },
@@ -1167,7 +1236,10 @@
         "sealed": { "type": "e-qsn5ue8ew3q", "note": "sealed" },
         "bowl": { "type": "e-xag44r7ghjv", "size": "small" },
         "small_pan": { "type": "e-j7zyyd9rh85", "size": "small" },
-        "whisk": { "type": "e-8c76rkb3xth" }
+        "whisk": { "type": "e-8c76rkb3xth" },
+        "board": { "type": "e-8r2p5jx8vvc" },
+        "knife": { "type": "e-tp23uaymb8j" },
+        "pin": { "type": "e-nk894ep2rg5" }
       },
       "nodes": [
         {
@@ -1185,10 +1257,29 @@
           "kind": "input",
           "product": "p-wp3jjkwdj8u",
           "qty": "100 g",
-          "prep": "finely sliced",
           "provenance": { "spans": ["src-fd-quail § quail jelly"] }
         },
-        { "id": "anise", "kind": "input", "product": "p-sw3xq5yyz6y", "qty": "20 g", "prep": "crushed", "provenance": { "spans": ["src-fd-quail § quail jelly"] } },
+        {
+          "id": "slice_shallots",
+          "kind": "op",
+          "technique": "t-zukhhjw2hau",
+          "in": ["shallots"],
+          "uses": ["board", "knife"],
+          "text": "Finely slice {shallots}.",
+          "time": { "attention": "active", "duration": "~2 min" },
+          "provenance": { "spans": ["src-fd-quail § quail jelly"], "authored": ["time.duration"] }
+        },
+        { "id": "anise", "kind": "input", "product": "p-sw3xq5yyz6y", "qty": "20 g", "provenance": { "spans": ["src-fd-quail § quail jelly"] } },
+        {
+          "id": "crush_anise",
+          "kind": "op",
+          "technique": "t-nz8bckpmwtt",
+          "in": ["anise"],
+          "uses": ["board", "pin"],
+          "text": "Crush {anise} with a rolling pin.",
+          "time": { "attention": "active", "duration": "~1 min" },
+          "provenance": { "spans": ["src-fd-quail § quail jelly"], "authored": ["time.duration"] }
+        },
         {
           "id": "bouillon",
           "kind": "use",
@@ -1203,8 +1294,17 @@
           "kind": "input",
           "product": "p-8b3xfz6frwx",
           "qty": "2 g",
-          "prep": "crushed",
           "provenance": { "spans": ["src-fd-quail § quail jelly"] }
+        },
+        {
+          "id": "crush_peppercorns",
+          "kind": "op",
+          "technique": "t-nz8bckpmwtt",
+          "in": ["peppercorns"],
+          "uses": ["board", "pin"],
+          "text": "Crush {peppercorns} with a rolling pin.",
+          "time": { "attention": "active", "duration": "~1 min" },
+          "provenance": { "spans": ["src-fd-quail § quail jelly"], "authored": ["time.duration"] }
         },
         {
           "id": "madeira",
@@ -1282,11 +1382,11 @@
           "id": "caramelize",
           "kind": "op",
           "technique": "t-qxyrk5sw53s",
-          "in": ["butter", "shallots", "anise", "water"],
+          "in": ["butter", "slice_shallots", "crush_anise", "water"],
           "after": ["brown"],
           "uses": ["cooker", "burner"],
           "settings": { "burner": "medium" },
-          "text": "Add {butter}, {shallots}, and {anise} to the cooker and cook over medium heat until the shallots caramelize, deglazing now and then.",
+          "text": "Add {butter}, the sliced shallots, and the crushed star anise to the cooker and cook over medium heat until the shallots caramelize, deglazing now and then.",
           "time": { "attention": "intermittent", "duration": "~20 min", "endpoint": { "sensory": "shallots caramelized" } },
           "provenance": { "spans": ["src-fd-quail § quail jelly"], "authored": ["time.duration"] }
         },
@@ -1294,9 +1394,9 @@
           "id": "pressure",
           "kind": "op",
           "technique": "t-gvx67j5cf85",
-          "in": ["caramelize", "brown", "bouillon", "peppercorns", "water"],
+          "in": ["caramelize", "brown", "bouillon", "crush_peppercorns", "water"],
           "uses": ["cooker", "burner"],
-          "text": "Put the quail back with {peppercorns} and enough {bouillon} to cover, adding water if short. Lock the lid and cook at full pressure for 2 hours.",
+          "text": "Put the quail back with the crushed peppercorns and enough {bouillon} to cover, adding water if short. Lock the lid and cook at full pressure for 2 hours.",
           "time": { "attention": "passive", "duration": "2 h" },
           "provenance": { "spans": ["src-fd-quail § quail jelly"] }
         },
@@ -1473,7 +1573,8 @@
         "blender": { "type": "e-5dbqph6m46b" },
         "fridge": { "type": "e-txqkck64zgm" },
         "board": { "type": "e-8r2p5jx8vvc" },
-        "knife": { "type": "e-tp23uaymb8j" }
+        "knife": { "type": "e-tp23uaymb8j" },
+        "peeler": { "type": "e-s3wtd9mt8g5" }
       },
       "nodes": [
         {
@@ -1490,8 +1591,17 @@
           "kind": "input",
           "product": "p-wp3jjkwdj8u",
           "qty": "100 g",
-          "prep": "finely minced",
           "provenance": { "spans": ["src-fd-quail § langoustine cream"] }
+        },
+        {
+          "id": "mince_shallots_minced",
+          "kind": "op",
+          "technique": "t-2pftme2jpht",
+          "in": ["shallots_minced"],
+          "uses": ["board", "knife"],
+          "text": "Finely mince {shallots_minced}.",
+          "time": { "attention": "active", "duration": "~3 min" },
+          "provenance": { "spans": ["src-fd-quail § langoustine cream"], "authored": ["time.duration"] }
         },
         {
           "id": "wine",
@@ -1508,24 +1618,51 @@
           "kind": "input",
           "product": "p-7j872xdmb2p",
           "qty": "50 g",
-          "prep": "finely sliced",
           "provenance": { "spans": ["src-fd-quail § langoustine cream"] }
+        },
+        {
+          "id": "slice_celery",
+          "kind": "op",
+          "technique": "t-zukhhjw2hau",
+          "in": ["celery"],
+          "uses": ["board", "knife"],
+          "text": "Finely slice {celery}.",
+          "time": { "attention": "active", "duration": "~2 min" },
+          "provenance": { "spans": ["src-fd-quail § langoustine cream"], "authored": ["time.duration"] }
         },
         {
           "id": "carrot",
           "kind": "input",
           "product": "p-88nxkdex3n7",
           "qty": "40 g",
-          "prep": "peeled, finely sliced",
           "provenance": { "spans": ["src-fd-quail § langoustine cream"] }
+        },
+        {
+          "id": "slice_carrot",
+          "kind": "op",
+          "technique": "t-zukhhjw2hau",
+          "in": ["carrot"],
+          "uses": ["peeler", "board", "knife"],
+          "text": "Peel and finely slice {carrot}.",
+          "time": { "attention": "active", "duration": "~2 min" },
+          "provenance": { "spans": ["src-fd-quail § langoustine cream"], "authored": ["time.duration"] }
         },
         {
           "id": "shallots_sliced",
           "kind": "input",
           "product": "p-wp3jjkwdj8u",
           "qty": "20 g",
-          "prep": "finely sliced",
           "provenance": { "spans": ["src-fd-quail § langoustine cream"] }
+        },
+        {
+          "id": "slice_shallots_sliced",
+          "kind": "op",
+          "technique": "t-zukhhjw2hau",
+          "in": ["shallots_sliced"],
+          "uses": ["board", "knife"],
+          "text": "Finely slice {shallots_sliced}.",
+          "time": { "attention": "active", "duration": "~1 min" },
+          "provenance": { "spans": ["src-fd-quail § langoustine cream"], "authored": ["time.duration"] }
         },
         { "id": "white_pepper", "kind": "input", "product": "p-xqczpb33g6g", "qty": "5 g", "provenance": { "spans": ["src-fd-quail § langoustine cream"] } },
         { "id": "coriander", "kind": "input", "product": "p-e79md29zj5d", "qty": "5 g", "provenance": { "spans": ["src-fd-quail § langoustine cream"] } },
@@ -1587,9 +1724,9 @@
           "id": "sweat_shallots",
           "kind": "op",
           "technique": "t-k2tvm9936wm",
-          "in": ["shallots_minced", "oil"],
+          "in": ["mince_shallots_minced", "oil"],
           "uses": ["pan", "burner", "bowl"],
-          "text": "Sweat {shallots_minced} in a little {oil} in a large sauté pan for 10 minutes without coloring, then move them to a bowl.",
+          "text": "Sweat the minced shallots in a little {oil} in a large sauté pan for 10 minutes without coloring, then move them to a bowl.",
           "time": { "attention": "intermittent", "duration": "10 min" },
           "provenance": { "spans": ["src-fd-quail § langoustine cream"] }
         },
@@ -1628,9 +1765,9 @@
           "id": "sweat_veg",
           "kind": "op",
           "technique": "t-k2tvm9936wm",
-          "in": ["celery", "carrot", "shallots_sliced", "oil"],
+          "in": ["slice_celery", "slice_carrot", "slice_shallots_sliced", "oil"],
           "uses": ["pan2", "burner2"],
-          "text": "Meanwhile, sweat {celery}, {carrot}, and {shallots_sliced} in some oil in a second sauté pan for 10 minutes.",
+          "text": "Meanwhile, sweat the sliced celery, the sliced carrot, and the sliced shallots in some oil in a second sauté pan for 10 minutes.",
           "time": { "attention": "intermittent", "duration": "10 min" },
           "provenance": { "spans": ["src-fd-quail § langoustine cream"] }
         },
@@ -1928,6 +2065,7 @@
       },
       "equipment": {
         "saucepan": { "type": "e-j7zyyd9rh85" },
+        "butter_pan": { "type": "e-j7zyyd9rh85" },
         "burner": { "type": "e-f3fs3b725qd" },
         "bath": { "type": "e-jhcm9beyrbe" },
         "bags": { "type": "e-wsb34tw9pnr", "count": "3", "note": "sous vide bags" },
@@ -1952,16 +2090,34 @@
           "kind": "input",
           "product": "p-wp3jjkwdj8u",
           "qty": "100 g",
-          "prep": "finely sliced",
           "provenance": { "spans": ["src-fd-quail § foie gras parfait"] }
+        },
+        {
+          "id": "slice_shallots",
+          "kind": "op",
+          "technique": "t-zukhhjw2hau",
+          "in": ["shallots"],
+          "uses": ["board", "knife"],
+          "text": "Finely slice {shallots}.",
+          "time": { "attention": "active", "duration": "~2 min" },
+          "provenance": { "spans": ["src-fd-quail § foie gras parfait"], "authored": ["time.duration"] }
         },
         {
           "id": "garlic",
           "kind": "input",
           "product": "p-vttw52qu4hg",
           "qty": "3 g",
-          "prep": "minced",
           "provenance": { "spans": ["src-fd-quail § foie gras parfait"] }
+        },
+        {
+          "id": "mince_garlic",
+          "kind": "op",
+          "technique": "t-2pftme2jpht",
+          "in": ["garlic"],
+          "uses": ["board", "knife"],
+          "text": "Mince {garlic}.",
+          "time": { "attention": "active", "duration": "~1 min" },
+          "provenance": { "spans": ["src-fd-quail § foie gras parfait"], "authored": ["time.duration"] }
         },
         {
           "id": "thyme",
@@ -2006,8 +2162,17 @@
           "kind": "input",
           "product": "p-s5n6zst43dr",
           "qty": "300 g",
-          "prep": "melted",
           "provenance": { "spans": ["src-fd-quail § foie gras parfait"] }
+        },
+        {
+          "id": "melt_butter",
+          "kind": "op",
+          "technique": "t-c3ppf2m48jb",
+          "in": ["butter"],
+          "uses": ["butter_pan", "burner"],
+          "text": "Melt {butter} in a separate saucepan.",
+          "time": { "attention": "active", "duration": "~4 min" },
+          "provenance": { "spans": ["src-fd-quail § foie gras parfait"], "authored": ["time.duration"] }
         },
         {
           "id": "bain_water",
@@ -2021,9 +2186,9 @@
           "id": "marinate",
           "kind": "op",
           "technique": "t-agzjvsjcnqg",
-          "in": ["shallots", "garlic", "thyme", "madeira", "ruby", "white", "brandy"],
+          "in": ["slice_shallots", "mince_garlic", "thyme", "madeira", "ruby", "white", "brandy"],
           "uses": ["saucepan"],
-          "text": "Put {shallots}, {garlic}, and {thyme} in a pan with {madeira}, {ruby}, {white}, and {brandy}, and set aside to marinate for 24 hours.",
+          "text": "Put the sliced shallots, the minced garlic, and {thyme} in a pan with {madeira}, {ruby}, {white}, and {brandy}, and set aside to marinate for 24 hours.",
           "time": { "attention": "passive", "duration": "24 h" },
           "provenance": { "spans": ["src-fd-quail § foie gras parfait"] }
         },
@@ -2064,9 +2229,9 @@
           "id": "bag",
           "kind": "op",
           "technique": "t-txqugusg3fb",
-          "in": ["cut", "livers", "salt", "nitrite", "eggs", "reduce.reduction", "butter"],
+          "in": ["cut", "livers", "salt", "nitrite", "eggs", "reduce.reduction", "melt_butter"],
           "uses": ["bags", "sealer"],
-          "text": "Bag the livers and foie gras with {salt} and {nitrite}; the eggs with the reduction in a second bag; the butter in a third. Seal all three at full pressure.",
+          "text": "Bag the livers and foie gras with {salt} and {nitrite}; the eggs with the reduction in a second bag; the melted butter in a third. Seal all three at full pressure.",
           "time": { "attention": "active", "duration": "~5 min" },
           "provenance": { "spans": ["src-fd-quail § foie gras parfait"], "authored": ["time.duration"] }
         },
@@ -2367,7 +2532,9 @@
         "burner": { "type": "e-f3fs3b725qd" },
         "blender": { "type": "e-5dbqph6m46b" },
         "sieve": { "type": "e-cr2buhabrww" },
-        "container": { "type": "e-qsn5ue8ew3q" }
+        "container": { "type": "e-qsn5ue8ew3q" },
+        "board": { "type": "e-8r2p5jx8vvc" },
+        "knife": { "type": "e-tp23uaymb8j" }
       },
       "nodes": [
         {
@@ -2375,8 +2542,17 @@
           "kind": "input",
           "product": "p-g5e8mnkv5nj",
           "qty": "65 g",
-          "prep": "minced",
           "provenance": { "spans": ["src-fd-quail § truffle and oak butter"] }
+        },
+        {
+          "id": "mince_truffle",
+          "kind": "op",
+          "technique": "t-2pftme2jpht",
+          "in": ["truffle"],
+          "uses": ["board", "knife"],
+          "text": "Mince {truffle}.",
+          "time": { "attention": "active", "duration": "~3 min" },
+          "provenance": { "spans": ["src-fd-quail § truffle and oak butter"], "authored": ["time.duration"] }
         },
         { "id": "butter", "kind": "input", "product": "p-s5n6zst43dr", "qty": "40 g", "provenance": { "spans": ["src-fd-quail § truffle and oak butter"] } },
         { "id": "cream", "kind": "input", "product": "p-edufcvtehks", "qty": "60 g", "provenance": { "spans": ["src-fd-quail § truffle and oak butter"] } },
@@ -2394,9 +2570,9 @@
           "id": "boil",
           "kind": "op",
           "technique": "t-4kgnm4g358z",
-          "in": ["truffle", "butter", "cream", "oak"],
+          "in": ["mince_truffle", "butter", "cream", "oak"],
           "uses": ["saucepan", "burner"],
-          "text": "Bring {truffle}, {butter}, {cream}, and {oak} to the boil in a small saucepan.",
+          "text": "Bring the minced truffle, {butter}, {cream}, and {oak} to the boil in a small saucepan.",
           "time": { "attention": "intermittent", "duration": "~5 min" },
           "provenance": { "spans": ["src-fd-quail § truffle and oak butter"], "authored": ["time.duration"] }
         },
@@ -4413,10 +4589,21 @@
         {
           "id": "ginger",
           "kind": "input",
-          "product": "p-pvfwj3w6by6",
-          "qty": "50 g",
-          "prep": "extracted with a juicer",
-          "provenance": { "spans": ["src-alinea-guava § to assemble and serve"] }
+          "product": "p-wxued85d9pk",
+          "qty": "~100 g",
+          "provenance": { "spans": ["src-alinea-guava § to assemble and serve"], "authored": ["qty"] },
+          "measured": "before",
+          "equivalent": { "qty": "50 g", "measured": "after" }
+        },
+        {
+          "id": "juice_ginger",
+          "kind": "op",
+          "technique": "t-wbzeuvfj9zs",
+          "in": ["ginger"],
+          "uses": ["juicer"],
+          "text": "Run {ginger} through the juicer.",
+          "time": { "attention": "active", "duration": "~3 min" },
+          "provenance": { "spans": ["src-alinea-guava § to assemble and serve"], "authored": ["time.duration"] }
         },
         {
           "id": "green_basil",
@@ -4476,7 +4663,7 @@
             "sphere",
             { "from": "powder", "qty": "3 g per {serving}" },
             { "from": "plaque", "qty": "1 {square} per {serving}" },
-            "ginger",
+            "juice_ginger",
             { "from": "green_basil", "as_needed": true },
             { "from": "flowers", "as_needed": true }
           ],
@@ -4485,7 +4672,7 @@
             { "id": "powder_10", "subject": { "from": "powder" }, "at": { "vessel": "bowls", "position": 10 } },
             { "id": "plaque", "subject": { "from": "plaque" }, "at": { "relation": "atop", "target": "powder_10" } }
           ],
-          "text": "Put a little pine nut powder in the base of the bowl at 10 o'clock and set a plaque on it. Brush the plaque with a little {ginger}, and put a green basil leaf and a basil flower on its upper corner.",
+          "text": "Put a little pine nut powder in the base of the bowl at 10 o'clock and set a plaque on it. Brush the plaque with a little ginger juice, and put a green basil leaf and a basil flower on its upper corner.",
           "time": { "attention": "active", "duration": "~10 min" },
           "provenance": { "spans": ["src-alinea-guava § to assemble and serve"], "authored": ["time.duration"] }
         },
@@ -4597,11 +4784,30 @@
           "kind": "input",
           "product": "p-6jrddhj9j2k",
           "qty": "3",
-          "prep": "diced",
           "note": "the source: onions",
           "provenance": { "spans": ["src-alinea-venison § veal stock"] }
         },
-        { "id": "carrots", "kind": "input", "product": "p-88nxkdex3n7", "qty": "6", "prep": "diced", "provenance": { "spans": ["src-alinea-venison § veal stock"] } },
+        {
+          "id": "dice_onions",
+          "kind": "op",
+          "technique": "t-c75yk6rqynz",
+          "in": ["onions"],
+          "uses": ["board", "knife"],
+          "text": "Dice {onions}.",
+          "time": { "attention": "active", "duration": "~4 min" },
+          "provenance": { "spans": ["src-alinea-venison § veal stock"], "authored": ["time.duration"] }
+        },
+        { "id": "carrots", "kind": "input", "product": "p-88nxkdex3n7", "qty": "6", "provenance": { "spans": ["src-alinea-venison § veal stock"] } },
+        {
+          "id": "dice_carrots",
+          "kind": "op",
+          "technique": "t-c75yk6rqynz",
+          "in": ["carrots"],
+          "uses": ["board", "knife"],
+          "text": "Dice {carrots}.",
+          "time": { "attention": "active", "duration": "~5 min" },
+          "provenance": { "spans": ["src-alinea-venison § veal stock"], "authored": ["time.duration"] }
+        },
         { "id": "peppercorns", "kind": "input", "product": "p-8b3xfz6frwx", "qty": "25 g", "provenance": { "spans": ["src-alinea-venison § veal stock"] } },
         { "id": "thyme", "kind": "input", "product": "p-sg8c5fece8r", "qty": "1 {bunch}", "provenance": { "spans": ["src-alinea-venison § veal stock"] } },
         {
@@ -4649,9 +4855,9 @@
           "id": "first",
           "kind": "op",
           "technique": "t-xaabh42arpj",
-          "in": ["first_heat", "onions", "carrots", "peppercorns", "thyme", { "from": "paste", "qty": "115 g" }],
+          "in": ["first_heat", "dice_onions", "dice_carrots", "peppercorns", "thyme", { "from": "paste", "qty": "115 g" }],
           "uses": ["stockpot", "burner"],
-          "text": "Add {onions}, {carrots}, {peppercorns}, {thyme}, and {paste}, and keep simmering gently, skimming, for 8 hours.",
+          "text": "Add the diced onions, the diced carrots, {peppercorns}, {thyme}, and {paste}, and keep simmering gently, skimming, for 8 hours.",
           "time": { "attention": "intermittent", "duration": "8 h" },
           "provenance": { "spans": ["src-alinea-venison § veal stock"] }
         },
@@ -4755,7 +4961,8 @@
         "whisk": { "type": "e-8c76rkb3xth" },
         "container": { "type": "e-qsn5ue8ew3q", "size": "small" },
         "board": { "type": "e-8r2p5jx8vvc" },
-        "knife": { "type": "e-tp23uaymb8j" }
+        "knife": { "type": "e-tp23uaymb8j" },
+        "peeler": { "type": "e-s3wtd9mt8g5" }
       },
       "nodes": [
         { "id": "rice_oil", "kind": "input", "product": "p-w4rkcquhdht", "qty": "500 g", "provenance": { "spans": ["src-alinea-venison § puffed wild rice"] } },
@@ -4767,8 +4974,17 @@
           "product": "p-ewusk8tstvr",
           "state": { "size": "medium" },
           "qty": "1",
-          "prep": "peeled",
           "provenance": { "spans": ["src-alinea-venison § celery root chips"] }
+        },
+        {
+          "id": "peel_celery_root",
+          "kind": "op",
+          "technique": "t-ge25wu33h2f",
+          "in": ["celery_root"],
+          "uses": ["peeler"],
+          "text": "Peel {celery_root}.",
+          "time": { "attention": "active", "duration": "~3 min" },
+          "provenance": { "spans": ["src-alinea-venison § celery root chips"], "authored": ["time.duration"] }
         },
         {
           "id": "celery_oil",
@@ -4803,16 +5019,34 @@
           "kind": "input",
           "product": "p-s8rbyvxhcg5",
           "qty": "35 g",
-          "prep": "coarsely chopped",
           "provenance": { "spans": ["src-alinea-venison § savory granola"] }
+        },
+        {
+          "id": "chop_pistachios",
+          "kind": "op",
+          "technique": "t-ap27yutyenk",
+          "in": ["pistachios"],
+          "uses": ["board", "knife"],
+          "text": "Coarsely chop {pistachios}.",
+          "time": { "attention": "active", "duration": "~1 min" },
+          "provenance": { "spans": ["src-alinea-venison § savory granola"], "authored": ["time.duration"] }
         },
         {
           "id": "cherries",
           "kind": "input",
           "product": "p-ngmruehtsv5",
           "qty": "100 g",
-          "prep": "coarsely chopped",
           "provenance": { "spans": ["src-alinea-venison § savory granola"] }
+        },
+        {
+          "id": "chop_cherries",
+          "kind": "op",
+          "technique": "t-ap27yutyenk",
+          "in": ["cherries"],
+          "uses": ["board", "knife"],
+          "text": "Coarsely chop {cherries}.",
+          "time": { "attention": "active", "duration": "~2 min" },
+          "provenance": { "spans": ["src-alinea-venison § savory granola"], "authored": ["time.duration"] }
         },
         { "id": "honey", "kind": "input", "product": "p-dhwkq8a4xk9", "qty": "105 g", "provenance": { "spans": ["src-alinea-venison § savory granola"] } },
         {
@@ -4871,9 +5105,9 @@
           "id": "slice_celery",
           "kind": "op",
           "technique": "t-zukhhjw2hau",
-          "in": ["celery_root"],
+          "in": ["peel_celery_root"],
           "uses": ["slicer"],
-          "text": "Slice {celery_root} as thin as you can (1/16 inch or thinner) on a meat slicer or mandoline.",
+          "text": "Slice the peeled celery root as thin as you can (1/16 inch or thinner) on a meat slicer or mandoline.",
           "time": { "attention": "active", "duration": "~10 min" },
           "provenance": { "spans": ["src-alinea-venison § celery root chips"], "authored": ["time.duration"] }
         },
@@ -5002,9 +5236,9 @@
           "id": "combine",
           "kind": "op",
           "technique": "t-k3jm76sry3y",
-          "in": ["toast", "season_rice", { "from": "season_celery", "qty": "75 g" }, { "from": "season_onion", "qty": "100 g" }, "pistachios", "cherries"],
+          "in": ["toast", "season_rice", { "from": "season_celery", "qty": "75 g" }, { "from": "season_onion", "qty": "100 g" }, "chop_pistachios", "chop_cherries"],
           "uses": ["big_bowl"],
-          "text": "In a large bowl, stir together the oats, the puffed rice, {season_celery}, {season_onion}, {pistachios}, and {cherries}.",
+          "text": "In a large bowl, stir together the oats, the puffed rice, {season_celery}, {season_onion}, the chopped pistachios, and the chopped cherries.",
           "time": { "attention": "active", "duration": "~2 min" },
           "provenance": { "spans": ["src-alinea-venison § savory granola"], "authored": ["time.duration"] }
         },
@@ -5053,7 +5287,8 @@
         "saucepan": { "type": "e-j7zyyd9rh85", "note": "medium" },
         "burner": { "type": "e-f3fs3b725qd" },
         "blender": { "type": "e-w3ksu3z5pss" },
-        "chinois": { "type": "e-cr2buhabrww", "note": "a chinois" }
+        "chinois": { "type": "e-cr2buhabrww", "note": "a chinois" },
+        "peeler": { "type": "e-s3wtd9mt8g5" }
       },
       "nodes": [
         {
@@ -5062,8 +5297,17 @@
           "product": "p-ewusk8tstvr",
           "state": { "size": "large" },
           "qty": "1",
-          "prep": "peeled",
           "provenance": { "spans": ["src-alinea-venison § celery root purée"] }
+        },
+        {
+          "id": "peel_root",
+          "kind": "op",
+          "technique": "t-ge25wu33h2f",
+          "in": ["root"],
+          "uses": ["peeler"],
+          "text": "Peel {root}.",
+          "time": { "attention": "active", "duration": "~3 min" },
+          "provenance": { "spans": ["src-alinea-venison § celery root purée"], "authored": ["time.duration"] }
         },
         { "id": "cream", "kind": "input", "product": "p-m2rjyvb2h7n", "qty": "500 g", "provenance": { "spans": ["src-alinea-venison § celery root purée"] } },
         { "id": "salt", "kind": "input", "product": "p-fqwgy98474x", "qty": "5 g", "provenance": { "spans": ["src-alinea-venison § celery root purée"] } },
@@ -5071,9 +5315,9 @@
           "id": "cut",
           "kind": "op",
           "technique": "t-fvcjf35r8m3",
-          "in": ["root"],
+          "in": ["peel_root"],
           "uses": ["board", "knife"],
-          "text": "Cut {root} into 1-inch chunks.",
+          "text": "Cut the peeled celery root into 1-inch chunks.",
           "time": { "attention": "active", "duration": "~5 min" },
           "provenance": { "spans": ["src-alinea-venison § celery root purée"], "authored": ["time.duration"] }
         },
@@ -7119,36 +7363,72 @@
           "kind": "input",
           "product": "p-52uvud8azgk",
           "qty": "500 g",
-          "prep": "hulled",
           "equivalent": { "qty": "4 [cup_us]" },
           "provenance": { "spans": ["src-mcah-marinara step 1"] }
+        },
+        {
+          "id": "trim_hulled",
+          "kind": "op",
+          "technique": "t-z2cnv4bdqja",
+          "in": ["hulled"],
+          "uses": ["board", "knife"],
+          "text": "Hull {hulled}.",
+          "time": { "attention": "active", "duration": "~5 min" },
+          "provenance": { "spans": ["src-mcah-marinara step 1"], "authored": ["time.duration"] }
         },
         {
           "id": "sliced",
           "kind": "input",
           "product": "p-52uvud8azgk",
           "qty": "220 g",
-          "prep": "thinly sliced",
           "equivalent": { "qty": "3/2 [cup_us]" },
           "provenance": { "spans": ["src-mcah-marinara step 2"] }
+        },
+        {
+          "id": "slice_sliced",
+          "kind": "op",
+          "technique": "t-zukhhjw2hau",
+          "in": ["sliced"],
+          "uses": ["board", "knife"],
+          "text": "Thinly slice {sliced}.",
+          "time": { "attention": "active", "duration": "~4 min" },
+          "provenance": { "spans": ["src-mcah-marinara step 2"], "authored": ["time.duration"] }
         },
         {
           "id": "tomatoes",
           "kind": "input",
           "product": "p-vbqhe62r2my",
           "qty": "175 g",
-          "prep": "peeled, seeded, and diced",
           "equivalent": { "qty": "1 [cup_us]" },
           "provenance": { "spans": ["src-mcah-marinara step 2"] }
+        },
+        {
+          "id": "dice_tomatoes",
+          "kind": "op",
+          "technique": "t-c75yk6rqynz",
+          "in": ["tomatoes"],
+          "uses": ["board", "knife"],
+          "text": "Peel, seed and dice {tomatoes}.",
+          "time": { "attention": "active", "duration": "~5 min" },
+          "provenance": { "spans": ["src-mcah-marinara step 2"], "authored": ["time.duration"] }
         },
         {
           "id": "onion",
           "kind": "input",
           "product": "p-afer5tbgndb",
           "qty": "100 g",
-          "prep": "minced",
           "equivalent": { "qty": "3/4 [cup_us]" },
           "provenance": { "spans": ["src-mcah-marinara step 2"] }
+        },
+        {
+          "id": "mince_onion",
+          "kind": "op",
+          "technique": "t-2pftme2jpht",
+          "in": ["onion"],
+          "uses": ["board", "knife"],
+          "text": "Mince {onion}.",
+          "time": { "attention": "active", "duration": "~3 min" },
+          "provenance": { "spans": ["src-mcah-marinara step 2"], "authored": ["time.duration"] }
         },
         {
           "id": "wine",
@@ -7158,24 +7438,50 @@
           "equivalent": { "qty": "100 mL" },
           "provenance": { "spans": ["src-mcah-marinara step 2"] }
         },
-        { "id": "garlic", "kind": "input", "product": "p-vttw52qu4hg", "qty": "3 g", "prep": "thinly sliced", "provenance": { "spans": ["src-mcah-marinara step 2"] } },
+        { "id": "garlic", "kind": "input", "product": "p-vttw52qu4hg", "qty": "3 g", "provenance": { "spans": ["src-mcah-marinara step 2"] } },
+        {
+          "id": "slice_garlic",
+          "kind": "op",
+          "technique": "t-zukhhjw2hau",
+          "in": ["garlic"],
+          "uses": ["board", "knife"],
+          "text": "Thinly slice {garlic}.",
+          "time": { "attention": "active", "duration": "~1 min" },
+          "provenance": { "spans": ["src-mcah-marinara step 2"], "authored": ["time.duration"] }
+        },
         {
           "id": "basil",
           "kind": "input",
           "product": "p-rbybeu5ypvm",
           "qty": "2 g",
-          "prep": "torn",
           "note": "3-4 leaves",
           "provenance": { "spans": ["src-mcah-marinara step 2"] }
+        },
+        {
+          "id": "prepare_basil",
+          "kind": "op",
+          "technique": "t-8esg3betywg",
+          "in": ["basil"],
+          "text": "Tear {basil}.",
+          "time": { "attention": "active", "duration": "~30 s" },
+          "provenance": { "spans": ["src-mcah-marinara step 2"], "authored": ["time.duration"] }
         },
         {
           "id": "tarragon",
           "kind": "input",
           "product": "p-5fzh48hawem",
           "qty": "2 g",
-          "prep": "bruised",
           "note": "7-9 leaves",
           "provenance": { "spans": ["src-mcah-marinara step 2"] }
+        },
+        {
+          "id": "prepare_tarragon",
+          "kind": "op",
+          "technique": "t-8esg3betywg",
+          "in": ["tarragon"],
+          "text": "Bruise {tarragon}.",
+          "time": { "attention": "active", "duration": "~30 s" },
+          "provenance": { "spans": ["src-mcah-marinara step 2"], "authored": ["time.duration"] }
         },
         { "id": "salt", "kind": "input", "product": "p-njrcquwuz7y", "note": "the source: Salt", "provenance": { "spans": ["src-mcah-marinara step 4"] } },
         { "id": "lime", "kind": "input", "product": "p-qwemeexe8ur", "provenance": { "spans": ["src-mcah-marinara step 4"] } },
@@ -7183,7 +7489,7 @@
           "id": "juice",
           "kind": "op",
           "technique": "t-wbzeuvfj9zs",
-          "in": ["hulled"],
+          "in": ["trim_hulled"],
           "uses": ["juicer"],
           "text": "Rinse and juice the hulled strawberries.",
           "time": { "attention": "active", "duration": "~10 min" },
@@ -7193,9 +7499,9 @@
           "id": "combine",
           "kind": "op",
           "technique": "t-k3jm76sry3y",
-          "in": [{ "from": "juice", "qty": "185 g" }, "sliced", "tomatoes", "onion", "wine", "garlic", "basil", "tarragon"],
+          "in": [{ "from": "juice", "qty": "185 g" }, "slice_sliced", "dice_tomatoes", "mince_onion", "wine", "slice_garlic", "prepare_basil", "prepare_tarragon"],
           "uses": ["pot"],
-          "text": "Combine {juice} with {sliced}, {tomatoes}, {onion}, {wine}, {garlic}, {basil}, and {tarragon} in a large, heavy-bottomed pot.",
+          "text": "Combine {juice} with the sliced strawberries, the diced tomatoes, the minced onion, {wine}, the sliced garlic, the torn basil, and the bruised tarragon in a large, heavy-bottomed pot.",
           "time": { "attention": "active", "duration": "~2 min" },
           "provenance": { "spans": ["src-mcah-marinara step 1", "src-mcah-marinara step 2"], "authored": ["time.duration"] }
         },
@@ -7310,7 +7616,6 @@
           "kind": "input",
           "product": "p-rbybeu5ypvm",
           "qty": "1 g",
-          "prep": "julienned",
           "note": "3 leaves",
           "provenance": { "spans": ["src-mcah-polenta step 10"] }
         },
@@ -7526,7 +7831,7 @@
       },
       {
         "case": "polenta-pressure-cooked-mcah, serve by 19:00",
-        "then": "under 2 h: corn stock, clarified butter, and marinara, then 12 minutes under pressure"
+        "then": "1 h 50 min with equipment alone. With the CLI station and Technique settings, allow 2 h 14 min including the strawberry marinara prep. The polenta cooks under pressure for 12 minutes."
       }
     ],
     "allergens": [
@@ -7547,6 +7852,16 @@
       { "case": "polenta-pressure-cooked-mcah", "then": "dairy, sulfites (the marinara's wine)" }
     ],
     "lint": [
+      {
+        "rule": "equivalent-mismatch",
+        "at": "chicken-bouillon-fat-duck/leek",
+        "suggest": "The source calls for 75 g of white and pale green leek. The shopping estimate allows an equal weight of dark greens and roots to trim off."
+      },
+      {
+        "rule": "equivalent-mismatch",
+        "at": "guava-alinea/ginger",
+        "suggest": "The source calls for 50 g of ginger juice. The shopping estimate allows an equal weight of pulp left in the juicer."
+      },
       {
         "rule": "source-quantity-error",
         "at": "basil-ice-alinea/blanch_salt",

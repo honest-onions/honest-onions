@@ -188,8 +188,10 @@ export interface Enter {
   readonly interject: Interjection;
 }
 
-/** An output's deadline: its storage limit and its serve-by time in seconds relative to T = 0. */
-interface Deadline extends Limit {
+/** Storage limit and serve-by time in seconds relative to T = 0.
+ * @experimental
+ */
+export interface Deadline extends Limit {
   readonly at: number;
 }
 
