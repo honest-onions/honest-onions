@@ -211,3 +211,54 @@ test.each(["extract", "inline"])("%s returns to the nested parent recipe", async
   expect(router.state.location.pathname).toBe(path);
   expect(requests).toContain(`POST ${api}/${action}`);
 });
+
+test("forks the displayed saved Version and opens a nested destination", async () => {
+  const writes: unknown[] = [];
+  const { user, router, requests } = renderAt(path, {
+    ...routes,
+    "GET /api/v1/forks/lineage": (request) => {
+      expect(new URL(request.url).searchParams.get("fork")).toBe(ref);
+      return json({ base: target, fork: { name: ref, target }, upstream: { name: "bread/toast", target } });
+    },
+    "POST /api/v1/forks": async (request) => {
+      writes.push(await request.json());
+      return json({ base: target, fork: { name: "my/toast", target }, upstream: { name: ref, target } }, 201);
+    },
+    "GET /api/v1/recipes/my%2Ftoast/view": () => json({ ...view, ref: "my/toast", title: "My toast" }),
+  });
+  await shown();
+  expect(requests.some((r) => r.includes("forks"))).toBe(false);
+  await user.click(await button("Recipe forks"));
+  expect((await link("bread/toast")).getAttribute("href")).toBe("/recipes/bread%2Ftoast");
+  await user.type(screen.getByLabelText("New recipe ID"), "my/toast");
+  await user.click(await button("Create fork"));
+  await screen.findByRole("heading", { name: "My toast", level: 1 });
+  expect(router.state.location.pathname).toBe("/recipes/my%2Ftoast");
+  expect(writes).toEqual([{ upstream: ref, expected: target, fork: "my/toast" }]);
+  expect(screen.queryByLabelText("New recipe ID")).toBeNull();
+});
+
+test("refuses hidden draft refs and never retargets a stale fork request", async () => {
+  let writes = 0;
+  const { user, router } = renderAt(path, {
+    ...routes,
+    "GET /api/v1/forks/lineage": () => json({}, 404),
+    "POST /api/v1/forks": () => {
+      writes++;
+      return json({}, 409);
+    },
+  });
+  await user.click(await button("Recipe forks"));
+  await screen.findByText("No recorded upstream recipe.");
+  const input = screen.getByLabelText("New recipe ID");
+  await user.type(input, "draft/toast");
+  await user.click(await button("Create fork"));
+  await screen.findByText(/outside draft/);
+  expect(writes).toBe(0);
+  await user.clear(input);
+  await user.type(input, "other");
+  await user.click(await button("Create fork"));
+  await screen.findByText(/original changed/);
+  expect(writes).toBe(1);
+  expect(router.state.location.pathname).toBe(path);
+});

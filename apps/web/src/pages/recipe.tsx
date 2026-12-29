@@ -8,6 +8,7 @@ import { Convert } from "../ui/convert.tsx";
 import { Loaded } from "../ui/loaded.tsx";
 import { Page } from "../ui/page.tsx";
 import { RecipeGraph } from "../ui/recipe-graph.tsx";
+import { RecipeFork } from "../ui/recipe-fork.tsx";
 import { useWrite } from "../ui/useWrite.ts";
 
 type View = Schemas["RecipeView"];
@@ -141,6 +142,7 @@ export function RecipePage() {
         {(data) => (
           <>
             <section>
+              <RecipeFork key={JSON.stringify([data.ref, data.target])} name={data.ref} target={data.target} />
               <h2>Cook</h2>
               <form
                 onSubmit={(event) => {

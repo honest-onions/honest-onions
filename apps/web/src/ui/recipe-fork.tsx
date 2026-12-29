@@ -1,0 +1,109 @@
+import { Ref } from "@honestonions/recipe-schema";
+import { useCallback, useState, type SubmitEvent } from "react";
+import { Link, useNavigate } from "react-router";
+import { useApi } from "../api/context.ts";
+import { useLoad } from "../api/useLoad.ts";
+import { recipePath } from "../recipe-path.ts";
+import { useWrite } from "./useWrite.ts";
+
+type Head = { name: string; target: string };
+
+/** Only ask about the source when the cook opens the fork controls. */
+export function RecipeFork(head: Head) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => {
+          setOpen(!open);
+        }}
+      >
+        Recipe forks
+      </button>
+      {open && <ForkControls {...head} />}
+    </div>
+  );
+}
+
+function Origin({ name, target }: Head) {
+  const api = useApi();
+  const load = useCallback(
+    (signal: AbortSignal) => api.GET("/api/v1/forks/lineage", { params: { query: { fork: name } }, signal }),
+    [api, name],
+  );
+  const lineage = useLoad(load);
+  if (lineage.state === "loading") return <p>Checking for an upstream recipe…</p>;
+  if (lineage.state === "failed")
+    return lineage.status === 404 ? (
+      <p>No recorded upstream recipe.</p>
+    ) : (
+      <p role="alert">Couldn’t load the upstream recipe.</p>
+    );
+  const { fork, upstream } = lineage.data;
+  if (fork.target !== target) return <p role="alert">This recipe has changed. Reload before comparing versions.</p>;
+  return (
+    <p>
+      Forked from <Link to={recipePath(upstream.name)}>{upstream.name}</Link>.{" "}
+      {upstream.target === target ? "Both recipes use the same version." : "The two recipes use different versions."}
+    </p>
+  );
+}
+
+function ForkControls({ name, target }: Head) {
+  const api = useApi();
+  const navigate = useNavigate();
+  const [destination, setDestination] = useState("");
+  const { saving, message, write } = useWrite();
+  async function submit(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const failed = "Couldn’t create the fork. Try again.";
+    await write(async () => {
+      const fork = destination.trim();
+      if (!Ref.shape.name.safeParse(fork).success || fork.startsWith("draft/"))
+        return "Choose a lowercase recipe ID outside draft/.";
+      if (fork === name) return "Use a different ID for the fork.";
+      const { data, response } = await api.POST("/api/v1/forks", { body: { upstream: name, expected: target, fork } });
+      if (data) {
+        void navigate(recipePath(data.fork.name));
+        return undefined;
+      }
+      if (response.status === 409)
+        return "That ID is taken or the original changed. Check the ID and reload before trying again.";
+      if (response.status === 404) return "The original recipe is no longer available.";
+      return failed;
+    }, failed);
+  }
+  return (
+    <section aria-label="Recipe forks">
+      <Origin name={name} target={target} />
+      <p>
+        Create a separate recipe in this household starting at the saved version. Changes to scale and choices on this
+        page won’t be copied.
+      </p>
+      <form
+        onSubmit={(event) => {
+          void submit(event);
+        }}
+      >
+        <label>
+          New recipe ID{" "}
+          <input
+            required
+            disabled={saving}
+            value={destination}
+            placeholder="weekend/toast"
+            onChange={(event) => {
+              setDestination(event.target.value);
+            }}
+          />
+        </label>
+        <button type="submit" disabled={saving}>
+          Create fork
+        </button>
+        {message && <p role="alert">{message}</p>}
+      </form>
+    </section>
+  );
+}
