@@ -77,3 +77,25 @@ That issue also records which techniques require supervision even when the equip
 **Settled 2026-12-25.** The operator chose a shared registry with private household Products in [issue 60](https://github.com/richard-berg/honest-onions/issues/60).
 A household can use a Product without waiting for promotion.
 [Issue 59](https://github.com/richard-berg/honest-onions/issues/59) covers stable IDs and aliases separately.
+
+## Equipment
+
+**Settled by use.** The library check, snapshot resolution and scheduler established the [equipment registry](domain-model.md#equipment) rules from [issue 63](https://github.com/honest-onions/honest-onions/issues/63).
+These cover IDs, aliases, consumables, unattended use, [capacity](https://github.com/honest-onions/honest-onions/issues/25) and [preheat time](https://github.com/honest-onions/honest-onions/issues/26).
+
+[Issue 110](https://github.com/honest-onions/honest-onions/issues/110) covers [kitchen templates and confirmed household inventories](domain-model.md#kitchen-profiles-and-household-inventory).
+Templates reduce the work of recording what a household owns.
+
+**Settled 2026-10-11.** A vessel stays occupied until a transfer removes its contents.
+
+**Settled 2026-11-01.** The operator approved sharing an item at the same temperature in [issue 10](https://github.com/honest-onions/honest-onions/issues/10).
+
+**Open** — [Issue 26](https://github.com/honest-onions/honest-onions/issues/26) covers how the scheduler tracks oven state and adds missing preheats.
+[Issue 27](https://github.com/honest-onions/honest-onions/issues/27) covers substitutes, size matching and how the scheduler infers vessel occupancy.
+[Issue 348](https://github.com/honest-onions/honest-onions/issues/348) covers inferred cleaning.
+The scheduler implements these proposals except for size matching. They still need operator approval.
+
+**Settled 2026-12-25.** The operator chose option A for [equipment side effects](domain-model.md#operation-effects-and-validity-windows) in [issue 121](https://github.com/honest-onions/honest-onions/issues/121) (carbonara question Q14).
+The carbonara example requires the cook to empty a bowl and reuse the warmth from draining pasta.
+
+**Settled 2026-12-29.** [Issue 59](https://github.com/honest-onions/honest-onions/issues/59) introduced [checked reference IDs](spec/reference-ids.md) for equipment types and retained human lookup by slug or alias.
