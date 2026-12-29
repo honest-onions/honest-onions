@@ -38,6 +38,7 @@ import {
 import { and, eq, gte, lt } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { AppEnv } from "../context.ts";
+import { readCookInstant, StoredCookInstant } from "../cook-time.ts";
 import { invalidRecipeMap } from "../jsonb.ts";
 import { loadKitchenProfile, storedCookKitchen } from "../kitchen.ts";
 import { getRef, getVersion } from "../objects.ts";
@@ -213,14 +214,11 @@ export const CreatedCookSchema = z
   .object({ id: z.string() })
   .openapi("CreatedCook", { description: "A started Cook's id." });
 
-// PostgreSQL timestamps have no year zero.
-const ServingInstant = z.iso.datetime().refine((value) => !value.startsWith("0000-"));
-
 export const NewCookSchema = z
   .object({
     // The ref rule comes from the schema, so an invalid name is refused with a pointer to `/body/ref`.
     ref: Ref.shape.name,
-    serveBy: ServingInstant.openapi({ description: "When the cook serves, as an ISO date-time." }),
+    serveBy: StoredCookInstant.openapi({ description: "When the cook serves, as an ISO date-time." }),
     params: z
       .record(z.string(), z.string())
       .optional()
@@ -247,8 +245,8 @@ const ReplanQuery = z.object({
 /** A half-open interval of UTC instants, calculated from local calendar dates. */
 export const AgendaQuery = z
   .object({
-    from: z.preprocess(firstQueryValue, ServingInstant),
-    until: z.preprocess(firstQueryValue, ServingInstant),
+    from: z.preprocess(firstQueryValue, StoredCookInstant),
+    until: z.preprocess(firstQueryValue, StoredCookInstant),
   })
   .refine(({ from, until }) => Date.parse(from) < Date.parse(until), {
     path: ["until"],
@@ -566,7 +564,7 @@ export function registerCooks(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): voi
           version: schema.cooks.version,
           params: schema.cooks.params,
           choose: schema.cooks.choose,
-          serveBy: schema.cooks.serveBy,
+          serveBy: readCookInstant(schema.cooks.serveBy),
         })
         .from(schema.cooks)
         .leftJoin(
@@ -673,7 +671,7 @@ export function registerCooks(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): voi
           version: schema.cooks.version,
           params: schema.cooks.params,
           choose: schema.cooks.choose,
-          serveBy: schema.cooks.serveBy,
+          serveBy: readCookInstant(schema.cooks.serveBy),
           mode: schema.cooks.mode,
           kitchen: schema.cooks.kitchen,
           timeline: schema.cooks.timeline,
@@ -694,7 +692,7 @@ export function registerCooks(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): voi
           type: schema.cookEvents.type,
           node: schema.cookEvents.node,
           text: schema.cookEvents.text,
-          at: schema.cookEvents.at,
+          at: readCookInstant(schema.cookEvents.at),
         })
         .from(schema.cookEvents)
         .where(and(eq(schema.cookEvents.namespaceId, householdId), eq(schema.cookEvents.cookId, id)))
@@ -739,7 +737,7 @@ export function registerCooks(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): voi
           version: schema.cooks.version,
           params: schema.cooks.params,
           choose: schema.cooks.choose,
-          serveBy: schema.cooks.serveBy,
+          serveBy: readCookInstant(schema.cooks.serveBy),
           mode: schema.cooks.mode,
           timeline: schema.cooks.timeline,
         })
@@ -755,7 +753,11 @@ export function registerCooks(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): voi
     const { equipment } = storedCookKitchen(cook.timeline);
     const events = await withNamespace(db, householdId, (tx) =>
       tx
-        .select({ type: schema.cookEvents.type, node: schema.cookEvents.node, at: schema.cookEvents.at })
+        .select({
+          type: schema.cookEvents.type,
+          node: schema.cookEvents.node,
+          at: readCookInstant(schema.cookEvents.at),
+        })
         .from(schema.cookEvents)
         .where(and(eq(schema.cookEvents.namespaceId, householdId), eq(schema.cookEvents.cookId, id))),
     );
@@ -808,7 +810,11 @@ export function registerCooks(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): voi
     const failure = await withNamespace(db, householdId, async (tx) => {
       const match = and(eq(schema.cooks.namespaceId, householdId), eq(schema.cooks.id, id));
       // Lock before checking events. Their foreign key also locks this row on insert.
-      const [cook] = await tx.select({ serveBy: schema.cooks.serveBy }).from(schema.cooks).where(match).for("update");
+      const [cook] = await tx
+        .select({ serveBy: readCookInstant(schema.cooks.serveBy) })
+        .from(schema.cooks)
+        .where(match)
+        .for("update");
       if (!cook) return "not-found" as const;
       if (cook.serveBy.getTime() !== Date.parse(expected)) return "conflict" as const;
       const [event] = await tx
