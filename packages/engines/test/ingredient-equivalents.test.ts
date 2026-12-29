@@ -1,3 +1,4 @@
+import { productId, techniqueId } from "./references.ts";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Bundle, FORMAT, parseQuantity, parseStrictJson } from "@honestonions/recipe-schema";
@@ -9,17 +10,17 @@ import { shoppingList } from "../src/scale/index.ts";
 const lib = buildLibrary([
   Bundle.parse({
     format: FORMAT,
-    products: ["lemon", "salt", "oil", "vinegar", "dressing"].map((id) => ({ id, name: id })),
+    products: ["lemon", "salt", "oil", "vinegar", "dressing"].map((id) => ({ id: productId(id), slug: id, name: id })),
     implementations: [
       {
         id: "mix-dressing",
-        produces: [{ port: "out", product: "dressing" }],
+        produces: [{ port: "out", product: productId("dressing") }],
         params: { yield: { kind: "scale", default: "100 g" } },
         nodes: [
           {
             id: "lemon",
             kind: "input",
-            product: "lemon",
+            product: productId("lemon"),
             qty: "~1 {lemon}",
             measured: "before",
             equivalent: { qty: "2 [tsp_us]", measured: "after" },
@@ -27,18 +28,18 @@ const lib = buildLibrary([
           {
             id: "salt",
             kind: "input",
-            product: "salt",
+            product: productId("salt"),
             qty: "3 g",
             scaling: "fixed",
             equivalent: { qty: "~1/2 [tsp_us]" },
           },
-          { id: "oil", kind: "input", product: "oil", open: true, equivalent: { qty: "2 [tbs_us]" } },
-          { id: "acid", kind: "input", product: "vinegar", open: true, equivalent: { qty: "1 [tbs_us]" } },
-          { id: "zest", kind: "op", technique: "zest", text: "Zest {lemon}.", in: ["lemon"] },
+          { id: "oil", kind: "input", product: productId("oil"), open: true, equivalent: { qty: "2 [tbs_us]" } },
+          { id: "acid", kind: "input", product: productId("vinegar"), open: true, equivalent: { qty: "1 [tbs_us]" } },
+          { id: "zest", kind: "op", technique: techniqueId("zest"), text: "Zest {lemon}.", in: ["lemon"] },
           {
             id: "mix",
             kind: "op",
-            technique: "mix",
+            technique: techniqueId("mix"),
             text: "Mix in {salt}, {oil} and {acid}.",
             in: ["zest", "salt", "oil", "acid"],
           },
@@ -47,18 +48,18 @@ const lib = buildLibrary([
       },
       {
         id: "large-batch",
-        produces: [{ port: "out", product: "dressing" }],
+        produces: [{ port: "out", product: productId("dressing") }],
         params: { batches: { kind: "scale", default: "1 {batch}" } },
         nodes: [
-          { id: "vinegar", kind: "input", product: "vinegar", qty: "40 g" },
+          { id: "vinegar", kind: "input", product: productId("vinegar"), qty: "40 g" },
           {
             id: "batch",
             kind: "use",
-            product: "dressing",
+            product: productId("dressing"),
             qty: "200 g",
             measured: "after",
             select: { implementation: "mix-dressing" },
-            bind: { oil: { product: "oil", qty: "60 g" }, acid: { from: "vinegar", qty: "30 g" } },
+            bind: { oil: { product: productId("oil"), qty: "60 g" }, acid: { from: "vinegar", qty: "30 g" } },
           },
         ],
         outputs: { out: { from: "batch" } },
@@ -86,8 +87,8 @@ it("shows the authored equivalents on the card and scales only the linear amount
   expect(renderExpansion(expand(lib, impl.id), lib)).toContain("Zest about 1 lemon (2 tsp after prep).");
   const list = shoppingList(exp, lib);
   expect(list.lines).toMatchObject([
-    { product: "lemon", totals: ["2 lemons"], parts: [{ qty: "about 2 lemons" }] },
-    { product: "salt", totals: ["3 g"] },
+    { product: productId("lemon"), totals: ["2 lemons"], parts: [{ qty: "about 2 lemons" }] },
+    { product: productId("salt"), totals: ["3 g"] },
   ]);
   expect(renderShopping(list, lib)).not.toContain("tsp");
 });
@@ -102,14 +103,14 @@ it("scales a bound open input's equivalent in the child while taking its primary
   });
   expect(renderExpansion(exp, lib)).toContain("120 g oil (8 tbsp)");
   expect(displayEdgeAmount(lib, { from: "batch/oil", asNeeded: true }, oil)).toBe("up to 120 g (8 tbsp)");
-  expect(shoppingList(exp, lib).lines.find((line) => line.product === "oil")?.totals).toEqual(["120 g"]);
+  expect(shoppingList(exp, lib).lines.find((line) => line.product === productId("oil"))?.totals).toEqual(["120 g"]);
 });
 
 it("pairs the parent's measured draw with the open input's equivalent and shops only for the parent", () => {
   const exp = expand(lib, "large-batch", { params: { batches: "2 {batch}" } });
   expect(exp.issues).toEqual([]);
   expect(renderExpansion(exp, lib)).toContain("60 g vinegar (4 tbsp)");
-  expect(shoppingList(exp, lib).lines.find((line) => line.product === "vinegar")).toMatchObject({
+  expect(shoppingList(exp, lib).lines.find((line) => line.product === productId("vinegar"))).toMatchObject({
     totals: ["80 g"],
     parts: [{ path: "vinegar", qty: "80 g" }],
   });
@@ -119,15 +120,20 @@ it("shows a scaled equivalent even before the ingredient is linked to a step, wi
   const library = buildLibrary([
     Bundle.parse({
       format: FORMAT,
-      products: [{ id: "mint", name: "mint" }],
+      products: [{ id: productId("mint"), slug: "mint", name: "mint" }],
       implementations: [
         {
           id: "herbs",
           maturity: "L1",
-          produces: [{ port: "out", product: "mint" }],
+          produces: [{ port: "out", product: productId("mint") }],
           params: { bunches: { kind: "scale", default: "1 {bunch}" } },
           nodes: [
-            { id: "leaves", kind: "input", product: "mint", equivalent: { qty: "1/4 [cup_us]", measured: "before" } },
+            {
+              id: "leaves",
+              kind: "input",
+              product: productId("mint"),
+              equivalent: { qty: "1/4 [cup_us]", measured: "before" },
+            },
           ],
           outputs: { out: { from: "leaves" } },
         },
@@ -138,7 +144,7 @@ it("shows a scaled equivalent even before the ingredient is linked to a step, wi
   expect(exp.issues).toEqual([]);
   expect(renderExpansion(exp, library)).toContain("½ cup mint before prep");
   expect(shoppingList(exp, library).lines).toMatchObject([
-    { product: "mint", totals: [], unquantified: [{ path: "leaves", text: "to taste" }] },
+    { product: productId("mint"), totals: [], unquantified: [{ path: "leaves", text: "to taste" }] },
   ]);
 });
 
@@ -146,20 +152,37 @@ const seasoning = buildLibrary([
   Bundle.parse({
     format: FORMAT,
     products: [
-      { id: "basil", name: "basil" },
-      { id: "salt-table", name: "table salt", conversions: [{ qty: "1 {pinch}", equals: "1/16 [tsp_us]" }] },
-      { id: "sauce", name: "sauce" },
+      { id: productId("basil"), slug: "basil", name: "basil" },
+      {
+        id: productId("salt-table"),
+        slug: "salt-table",
+        name: "table salt",
+        conversions: [{ qty: "1 {pinch}", equals: "1/16 [tsp_us]" }],
+      },
+      { id: productId("sauce"), slug: "sauce", name: "sauce" },
     ],
     implementations: [
       {
         id: "sauce",
-        produces: [{ port: "out", product: "sauce" }],
+        produces: [{ port: "out", product: productId("sauce") }],
         params: { batches: { kind: "scale", default: "1 {batch}" } },
         nodes: [
-          { id: "basil", kind: "input", product: "basil", equivalent: { qty: "1 [tbs_us]" } },
-          { id: "salt", kind: "input", product: "salt-table", qty: "1 g", equivalent: { qty: "1/2 {pinch}" } },
-          { id: "mix", kind: "op", technique: "mix", text: "Mix {basil} with {salt}.", in: ["basil", "salt"] },
-          { id: "finish", kind: "op", technique: "stir", text: "Stir in {basil}.", in: ["mix", "basil"] },
+          { id: "basil", kind: "input", product: productId("basil"), equivalent: { qty: "1 [tbs_us]" } },
+          {
+            id: "salt",
+            kind: "input",
+            product: productId("salt-table"),
+            qty: "1 g",
+            equivalent: { qty: "1/2 {pinch}" },
+          },
+          {
+            id: "mix",
+            kind: "op",
+            technique: techniqueId("mix"),
+            text: "Mix {basil} with {salt}.",
+            in: ["basil", "salt"],
+          },
+          { id: "finish", kind: "op", technique: techniqueId("stir"), text: "Stir in {basil}.", in: ["mix", "basil"] },
         ],
         outputs: { out: { from: "finish" } },
       },
@@ -204,25 +227,25 @@ it("keeps as-needed limits separate from a quantified input's shared equivalent"
   const library = buildLibrary([
     Bundle.parse({
       format: FORMAT,
-      products: [{ id: "oil", name: "oil" }],
+      products: [{ id: productId("oil"), slug: "oil", name: "oil" }],
       implementations: [
         {
           id: "warm-oil",
-          produces: [{ port: "out", product: "oil" }],
+          produces: [{ port: "out", product: productId("oil") }],
           params: { batches: { kind: "scale", default: "1 {batch}" } },
           nodes: [
-            { id: "oil", kind: "input", product: "oil", qty: "3 [tsp_us]", equivalent: { qty: "14 g" } },
+            { id: "oil", kind: "input", product: productId("oil"), qty: "3 [tsp_us]", equivalent: { qty: "14 g" } },
             {
               id: "warm",
               kind: "op",
-              technique: "heat",
+              technique: techniqueId("heat"),
               text: "Warm {oil}.",
               in: [{ from: "oil", qty: "1 [tsp_us]", as_needed: true }],
             },
             {
               id: "add",
               kind: "op",
-              technique: "stir",
+              technique: techniqueId("stir"),
               text: "Add {oil}.",
               in: ["warm", { from: "oil", as_needed: true }],
             },

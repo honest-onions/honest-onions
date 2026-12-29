@@ -1,3 +1,4 @@
+import { productId } from "./references.ts";
 import { Implementation } from "@honestonions/recipe-schema";
 import { expect, it } from "vitest";
 import { graphIssues, unusableRecipe } from "../src/core/index.ts";
@@ -6,9 +7,9 @@ it("reports each missing output once, before other recipe graph issues", () => {
   const impl = Implementation.parse({
     id: "stock",
     produces: [
-      { port: "broth", product: "stock" },
-      { port: "solids", product: "vegetables" },
-      { port: "constructor", product: "fat" },
+      { port: "broth", product: productId("stock") },
+      { port: "solids", product: productId("vegetables") },
+      { port: "constructor", product: productId("fat") },
     ],
     params: { amount: { kind: "scale", default: "lots" } },
     nodes: [],

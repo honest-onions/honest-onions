@@ -1,7 +1,7 @@
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
 import { buildLibrary, expand } from "@honestonions/engines/core";
 import { type Progress, replan, schedule } from "@honestonions/engines/schedule";
-import { FORMAT, Version, versionId } from "@honestonions/recipe-schema";
+import { localReferenceId, FORMAT, Version, versionId } from "@honestonions/recipe-schema";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { createApp } from "../src/app.ts";
 import { createAuth, createInvite } from "../src/auth.ts";
@@ -18,13 +18,13 @@ const tea = Version.parse({
   implementation: {
     id: "tea",
     name: "Tea",
-    produces: [{ port: "out", product: "tea" }],
+    produces: [{ port: "out", product: localReferenceId("p", "tea") }],
     params: {},
     nodes: [
       {
         id: "steep",
         kind: "op",
-        technique: "steep",
+        technique: localReferenceId("t", "steep"),
         text: "Steep the tea.",
         time: { attention: "passive", duration: "2 min" },
       },

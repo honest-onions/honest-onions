@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { schema, withNamespace } from "@honestonions/db";
 import { startTestServer } from "@honestonions/db/testing";
-import { versionId } from "@honestonions/recipe-schema";
+import { localReferenceId, versionId } from "@honestonions/recipe-schema";
 import { createApp } from "../src/app.ts";
 import { createAuth, createInvite } from "../src/auth.ts";
 import { createHousehold } from "../src/household.ts";
@@ -10,19 +10,25 @@ import { buildLibrary, expand, wrapLibrary } from "@honestonions/engines/core";
 import { Implementation } from "@honestonions/recipe-schema";
 import { optionalChoices } from "../src/optional-choices.ts";
 
-const input = (id: string, optional = true) => ({ kind: "input", id, product: id, qty: "1 g", optional });
+const input = (id: string, optional = true) => ({
+  kind: "input",
+  id,
+  product: localReferenceId("p", id),
+  qty: "1 g",
+  optional,
+});
 const step = (id: string, items: string[] = [], optional = true) => ({
   kind: "op",
   id,
   text: id + " gently",
-  technique: "mix",
+  technique: localReferenceId("t", "mix"),
   in: items,
   optional,
 });
 const impl = Implementation.parse({
   id: "pie",
   params: {},
-  produces: [{ port: "out", product: "pie" }],
+  produces: [{ port: "out", product: localReferenceId("p", "pie") }],
   nodes: [
     input("fruit", false),
     input("nuts"),
@@ -49,7 +55,11 @@ const impl = Implementation.parse({
 const lib = buildLibrary([
   {
     format: "recipe-graph/1.0",
-    products: ["fruit", "nuts", "seeds", "pie"].map((id) => ({ id, name: id.toUpperCase() })),
+    products: ["fruit", "nuts", "seeds", "pie"].map((id) => ({
+      id: localReferenceId("p", id),
+      slug: id,
+      name: id.toUpperCase(),
+    })),
     implementations: [impl],
   },
 ]);
@@ -139,7 +149,7 @@ it("serves actual omissions and purchases at the recipe view endpoint", async ()
     for (const [path, entry] of optionalChoices(expand(lib, impl.id).decisions, lib))
       if (entry.group === "nuts") query.append("choose", path + "=include");
     expect(await view("?" + query.toString())).toMatchObject({
-      shopping: expect.arrayContaining([expect.objectContaining({ product: "nuts" })]),
+      shopping: expect.arrayContaining([expect.objectContaining({ product: localReferenceId("p", "nuts") })]),
       optionalShopping: [{ path: "seeds", name: "SEEDS" }],
     });
   } finally {

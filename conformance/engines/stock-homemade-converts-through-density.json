@@ -12,13 +12,13 @@
     "selections": [
       {
         "at": "buttermilk",
-        "product": "buttermilk",
+        "product": "p-5m7x4n7t4pc",
         "impl": "buy",
         "demand": "1½ cups"
       },
       {
         "at": "stock",
-        "product": "stock-chicken",
+        "product": "p-7n6wmbej565",
         "impl": "stock-chicken-brown-pressure-cooked",
         "demand": "1½ qt",
         "option": "chicken-homemade",
@@ -30,7 +30,7 @@
       "stock/onion": "about 336 g"
     },
     "shopping": {
-      "stock-chicken-low-sodium": null
+      "p-3tqwumb5qed": null
     }
   }
 }

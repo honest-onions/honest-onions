@@ -9,7 +9,15 @@ import {
   wrapLibrary,
 } from "@honestonions/engines/core";
 import { schedule, stationDataOf } from "@honestonions/engines/schedule";
-import { Bundle, FORMAT, EquipmentSnapshot, EquipmentTypes, Version, versionId } from "@honestonions/recipe-schema";
+import {
+  localReferenceId,
+  Bundle,
+  FORMAT,
+  EquipmentSnapshot,
+  EquipmentTypes,
+  Version,
+  versionId,
+} from "@honestonions/recipe-schema";
 import { loadLexicon } from "@honestonions/techniques";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -125,9 +133,9 @@ const toast = Version.parse({
     name: "Toast",
     maturity: "L0",
     raw_ingredients: ["2 slices bread"],
-    produces: [{ port: "out", product: "toast" }],
+    produces: [{ port: "out", product: localReferenceId("p", "toast") }],
     params: {},
-    nodes: [{ id: "step-1", kind: "op", technique: "step", text: "Toast the bread." }],
+    nodes: [{ id: "step-1", kind: "op", technique: localReferenceId("t", "step"), text: "Toast the bread." }],
     outputs: { out: { from: "step-1" } },
   },
   parents: [],

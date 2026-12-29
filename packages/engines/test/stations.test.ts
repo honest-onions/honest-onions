@@ -1,5 +1,6 @@
 // Target: packages/engines/test/stations.test.ts
 // Stations (#394): the CC0 data, the loader argument, and `stationOf`.
+import { equipmentId, productId, techniqueId } from "./references.ts";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -44,10 +45,18 @@ function load(): StationData {
 describe("reference-data/stations.json (#394)", () => {
   it("lists the four stations and their equipment types", () => {
     expect(load().stations).toEqual([
-      { id: "counter", name: "Counter", equipment: ["bowl", "chef-knife", "cutting-board"] },
-      { id: "oven", name: "Oven", equipment: ["oven"] },
-      { id: "sink", name: "Sink", equipment: ["colander"] },
-      { id: "stove", name: "Stove", equipment: ["burner", "pot", "skillet"] },
+      {
+        id: "counter",
+        name: "Counter",
+        equipment: [equipmentId("bowl"), equipmentId("chef-knife"), equipmentId("cutting-board")].sort(),
+      },
+      { id: "oven", name: "Oven", equipment: [equipmentId("oven")] },
+      { id: "sink", name: "Sink", equipment: [equipmentId("colander")] },
+      {
+        id: "stove",
+        name: "Stove",
+        equipment: [equipmentId("burner"), equipmentId("pot"), equipmentId("skillet")].sort(),
+      },
     ]);
   });
 
@@ -65,8 +74,19 @@ describe("reference-data/stations.json (#394)", () => {
     const d = load();
     expect(d.move).toBe("~30 s");
     expect(d.wash).toBe("~30 s");
-    expect([...d.rawProducts].sort()).toEqual(["beef", "egg", "fish", "pork", "poultry", "shellfish"]);
-    expect([...d.tetheredTechniques].sort()).toEqual(["caramelize", "deep-fry", "temper"]);
+    expect([...d.rawProducts].sort()).toEqual(
+      [
+        productId("beef"),
+        productId("egg"),
+        productId("fish"),
+        productId("pork"),
+        productId("poultry"),
+        productId("shellfish"),
+      ].sort(),
+    );
+    expect([...d.tetheredTechniques].sort()).toEqual(
+      [techniqueId("caramelize"), techniqueId("deep-fry"), techniqueId("temper")].sort(),
+    );
   });
 
   it("carries the format and a provenance, like the other reference files", () => {
@@ -84,21 +104,21 @@ describe("reference-data/stations.json (#394)", () => {
 describe("stationOf (#394)", () => {
   it("is the station of the first used slot that has one", () => {
     const data = load();
-    expect(stationOf([["skillet"]], data)).toBe("stove");
-    expect(stationOf([["bowl"], ["skillet"]], data)).toBe("counter");
-    expect(stationOf([["whisk"], ["oven"], ["bowl"]], data)).toBe("oven");
+    expect(stationOf([[equipmentId("skillet")]], data)).toBe("stove");
+    expect(stationOf([[equipmentId("bowl")], [equipmentId("skillet")]], data)).toBe("counter");
+    expect(stationOf([[equipmentId("whisk")], [equipmentId("oven")], [equipmentId("bowl")]], data)).toBe("oven");
   });
 
   it("reads a slot's alternatives in order and takes the first with a station", () => {
     const data = load();
-    expect(stationOf([["whisk", "colander"]], data)).toBe("sink");
-    expect(stationOf([["pot", "colander"]], data)).toBe("stove");
+    expect(stationOf([[equipmentId("whisk"), equipmentId("colander")]], data)).toBe("sink");
+    expect(stationOf([[equipmentId("pot"), equipmentId("colander")]], data)).toBe("stove");
   });
 
   it("is undefined for an op with no slot, or none at a station", () => {
     const data = load();
     expect(stationOf([], data)).toBeUndefined();
-    expect(stationOf([["whisk"], ["aluminum-foil"]], data)).toBeUndefined();
+    expect(stationOf([[equipmentId("whisk")], [equipmentId("aluminum-foil")]], data)).toBeUndefined();
   });
 });
 

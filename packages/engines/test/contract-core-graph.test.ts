@@ -1,3 +1,4 @@
+import { productId, techniqueId } from "./references.ts";
 import { Implementation } from "@honestonions/recipe-schema";
 import { describe, expect, it } from "vitest";
 import { graphIssues } from "../src/core/index.ts";
@@ -6,14 +7,14 @@ function additionIssues(at: string, duration: string) {
   const impl = Implementation.parse({
     id: "soup",
     params: {},
-    produces: [{ port: "out", product: "soup" }],
+    produces: [{ port: "out", product: productId("soup") }],
     nodes: [
-      { id: "broth", kind: "input", product: "broth" },
-      { id: "salt", kind: "input", product: "salt" },
+      { id: "broth", kind: "input", product: productId("broth") },
+      { id: "salt", kind: "input", product: productId("salt") },
       {
         id: "blend",
         kind: "op",
-        technique: "blend",
+        technique: techniqueId("blend"),
         text: "Blend the soup.",
         in: ["broth", { from: "salt", interject: { at } }],
         time: { attention: "active", duration },

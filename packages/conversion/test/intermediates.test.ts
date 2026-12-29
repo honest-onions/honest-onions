@@ -28,7 +28,11 @@ describe("intermediate candidates", () => {
     expect(nodes.length).toBeGreaterThan(0);
     expect(nodes.filter((n) => raw.includes(n))).toEqual([]);
     expect(nodes).not.toContain(impl.outputs["out"]?.from);
-    expect(namePrompt("Garlic toast", impl, ["garlic"])[1]?.content).toContain(candidates(impl)[0]?.node);
+    const prompt = namePrompt("Garlic toast", impl, ["garlic"], draft.bundle.products)[1]?.content;
+    expect(prompt).toContain(candidates(impl)[0]?.node);
+    expect(prompt).toContain("butter = butter-unsalted");
+    expect(prompt).toContain('step "mix"');
+    expect(prompt).not.toMatch(/[pte]-[a-z0-9]{11}/);
   });
 
   test("take names only for those nodes, with a known state and a well-formed base", () => {

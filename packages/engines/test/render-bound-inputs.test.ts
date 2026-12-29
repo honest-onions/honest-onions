@@ -1,3 +1,4 @@
+import { productId, techniqueId } from "./references.ts";
 import { describe, expect, it } from "vitest";
 import { Bundle, FORMAT } from "@honestonions/recipe-schema";
 import { buildLibrary, expand } from "../src/core/index.ts";
@@ -7,38 +8,38 @@ import { shoppingList } from "../src/scale/index.ts";
 const tea = (id: string, product: string, qty: string) => ({
   id,
   kind: "use",
-  product: "tea",
+  product: productId("tea"),
   qty: "1 {mug}",
   measured: "after",
   select: { implementation: "make-tea" },
-  bind: { sweet: { product, qty } },
+  bind: { sweet: { product: productId(product), qty } },
 });
 
 const lib = buildLibrary([
   Bundle.parse({
     format: FORMAT,
     products: [
-      { id: "sweetener", name: "sweetener" },
-      { id: "sugar", name: "brown sugar", is_a: ["sweetener"] },
-      { id: "syrup", name: "maple syrup", is_a: ["sweetener"] },
-      { id: "tea", name: "tea" },
+      { id: productId("sweetener"), slug: "sweetener", name: "sweetener" },
+      { id: productId("sugar"), slug: "sugar", name: "brown sugar", is_a: [productId("sweetener")] },
+      { id: productId("syrup"), slug: "syrup", name: "maple syrup", is_a: [productId("sweetener")] },
+      { id: productId("tea"), slug: "tea", name: "tea" },
     ],
     implementations: [
       {
         id: "make-tea",
-        produces: [{ port: "out", product: "tea" }],
+        produces: [{ port: "out", product: productId("tea") }],
         params: { mugs: { kind: "scale", default: "1 {mug}" } },
         nodes: [
-          { id: "sweet", kind: "input", product: "sweetener", open: true },
-          { id: "stir", kind: "op", technique: "stir", text: "Stir in {sweet}.", in: ["sweet"] },
+          { id: "sweet", kind: "input", product: productId("sweetener"), open: true },
+          { id: "stir", kind: "op", technique: techniqueId("stir"), text: "Stir in {sweet}.", in: ["sweet"] },
         ],
         outputs: { out: { from: "stir" } },
       },
       {
         id: "tea-pair",
         produces: [
-          { port: "first", product: "tea" },
-          { port: "second", product: "tea" },
+          { port: "first", product: productId("tea") },
+          { port: "second", product: productId("tea") },
         ],
         params: { pairs: { kind: "scale", default: "1 {pair}" } },
         nodes: [tea("first", "sugar", "5 g"), tea("second", "syrup", "8 g")],
@@ -54,8 +55,8 @@ describe("open inputs in cooking instructions", () => {
     expect(lib.issues).toEqual([]);
     expect(exp.issues).toEqual([]);
     expect(shoppingList(exp, lib).lines).toMatchObject([
-      { product: "sugar", totals: ["10 g"] },
-      { product: "syrup", totals: ["16 g"] },
+      { product: productId("sugar"), totals: ["10 g"] },
+      { product: productId("syrup"), totals: ["16 g"] },
     ]);
     const steps = exp.nodes.filter((n) => n.node.kind === "op");
     expect(steps.map((n) => [n.path, stepText(n, exp, lib)])).toEqual([

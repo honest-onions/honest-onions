@@ -1,3 +1,4 @@
+import { localReferenceId } from "@honestonions/recipe-schema";
 import type { Complete } from "@honestonions/conversion";
 import { enqueueJob, runDueJobs, schema, withNamespace } from "@honestonions/db";
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
@@ -67,7 +68,7 @@ async function setup() {
 
 // A distinct Version with a Product the replacement never uses.
 const late = structuredClone(EXAMPLE_BUNDLE);
-for (const product of late.products) if (product.id === "bread") product.id = "white-bread";
+for (const product of late.products) if (product.slug === "bread") product.slug = "white-bread";
 for (const node of late.implementations[0]?.nodes ?? []) {
   if (node.product === "bread") node.product = "white-bread";
 }
@@ -116,7 +117,12 @@ test.each([
   expect(await draft()).toEqual(before);
   await withNamespace(db, namespaceId, async (tx) => {
     expect(await tx.select({ id: schema.objects.id }).from(schema.objects)).toHaveLength(2);
-    expect(await tx.select().from(schema.products).where(eq(schema.products.id, "white-bread"))).toEqual([]);
+    expect(
+      await tx
+        .select()
+        .from(schema.products)
+        .where(eq(schema.products.id, localReferenceId("p", "white-bread"))),
+    ).toEqual([]);
   });
 });
 
@@ -129,6 +135,8 @@ test("a failure recording completion rolls back the draft, its Version and its n
   expect(await draft()).toBeUndefined();
   await withNamespace(db, namespaceId, async (tx) => {
     expect(await tx.select({ id: schema.objects.id }).from(schema.objects)).toHaveLength(1);
-    expect(await tx.select({ id: schema.products.id }).from(schema.products)).toEqual([{ id: EXAMPLE_SOURCE.id }]);
+    expect(await tx.select({ id: schema.products.id }).from(schema.products)).toEqual([
+      { id: localReferenceId("p", EXAMPLE_SOURCE.id) },
+    ]);
   });
 });

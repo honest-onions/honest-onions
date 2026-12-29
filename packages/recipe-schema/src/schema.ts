@@ -1,5 +1,13 @@
 import * as z from "zod";
 import {
+  EquipmentTypeId,
+  ProductId,
+  ProductStateRef,
+  ReferenceAlias,
+  ReferenceSlug,
+  TechniqueId,
+} from "./reference-id.ts";
+import {
   AMOUNT_PATTERN,
   EQUIPMENT_COUNT_PATTERN,
   QUANTITY_PATTERN,
@@ -72,7 +80,7 @@ const Time = z.strictObject({
 
 /** How to move a food into or out of a storage condition (cool, then refrigerate; thaw). */
 const StorageStep = z.strictObject({
-  technique: Id,
+  technique: TechniqueId,
   text: z.string(),
   time: Time.optional(),
   provenance: Provenance.optional(),
@@ -130,7 +138,7 @@ const common = {
 const InputNode = z.strictObject({
   ...common,
   kind: z.literal("input"),
-  product: Id,
+  product: ProductId,
   state: State.optional(),
   qty: QtyField.optional(),
   measured: Measured.optional(),
@@ -143,7 +151,7 @@ const InputNode = z.strictObject({
   equivalent: z.strictObject({ qty: QtyStr, measured: Measured.optional() }).optional(),
 });
 
-const Bind = z.strictObject({ from: z.string().optional(), product: Id.optional(), qty: EdgeQty.optional() });
+const Bind = z.strictObject({ from: z.string().optional(), product: ProductId.optional(), qty: EdgeQty.optional() });
 
 /** A content address: "sha-256:<64 hex>" (ADR-003). */
 const ContentId = z.string().regex(/^sha-256:[0-9a-f]{64}$/);
@@ -158,13 +166,13 @@ export const Pin = z.union([
 ]);
 
 const OptionInput = z.strictObject({
-  product: Id,
+  product: ProductId,
   qty: QtyStr,
   state: State.optional(),
   utility: z.boolean().optional(),
 });
 const PlainOption = z.strictObject({
-  product: Id.optional(),
+  product: ProductId.optional(),
   state: State.optional(),
   qty: Amount.optional(),
   qty_text: z.string().optional(),
@@ -172,7 +180,7 @@ const PlainOption = z.strictObject({
 });
 /** An option that is a `use`: pinned like one, with its own quantity. */
 const UseOption = z.strictObject({
-  product: Id,
+  product: ProductId,
   state: State.optional(),
   qty: Amount,
   measured: Measured,
@@ -192,7 +200,7 @@ const ChoiceNode = z.strictObject({
 const OpNode = z.strictObject({
   ...common,
   kind: z.literal("op"),
-  technique: Id,
+  technique: TechniqueId,
   actor: z.enum(["cook", "food", "appliance"]).optional(),
   in: z.array(InItem).optional(),
   after: z.array(Id).optional(),
@@ -204,7 +212,7 @@ const OpNode = z.strictObject({
   text: z.string(),
   time: Time.optional(),
   storage: Storage.optional(),
-  out: z.record(z.string(), Loose).optional(),
+  out: z.record(z.string(), z.looseObject({ product: ProductId.optional() })).optional(),
 });
 
 const DiscardNode = z.strictObject({
@@ -217,7 +225,7 @@ const DiscardNode = z.strictObject({
 const UseNode = z.strictObject({
   ...common,
   kind: z.literal("use"),
-  product: Id,
+  product: ProductId,
   state: State.optional(),
   qty: QtyField,
   measured: Measured,
@@ -234,7 +242,7 @@ export const Node = z.discriminatedUnion("kind", [InputNode, UseNode, ChoiceNode
 
 const Param = z.strictObject({
   kind: z.enum(["state", "quantity", "scale"]),
-  of: z.string().optional(),
+  of: ProductStateRef.optional(),
   default: z.string(),
   measures: z.enum(["input", "output"]).optional(),
   /** Made only in whole multiples of this (one 9-inch pie); a parent's demand rounds up, and the surplus is reported. */
@@ -266,14 +274,26 @@ export const Implementation = z
     maturity: MaturityLevel.optional(),
     raw_ingredients: z.array(z.string().min(1)).optional(),
     produces: z
-      .array(z.strictObject({ port: z.string(), product: Id, state: State.optional(), qty: Amount.optional() }))
+      .array(z.strictObject({ port: z.string(), product: ProductId, state: State.optional(), qty: Amount.optional() }))
       .min(1),
     params: z.record(z.string(), Param),
     applies: z.record(z.string(), z.strictObject({ min: QtyStr.optional(), max: QtyStr.optional() })).optional(),
     tags: z.array(z.string()).optional(),
     provenance: Provenance.optional(),
     notes: z.array(z.string()).optional(),
-    equipment: z.record(z.string(), z.looseObject({ count: EquipmentCount.optional() })).optional(),
+    equipment: z
+      .record(
+        z.string(),
+        z.looseObject({
+          count: EquipmentCount.optional(),
+          type: EquipmentTypeId.optional(),
+          choice: z
+            .array(z.looseObject({ type: EquipmentTypeId }))
+            .min(1)
+            .optional(),
+        }),
+      )
+      .optional(),
     nodes: z.array(Node),
     outputs: z.record(z.string(), Output),
   })
@@ -353,12 +373,13 @@ export const Ref = z.strictObject({
 });
 
 export const Product = z.strictObject({
-  id: Id,
+  id: ProductId,
+  slug: ReferenceSlug,
   name: z.string(),
-  base: Id.optional(),
+  base: ProductId.optional(),
   /** Subtype of these Products: a use of a parent Product may pin a recipe or purchase of the subtype. */
-  is_a: z.array(Id).optional(),
-  aliases: z.array(z.string()).optional(),
+  is_a: z.array(ProductId).optional(),
+  aliases: z.array(ReferenceAlias).optional(),
   state: z
     .record(
       z.string(),
@@ -402,12 +423,13 @@ const Holds = z.union([z.int().min(1), z.literal("unlimited")]);
 
 /** Reference data (CC0): a kind of equipment that recipes' slots name and households own. */
 export const EquipmentType = z.strictObject({
-  id: Id,
+  id: EquipmentTypeId,
+  slug: ReferenceSlug,
   name: z.string(),
-  /** Other ids recipes use for the same type ("mixing-bowl" for "bowl"). */
-  aliases: z.array(Id).optional(),
+  /** Alternate lookup names ("mixing-bowl" for "bowl"). */
+  aliases: z.array(ReferenceSlug).optional(),
   /** Types it can stand in for (a Dutch oven for a pot). */
-  satisfies: z.array(Id).optional(),
+  satisfies: z.array(EquipmentTypeId).optional(),
   /** Used up (foil, twine): never a scheduling resource. */
   consumable: z.literal(true).optional(),
   /** Default 1. */
@@ -449,7 +471,7 @@ export const StorageConditions = z.strictObject({
 
 /** What a household owns of one type. Attributes are free-form, as on recipe slots (size, volume, surface). */
 export const EquipmentItem = z.strictObject({
-  type: Id,
+  type: EquipmentTypeId,
   count: z.int().min(1).optional(),
   holds: Holds.optional(),
   /** The household's override of the type's default. */

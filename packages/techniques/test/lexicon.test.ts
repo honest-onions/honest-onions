@@ -1,8 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { contentId } from "@honestonions/recipe-schema";
-import { loadLexicon, parseLexicon } from "../src/index.ts";
+import { contentId, localReferenceId } from "@honestonions/recipe-schema";
+import { loadLexicon, parseLexicon, techniqueNames } from "../src/index.ts";
 import data from "../techniques.json" with { type: "json" };
 
 const root = join(import.meta.dirname, "../../..");
@@ -30,6 +30,7 @@ function fixtureSteps(): { technique: string; attention: unknown }[] {
 }
 
 const lexicon = loadLexicon();
+const names = techniqueNames(lexicon);
 const steps = fixtureSteps();
 const isIntermittent = (a: unknown) =>
   a === "intermittent" || (typeof a === "object" && a !== null && "class" in a && a.class === "intermittent");
@@ -53,15 +54,13 @@ describe("the shipped lexicon", () => {
   });
 
   test("never leaves broiling, frying, flambé, or caramel unattended", () => {
-    for (const id of ["broil", "deep-fry", "fry", "flambe", "caramelize"])
-      expect(lexicon.techniques.get(id)?.never_unattended, id).toBe(true);
+    for (const slug of ["broil", "deep-fry", "fry", "flambe", "caramelize"])
+      expect(names.get(slug)?.never_unattended, slug).toBe(true);
   });
 
   test("knows the common words an importer meets", () => {
-    const names = new Map<string, string>();
-    for (const t of lexicon.techniques.values()) for (const w of [t.id, ...(t.synonyms ?? [])]) names.set(w, t.id);
     const words = ["add", "set aside", "turn over", "proof", "thread", "smash", "butter", "stand", "tip"];
-    expect(words.map((w) => names.get(w))).toEqual([
+    expect(words.map((w) => names.get(w)?.slug)).toEqual([
       "add",
       "reserve",
       "flip",
@@ -83,12 +82,14 @@ describe("the shipped lexicon", () => {
 
 describe("parseLexicon", () => {
   const entry = {
-    id: "stir",
+    id: localReferenceId("t", "stir"),
+    slug: "stir",
     name: "Stir",
     slots: ["target"],
     attention: "active",
     duration_model: "constant",
   };
+  const whip = { ...entry, id: localReferenceId("t", "whip"), slug: "whip" };
   const file = (...techniques: object[]) => ({
     format: "recipe-graph/1.0",
     provenance: { status: "original", note: "test" },
@@ -96,15 +97,27 @@ describe("parseLexicon", () => {
   });
 
   test("accepts a minimal entry", () => {
-    expect(parseLexicon(file(entry)).techniques.get("stir")?.name).toBe("Stir");
+    expect(parseLexicon(file(entry)).techniques.get(entry.id)?.name).toBe("Stir");
+  });
+
+  test("keeps exact references separate from slug, alias and synonym lookup", () => {
+    const renamed = parseLexicon(file({ ...entry, slug: "agitate", aliases: ["stir"], synonyms: ["move around"] }));
+    expect(renamed.techniques.has("stir")).toBe(false);
+    for (const name of [entry.id, "stir", "agitate", "move around"])
+      expect(techniqueNames(renamed).get(name)?.id).toBe(entry.id);
   });
 
   test.each([
+    ["an equipment slug", file({ ...entry, equipment: ["pot"] })],
+    ["a slug used as an id", file({ ...entry, id: "stir" })],
+    ["a missing slug", file({ ...entry, slug: undefined })],
+    ["an alias used by another slug", file(whip, { ...entry, aliases: ["whip"] })],
+    ["a repeated slug", file(whip, { ...entry, slug: "whip" })],
     ["an intermittent entry without polling", file({ ...entry, attention: "intermittent" })],
     ["a polling interval that isn't a duration", file({ ...entry, polling: { every: "2 [cup_us]", cost: "5 s" } })],
-    ["entries out of order", file({ ...entry, id: "whip" }, entry)],
+    ["entries out of order", file(entry, whip)],
     ["a repeated id", file(entry, entry)],
-    ["a synonym that is another entry's id", file(entry, { ...entry, id: "whip", synonyms: ["stir"] })],
+    ["a synonym that is another entry's id", file(whip, { ...entry, synonyms: [whip.id] })],
     ["unsorted synonyms", file({ ...entry, synonyms: ["b", "a"] })],
     ["an unknown field", file({ ...entry, speed: "high" })],
   ])("rejects %s", (_name, value) => {

@@ -12,7 +12,7 @@
     "selections": [
       {
         "at": "stock",
-        "product": "stock-beef",
+        "product": "p-9srdvk83uug",
         "impl": "buy",
         "demand": "about 1⅓ l",
         "option": "bought"
@@ -25,7 +25,7 @@
       }
     },
     "shopping": {
-      "beef-ground": null
+      "p-a9jnkkeqcwj": null
     }
   }
 }

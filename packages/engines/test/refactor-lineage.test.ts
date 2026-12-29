@@ -1,3 +1,4 @@
+import { productId, techniqueId } from "./references.ts";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -15,7 +16,12 @@ const withRecipes = (...implementations: Implementation[]) =>
 
 describe("refactor lineage", () => {
   const original = buildLibrary(bundles).implementations.get("beets-pickled-quick")!;
-  const { parent, child, lineage } = extractSubRecipe(original, ["brine"], "pickling-brine");
+  const { parent, child, lineage } = extractSubRecipe(
+    original,
+    ["brine"],
+    productId("pickling-brine"),
+    "pickling-brine",
+  );
   const moved = child.nodes.map((n) => n.id);
 
   it("records what an extract moved, and which use replaced it", () => {
@@ -29,29 +35,29 @@ describe("refactor lineage", () => {
   });
 
   it("names the ids an inline had to change", () => {
-    const salt = (id: string) => ({ id, kind: "input", product: "salt", qty: "1 g" });
+    const salt = (id: string) => ({ id, kind: "input", product: productId("salt"), qty: "1 g" });
     const sauce = Implementation.parse({
       id: "sauce",
-      produces: [{ port: "out", product: "sauce" }],
+      produces: [{ port: "out", product: productId("sauce") }],
       params: { batch: { kind: "scale", default: "1 {recipe}" } },
-      nodes: [salt("salt"), { id: "stir", kind: "op", technique: "stir", text: "stir", in: ["salt"] }],
+      nodes: [salt("salt"), { id: "stir", kind: "op", technique: techniqueId("stir"), text: "stir", in: ["salt"] }],
       outputs: { out: { from: "stir" } },
     });
     const dish = Implementation.parse({
       id: "dish",
-      produces: [{ port: "out", product: "dish" }],
+      produces: [{ port: "out", product: productId("dish") }],
       params: {},
       nodes: [
         salt("salt"),
         {
           id: "s",
           kind: "use",
-          product: "sauce",
+          product: productId("sauce"),
           qty: "1 {recipe}",
           measured: "after",
           select: { implementation: "sauce" },
         },
-        { id: "fry", kind: "op", technique: "fry", text: "fry", in: ["salt", "s"] },
+        { id: "fry", kind: "op", technique: techniqueId("fry"), text: "fry", in: ["salt", "s"] },
       ],
       outputs: { out: { from: "fry" } },
     });

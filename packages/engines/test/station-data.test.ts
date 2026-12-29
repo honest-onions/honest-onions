@@ -1,5 +1,6 @@
 // Target: packages/engines/test/station-data.test.ts
 // The reference station file, read into what `schedule()` takes (#430).
+import { equipmentId, productId, techniqueId } from "./references.ts";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -13,12 +14,16 @@ const file = parseStrictJson(readFileSync(join(root, "packages/reference-data/st
 describe("stationDataOf (#430)", () => {
   it("reads the reference file's stations, times, raw Products, and tethered techniques", () => {
     const data = stationDataOf(file);
-    expect(data.stations).toContainEqual({ id: "sink", equipment: ["colander"] });
+    expect(data.stations).toContainEqual({ id: "sink", equipment: [equipmentId("colander")] });
     expect(data.stations.map((s) => s.id)).toEqual(["counter", "oven", "sink", "stove"]);
     expect(data.move).toBe("~30 s");
     expect(data.wash).toBe("~30 s");
-    expect(data.rawProducts).toContain("egg");
-    expect(data.tetheredTechniques).toEqual(["caramelize", "deep-fry", "temper"]);
+    expect(data.rawProducts).toContain(productId("egg"));
+    expect(data.tetheredTechniques).toEqual([
+      techniqueId("caramelize"),
+      techniqueId("deep-fry"),
+      techniqueId("temper"),
+    ]);
   });
 
   it("throws on a document that isn't station data", () => {

@@ -61,15 +61,15 @@ const complete = meter(openRouter({ apiKey, model, fetch }), {
 });
 
 // The fixtures' Products stand in for the registry until there is one (#57).
-const knownProducts = [
-  ...new Set(
-    await Promise.all(
-      readdirSync(`${ROOT}fixtures/recipes`)
-        .filter((file) => file.endsWith(".json"))
-        .map(async (file) => Bundle.parse(parseStrictJson(await readFile(`${ROOT}fixtures/recipes/${file}`, "utf8")))),
-    ).then((bundles) => bundles.flatMap((bundle) => (bundle.products ?? []).map((product) => product.id))),
-  ),
-].sort();
+const fixtures = await Promise.all(
+  readdirSync(`${ROOT}fixtures/recipes`)
+    .filter((file) => file.endsWith(".json"))
+    .map(async (file) => Bundle.parse(parseStrictJson(await readFile(`${ROOT}fixtures/recipes/${file}`, "utf8")))),
+);
+const knownProductIds = new Map(
+  fixtures.flatMap((bundle) => (bundle.products ?? []).map((p) => [p.slug, p.id] as const)),
+);
+const knownProducts = [...knownProductIds.keys()].sort();
 
 const corpus = corpusSchema.parse(JSON.parse(await readFile(`${DATA}normalized/${values.corpus}.json`, "utf8")));
 const directory = `${DATA}conversions/${slug(model)}/prompt-${PROMPT_VERSION}`;
@@ -96,7 +96,7 @@ async function convertNext(): Promise<void> {
     }
     try {
       const started = Date.now();
-      const result = await convert(source, { complete, knownProducts });
+      const result = await convert(source, { complete, knownProducts, knownProductIds });
       const seconds = Math.round((Date.now() - started) / 1000);
       await writeFile(path, `${JSON.stringify({ ...result, seconds }, null, 2)}\n`);
       if (result.bundle === undefined) failed += 1;

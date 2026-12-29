@@ -5,8 +5,8 @@
   "options": { "params": { "pies": "2 {pie}" } },
   "expect": {
     "selections": [
-      { "at": "dough", "product": "pie-dough", "impl": "pie-dough-easy", "demand": "4 crusts", "override": false }
+      { "at": "dough", "product": "p-p999hwfgpww", "impl": "pie-dough-easy", "demand": "4 crusts", "override": false }
     ],
-    "shopping": { "butter-unsalted": "5 sticks" }
+    "shopping": { "p-s5n6zst43dr": "5 sticks" }
   }
 }

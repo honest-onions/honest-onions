@@ -1,5 +1,6 @@
 // Target: apps/web/test/recipes.test.tsx
 // @vitest-environment jsdom
+import { localReferenceId } from "@honestonions/recipe-schema";
 import { screen, waitFor } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
 import { json, renderAt } from "./render.tsx";
@@ -82,8 +83,8 @@ const view = {
   card: "## Apple Pie\n   ingredients:\n     - 2 apples",
   expanded: "# Apple Pie — expanded (scale ×1)\nsteps:\n  1. Peel.",
   shopping: [
-    { product: "butter", name: "butter", totals: ["8 oz", "1 tbsp"], unquantified: [] },
-    { product: "salt", name: "salt", totals: [], unquantified: ["to taste"] },
+    { product: localReferenceId("p", "butter"), name: "butter", totals: ["8 oz", "1 tbsp"], unquantified: [] },
+    { product: localReferenceId("p", "salt"), name: "salt", totals: [], unquantified: ["to taste"] },
   ],
   issues: ["weights: something is off"],
 };

@@ -1,5 +1,6 @@
 // Target: apps/web/test/grocery-list.test.tsx
 // @vitest-environment jsdom
+import { localReferenceId } from "@honestonions/recipe-schema";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { json, renderAt, type FakeApi } from "./render.tsx";
@@ -55,8 +56,8 @@ function groceryApi(start: Item[], status = 201) {
   return { fake, writes, state };
 }
 
-const flour = item("f", "flour", { product: "flour", totals: ["500 g", "1 cup"] });
-const salt = item("s", "salt", { product: "salt", unquantified: ["to taste"] });
+const flour = item("f", "flour", { product: localReferenceId("p", "flour"), totals: ["500 g", "1 cup"] });
+const salt = item("s", "salt", { product: localReferenceId("p", "salt"), unquantified: ["to taste"] });
 const apples = item("a", "apples");
 
 const list = () => screen.findByRole("region", { name: "Items" });

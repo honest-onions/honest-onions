@@ -1,5 +1,5 @@
 // Target: apps/web/test/lineage-draft.test.ts
-import { Version } from "@honestonions/recipe-schema";
+import { localReferenceId, Version } from "@honestonions/recipe-schema";
 import { expect, test } from "vitest";
 import { draftOn } from "../src/ui/draft.ts";
 
@@ -10,9 +10,9 @@ test("a draft on a Version with lineage doesn't copy it", () => {
     format: "recipe-graph/1.0",
     implementation: {
       id: "bread",
-      produces: [{ port: "out", product: "bread" }],
+      produces: [{ port: "out", product: localReferenceId("p", "bread") }],
       params: {},
-      nodes: [{ id: "flour", kind: "input", product: "flour", qty: "100 g" }],
+      nodes: [{ id: "flour", kind: "input", product: localReferenceId("p", "flour"), qty: "100 g" }],
       outputs: { out: { from: "flour" } },
     },
     parents: [`sha-256:${"a".repeat(64)}`],

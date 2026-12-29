@@ -1,3 +1,4 @@
+import { equipmentId, productId, techniqueId } from "./references.ts";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -13,13 +14,17 @@ const minute = 60;
 const task = (tl: Timeline, node: string) => tl.tasks.find((t) => t.node === node)!;
 
 function equipment(count = 1, holds = 2) {
-  const items = apartment.items.map((item) => (item.type === "oven" ? { ...item, count, holds } : item));
+  const items = apartment.items.map((item) => (item.type === equipmentId("oven") ? { ...item, count, holds } : item));
   return { kitchen: resolveEquipment({ ...apartment, items }, registry), registry };
 }
 
 function recipe(impl: Implementation) {
   const lib = buildLibrary([
-    { format: "recipe-graph/1.0", products: [{ id: "water", name: "Water" }], implementations: [impl] },
+    {
+      format: "recipe-graph/1.0",
+      products: [{ id: productId("water"), slug: "water", name: "Water" }],
+      implementations: [impl],
+    },
   ]);
   return { lib, exp: expand(lib, impl.id) };
 }
@@ -27,7 +32,7 @@ function recipe(impl: Implementation) {
 const op = (id: string, technique: string, attention: string, duration: string) => ({
   id,
   kind: "op",
-  technique,
+  technique: techniqueId(technique),
   text: id,
   time: { attention, duration },
 });
@@ -44,12 +49,12 @@ function twoBakes(temp: string, prep: string, ovens = equipment()) {
   const { lib, exp } = recipe(
     Implementation.parse({
       id: "two-bakes",
-      produces: [{ port: "out", product: "water" }],
+      produces: [{ port: "out", product: productId("water") }],
       params: {},
       equipment: {
-        oven: { type: "oven" },
-        sheet_a: { type: "rimmed-baking-sheet" },
-        sheet_b: { type: "rimmed-baking-sheet" },
+        oven: { type: equipmentId("oven") },
+        sheet_a: { type: equipmentId("rimmed-baking-sheet") },
+        sheet_b: { type: equipmentId("rimmed-baking-sheet") },
       },
       nodes: [
         op("prep", "mix", "active", prep),
@@ -76,7 +81,7 @@ function twoBakes(temp: string, prep: string, ovens = equipment()) {
 function lateBake(temp: string, holds = 2) {
   const { plan, first, run } = twoBakes(temp, "10 min", equipment(1, holds));
   const now = first.start + 10 * minute;
-  const done = [task(plan, "prep"), task(plan, "preheat@oven")];
+  const done = [task(plan, "prep"), task(plan, `preheat@${equipmentId("oven")}`)];
   const result = run({ now, done, running: [{ node: first.node, start: now }] });
   expect(result.early).toMatchObject({ start: now, end: first.end + 10 * minute });
   return result;
@@ -85,7 +90,7 @@ function lateBake(temp: string, holds = 2) {
 describe("replan with oven temperatures and racks", () => {
   it("waits for the running bake before changing temperature and finishes preheating before baking", () => {
     const { tl, early, late } = lateBake("450 [degF]");
-    const change = task(tl, "preheat@oven#2");
+    const change = task(tl, `preheat@${equipmentId("oven")}#2`);
     expect(change.start).toBe(early.end);
     expect(change.end).toBe(change.start + 15 * minute);
     expect(late.start).toBe(change.end);
@@ -94,12 +99,12 @@ describe("replan with oven temperatures and racks", () => {
 
   it("keeps the first temperature until its bake finishes even when prep outlasts the first preheat", () => {
     const { plan, run } = twoBakes("450 [degF]", "30 min");
-    const now = task(plan, "preheat@oven#2").start;
+    const now = task(plan, `preheat@${equipmentId("oven")}#2`).start;
     const { tl, early, late } = run({ now, done: [], running: [] });
     expect(task(tl, "prep")).toMatchObject({ start: now, end: now + 30 * minute });
-    expect(task(tl, "preheat@oven")).toMatchObject({ start: now, end: now + 15 * minute });
+    expect(task(tl, `preheat@${equipmentId("oven")}`)).toMatchObject({ start: now, end: now + 15 * minute });
     expect(early.start).toBe(now + 30 * minute);
-    const change = task(tl, "preheat@oven#2");
+    const change = task(tl, `preheat@${equipmentId("oven")}#2`);
     expect(change).toMatchObject({ start: early.end, end: early.end + 15 * minute });
     expect(late.start).toBe(change.end);
   });
@@ -119,8 +124,8 @@ describe("replan with oven temperatures and racks", () => {
     const { plan, run } = twoBakes("450 [degF]", "10 min", equipment(2));
     const now = task(plan, "prep").end;
     const { tl, early, late } = run({ now, done: [], running: [] });
-    expect(task(tl, "preheat@oven 1").start).toBe(now);
-    expect(task(tl, "preheat@oven 2").start).toBe(now);
+    expect(task(tl, `preheat@${equipmentId("oven")} 1`).start).toBe(now);
+    expect(task(tl, `preheat@${equipmentId("oven")} 2`).start).toBe(now);
     expect(early.start).toBe(now + 15 * minute);
     expect(late.start).toBe(early.start);
   });
@@ -129,9 +134,9 @@ describe("replan with oven temperatures and racks", () => {
     const { lib, exp } = recipe(
       Implementation.parse({
         id: "change-while-baking",
-        produces: ["a", "b", "c", "d"].map((port) => ({ port, product: "water" })),
+        produces: ["a", "b", "c", "d"].map((port) => ({ port, product: productId("water") })),
         params: {},
-        equipment: { oven: { type: "oven" } },
+        equipment: { oven: { type: equipmentId("oven") } },
         nodes: [
           op("prep", "mix", "passive", "40 min"),
           { ...op("a", "bake", "passive", "10 min"), in: ["prep"], uses: ["oven"], effects: { oven: "450 [degF]" } },
@@ -161,9 +166,9 @@ describe("replan with oven temperatures and racks", () => {
     const { lib, exp } = recipe(
       Implementation.parse({
         id: "bake-with-topping",
-        produces: [{ port: "out", product: "water" }],
+        produces: [{ port: "out", product: productId("water") }],
         params: {},
-        equipment: { oven: { type: "oven" } },
+        equipment: { oven: { type: equipmentId("oven") } },
         nodes: [
           op("prep", "mix", "active", "15 min"),
           { ...op("topping", "bake", "passive", "10 min"), uses: ["oven"], settings: { oven: "350 [degF]" } },
@@ -196,9 +201,9 @@ it.each([false, true])("revisits topping after delayed mixing, extra=%s", (extra
   const { lib, exp } = recipe(
     Implementation.parse({
       id: "delayed-topping",
-      produces: [{ port: "out", product: "water" }],
+      produces: [{ port: "out", product: productId("water") }],
       params: {},
-      equipment: { oven: { type: "oven" } },
+      equipment: { oven: { type: equipmentId("oven") } },
       nodes: [
         op("prep", "mix", "passive", "30 min"),
         {
@@ -238,9 +243,9 @@ it.each(["running", "done"])("finishes the 450 run first when %s", (status) => {
   const { lib, exp } = recipe(
     Implementation.parse({
       id: "reordered-heat",
-      produces: ["a", "b"].map((port) => ({ port, product: "water" })),
+      produces: ["a", "b"].map((port) => ({ port, product: productId("water") })),
       params: {},
-      equipment: { oven: { type: "oven" } },
+      equipment: { oven: { type: equipmentId("oven") } },
       nodes: [
         {
           ...op("a", "bake", "passive", "30 min"),
@@ -260,8 +265,8 @@ it.each(["running", "done"])("finishes the 450 run first when %s", (status) => {
   const plan = schedule(exp, lib, opts);
   expect(plan.issues).toEqual([]);
 
-  const hot = task(plan, "preheat@oven#2");
-  expect(hot.settings?.oven).toBe("450 [degF]");
+  const hot = task(plan, `preheat@${equipmentId("oven")}#2`);
+  expect(hot.settings?.[equipmentId("oven")]).toBe("450 [degF]");
   const now = hot.end;
   const start = now - (status === "done" ? 16 : 5) * minute;
   const end = start + hot.end - hot.start;
@@ -272,7 +277,7 @@ it.each(["running", "done"])("finishes the 450 run first when %s", (status) => {
   };
 
   const tl = replan(exp, lib, plan, progress, opts);
-  const cold = task(tl, "preheat@oven");
+  const cold = task(tl, `preheat@${equipmentId("oven")}`);
   const a = task(tl, "a");
   const b = task(tl, "b");
 
@@ -287,9 +292,9 @@ it("keeps a rack for the base while placing two separate interjections", () => {
   const { lib, exp } = recipe(
     Implementation.parse({
       id: "paired-toppings",
-      produces: [{ port: "out", product: "water" }],
+      produces: [{ port: "out", product: productId("water") }],
       params: {},
-      equipment: { oven: { type: "oven" } },
+      equipment: { oven: { type: equipmentId("oven") } },
       nodes: [
         ...["first", "second"].map((id) => ({
           ...op(id, "bake", "passive", "10 min"),
@@ -324,9 +329,9 @@ it("uses an already completed heat setter when the first one is still waiting", 
   const { lib, exp } = recipe(
     Implementation.parse({
       id: "shared-setters",
-      produces: ["a", "b", "c"].map((port) => ({ port, product: "water" })),
+      produces: ["a", "b", "c"].map((port) => ({ port, product: productId("water") })),
       params: {},
-      equipment: { oven: { type: "oven" } },
+      equipment: { oven: { type: equipmentId("oven") } },
       nodes: [
         op("prep", "mix", "passive", "40 min"),
         { ...op("a", "bake", "passive", "20 min"), uses: ["oven"], effects: { oven: "350 [degF]" }, in: ["prep"] },
@@ -360,9 +365,9 @@ it("uses a remaining preheat to restore a temperature after a required hotter ba
   const { lib, exp } = recipe(
     Implementation.parse({
       id: "reheat",
-      produces: ["a", "c"].map((port) => ({ port, product: "water" })),
+      produces: ["a", "c"].map((port) => ({ port, product: productId("water") })),
       params: {},
-      equipment: { oven: { type: "oven" } },
+      equipment: { oven: { type: equipmentId("oven") } },
       nodes: [
         { ...op("a", "bake", "passive", "20 min"), uses: ["oven"], settings: { oven: "350 [degF]" } },
         { ...op("b", "bake", "passive", "15 min"), uses: ["oven"], settings: { oven: "450 [degF]" } },
@@ -374,7 +379,7 @@ it("uses a remaining preheat to restore a temperature after a required hotter ba
   const opts = { equipment: equipment(), serveBy: { a: -90 * minute } };
   const plan = schedule(exp, lib, opts);
   expect(plan.issues).toEqual([]);
-  const last = task(plan, "preheat@oven#3");
+  const last = task(plan, `preheat@${equipmentId("oven")}#3`);
   const now = last.end;
   const tl = replan(
     exp,
@@ -383,8 +388,8 @@ it("uses a remaining preheat to restore a temperature after a required hotter ba
     { now, done: [{ node: last.node, start: last.start, end: last.end }], running: [] },
     opts,
   );
-  expect(task(tl, "preheat@oven").start).toBeGreaterThanOrEqual(task(tl, "b").end);
-  expect(task(tl, "c").start).toBeGreaterThanOrEqual(task(tl, "preheat@oven").end);
+  expect(task(tl, `preheat@${equipmentId("oven")}`).start).toBeGreaterThanOrEqual(task(tl, "b").end);
+  expect(task(tl, "c").start).toBeGreaterThanOrEqual(task(tl, `preheat@${equipmentId("oven")}`).end);
   expect(validateTimeline(exp, lib, tl, opts).filter((x) => !x.endsWith(": ends after serving"))).toEqual([]);
 });
 
@@ -398,9 +403,9 @@ it.each([false, true])("does not rely on stale heat, downstream setter=%s", (dow
   const { lib, exp } = recipe(
     Implementation.parse({
       id: "stale-heat",
-      produces: ports.map((port) => ({ port, product: "water" })),
+      produces: ports.map((port) => ({ port, product: productId("water") })),
       params: {},
-      equipment: { oven: { type: "oven" } },
+      equipment: { oven: { type: equipmentId("oven") } },
       nodes: [
         setter("s", "350 [degF]"),
         op("prep", "mix", "passive", "20 min"),
@@ -441,9 +446,9 @@ it("preserves an interjection when a later independent bake can also set the hea
   const { lib, exp } = recipe(
     Implementation.parse({
       id: "two-rack-setters",
-      produces: ["base", "other"].map((port) => ({ port, product: "water" })),
+      produces: ["base", "other"].map((port) => ({ port, product: productId("water") })),
       params: {},
-      equipment: { oven: { type: "oven" } },
+      equipment: { oven: { type: equipmentId("oven") } },
       nodes: [
         { ...op("topping", "bake", "passive", "10 min"), uses: ["oven"], settings: { oven: "350 [degF]" } },
         {
@@ -481,9 +486,9 @@ it("does not wait for a future setter just because an earlier one finished", () 
   const { lib, exp } = recipe(
     Implementation.parse({
       id: "independent-setters",
-      produces: ports.map((port) => ({ port, product: "water" })),
+      produces: ports.map((port) => ({ port, product: productId("water") })),
       params: {},
-      equipment: { oven: { type: "oven" } },
+      equipment: { oven: { type: equipmentId("oven") } },
       nodes: [
         op("prep", "mix", "passive", "70 min"),
         bakeAt("a", "350 [degF]"),
@@ -519,9 +524,9 @@ it("orders pending runs across an intervening completed temperature", () => {
   const { lib, exp } = recipe(
     Implementation.parse({
       id: "pending-temp",
-      produces: ports.map((port) => ({ port, product: "water" })),
+      produces: ports.map((port) => ({ port, product: productId("water") })),
       params: {},
-      equipment: { oven: { type: "oven" } },
+      equipment: { oven: { type: equipmentId("oven") } },
       nodes: [
         op("prep", "mix", "passive", "30 min"),
         { ...bakeAt("a", "350 [degF]"), in: ["prep"] },
@@ -557,9 +562,9 @@ it("keeps an interjection deadline for an already running dish", () => {
   const { lib, exp } = recipe(
     Implementation.parse({
       id: "running-interjection",
-      produces: ["a", "r"].map((port) => ({ port, product: "water" })),
+      produces: ["a", "r"].map((port) => ({ port, product: productId("water") })),
       params: {},
-      equipment: { oven: { type: "oven" } },
+      equipment: { oven: { type: equipmentId("oven") } },
       nodes: [
         op("prep", "mix", "passive", "30 min"),
         { ...op("a", "bake", "passive", "10 min"), uses: ["oven"], effects: { oven: "350 [degF]" }, in: ["prep"] },
@@ -588,9 +593,9 @@ it("keeps the pending preheat and consumer together when a fixed run needs that 
   const { lib, exp } = recipe(
     Implementation.parse({
       id: "pending-consumer",
-      produces: ports.map((port) => ({ port, product: "water" })),
+      produces: ports.map((port) => ({ port, product: productId("water") })),
       params: {},
-      equipment: { oven: { type: "oven" } },
+      equipment: { oven: { type: equipmentId("oven") } },
       nodes: [
         op("prep", "mix", "passive", "40 min"),
         set("s", "350 [degF]"),

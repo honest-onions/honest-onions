@@ -1,5 +1,5 @@
 import { buildLibrary, isA, pinLabel } from "@honestonions/engines/core";
-import { Bundle, FORMAT, Pin } from "@honestonions/recipe-schema";
+import { localReferenceId, Bundle, FORMAT, Pin } from "@honestonions/recipe-schema";
 import { describe, expect, it } from "vitest";
 
 // #647, synthetic experiment only. The separate feed models the ADR-011
@@ -8,8 +8,8 @@ const lib = buildLibrary([
   Bundle.parse({
     format: FORMAT,
     products: [
-      { id: "oats", name: "Oats" },
-      { id: "rice", name: "Rice" },
+      { id: localReferenceId("p", "oats"), slug: "oats", name: "Oats" },
+      { id: localReferenceId("p", "rice"), slug: "rice", name: "Rice" },
     ],
     implementations: [],
   }),
@@ -28,16 +28,16 @@ const external = {
   source: "Synthetic barcode catalog",
   attribution: "https://catalog.example.invalid/attribution",
   records: [
-    { barcode: "001", pack: { sku: "shared-small", product: "oats", quantity: "250 g" } },
-    { barcode: "002", pack: { sku: "shared-large", product: "oats", quantity: "1 kg" } },
-    { barcode: "003", pack: { sku: "shared-mixed-1", product: "oats", quantity: "500 g" } },
-    { barcode: "003", pack: { sku: "shared-mixed-2", product: "oats", quantity: "600 g" } },
-    { barcode: "004", pack: { sku: "shared-rice", product: "rice", quantity: "1 kg" } },
+    { barcode: "001", pack: { sku: "shared-small", product: localReferenceId("p", "oats"), quantity: "250 g" } },
+    { barcode: "002", pack: { sku: "shared-large", product: localReferenceId("p", "oats"), quantity: "1 kg" } },
+    { barcode: "003", pack: { sku: "shared-mixed-1", product: localReferenceId("p", "oats"), quantity: "500 g" } },
+    { barcode: "003", pack: { sku: "shared-mixed-2", product: localReferenceId("p", "oats"), quantity: "600 g" } },
+    { barcode: "004", pack: { sku: "shared-rice", product: localReferenceId("p", "rice"), quantity: "1 kg" } },
   ] satisfies Listing[],
 };
 const household = new Map<string, Pack>([
-  ["001", { sku: "home-a", product: "oats", quantity: "250 g" }],
-  ["002", { sku: "home-b", product: "oats", quantity: "1 kg" }],
+  ["001", { sku: "home-a", product: localReferenceId("p", "oats"), quantity: "250 g" }],
+  ["002", { sku: "home-b", product: localReferenceId("p", "oats"), quantity: "1 kg" }],
 ]);
 
 type Model = "registry" | "household";
@@ -52,12 +52,12 @@ function compare(
   const matches = records.filter((row) => row.barcode === barcode);
   const correction = corrections.get(barcode);
   const local = mappings.get(barcode);
-  const candidates = matches.filter((row) => isA(lib, row.pack.product, "oats"));
+  const candidates = matches.filter((row) => isA(lib, row.pack.product, localReferenceId("p", "oats")));
   const pack =
     correction ?? (model === "household" ? local : candidates.length === 1 ? candidates[0]?.pack : undefined);
   // A scan is evidence for one explicit buy pin. Never rank ambiguous
   // matches. Only a compatible Product can supply a package identity.
-  const accepted = pack && isA(lib, pack.product, "oats") ? pack : undefined;
+  const accepted = pack && isA(lib, pack.product, localReferenceId("p", "oats")) ? pack : undefined;
   const status = accepted
     ? correction
       ? "corrected"
@@ -117,9 +117,11 @@ describe("synthetic barcode comparison for an oats purchase", () => {
     expect(compare(model, "999").attribution).toBeUndefined();
   });
   it.each(["registry", "household"] as const)("keeps a private correction through refresh under %s", (model) => {
-    const pack = { sku: "home-c", product: "oats", quantity: "600 g" };
+    const pack = { sku: "home-c", product: localReferenceId("p", "oats"), quantity: "600 g" };
     const corrections = new Map([["003", pack]]);
-    const refreshed = [{ barcode: "003", pack: { sku: "shared-new", product: "oats", quantity: "400 g" } }];
+    const refreshed = [
+      { barcode: "003", pack: { sku: "shared-new", product: localReferenceId("p", "oats"), quantity: "400 g" } },
+    ];
     for (const feed of [external.records, refreshed, []]) {
       const result = compare(model, "003", corrections, feed);
       expect(result.status).toBe("corrected");

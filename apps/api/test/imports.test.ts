@@ -1,4 +1,5 @@
 // Target: apps/api/test/imports.test.ts
+import { localReferenceId } from "@honestonions/recipe-schema";
 import { runDueJobs, schema, withNamespace } from "@honestonions/db";
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
 import { gzipSync, strToU8, zipSync } from "fflate";
@@ -150,7 +151,12 @@ describe("import API", () => {
       sources: await tx.select().from(schema.sources),
       imports: await tx.select().from(schema.imports),
     }));
-    expect(rows.products).toMatchObject([{ id: "toast", body: { id: "toast", name: "Toast" } }]);
+    expect(rows.products).toMatchObject([
+      {
+        id: localReferenceId("p", "toast"),
+        body: { id: localReferenceId("p", "toast"), slug: "toast", name: "Toast" },
+      },
+    ]);
     expect(rows.sources).toMatchObject([
       {
         id: "src-toast",
@@ -212,8 +218,8 @@ describe("import API", () => {
         id: "mine",
         name: "Mine",
         params: {},
-        produces: [{ port: "out", product: "p" }],
-        nodes: [{ id: "water", kind: "input", product: "water", qty: "1 g" }],
+        produces: [{ port: "out", product: localReferenceId("p", "p") }],
+        nodes: [{ id: "water", kind: "input", product: localReferenceId("p", "water"), qty: "1 g" }],
         outputs: { out: { from: "water" } },
       },
       parents: [],

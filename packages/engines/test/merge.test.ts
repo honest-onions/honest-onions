@@ -1,5 +1,6 @@
 // Target: packages/engines/test/merge.test.ts
 // Three-way merge (domain model › Versioning › Three-way merge, #47).
+import { productId, techniqueId } from "./references.ts";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { Bundle, Implementation, canonicalForm, canonicalJson, parseStrictJson } from "@honestonions/recipe-schema";
@@ -33,7 +34,7 @@ const BASE: Parts = {
   flour: "500 g",
   water: "350 g",
   text: "Combine.\nKnead.\nRest.",
-  technique: "mix",
+  technique: techniqueId("mix"),
   max: "2 d",
   extra: [],
   into: ["flour", "water"],
@@ -44,10 +45,10 @@ const bread = (p: Parts): Recipe => ({
   implementation: Implementation.parse({
     id: "bread",
     params: { servings: { kind: "scale", default: "4 {serving}" } },
-    produces: [{ port: "loaf", product: "bread" }],
+    produces: [{ port: "loaf", product: productId("bread") }],
     nodes: [
-      { id: "flour", kind: "input", product: "flour", qty: p.flour },
-      { id: "water", kind: "input", product: "water", qty: p.water },
+      { id: "flour", kind: "input", product: productId("flour"), qty: p.flour },
+      { id: "water", kind: "input", product: productId("water"), qty: p.water },
       ...p.extra,
       { id: "mix", kind: "op", technique: p.technique, in: p.into, text: p.text },
     ],
@@ -59,7 +60,7 @@ const make = (...edits: Edit[]): Recipe => bread(edits.reduce((p, e) => e(p), BA
 const set =
   (patch: Partial<Parts>): Edit =>
   (p) => ({ ...p, ...patch });
-const ingredient = (id: string, qty = "10 g") => ({ id, kind: "input", product: id, qty });
+const ingredient = (id: string, qty = "10 g") => ({ id, kind: "input", product: productId(id), qty });
 const add =
   (id: string, qty?: string): Edit =>
   (p) => ({ ...p, extra: [...p.extra, ingredient(id, qty)], into: [...p.into, id] });
@@ -156,7 +157,7 @@ describe("merge: conflicts", () => {
   });
 
   it("dangling-ref: one side removed a node that the other started drawing", () => {
-    const brine = { id: "brine", kind: "op", technique: "mix", in: ["salt"], text: "Dissolve." };
+    const brine = { id: "brine", kind: "op", technique: techniqueId("mix"), in: ["salt"], text: "Dissolve." };
     const two = make(set({ extra: [ingredient("salt")] }));
     const drawn = make(set({ extra: [ingredient("salt"), brine] }));
     const r = merge(two, base, drawn);
@@ -167,7 +168,7 @@ describe("merge: conflicts", () => {
     const op = (id: string, after?: string) => ({
       id,
       kind: "op",
-      technique: "mix",
+      technique: techniqueId("mix"),
       text: id,
       ...(after ? { after: [after] } : {}),
     });
@@ -198,9 +199,16 @@ describe("merge: the Lock", () => {
   const tart = Implementation.parse({
     id: "tart",
     params: {},
-    produces: [{ port: "out", product: "tart" }],
+    produces: [{ port: "out", product: productId("tart") }],
     nodes: [
-      { id: "shell", kind: "use", product: "shell", qty: "1", measured: "after", select: { implementation: "shell" } },
+      {
+        id: "shell",
+        kind: "use",
+        product: productId("shell"),
+        qty: "1",
+        measured: "after",
+        select: { implementation: "shell" },
+      },
     ],
     outputs: { out: { from: "shell" } },
   });
@@ -231,7 +239,7 @@ const DIFFERENT_FIELDS: Edit[] = [
   set({ flour: "550 g" }),
   set({ water: "360 g" }),
   set({ text: "Combine.\nKnead.\nRest long." }),
-  set({ technique: "knead" }),
+  set({ technique: techniqueId("knead") }),
   set({ max: "3 d" }),
 ];
 /** Edits that may collide with each other. */

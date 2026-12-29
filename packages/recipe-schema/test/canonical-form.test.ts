@@ -2,6 +2,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
+  localReferenceId,
   CanonicalError,
   FORMAT,
   Implementation,
@@ -18,10 +19,10 @@ const full = () => ({
   tags: ["dessert", "make-ahead"],
   provenance: { authored: ["notes", "time"], spans: ["a 1", "a 2"] },
   params: { n: { kind: "scale", default: "1" } },
-  produces: [{ port: "out", product: "p", state: { peak: ["soft", "stiff"] } }],
+  produces: [{ port: "out", product: localReferenceId("p", "p"), state: { peak: ["soft", "stiff"] } }],
   nodes: [
-    { id: "x", kind: "input", product: "flour", qty: "1 [cup_us]" },
-    { id: "y", kind: "input", product: "sugar", qty: "1 [cup_us]" },
+    { id: "x", kind: "input", product: localReferenceId("p", "flour"), qty: "1 [cup_us]" },
+    { id: "y", kind: "input", product: localReferenceId("p", "sugar"), qty: "1 [cup_us]" },
     {
       id: "c",
       kind: "choice",
@@ -29,18 +30,18 @@ const full = () => ({
       options: {
         a: {
           inputs: [
-            { product: "salt", qty: "1" },
-            { product: "water", qty: "1" },
+            { product: localReferenceId("p", "salt"), qty: "1" },
+            { product: localReferenceId("p", "water"), qty: "1" },
           ],
         },
       },
     },
-    { id: "a", kind: "op", technique: "mix", text: "a" },
-    { id: "b", kind: "op", technique: "mix", text: "b" },
+    { id: "a", kind: "op", technique: localReferenceId("t", "mix"), text: "a" },
+    { id: "b", kind: "op", technique: localReferenceId("t", "mix"), text: "b" },
     {
       id: "m",
       kind: "op",
-      technique: "mix",
+      technique: localReferenceId("t", "mix"),
       text: "m",
       in: ["x", "y"],
       after: ["a", "b"],
@@ -128,8 +129,8 @@ describe("ordered arrays", () => {
     expect(id(swapped)).not.toBe(id(base));
     expect(id({ ...base, notes: ["one", "two"] })).not.toBe(id({ ...base, notes: ["two", "one"] }));
     const ports = [
-      { port: "out", product: "p" },
-      { port: "out2", product: "q" },
+      { port: "out", product: localReferenceId("p", "p") },
+      { port: "out2", product: localReferenceId("p", "q") },
     ];
     expect(id({ ...base, produces: ports })).not.toBe(id({ ...base, produces: [ports[1], ports[0]] }));
   });
@@ -139,13 +140,13 @@ describe("omit-if-default", () => {
   const impl = (node: object, more: object = {}) => ({
     id: "t",
     params: {},
-    produces: [{ port: "out", product: "p" }],
+    produces: [{ port: "out", product: localReferenceId("p", "p") }],
     nodes: [node],
     outputs: { out: { from: "a" } },
     ...more,
   });
-  const op = { id: "a", kind: "op", technique: "mix", text: "a" };
-  const input = { id: "a", kind: "input", product: "flour" };
+  const op = { id: "a", kind: "op", technique: localReferenceId("t", "mix"), text: "a" };
+  const input = { id: "a", kind: "input", product: localReferenceId("p", "flour") };
 
   it("drops false flags and linear scaling", () => {
     const written = impl({ ...input, optional: false, utility: false, open: false, scaling: "linear" });
@@ -230,10 +231,11 @@ describe("implementationId", () => {
 describe("canonicalProduct", () => {
   it("sorts a Product's sets, drops its defaults, and keeps progressive values in order", () => {
     const canonical = {
-      id: "cream",
+      id: localReferenceId("p", "cream"),
+      slug: "cream",
       name: "Cream",
       aliases: ["a", "b"],
-      is_a: ["dairy", "liquid"],
+      is_a: [localReferenceId("p", "liquid"), localReferenceId("p", "dairy")],
       allergens: ["milk", "soy"],
       purchase_units: ["[cup_us]", "[pt_us]"],
       conversions: [
@@ -249,7 +251,7 @@ describe("canonicalProduct", () => {
     const written = {
       ...canonical,
       aliases: ["b", "a"],
-      is_a: ["liquid", "dairy"],
+      is_a: [...canonical.is_a].reverse(),
       allergens: ["soy", "milk"],
       purchase_units: ["[pt_us]", "[cup_us]"],
       conversions: [...canonical.conversions].reverse(),

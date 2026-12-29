@@ -1,6 +1,6 @@
 import { schema, withNamespace } from "@honestonions/db";
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
-import { FORMAT, Version, versionId } from "@honestonions/recipe-schema";
+import { localReferenceId, FORMAT, Version, versionId } from "@honestonions/recipe-schema";
 import { desc, eq } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -16,11 +16,11 @@ const sifted = Version.parse({
   implementation: {
     id: "sift-flour",
     name: "Sift flour",
-    produces: [{ port: "out", product: "sifted-flour" }],
+    produces: [{ port: "out", product: localReferenceId("p", "sifted-flour") }],
     params: {},
     nodes: [
-      { id: "flour", kind: "input", product: "flour", qty: "100 g" },
-      { id: "sift", kind: "op", technique: "sift", in: ["flour"], text: "Sift." },
+      { id: "flour", kind: "input", product: localReferenceId("p", "flour"), qty: "100 g" },
+      { id: "sift", kind: "op", technique: localReferenceId("t", "sift"), in: ["flour"], text: "Sift." },
     ],
     outputs: { out: { from: "sift" } },
   },
@@ -60,7 +60,7 @@ async function setup() {
   const version = versionId(sifted);
   const item = (ref: string, checked: boolean) => ({
     id: randomUUID(),
-    product: "flour",
+    product: localReferenceId("p", "flour"),
     text: "Flour",
     checked,
     source: [{ ref, version, params: {}, choose: {} }],

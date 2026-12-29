@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { Version } from "@honestonions/recipe-schema";
+import { localReferenceId, Version } from "@honestonions/recipe-schema";
 import { screen, waitFor } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
 import { json, renderAt } from "./render.tsx";
@@ -35,20 +35,20 @@ describe.each([
       id: "eggs",
       params: {},
       produces: [
-        { port: "out", product: "whipped-whites" },
-        { port: "yolks", product: "egg-yolk" },
+        { port: "out", product: localReferenceId("p", "whipped-whites") },
+        { port: "yolks", product: localReferenceId("p", "egg-yolk") },
       ],
       nodes: [
-        { id: "eggs", kind: "input", product: "egg", qty: "2 {egg}" },
+        { id: "eggs", kind: "input", product: localReferenceId("p", "egg"), qty: "2 {egg}" },
         {
           id: "separate",
           kind: "op",
-          technique: "separate",
+          technique: localReferenceId("t", "separate"),
           in: ["eggs"],
           out: { whites: {}, yolks: {} },
           text: "Separate the eggs.",
         },
-        { id: "whip", kind: "op", technique: "whip", in: [input], text: "Whip the whites." },
+        { id: "whip", kind: "op", technique: localReferenceId("t", "whip"), in: [input], text: "Whip the whites." },
       ],
       outputs: { out: { from: "whip", vessel: "bowl" }, yolks: { from: "separate.yolks" } },
     },

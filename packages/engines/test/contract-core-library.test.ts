@@ -1,24 +1,31 @@
+import { productId, techniqueId } from "./references.ts";
 import { Bundle, FORMAT, type Product } from "@honestonions/recipe-schema";
 import { describe, expect, it } from "vitest";
 import { buildLibrary } from "../src/core/index.ts";
 
-const soup = { id: "soup", name: "Soup" };
+const soup = { id: productId("soup"), slug: "soup", name: "Soup" };
 const conversions = [{ qty: "1 {serving}", equals: "250 g" }];
 const missingFact = "product soup: counted in {serving} but has no serving fact";
 
 function soupIssues(quantities: string[], products: Product[] = [soup]) {
-  const inputs = quantities.map((qty, i) => ({ id: `soup-${i}`, kind: "input", product: "soup", qty }));
+  const inputs = quantities.map((qty, i) => ({ id: `soup-${i}`, kind: "input", product: productId("soup"), qty }));
   const bundle = Bundle.parse({
     format: FORMAT,
-    products: [...products, { id: "meal", name: "Meal" }],
+    products: [...products, { id: productId("meal"), slug: "meal", name: "Meal" }],
     implementations: [
       {
         id: "make-meal",
-        produces: [{ port: "out", product: "meal" }],
+        produces: [{ port: "out", product: productId("meal") }],
         params: {},
         nodes: [
           ...inputs,
-          { id: "heat", kind: "op", technique: "heat", text: "Heat the soup.", in: inputs.map((n) => n.id) },
+          {
+            id: "heat",
+            kind: "op",
+            technique: techniqueId("heat"),
+            text: "Heat the soup.",
+            in: inputs.map((n) => n.id),
+          },
         ],
         outputs: { out: { from: "heat" } },
       },
@@ -41,7 +48,7 @@ describe("serving facts for ordinary inputs", () => {
   });
 
   it("accepts a serving fact inherited from a parent Product", () => {
-    const parent = { id: "broth", name: "Broth", conversions };
+    const parent = { id: productId("broth"), slug: "broth", name: "Broth", conversions };
     expect(soupIssues(["2 {serving}"], [{ ...soup, is_a: [parent.id] }, parent])).toEqual([]);
   });
 

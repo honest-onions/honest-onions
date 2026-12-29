@@ -1,12 +1,15 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { Bundle, type Implementation } from "@honestonions/recipe-schema";
+import { Bundle, EquipmentTypes, localReferenceId, type Implementation } from "@honestonions/recipe-schema";
 import { fromCooklang, toCooklang } from "../src/index.ts";
 
 const fixtures = new URL("../../../fixtures/recipes/", import.meta.url);
 const bundles = readdirSync(fixtures)
   .filter((name) => name.endsWith(".json"))
   .map((name) => Bundle.parse(JSON.parse(readFileSync(new URL(name, fixtures), "utf8"))));
+const equipmentTypes = EquipmentTypes.parse(
+  JSON.parse(readFileSync(new URL("../../../packages/reference-data/equipment-types.json", import.meta.url), "utf8")),
+).equipment_types;
 const products = bundles.flatMap((b) => b.products ?? []);
 const implementations = bundles.flatMap((b) => b.implementations);
 
@@ -27,13 +30,13 @@ const imported = (text: string) => {
 
 describe("toCooklang", () => {
   it("writes a fixture recipe", async () => {
-    await expect(toCooklang(find("pancakes-light-fluffy"), { products })).toMatchFileSnapshot(
+    await expect(toCooklang(find("pancakes-light-fluffy"), { products, equipmentTypes })).toMatchFileSnapshot(
       "golden/pancakes-light-fluffy.cook",
     );
   });
 
   it.each(implementations.map((i) => [i.id, i] as const))("round-trips %s to a valid bundle", (_id, impl) => {
-    const text = toCooklang(impl, { products });
+    const text = toCooklang(impl, { products, equipmentTypes });
     expect(text).not.toMatch(/\{[a-z0-9_-]+\.[a-z0-9_-]+\}/);
     expect(() => imported(text)).not.toThrow();
   });
@@ -41,9 +44,9 @@ describe("toCooklang", () => {
   it("escapes characters Cooklang would read as markup", () => {
     const text = toCooklang({
       id: "x",
-      produces: [{ port: "out", product: "x" }],
+      produces: [{ port: "out", product: localReferenceId("p", "x") }],
       params: {},
-      nodes: [{ id: "a", kind: "op", technique: "step", text: "Set #3 @ ~5 -- done" }],
+      nodes: [{ id: "a", kind: "op", technique: "t-fqp67cexthu", text: "Set #3 @ ~5 -- done" }],
       outputs: { out: { from: "a" } },
     });
     expect(text).toContain("Set no. 3 at about 5 — done");
@@ -76,15 +79,15 @@ Serve @./sauces/jam{} to taste, @salt{a pinch}.
     expect(impl.maturity).toBe("L1");
     expect(impl.produces[0]?.qty).toBe("2 {serving}");
     expect(impl.notes).toEqual(["Better with good bread.", "Section: Serve"]);
-    expect(impl.equipment).toEqual({ toaster: { type: "toaster" } });
+    expect(impl.equipment).toEqual({ toaster: { type: localReferenceId("e", "toaster") } });
   });
 
   it("reads ingredients with amounts, optional marks, and preparations", () => {
-    expect(node("bread")).toMatchObject({ kind: "input", product: "bread", qty: "2 {slice}" });
+    expect(node("bread")).toMatchObject({ kind: "input", product: localReferenceId("p", "bread"), qty: "2 {slice}" });
     expect(node("salted-butter")).toMatchObject({ qty: "3/2 [tbs_us]", optional: true, prep: "softened" });
     expect(node("jam")).toMatchObject({ note: "recipe reference: ./sauces/jam" });
     expect(node("salt")).toMatchObject({ note: "amount: a pinch" });
-    expect(bundle.products?.map((p) => p.id)).toEqual(["toast", "bread", "salted-butter", "jam", "salt"]);
+    expect(bundle.products?.map((p) => p.slug)).toEqual(["toast", "bread", "salted-butter", "jam", "salt"]);
   });
 
   it("turns step references into edges and keeps the step order", () => {

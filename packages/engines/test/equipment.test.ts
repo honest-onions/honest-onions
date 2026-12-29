@@ -1,3 +1,4 @@
+import { equipmentId, productId, techniqueId } from "./references.ts";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -37,9 +38,9 @@ describe("equipment types (#63)", () => {
   });
 
   it("resolve aliases to one canonical type", () => {
-    expect(reg.byName.get("mixing-bowl")?.id).toBe("bowl");
-    expect(reg.byName.get("fine-mesh-sieve")?.id).toBe("fine-mesh-strainer");
-    expect(reg.byName.get("fridge")?.id).toBe("refrigerator");
+    expect(reg.byName.get("mixing-bowl")?.id).toBe(equipmentId("bowl"));
+    expect(reg.byName.get("fine-mesh-sieve")?.id).toBe(equipmentId("fine-mesh-strainer"));
+    expect(reg.byName.get("fridge")?.id).toBe(equipmentId("refrigerator"));
   });
 
   it("serve a slot by type, alias, or what they satisfy, never the reverse", () => {
@@ -52,48 +53,48 @@ describe("equipment types (#63)", () => {
 
   it("are safe to leave by type: heat and motors aren't; the fridge, freezer, and vessels are (domain model › Unattended)", () => {
     for (const id of ["oven", "burner", "charcoal-grill", "microwave", "waffle-iron", "stand-mixer"])
-      expect(reg.types.get(id)?.unattended).toBe(false);
+      expect(reg.types.get(equipmentId(id))?.unattended).toBe(false);
     for (const id of ["refrigerator", "freezer", "bowl", "wire-rack", "pressure-cooker"])
-      expect(reg.types.get(id)?.unattended).toBe(true);
+      expect(reg.types.get(equipmentId(id))?.unattended).toBe(true);
   });
 
   it("report inconsistencies", () => {
     const t = (x: object) => EquipmentType.parse({ name: "x", unattended: true, ...x });
     const bad = buildEquipmentRegistry([
-      t({ id: "a", aliases: ["b"] }),
-      t({ id: "b" }),
-      t({ id: "a" }),
-      t({ id: "c", satisfies: ["zzz"], clean: "1 [cup_us]" }),
-      t({ id: "d", consumable: true, holds: 2 }),
+      t({ id: equipmentId("a"), slug: "a", aliases: ["b"] }),
+      t({ id: equipmentId("b"), slug: "b" }),
+      t({ id: equipmentId("a"), slug: "a" }),
+      t({ id: equipmentId("c"), slug: "c", satisfies: [equipmentId("zzz")], clean: "1 [cup_us]" }),
+      t({ id: equipmentId("d"), slug: "d", consumable: true, holds: 2 }),
     ]);
     expect(bad.issues).toEqual([
-      "duplicate equipment type a",
-      "equipment b names both a and b",
-      "equipment type c: satisfies unknown type zzz",
+      `duplicate equipment type ${equipmentId("a")}`,
+      `equipment b names both ${equipmentId("a")} and ${equipmentId("b")}`,
+      `equipment type c: satisfies unknown type ${equipmentId("zzz")}`,
       "equipment type c: clean 1 [cup_us] is not a duration",
       "equipment type d: a consumable takes no holds, preheat, or clean",
     ]);
-    expect(EquipmentType.safeParse({ id: "e", name: "e" }).success).toBe(false);
+    expect(EquipmentType.safeParse({ id: equipmentId("e"), slug: "e", name: "e" }).success).toBe(false);
   });
 
   it("flag recipe slots with an unknown type or none", () => {
     const impl = Implementation.parse({
       id: "slots",
-      produces: [{ port: "out", product: "water" }],
+      produces: [{ port: "out", product: productId("water") }],
       params: {},
       equipment: {
-        a: { type: "bowl" },
-        b: { type: "hovercraft" },
+        a: { type: equipmentId("bowl") },
+        b: { type: equipmentId("hovercraft") },
         c: { size: "large" },
-        d: { choice: [{ type: "hand-mixer" }, { type: "jetpack" }] },
+        d: { choice: [{ type: equipmentId("hand-mixer") }, { type: equipmentId("jetpack") }] },
       },
-      nodes: [{ id: "op", kind: "op", technique: "x", text: "x" }],
+      nodes: [{ id: "op", kind: "op", technique: techniqueId("x"), text: "x" }],
       outputs: { out: { from: "op" } },
     });
     expect(equipmentIssues(impl, reg)).toEqual([
-      "slots: equipment b: unknown type hovercraft",
+      `slots: equipment b: unknown type ${equipmentId("hovercraft")}`,
       "slots: equipment c names no type",
-      "slots: equipment d: unknown type jetpack",
+      `slots: equipment d: unknown type ${equipmentId("jetpack")}`,
     ]);
   });
 });
@@ -102,16 +103,19 @@ describe("equipment snapshots (#63)", () => {
   it("resolve the sample kitchen: canonical types, counts, holds, and unattended from the type", () => {
     const r = resolveEquipment(kitchen, reg);
     expect(r.issues).toEqual([]);
-    expect(r.items.find((i) => i.type === "oven")).toEqual({
-      type: "oven",
+    expect(r.items.find((i) => i.type === equipmentId("oven"))).toEqual({
+      type: equipmentId("oven"),
       count: 1,
       holds: 2,
       unattended: false,
       attributes: {},
     });
-    expect(r.items.find((i) => i.type === "burner")?.count).toBe(4);
-    expect(r.items.find((i) => i.type === "refrigerator")).toMatchObject({ holds: "unlimited", unattended: true });
-    expect(r.items.some((i) => i.type === "stand-mixer")).toBe(false);
+    expect(r.items.find((i) => i.type === equipmentId("burner"))?.count).toBe(4);
+    expect(r.items.find((i) => i.type === equipmentId("refrigerator"))).toMatchObject({
+      holds: "unlimited",
+      unattended: true,
+    });
+    expect(r.items.some((i) => i.type === equipmentId("stand-mixer"))).toBe(false);
   });
 
   it("apply the household's overrides and report unknown types and consumables", () => {
@@ -120,19 +124,19 @@ describe("equipment snapshots (#63)", () => {
       id: "ours",
       name: "Ours",
       items: [
-        { type: "oven", unattended: true, holds: 3 },
-        { type: "mixing-bowl", count: 3 },
-        { type: "hovercraft" },
-        { type: "plastic-wrap" },
+        { type: equipmentId("oven"), unattended: true, holds: 3 },
+        { type: equipmentId("bowl"), count: 3 },
+        { type: equipmentId("hovercraft") },
+        { type: equipmentId("plastic-wrap") },
       ],
     });
     const r = resolveEquipment(snap, reg);
     expect(r.items).toEqual([
-      { type: "oven", count: 1, holds: 3, unattended: true, attributes: {} },
-      { type: "bowl", count: 3, holds: 1, unattended: true, attributes: {} },
+      { type: equipmentId("oven"), count: 1, holds: 3, unattended: true, attributes: {} },
+      { type: equipmentId("bowl"), count: 3, holds: 1, unattended: true, attributes: {} },
     ]);
     expect(r.issues).toEqual([
-      "ours: unknown equipment type hovercraft",
+      `ours: unknown equipment type ${equipmentId("hovercraft")}`,
       "ours: plastic-wrap is a consumable, not equipment",
     ]);
   });

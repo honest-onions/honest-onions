@@ -1,9 +1,12 @@
 // Ops that cite only an ingredient line (#558): the eval aligns and scores them.
 import { Bundle } from "@honestonions/recipe-schema";
+import { loadLexicon, techniqueNames } from "@honestonions/techniques";
 import { describe, expect, test } from "vitest";
 import { bundleGraph, score, type ScoredGraph } from "../src/eval.ts";
 import { EXAMPLE_BUNDLE, EXAMPLE_SOURCE } from "../src/example.ts";
 import { validateDraft } from "../src/validate.ts";
+
+const verbs = techniqueNames(loadLexicon());
 
 function example(): Bundle {
   const result = validateDraft(JSON.stringify(EXAMPLE_BUNDLE), EXAMPLE_SOURCE);
@@ -60,7 +63,7 @@ describe("ingredient-line prep", () => {
             n.id === "mince" && n.kind === "op"
               ? {
                   ...n,
-                  technique,
+                  technique: verbs.get(technique)!.id,
                   in: ["garlic", "butter"],
                   provenance: { spans: ["src-garlic-toast ingredient 3", "src-garlic-toast step 2"] },
                 }
@@ -85,7 +88,7 @@ describe("ingredient-line prep", () => {
             n.id === "mince" && n.kind === "op"
               ? {
                   ...n,
-                  technique,
+                  technique: verbs.get(technique)!.id,
                   in: takes,
                   provenance: { spans: ["src-garlic-toast ingredient 3", "src-garlic-toast step 2"] },
                 }

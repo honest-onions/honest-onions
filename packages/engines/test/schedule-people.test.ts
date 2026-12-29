@@ -1,3 +1,4 @@
+import { equipmentId, productId, techniqueId } from "./references.ts";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -49,7 +50,7 @@ function example(attention: Attention = "active", burners = 0) {
   const step = (id: string, kind: Attention) => ({
     id,
     kind: "op",
-    technique: kind === "intermittent" ? "simmer" : "mix",
+    technique: techniqueId(kind === "intermittent" ? "simmer" : "mix"),
     text: id,
     ...(burners > 0 ? { uses: ["heat"] } : {}),
     time: { attention: kind, duration: "2 min" },
@@ -57,16 +58,16 @@ function example(attention: Attention = "active", burners = 0) {
 
   const impl = Implementation.parse({
     id: "people-example",
-    produces: [{ port: "out", product: "water" }],
+    produces: [{ port: "out", product: productId("water") }],
     params: {},
-    ...(burners > 0 ? { equipment: { heat: { type: "burner" } } } : {}),
+    ...(burners > 0 ? { equipment: { heat: { type: equipmentId("burner") } } } : {}),
     nodes: [
       step("a", attention),
       step("b", "active"),
       {
         id: "serve",
         kind: "op",
-        technique: "serve",
+        technique: techniqueId("serve"),
         text: "Serve",
         in: ["a", "b"],
         time: { attention: "active", duration: "1 min" },
@@ -80,7 +81,7 @@ function example(attention: Attention = "active", burners = 0) {
   const opts: ScheduleOptions = {
     lexicon: {
       contentId: "people-example",
-      techniques: new Map([["simmer", { polling: { every: "1 min", cost: "15 s" } }]]),
+      techniques: new Map([[techniqueId("simmer"), { polling: { every: "1 min", cost: "15 s" } }]]),
     },
     ...(burners > 0
       ? {
@@ -91,7 +92,7 @@ function example(attention: Attention = "active", burners = 0) {
                 format: "recipe-graph/1.0",
                 id: "people-kitchen",
                 name: "People kitchen",
-                items: [{ type: "burner", count: burners }],
+                items: [{ type: equipmentId("burner"), count: burners }],
               }),
               registry,
             ),
@@ -174,19 +175,19 @@ describe("explicit person assignments", () => {
 
   it("keeps a single burner shared between people", () => {
     const { check, first } = example("active", 1);
-    expect(first.resources).toContain("burner");
-    expect(check(people())).toEqual(["b: over-books the burner"]);
+    expect(first.resources).toContain(equipmentId("burner"));
+    expect(check(people())).toEqual([`b: over-books the ${equipmentId("burner")}`]);
   });
 
   it("allows simultaneous use when two burners are available", () => {
     const { check, first } = example("active", 2);
-    expect(first.resources).toContain("burner");
+    expect(first.resources).toContain(equipmentId("burner"));
     expect(check(people())).toEqual([]);
   });
 
   it("keeps equipment occupied during passive work", () => {
     const { check } = example("passive", 1);
-    expect(check(people())).toEqual(["b: over-books the burner"]);
+    expect(check(people())).toEqual([`b: over-books the ${equipmentId("burner")}`]);
   });
 
   it("preserves dependencies across people", () => {

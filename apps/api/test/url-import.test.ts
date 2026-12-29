@@ -1,4 +1,5 @@
 // Target: apps/api/test/url-import.test.ts
+import { localReferenceId } from "@honestonions/recipe-schema";
 import { runDueJobs, schema, withNamespace } from "@honestonions/db";
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -110,7 +111,12 @@ describe("URL import", () => {
       products: await tx.select().from(schema.products),
       sources: await tx.select().from(schema.sources),
     }));
-    expect(rows.products).toMatchObject([{ id: "toast", body: { id: "toast", name: "Toast" } }]);
+    expect(rows.products).toMatchObject([
+      {
+        id: localReferenceId("p", "toast"),
+        body: { id: localReferenceId("p", "toast"), slug: "toast", name: "Toast" },
+      },
+    ]);
     expect(rows.sources).toMatchObject([
       {
         id: "src-toast",

@@ -1,14 +1,20 @@
 // @vitest-environment jsdom
 import { isDeepStrictEqual } from "node:util";
-import { FORMAT, Version } from "@honestonions/recipe-schema";
+import { localReferenceId, FORMAT, Version } from "@honestonions/recipe-schema";
 import { configure, getConfig, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 import { json, renderAt } from "./render.tsx";
 
-const rinse = { id: "rinse", kind: "op", technique: "step", text: "Rinse the apple." };
-const slice = { id: "slice", kind: "op", technique: "step", text: "Slice it.", after: ["rinse"] };
-const serve = { id: "serve", kind: "op", technique: "step", text: "Serve it." };
-const apple = { id: "apple", kind: "input", product: "apple", qty: "1 {apple}" };
+const rinse = { id: "rinse", kind: "op", technique: localReferenceId("t", "step"), text: "Rinse the apple." };
+const slice = {
+  id: "slice",
+  kind: "op",
+  technique: localReferenceId("t", "step"),
+  text: "Slice it.",
+  after: ["rinse"],
+};
+const serve = { id: "serve", kind: "op", technique: localReferenceId("t", "step"), text: "Serve it." };
+const apple = { id: "apple", kind: "input", product: localReferenceId("p", "apple"), qty: "1 {apple}" };
 const rinseApple = { ...rinse, in: ["apple"] };
 
 const originalStrictMode = getConfig().reactStrictMode;
@@ -41,7 +47,7 @@ test.each(cases.flatMap((item) => [false, true].map((reactStrictMode) => ({ ...i
         id: "snack",
         maturity,
         ...ingredients,
-        produces: [{ port: "out", product: "snack" }],
+        produces: [{ port: "out", product: localReferenceId("p", "snack") }],
         params: {},
         nodes,
         outputs: { out: { from: "serve" } },

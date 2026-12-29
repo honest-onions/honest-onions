@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { Implementation, canonicalForm } from "../src/index.ts";
+import { localReferenceId, Implementation, canonicalForm } from "../src/index.ts";
 
 const impl = (roll: unknown) =>
   Implementation.parse({
     id: "t",
     params: {},
-    produces: [{ port: "out", product: "p" }],
+    produces: [{ port: "out", product: localReferenceId("p", "p") }],
     nodes: [
-      { id: "dough", kind: "input", product: "pie-dough", qty: "1" },
-      { id: "roll", kind: "op", technique: "roll", text: "roll", in: [roll] },
+      { id: "dough", kind: "input", product: localReferenceId("p", "pie-dough"), qty: "1" },
+      { id: "roll", kind: "op", technique: localReferenceId("t", "roll"), text: "roll", in: [roll] },
     ],
     outputs: { out: { from: "roll" } },
   });

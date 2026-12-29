@@ -1,27 +1,28 @@
+import { equipmentId, productId, techniqueId } from "./references.ts";
 import { describe, expect, it } from "vitest";
 import { stationDataOf } from "../src/schedule/index.ts";
 
-const stove = { id: "stove", equipment: ["skillet", "burner"] };
-const counter = { id: "counter", equipment: ["chef-knife", "bowl"] };
+const stove = { id: "stove", equipment: [equipmentId("skillet"), equipmentId("burner")] };
+const counter = { id: "counter", equipment: [equipmentId("chef-knife"), equipmentId("bowl")] };
 const valid = {
   stations: [stove, counter],
   move: "10 s",
   wash: "20 s",
-  raw_products: ["fish", "egg"],
-  tethered_techniques: ["temper", "caramelize"],
+  raw_products: [productId("fish"), productId("egg")],
+  tethered_techniques: [techniqueId("temper"), techniqueId("caramelize")],
 };
 
 describe("stationDataOf", () => {
   it("preserves station and equipment order and maps raw Products and tethered techniques", () => {
     expect(stationDataOf(valid)).toEqual({
       stations: [
-        { id: "stove", equipment: ["skillet", "burner"] },
-        { id: "counter", equipment: ["chef-knife", "bowl"] },
+        { id: "stove", equipment: [equipmentId("skillet"), equipmentId("burner")] },
+        { id: "counter", equipment: [equipmentId("chef-knife"), equipmentId("bowl")] },
       ],
       move: "10 s",
       wash: "20 s",
-      rawProducts: ["fish", "egg"],
-      tetheredTechniques: ["temper", "caramelize"],
+      rawProducts: [productId("fish"), productId("egg")],
+      tetheredTechniques: [techniqueId("temper"), techniqueId("caramelize")],
     });
   });
 
@@ -38,17 +39,17 @@ describe("stationDataOf", () => {
     },
     {
       field: "second equipment item at the second station",
-      change: { stations: [stove, { ...counter, equipment: ["chef-knife", 7] }] },
+      change: { stations: [stove, { ...counter, equipment: [equipmentId("chef-knife"), 7] }] },
       error: /^stations: station equipment must be a list of strings$/,
     },
     {
       field: "second raw Product",
-      change: { raw_products: ["fish", 7] },
+      change: { raw_products: [productId("fish"), 7] },
       error: /^stations: raw_products must be a list of strings$/,
     },
     {
       field: "second tethered technique",
-      change: { tethered_techniques: ["temper", 7] },
+      change: { tethered_techniques: [techniqueId("temper"), 7] },
       error: /^stations: tethered_techniques must be a list of strings$/,
     },
     { field: "move time", change: { move: 10 }, error: /^stations: move must be a string$/ },

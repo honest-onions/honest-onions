@@ -2,7 +2,14 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { Bundle, EQUIPMENT_COUNT_PATTERN, contentId, parsePer, parseStrictJson } from "../src/index.ts";
+import {
+  localReferenceId,
+  Bundle,
+  EQUIPMENT_COUNT_PATTERN,
+  contentId,
+  parsePer,
+  parseStrictJson,
+} from "../src/index.ts";
 
 // #137: a "per" equipment count with a non-canonical number is an error that safeParse returns, never a throw.
 
@@ -20,10 +27,10 @@ const bundle = (count: string) => ({
   implementations: [
     {
       id: "t",
-      produces: [{ port: "out", product: "water" }],
+      produces: [{ port: "out", product: localReferenceId("p", "water") }],
       params: {},
       equipment: { glass: { count } },
-      nodes: [{ id: "pour", kind: "op", technique: "x", text: "pour" }],
+      nodes: [{ id: "pour", kind: "op", technique: localReferenceId("t", "x"), text: "pour" }],
       outputs: { out: { from: "pour" } },
     },
   ],

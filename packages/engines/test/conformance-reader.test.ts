@@ -9,6 +9,7 @@ const DIR = new URL("../../../conformance/reader/", import.meta.url);
 /** What our error or issue says for each reason a case can give. */
 const REASONS: Readonly<Record<string, RegExp>> = {
   format: /format/,
+  "reference-id": /reference ID/,
   "unknown-member": /unrecognized_keys/,
   quantity: /not a canonical quantity/,
   "rate-without-param": /no param counted in/,

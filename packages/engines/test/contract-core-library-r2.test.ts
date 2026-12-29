@@ -1,3 +1,4 @@
+import { productId, techniqueId } from "./references.ts";
 import { Bundle, FORMAT, type StorageEntry } from "@honestonions/recipe-schema";
 import { describe, expect, it } from "vitest";
 import { buildLibrary } from "../src/core/index.ts";
@@ -6,17 +7,22 @@ function outputIssues(entry: StorageEntry) {
   const bundle = Bundle.parse({
     format: FORMAT,
     products: [
-      { id: "peas", name: "Peas" },
-      { id: "puree", name: "Pea puree", storage: [{ max: "30 min" }, { condition: "fridge", max: "2 d" }] },
+      { id: productId("peas"), slug: "peas", name: "Peas" },
+      {
+        id: productId("puree"),
+        slug: "puree",
+        name: "Pea puree",
+        storage: [{ max: "30 min" }, { condition: "fridge", max: "2 d" }],
+      },
     ],
     implementations: [
       {
         id: "make-puree",
-        produces: [{ port: "out", product: "puree" }],
+        produces: [{ port: "out", product: productId("puree") }],
         params: {},
         nodes: [
-          { id: "peas", kind: "input", product: "peas", qty: "200 g" },
-          { id: "blend", kind: "op", technique: "blend", in: ["peas"], text: "Blend the peas." },
+          { id: "peas", kind: "input", product: productId("peas"), qty: "200 g" },
+          { id: "blend", kind: "op", technique: techniqueId("blend"), in: ["peas"], text: "Blend the peas." },
         ],
         outputs: { out: { from: "blend", storage: [entry] } },
       },

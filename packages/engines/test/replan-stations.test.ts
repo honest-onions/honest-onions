@@ -1,5 +1,6 @@
 // Target: packages/engines/test/replan-stations.test.ts
 // replan() keeps close steps close, and no move lands on an addition (#429).
+import { equipmentId, productId, techniqueId } from "./references.ts";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -36,18 +37,18 @@ function stations(): StationData {
 }
 
 const equipment = {
-  board: { type: "cutting-board" },
-  skillet: { type: "skillet" },
-  colander: { type: "colander" },
-  pot: { type: "saucepan" },
+  board: { type: equipmentId("cutting-board") },
+  skillet: { type: equipmentId("skillet") },
+  colander: { type: equipmentId("colander") },
+  pot: { type: equipmentId("saucepan") },
 };
 
 const five = { attention: "active", duration: "5 min" };
-const input = (id: string, product: string) => ({ id, kind: "input", product, qty: "1" });
+const input = (id: string, product: string) => ({ id, kind: "input", product: productId(product), qty: "1" });
 const op = (id: string, from: readonly unknown[], uses: readonly string[], extra: object = {}) => ({
   id,
   kind: "op",
-  technique: "stir",
+  technique: techniqueId("stir"),
   in: from,
   uses,
   text: "Stir.",
@@ -62,7 +63,7 @@ function recipe(nodes: readonly { readonly id: string }[], outputs: readonly str
     implementations: [
       {
         id: "stations-walk",
-        produces: outputs.map((port) => ({ port, product: "water" })),
+        produces: outputs.map((port) => ({ port, product: productId("water") })),
         params: {},
         equipment,
         nodes,

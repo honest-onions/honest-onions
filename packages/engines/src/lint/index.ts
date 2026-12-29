@@ -287,7 +287,7 @@ const equivalentMismatch: Rule = {
         const pct = Math.round((ratio - 1) * 100);
         found.push({
           at: `${impl.id}/${n.id}`,
-          message: `the source says ${displayQuantity(stated)} is ${displayQuantity(said)}; the ${n.product} facts give ${displayQuantity(predicted!)} (the source is ${pct > 0 ? "+" : ""}${pct}%)`,
+          message: `the source says ${displayQuantity(stated)} is ${displayQuantity(said)}; the ${lib.products.get(n.product)?.slug ?? n.product} facts give ${displayQuantity(predicted!)} (the source is ${pct > 0 ? "+" : ""}${pct}%)`,
         });
       }
     }
@@ -479,7 +479,10 @@ export interface RefactorSuggestion {
 }
 
 type PrepLexicon = {
-  readonly techniques: ReadonlyMap<string, { readonly postconditions?: readonly string[] | undefined }>;
+  readonly techniques: ReadonlyMap<
+    string,
+    { readonly slug?: string; readonly postconditions?: readonly string[] | undefined }
+  >;
 };
 
 /** A choice's shared prep applies only when every option is a plain input of the same Product. */
@@ -534,7 +537,7 @@ export function refactorSuggestions(impl: Implementation, lib: Library, lexicon:
       product: product.id,
       technique,
       postcondition: result,
-      suggest: `Consider a use of ${product.name}, ${n.prep || result} (Technique ${technique}).`,
+      suggest: `Consider a use of ${product.name}, ${n.prep || result} (Technique ${lexicon.techniques.get(technique)?.slug ?? technique}).`,
     });
   }
   return found;

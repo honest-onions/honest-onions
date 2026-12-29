@@ -1,3 +1,4 @@
+import { productId, techniqueId } from "./references.ts";
 import { describe, expect, it } from "vitest";
 import { FORMAT, Implementation, parseQuantity } from "@honestonions/recipe-schema";
 import { buildLibrary, expand, inlineSubRecipe } from "../src/core/index.ts";
@@ -6,7 +7,7 @@ import { shoppingList } from "../src/scale/index.ts";
 const recipe = (id: string, nodes: unknown[], from: string, batch = "1 {recipe}") =>
   Implementation.parse({
     id,
-    produces: [{ port: "out", product: id }],
+    produces: [{ port: "out", product: productId(id) }],
     params: { batch: { kind: "scale", default: batch } },
     nodes,
     outputs: { out: { from } },
@@ -14,12 +15,12 @@ const recipe = (id: string, nodes: unknown[], from: string, batch = "1 {recipe}"
 const use = (id: string, qty: string) => ({
   id,
   kind: "use",
-  product: id,
+  product: productId(id),
   qty,
   measured: "after",
   select: { implementation: id },
 });
-const open = (id: string, product: string) => ({ id, kind: "input", product, open: true });
+const open = (id: string, product: string) => ({ id, kind: "input", product: productId(product), open: true });
 
 const dressing = recipe(
   "dressing",
@@ -29,7 +30,13 @@ const dressing = recipe(
     open("base", "oil"),
     open("extra", "oil"),
     open("finish", "oil"),
-    { id: "mix", kind: "op", technique: "mix", text: "Mix.", in: ["sweetener", "acid", "base", "extra", "finish"] },
+    {
+      id: "mix",
+      kind: "op",
+      technique: techniqueId("mix"),
+      text: "Mix.",
+      in: ["sweetener", "acid", "base", "extra", "finish"],
+    },
   ],
   "mix",
   "75 g",
@@ -37,12 +44,12 @@ const dressing = recipe(
 const salad = recipe(
   "salad",
   [
-    { id: "vinegar", kind: "input", product: "vinegar", qty: "20 g" },
-    { id: "oil", kind: "input", product: "oil", qty: "80 g" },
+    { id: "vinegar", kind: "input", product: productId("vinegar"), qty: "20 g" },
+    { id: "oil", kind: "input", product: productId("oil"), qty: "80 g" },
     {
       ...use("dressing", "150 g"),
       bind: {
-        sweetener: { product: "honey", qty: "50 g" },
+        sweetener: { product: productId("honey"), qty: "50 g" },
         acid: { from: "vinegar", qty: "20 g" },
         base: { from: "oil", qty: "50 %" },
         extra: { from: "oil", qty: "5 g + 10 %" },
@@ -96,9 +103,17 @@ describe.each([
 
     it("shops once for each source and keeps approximate amounts in the parts", () => {
       expect(shoppingList(exp, lib).lines).toMatchObject([
-        { product: "honey", totals: [honey], parts: [{ path: `${prefix}dressing/sweetener`, qty: about + honey }] },
-        { product: "oil", totals: [oil], parts: [{ path: `${prefix}oil`, qty: about + oil }] },
-        { product: "vinegar", totals: [vinegar], parts: [{ path: `${prefix}vinegar`, qty: about + vinegar }] },
+        { product: productId("oil"), totals: [oil], parts: [{ path: `${prefix}oil`, qty: about + oil }] },
+        {
+          product: productId("honey"),
+          totals: [honey],
+          parts: [{ path: `${prefix}dressing/sweetener`, qty: about + honey }],
+        },
+        {
+          product: productId("vinegar"),
+          totals: [vinegar],
+          parts: [{ path: `${prefix}vinegar`, qty: about + vinegar }],
+        },
       ]);
     });
   });
@@ -108,11 +123,11 @@ it("treats an all-percentage draw as a share and a direct Product percentage as 
   const child = recipe(
     "salad",
     [
-      { id: "oil", kind: "input", product: "oil", qty: "80 g" },
+      { id: "oil", kind: "input", product: productId("oil"), qty: "80 g" },
       {
         ...use("dressing", "150 g"),
         bind: {
-          sweetener: { product: "honey", qty: "20 %" },
+          sweetener: { product: productId("honey"), qty: "20 %" },
           base: { from: "oil", qty: "10 % + 10 %" },
         },
       },

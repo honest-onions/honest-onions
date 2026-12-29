@@ -5,13 +5,13 @@
     "note": "Authored defaults (2026-12-22, #394): the stations a cook stands at, which equipment works where, and the move and hand-wash times are estimates, not measurements. Raw Product ids and tethered technique ids follow domain-model > Time model > Station transitions (Proposed)."
   },
   "stations": [
-    { "id": "counter", "name": "Counter", "equipment": ["bowl", "chef-knife", "cutting-board"] },
-    { "id": "oven", "name": "Oven", "equipment": ["oven"] },
-    { "id": "sink", "name": "Sink", "equipment": ["colander"] },
-    { "id": "stove", "name": "Stove", "equipment": ["burner", "pot", "skillet"] }
+    { "id": "counter", "name": "Counter", "equipment": ["e-8r2p5jx8vvc", "e-tp23uaymb8j", "e-xag44r7ghjv"] },
+    { "id": "oven", "name": "Oven", "equipment": ["e-jpjd4fvmnj6"] },
+    { "id": "sink", "name": "Sink", "equipment": ["e-eyd6fc35eqf"] },
+    { "id": "stove", "name": "Stove", "equipment": ["e-bxkwj7y9g3n", "e-f3fs3b725qd", "e-jck88jxe2bc"] }
   ],
   "move": "~30 s",
   "wash": "~30 s",
-  "raw_products": ["beef", "egg", "fish", "pork", "poultry", "shellfish"],
-  "tethered_techniques": ["caramelize", "deep-fry", "temper"]
+  "raw_products": ["p-mj9fcu5qn2s", "p-833cxdk9ruw", "p-3dwjwsdwsnq", "p-bufwh834hfp", "p-p2y6ravusbj", "p-wwdcnxpw67s"],
+  "tethered_techniques": ["t-qxyrk5sw53s", "t-zszg67bp56x", "t-58ne7d3q4uv"]
 }

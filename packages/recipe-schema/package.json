@@ -17,6 +17,7 @@
     "src/json.ts",
     "src/quantity.ts",
     "src/rational.ts",
+    "src/reference-id.ts",
     "src/schema.ts",
     "src/units.ts"
   ],

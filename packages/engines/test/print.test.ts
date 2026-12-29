@@ -1,3 +1,4 @@
+import { productId, techniqueId } from "./references.ts";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -103,34 +104,34 @@ describe("printable fixture recipes", () => {
 const tea = (id: string, product: string, qty: string) => ({
   id,
   kind: "use",
-  product: "tea",
+  product: productId("tea"),
   qty: "1 {mug}",
   measured: "after",
   select: { implementation: "make-tea" },
-  bind: { sweet: { product, qty } },
+  bind: { sweet: { product: productId(product), qty } },
 });
 
 const drinks = buildLibrary([
   Bundle.parse({
     format: FORMAT,
     products: [
-      { id: "sweetener", name: "sweetener" },
-      { id: "sugar", name: "brown sugar", is_a: ["sweetener"] },
-      { id: "syrup", name: "maple syrup", is_a: ["sweetener"] },
-      { id: "tea", name: "tea" },
+      { id: productId("sweetener"), slug: "sweetener", name: "sweetener" },
+      { id: productId("sugar"), slug: "sugar", name: "brown sugar", is_a: [productId("sweetener")] },
+      { id: productId("syrup"), slug: "syrup", name: "maple syrup", is_a: [productId("sweetener")] },
+      { id: productId("tea"), slug: "tea", name: "tea" },
     ],
     implementations: [
       {
         id: "make-tea",
         name: "Sweet tea",
-        produces: [{ port: "out", product: "tea" }],
+        produces: [{ port: "out", product: productId("tea") }],
         params: { mugs: { kind: "scale", default: "1 {mug}" } },
         nodes: [
-          { id: "sweet", kind: "input", product: "sweetener", open: true },
+          { id: "sweet", kind: "input", product: productId("sweetener"), open: true },
           {
             id: "stir",
             kind: "op",
-            technique: "stir",
+            technique: techniqueId("stir"),
             text: "Stir {sweet} into the {vessel}.",
             in: ["sweet"],
           },
@@ -141,8 +142,8 @@ const drinks = buildLibrary([
         id: "tea-pair",
         name: "Two teas",
         produces: [
-          { port: "first", product: "tea" },
-          { port: "second", product: "tea" },
+          { port: "first", product: productId("tea") },
+          { port: "second", product: productId("tea") },
         ],
         params: { pairs: { kind: "scale", default: "1 {pair}" } },
         nodes: [tea("first", "sugar", "5 g"), tea("second", "syrup", "8 g")],

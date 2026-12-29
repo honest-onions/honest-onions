@@ -3,7 +3,7 @@ import { schema, withNamespace } from "@honestonions/db";
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
 import { buildLibrary, expand, wrapLibrary } from "@honestonions/engines/core";
 import { shoppingList } from "@honestonions/engines/scale";
-import { Bundle, Version, versionId } from "@honestonions/recipe-schema";
+import { localReferenceId, Bundle, Version, versionId } from "@honestonions/recipe-schema";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createApp } from "../src/app.ts";
@@ -96,9 +96,9 @@ async function setup() {
         name: "Toast",
         maturity: "L0",
         raw_ingredients: ["2 slices bread"],
-        produces: [{ port: "out", product: "toast" }],
+        produces: [{ port: "out", product: localReferenceId("p", "toast") }],
         params: {},
-        nodes: [{ id: "step-1", kind: "op", technique: "step", text: "Toast the bread." }],
+        nodes: [{ id: "step-1", kind: "op", technique: localReferenceId("t", "step"), text: "Toast the bread." }],
         outputs: { out: { from: "step-1" } },
       },
       parents: [],

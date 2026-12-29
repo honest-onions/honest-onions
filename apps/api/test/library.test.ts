@@ -1,6 +1,6 @@
 // Target: apps/api/test/library.test.ts
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
-import { FORMAT, Version, versionId } from "@honestonions/recipe-schema";
+import { localReferenceId, FORMAT, Version, versionId } from "@honestonions/recipe-schema";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createApp } from "../src/app.ts";
 import { createAuth, createInvite } from "../src/auth.ts";
@@ -25,8 +25,8 @@ const version = (message: string, parents: string[] = [], implementation: Record
     implementation: {
       id: "toast",
       params: {},
-      produces: [{ port: "out", product: "p" }],
-      nodes: [{ id: "water", kind: "input", product: "water", qty: "1 g" }],
+      produces: [{ port: "out", product: localReferenceId("p", "p") }],
+      nodes: [{ id: "water", kind: "input", product: localReferenceId("p", "water"), qty: "1 g" }],
       outputs: { out: { from: "water" } },
       ...implementation,
     },
@@ -183,6 +183,20 @@ describe("library API", () => {
     expect(await (await get("/recipes/breakfast%2Ftoast")).json()).toMatchObject({ ref: "breakfast/toast" });
     expect((await get("/recipes/breakfast%2Ftoast/history")).status).toBe(200);
   });
+
+  test.each(["water", localReferenceId("e", "oven")])(
+    "a Product reference rejects %s before storing a Version",
+    async (product) => {
+      const { get, save } = await setup();
+      const first = version("first");
+      const input = first.implementation.nodes[0];
+      if (input?.kind !== "input") throw new Error("expected an input");
+      input.product = product;
+      const problem = await problemOf(await save("toast", first), 422, "validation-failed");
+      expect(problem).toMatchObject({ errors: [{ pointer: "/body/implementation/nodes/0/product" }] });
+      await problemOf(await get("/recipes/toast"), 404, "not-found");
+    },
+  );
 
   test("a body that is not a Version is refused with a pointer to what is wrong", async () => {
     const { get, post } = await setup();

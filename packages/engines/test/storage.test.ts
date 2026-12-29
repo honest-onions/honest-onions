@@ -1,3 +1,5 @@
+import { productId, techniqueId } from "./references.ts";
+import { loadLexicon } from "@honestonions/techniques";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -20,12 +22,12 @@ describe("storage conditions", () => {
 
   it("inherits the steps an entry doesn't write", () => {
     const full = withDefaultSteps({ condition: "freezer", max: "3 mo" }, conditions);
-    expect([full.enter?.technique, full.exit?.technique]).toEqual(["freeze", "thaw"]);
-    expect(withDefaultSteps({ condition: "refrigerator" }, conditions).enter?.technique).toBe("refrigerate");
+    expect([full.enter?.technique, full.exit?.technique]).toEqual([techniqueId("freeze"), techniqueId("thaw")]);
+    expect(withDefaultSteps({ condition: "refrigerator" }, conditions).enter?.technique).toBe(techniqueId("chill"));
   });
 
   it("keeps the steps an entry writes", () => {
-    const enter = { technique: "cool", text: "Cool in an ice bath." };
+    const enter = { technique: techniqueId("cool"), text: "Cool in an ice bath." };
     expect(withDefaultSteps({ condition: "fridge, sealed", enter }, conditions).enter).toEqual(enter);
   });
 
@@ -35,7 +37,7 @@ describe("storage conditions", () => {
   });
 
   it("leaves an opened package's shelf life off made food", () => {
-    const bought = storageOf(lib, "stock-chicken");
+    const bought = storageOf(lib, productId("stock-chicken"));
     expect(bought?.map((s) => s.condition)).toEqual(["fridge, opened"]);
     expect(madeStorage(bought)).toBeUndefined();
     expect(madeStorage([{ condition: "fridge" }, { condition: "fridge, opened" }])).toEqual([{ condition: "fridge" }]);
@@ -45,8 +47,13 @@ describe("storage conditions", () => {
   it("marks inherited steps on a card", () => {
     const stock = lib.implementations.get("stock-chicken-brown-pressure-cooked");
     if (!stock) throw new Error("fixture missing");
-    const card = renderImplementation(stock, lib, conditions);
-    expect(card).toContain("fridge [in: refrigerate (default), out: unwrap (default)]");
+    const card = renderImplementation(
+      stock,
+      lib,
+      conditions,
+      new Map([...loadLexicon().techniques].map(([id, t]) => [id, t.slug])),
+    );
+    expect(card).toContain("fridge [in: chill (default), out: unwrap (default)]");
     expect(card).toContain("freezer [in: freeze (default), out: thaw]");
   });
 });

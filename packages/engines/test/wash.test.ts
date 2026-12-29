@@ -1,5 +1,6 @@
 // Target: packages/engines/test/wash.test.ts
 // Hand-washing after raw food (#422): an inferred task between a step with a raw input and the cook's next step.
+import { equipmentId, productId, techniqueId } from "./references.ts";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -36,17 +37,17 @@ function stations(times: { wash?: string; move?: string } = {}): StationData {
 }
 
 const equipment = {
-  board: { type: "cutting-board" },
-  skillet: { type: "skillet" },
-  colander: { type: "colander" },
+  board: { type: equipmentId("cutting-board") },
+  skillet: { type: equipmentId("skillet") },
+  colander: { type: equipmentId("colander") },
 };
 
 const five = { attention: "active", duration: "5 min" };
-const input = (id: string, product: string) => ({ id, kind: "input", product, qty: "1" });
+const input = (id: string, product: string) => ({ id, kind: "input", product: productId(product), qty: "1" });
 const op = (id: string, from: readonly string[], uses: readonly string[], extra: object = {}) => ({
   id,
   kind: "op",
-  technique: "stir",
+  technique: techniqueId("stir"),
   in: from,
   uses,
   text: "Stir.",
@@ -58,11 +59,11 @@ const op = (id: string, from: readonly string[], uses: readonly string[], extra:
 function recipe(nodes: readonly { readonly id: string }[]) {
   const bundle = Bundle.parse({
     format: "recipe-graph/1.0",
-    products: [{ id: "test-thigh", name: "Test thigh", is_a: ["poultry"] }],
+    products: [{ id: productId("test-thigh"), slug: "test-thigh", name: "Test thigh", is_a: [productId("poultry")] }],
     implementations: [
       {
         id: "raw-walk",
-        produces: [{ port: "out", product: "water" }],
+        produces: [{ port: "out", product: productId("water") }],
         params: {},
         equipment,
         nodes,

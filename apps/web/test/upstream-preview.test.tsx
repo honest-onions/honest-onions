@@ -3,7 +3,15 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { buildLibrary, lockFor } from "@honestonions/engines/core";
-import { Bundle, FORMAT, Implementation, canonicalJson, versionId, type Version } from "@honestonions/recipe-schema";
+import {
+  localReferenceId,
+  Bundle,
+  FORMAT,
+  Implementation,
+  canonicalJson,
+  versionId,
+  type Version,
+} from "@honestonions/recipe-schema";
 import { UpstreamPreview, type FollowedUpstream, type ResolvedVersion } from "../src/ui/upstream-preview.tsx";
 
 afterEach(() => {
@@ -25,7 +33,7 @@ function recipe(options: RecipeOptions = {}): Version {
     stir = "Stir gently.",
     finish = "Mix until smooth.",
     removeStir = false,
-    product = "sauce",
+    product = localReferenceId("p", "sauce"),
   } = options;
 
   const implementation = Implementation.parse({
@@ -37,7 +45,7 @@ function recipe(options: RecipeOptions = {}): Version {
       {
         id: "milk",
         kind: "use",
-        product: "milk",
+        product: localReferenceId("p", "milk"),
         qty: "100 g",
         measured: "after",
         select: { buy: {} },
@@ -48,7 +56,7 @@ function recipe(options: RecipeOptions = {}): Version {
             {
               id: "stir",
               kind: "op",
-              technique: "stir",
+              technique: localReferenceId("t", "stir"),
               text: stir,
               in: ["milk"],
             },
@@ -56,7 +64,7 @@ function recipe(options: RecipeOptions = {}): Version {
       {
         id: "finish",
         kind: "op",
-        technique: "mix",
+        technique: localReferenceId("t", "mix"),
         text: finish,
         in: [removeStir ? "milk" : "stir"],
       },
@@ -71,6 +79,7 @@ function resolved(version: Version): ResolvedVersion {
   const lib = buildLibrary([
     Bundle.parse({
       format: FORMAT,
+      products: ["sauce", "broth", "milk"].map((slug) => ({ id: localReferenceId("p", slug), slug, name: slug })),
       implementations: [version.implementation],
     }),
   ]);
@@ -84,12 +93,12 @@ function parent(child: Version, id = "lasagna"): Version {
     id,
     maturity: "L2",
     params: {},
-    produces: [{ port: "main", product: "lasagna", qty: "100 g" }],
+    produces: [{ port: "main", product: localReferenceId("p", "lasagna"), qty: "100 g" }],
     nodes: [
       {
         id: "sauce-layer",
         kind: "use",
-        product: "sauce",
+        product: localReferenceId("p", "sauce"),
         qty: "100 g",
         measured: "after",
         select: { implementation: child.implementation.id },
@@ -97,7 +106,7 @@ function parent(child: Version, id = "lasagna"): Version {
       {
         id: "assemble",
         kind: "op",
-        technique: "mix",
+        technique: localReferenceId("t", "mix"),
         text: "Combine the layers.",
         in: ["sauce-layer"],
       },
@@ -219,7 +228,7 @@ describe("read-only upstream preview", () => {
   test("a clean merge can break the output required by an exact locked parent use", () => {
     const base = recipe();
     const local = recipe();
-    const upstream = recipe({ product: "broth" });
+    const upstream = recipe({ product: localReferenceId("p", "broth") });
     const lasagna = parent(local);
     const olderChild = recipe({ stir: "Use the earlier method." });
     const olderParent = parent(olderChild, "earlier-lasagna");
@@ -249,7 +258,7 @@ describe("read-only upstream preview", () => {
     const base = recipe();
     const local = recipe();
     const lasagna = parent(local);
-    const alice = recipe({ product: "broth" });
+    const alice = recipe({ product: localReferenceId("p", "broth") });
     const bob = recipe({ id: "bob-sauce", finish: "Mix until glossy." });
 
     const { expectUntouched } = setup(local, [followed("Alice", base, alice), followed("Bob", base, bob)], [lasagna]);
@@ -306,7 +315,7 @@ describe("read-only upstream preview", () => {
         local,
         [
           followed("Alice", recipe(), recipe({ removeStir: true })),
-          followed("Bob", recipe(), recipe({ id: "bob-sauce", product: "broth" })),
+          followed("Bob", recipe(), recipe({ id: "bob-sauce", product: localReferenceId("p", "broth") })),
         ],
         [lasagna],
       );
@@ -329,7 +338,7 @@ describe("read-only upstream preview", () => {
     const local = recipe();
     const { user, onDismiss, expectUntouched } = setup(
       local,
-      [followed("Alice", recipe(), recipe({ product: "broth" }))],
+      [followed("Alice", recipe(), recipe({ product: localReferenceId("p", "broth") }))],
       [parent(local)],
     );
 

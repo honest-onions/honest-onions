@@ -1,5 +1,12 @@
 import { compareCodeUnits } from "@honestonions/engines/core";
-import { canonicalVersion, FORMAT, parseStrictJson, Version, versionId } from "@honestonions/recipe-schema";
+import {
+  localReferenceId,
+  canonicalVersion,
+  FORMAT,
+  parseStrictJson,
+  Version,
+  versionId,
+} from "@honestonions/recipe-schema";
 import { expect, test } from "vitest";
 import { exportMirror } from "../src/mirror.ts";
 
@@ -10,8 +17,8 @@ function recipe(id: string, name = "Test stew"): Version {
       id,
       name,
       params: {},
-      produces: [{ port: "out", product: "stew" }],
-      nodes: [{ id: "pot", kind: "op", technique: "mix", text: "Mix." }],
+      produces: [{ port: "out", product: localReferenceId("p", "stew") }],
+      nodes: [{ id: "pot", kind: "op", technique: localReferenceId("t", "mix"), text: "Mix." }],
       outputs: { out: { from: "pot" } },
     },
     parents: [],
@@ -82,7 +89,7 @@ test("a private pin cannot disclose even its identifier unless its exact Version
     {
       kind: "use",
       id: "pot",
-      product: "stew",
+      product: localReferenceId("p", "stew"),
       measured: "before",
       qty: "1 g",
       select: { implementation: "secret" },

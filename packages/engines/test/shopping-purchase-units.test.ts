@@ -1,4 +1,5 @@
 // Target: packages/engines/test/shopping-purchase-units.test.ts
+import { productId } from "./references.ts";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -19,7 +20,9 @@ const withBlock = buildLibrary(
     ...(b.products
       ? {
           products: b.products.map((p) =>
-            p.id === "butter-unsalted" ? { ...p, purchase_units: [...(p.purchase_units ?? []), "{block}"] } : p,
+            p.id === productId("butter-unsalted")
+              ? { ...p, purchase_units: [...(p.purchase_units ?? []), "{block}"] }
+              : p,
           ),
         }
       : {}),
@@ -27,7 +30,7 @@ const withBlock = buildLibrary(
 );
 
 const totals = (l: Library, root: string, product: string) =>
-  shoppingList(expand(l, root), l).lines.find((line) => line.product === product)?.totals;
+  shoppingList(expand(l, root), l).lines.find((line) => line.product === productId(product))?.totals;
 
 describe("purchase units on the shopping list (#140)", () => {
   it("buys the jollof's pat of butter as one stick, not a pound", () => {

@@ -1,6 +1,6 @@
 // Target: apps/web/test/use-write.test.tsx
 // @vitest-environment jsdom
-import { Version } from "@honestonions/recipe-schema";
+import { localReferenceId, Version } from "@honestonions/recipe-schema";
 import { act, renderHook, screen, waitFor } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -94,17 +94,17 @@ const version = Version.parse({
     id: "toast",
     name: "Toast",
     params: {},
-    produces: [{ port: "out", product: "toast" }],
+    produces: [{ port: "out", product: localReferenceId("p", "toast") }],
     nodes: [
       {
         id: "butter",
         kind: "use",
-        product: "butter",
+        product: localReferenceId("p", "butter"),
         qty: "1 {recipe}",
         measured: "after",
         select: { implementation: "butter" },
       },
-      { id: "spread", kind: "op", technique: "spread", in: ["butter"], text: "Butter it." },
+      { id: "spread", kind: "op", technique: localReferenceId("t", "spread"), in: ["butter"], text: "Butter it." },
     ],
     outputs: { out: { from: "spread" } },
   },

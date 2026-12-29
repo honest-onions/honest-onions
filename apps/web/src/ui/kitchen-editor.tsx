@@ -44,7 +44,7 @@ function preview(
   kitchen: ReturnType<typeof resolveEquipment>,
   requirement: string,
 ): string {
-  const need = registry.byName.get(requirement);
+  const need = registry.types.get(requirement);
   if (!need) return `Unknown requirement ${requirement}`;
   if (need.consumable) return `${need.name} is a consumable.`;
 
@@ -113,7 +113,7 @@ function KitchenDraft({ registry, snapshot, requirements, onConfirm, onCancel }:
 
       <ul>
         {rows.map((row, index) => {
-          const type = registry.byName.get(row.item.type);
+          const type = registry.types.get(row.item.type);
           const details = Object.entries(row.item.attributes ?? {})
             .map(([key, value]) => `${key} ${String(value)}`)
             .join(", ");

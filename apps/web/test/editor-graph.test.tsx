@@ -1,6 +1,6 @@
 // Target: apps/web/test/editor-graph.test.tsx
 // @vitest-environment jsdom
-import { Version } from "@honestonions/recipe-schema";
+import { localReferenceId, Version } from "@honestonions/recipe-schema";
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
 import { json, renderAt, type FakeApi } from "./render.tsx";
@@ -11,10 +11,17 @@ type Draft = ReturnType<typeof Version.parse>;
 type Nodes = Draft["implementation"]["nodes"];
 
 const NODES = [
-  { id: "bread", kind: "input", product: "bread", qty: "2 {slice}" },
-  { id: "butter", kind: "use", product: "butter", qty: "10 g", measured: "before", select: { buy: {} } },
-  { id: "brown", kind: "op", technique: "toast", in: ["bread"], text: "Toast the bread." },
-  { id: "spread", kind: "op", technique: "spread", in: ["brown", "butter"], text: "Butter it." },
+  { id: "bread", kind: "input", product: localReferenceId("p", "bread"), qty: "2 {slice}" },
+  {
+    id: "butter",
+    kind: "use",
+    product: localReferenceId("p", "butter"),
+    qty: "10 g",
+    measured: "before",
+    select: { buy: {} },
+  },
+  { id: "brown", kind: "op", technique: localReferenceId("t", "toast"), in: ["bread"], text: "Toast the bread." },
+  { id: "spread", kind: "op", technique: localReferenceId("t", "spread"), in: ["brown", "butter"], text: "Butter it." },
 ];
 
 const versionOf = (nodes: unknown[] = NODES, lock: Record<string, string> = { butter: CHILD }) =>
@@ -24,7 +31,7 @@ const versionOf = (nodes: unknown[] = NODES, lock: Record<string, string> = { bu
       id: "toast",
       name: "Toast",
       params: {},
-      produces: [{ port: "out", product: "toast" }],
+      produces: [{ port: "out", product: localReferenceId("p", "toast") }],
       nodes,
       outputs: { out: { from: "spread" } },
     },
@@ -43,7 +50,8 @@ function fake(version: Draft) {
       saved.push(Version.parse(await request.json()));
       return json({ id: CHILD, seq: 2 }, 201);
     },
-    "GET /api/v1/products": () => json({ products: [{ id: "rye-bread", name: "Rye bread" }] }),
+    "GET /api/v1/products": () =>
+      json({ products: [{ id: localReferenceId("p", "rye-bread"), slug: "rye-bread", name: "Rye bread" }] }),
   };
   return { routes, saved };
 }
@@ -97,7 +105,12 @@ describe("editing the recipe graph", () => {
     expect(await part("Step 3 (combine)")).toBeDefined();
     expect(await part("Step 4 (combine)")).toBeDefined();
     const sent = await save();
-    expect(nodeOf(sent, "step")).toEqual({ id: "step", kind: "op", technique: "combine", text: "New step" });
+    expect(nodeOf(sent, "step")).toEqual({
+      id: "step",
+      kind: "op",
+      technique: localReferenceId("t", "combine"),
+      text: "New step",
+    });
     expect(nodeOf(sent, "step-2")).toMatchObject({ kind: "op" });
     expect(sent?.parents).toEqual([HEAD]);
   });
@@ -110,7 +123,7 @@ describe("editing the recipe graph", () => {
     expect(nodeOf(await save(), "rye-bread")).toEqual({
       id: "rye-bread",
       kind: "input",
-      product: "rye-bread",
+      product: localReferenceId("p", "rye-bread"),
       qty: "1",
     });
   });
@@ -204,7 +217,7 @@ describe("editing the recipe graph", () => {
     expect(nodeOf(sent, "spread")).toEqual({
       id: "spread",
       kind: "op",
-      technique: "spread",
+      technique: localReferenceId("t", "spread"),
       in: ["butter"],
       text: "Butter it.",
     });

@@ -1,3 +1,4 @@
+import { productId } from "./references.ts";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -20,12 +21,12 @@ const bundles = readdirSync(dir)
 function withStock(stock: string, portions = ["demi"]) {
   const parent = Implementation.parse({
     id: "demi-on-fries",
-    produces: portions.map((port) => ({ port, product: "demi-glace-beef" })),
+    produces: portions.map((port) => ({ port, product: productId("demi-glace-beef") })),
     params: { demi: { kind: "scale", default: "225 g" } },
     nodes: portions.map((id) => ({
       id,
       kind: "use",
-      product: "demi-glace-beef",
+      product: productId("demi-glace-beef"),
       qty: "$demi",
       measured: "after",
       select: { implementation: "demi-glace-beef" },
@@ -42,7 +43,7 @@ describe("choices fixed by a parent recipe", () => {
   it("keeps the parent's bought stock on the shopping list when the cook picks an unknown option", () => {
     expect(lib.issues).toEqual([]);
     const exp = expand(lib, "demi-on-fries", { choose: { "demi/stock": "carton" } });
-    const stock = shoppingList(exp).lines.find((l) => l.product === "stock-beef");
+    const stock = shoppingList(exp).lines.find((l) => l.product === productId("stock-beef"));
     expect.soft(stock?.parts).toEqual([{ path: "demi/stock", qty: displayQuantity(parseQuantity("13/10 L")) }]);
     expect.soft(exp.decisions.find((d) => d.path === "demi/stock")).toMatchObject({ option: "bought", by: "parent" });
     expect(exp.issues).toEqual(["demi/stock: the parent recipe fixed bought; the cook's carton is ignored"]);
@@ -51,7 +52,7 @@ describe("choices fixed by a parent recipe", () => {
   it("keeps an optional ingredient the parent included when the cook picks an unknown option", () => {
     const exp = expand(lib, "demi-on-fries", { choose: { "demi/glucose": "sometimes" } });
     expect(exp.decisions.find((d) => d.path === "demi/glucose")).toMatchObject({ option: "include", by: "parent" });
-    expect(shoppingList(exp).lines.find((l) => l.product === "glucose-syrup")?.totals).toEqual(["10 g"]);
+    expect(shoppingList(exp).lines.find((l) => l.product === productId("glucose-syrup"))?.totals).toEqual(["10 g"]);
     expect(exp.issues).toEqual(["demi/glucose: the parent recipe fixed include; the cook's sometimes is ignored"]);
   });
 

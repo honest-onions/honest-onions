@@ -1,6 +1,7 @@
 // Text handling for imported pages: HTML and entities to plain NFC text, and a name to an id.
 // The rules are the converter's own (an import is not a recipe-graph format change), and every
 // function here is pure so tests can pin them through the public export.
+import { ReferenceSlug } from "@honestonions/recipe-schema";
 
 /** The named entities pages use; anything else is left as written. */
 const NAMED_ENTITIES: Readonly<Record<string, string>> = {
@@ -67,5 +68,6 @@ export function slugOf(name: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
-  return slug === "" ? "recipe" : slug;
+  if (slug === "") return "recipe";
+  return ReferenceSlug.safeParse(slug).success ? slug : "recipe-" + slug;
 }

@@ -1,11 +1,11 @@
 import { buildLibrary, expand } from "@honestonions/engines/core";
 import { schedule } from "@honestonions/engines/schedule";
-import { Bundle, FORMAT, Version } from "@honestonions/recipe-schema";
+import { localReferenceId, Bundle, FORMAT, Version } from "@honestonions/recipe-schema";
 import { expect, test } from "vitest";
 import { CookTimelineSchema, cookSteps } from "../src/routes/cooks.ts";
 
 const recipe = {
-  produces: [{ port: "out", product: "soup" }],
+  produces: [{ port: "out", product: localReferenceId("p", "soup") }],
   params: { yield: { kind: "scale", default: "100 g" } },
 };
 const time = { attention: "passive", duration: "5 min" };
@@ -20,7 +20,7 @@ function steps(nodes: unknown[], from: string, params: Record<string, string>, .
   const library = buildLibrary([
     Bundle.parse({
       format: FORMAT,
-      products: ["soup", "stock", "oil"].map((id) => ({ id, name: id })),
+      products: ["soup", "stock", "oil"].map((id) => ({ id: localReferenceId("p", id), slug: id, name: id })),
       implementations: [...children, version.implementation],
     }),
   ]);
@@ -40,11 +40,17 @@ test.each([
 ])(
   "Cook keeps the explicit draw of $qty and shows the equivalent only for the whole stock",
   ({ qty, amount, suffix }) => {
-    const stock = { id: "stock", kind: "input", product: "stock", qty: "1 [cup_us]", equivalent: { qty: "240 mL" } };
+    const stock = {
+      id: "stock",
+      kind: "input",
+      product: localReferenceId("p", "stock"),
+      qty: "1 [cup_us]",
+      equivalent: { qty: "240 mL" },
+    };
     const simmer = {
       id: "simmer",
       kind: "op",
-      technique: "simmer",
+      technique: localReferenceId("t", "simmer"),
       text: "Add {stock}.",
       time,
       in: [{ from: "stock", qty, interject: { at: "2 min" } }],
@@ -69,11 +75,17 @@ test.each([
   ["1-2 [cup_us]", "1 [cup_us]", false],
   ["1-2 [cup_us]", "1-2 [cup_us]", true],
 ] as const)("Cook distinguishes a draw of %s from %s", (source, qty, whole) => {
-  const stock = { id: "stock", kind: "input", product: "stock", qty: source, equivalent: { qty: "240 mL" } };
+  const stock = {
+    id: "stock",
+    kind: "input",
+    product: localReferenceId("p", "stock"),
+    qty: source,
+    equivalent: { qty: "240 mL" },
+  };
   const simmer = {
     id: "simmer",
     kind: "op",
-    technique: "simmer",
+    technique: localReferenceId("t", "simmer"),
     text: "Add {stock}.",
     time,
     in: [{ from: "stock", qty }],
@@ -88,16 +100,29 @@ test("taking half of a half-bound input does not take the whole equivalent", () 
     ...recipe,
     id: "make-soup",
     nodes: [
-      { id: "base", kind: "input", product: "oil", open: true, equivalent: { qty: "6 [tbs_us]" } },
-      { id: "mix", kind: "op", technique: "mix", text: "Mix {base}.", time, in: [{ from: "base", qty: "50 %" }] },
+      {
+        id: "base",
+        kind: "input",
+        product: localReferenceId("p", "oil"),
+        open: true,
+        equivalent: { qty: "6 [tbs_us]" },
+      },
+      {
+        id: "mix",
+        kind: "op",
+        technique: localReferenceId("t", "mix"),
+        text: "Mix {base}.",
+        time,
+        in: [{ from: "base", qty: "50 %" }],
+      },
     ],
     outputs: { out: { from: "mix" } },
   };
-  const oil = { id: "oil", kind: "input", product: "oil", qty: "80 g" };
+  const oil = { id: "oil", kind: "input", product: localReferenceId("p", "oil"), qty: "80 g" };
   const batch = {
     id: "batch",
     kind: "use",
-    product: "soup",
+    product: localReferenceId("p", "soup"),
     qty: "100 g",
     measured: "after",
     select: { implementation: soup.id },
@@ -115,17 +140,37 @@ test.each([
     ...recipe,
     id: "make-soup",
     nodes: [
-      { id: "base", kind: "input", product: "oil", open: true, ...child },
-      { id: "heat", kind: "op", technique: "heat", text: "Heat the oil.", time, in: [{ from: "base", qty: "50 %" }] },
-      { id: "mix", kind: "op", technique: "mix", text: "Mix.", time, in: ["heat", { from: "base", qty: "remainder" }] },
+      { id: "base", kind: "input", product: localReferenceId("p", "oil"), open: true, ...child },
+      {
+        id: "heat",
+        kind: "op",
+        technique: localReferenceId("t", "heat"),
+        text: "Heat the oil.",
+        time,
+        in: [{ from: "base", qty: "50 %" }],
+      },
+      {
+        id: "mix",
+        kind: "op",
+        technique: localReferenceId("t", "mix"),
+        text: "Mix.",
+        time,
+        in: ["heat", { from: "base", qty: "remainder" }],
+      },
     ],
     outputs: { out: { from: "mix" } },
   };
-  const oil = { id: "oil", kind: "input", product: "oil", qty: "80 g", equivalent: { qty: "6 [tbs_us]" } };
+  const oil = {
+    id: "oil",
+    kind: "input",
+    product: localReferenceId("p", "oil"),
+    qty: "80 g",
+    equivalent: { qty: "6 [tbs_us]" },
+  };
   const batch = {
     id: "batch",
     kind: "use",
-    product: "soup",
+    product: localReferenceId("p", "soup"),
     qty: "100 g",
     measured: "after",
     select: { implementation: soup.id },
@@ -148,16 +193,16 @@ test.each([
     ...recipe,
     id: "make-soup",
     nodes: [
-      { id: "base", kind: "input", product: "oil", open: true, ...child },
-      { id: "mix", kind: "op", technique: "mix", text, time, in: ["base"] },
+      { id: "base", kind: "input", product: localReferenceId("p", "oil"), open: true, ...child },
+      { id: "mix", kind: "op", technique: localReferenceId("t", "mix"), text, time, in: ["base"] },
     ],
     outputs: { out: { from: "mix" } },
   };
-  const oil = { id: "oil", kind: "input", product: "oil", qty: "80 g", ...parent };
+  const oil = { id: "oil", kind: "input", product: localReferenceId("p", "oil"), qty: "80 g", ...parent };
   const batch = {
     id: "batch",
     kind: "use",
-    product: "soup",
+    product: localReferenceId("p", "soup"),
     qty: "100 g",
     measured: "after",
     select: { implementation: soup.id },

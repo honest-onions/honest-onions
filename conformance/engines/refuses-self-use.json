@@ -7,11 +7,13 @@
       "format": "recipe-graph/1.0",
       "products": [
         {
-          "id": "stock",
+          "id": "p-hn6pgk7jxq7",
+          "slug": "stock",
           "name": "stock"
         },
         {
-          "id": "soup",
+          "id": "p-rsw7tcqazqs",
+          "slug": "soup",
           "name": "soup"
         }
       ],
@@ -27,14 +29,14 @@
           "produces": [
             {
               "port": "out",
-              "product": "stock"
+              "product": "p-hn6pgk7jxq7"
             }
           ],
           "nodes": [
             {
               "id": "back",
               "kind": "use",
-              "product": "soup",
+              "product": "p-rsw7tcqazqs",
               "qty": "1 [cup_us]",
               "measured": "after",
               "select": {
@@ -44,7 +46,7 @@
             {
               "id": "boil",
               "kind": "op",
-              "technique": "boil",
+              "technique": "t-4kgnm4g358z",
               "text": "Boil.",
               "in": ["back"]
             }
@@ -61,14 +63,14 @@
           "produces": [
             {
               "port": "out",
-              "product": "soup"
+              "product": "p-rsw7tcqazqs"
             }
           ],
           "nodes": [
             {
               "id": "s",
               "kind": "use",
-              "product": "stock",
+              "product": "p-hn6pgk7jxq7",
               "qty": "1 [cup_us]",
               "measured": "after",
               "select": {
@@ -78,7 +80,7 @@
             {
               "id": "boil",
               "kind": "op",
-              "technique": "boil",
+              "technique": "t-4kgnm4g358z",
               "text": "Boil.",
               "in": ["s"]
             }

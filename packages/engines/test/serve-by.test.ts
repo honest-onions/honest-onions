@@ -1,4 +1,5 @@
 // Target: packages/engines/test/serve-by.test.ts
+import { productId, techniqueId } from "./references.ts";
 import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -77,7 +78,7 @@ const twoOutputs = () => {
   const op = (id: string, extra: object = {}) => ({
     id,
     kind: "op",
-    technique: "mix",
+    technique: techniqueId("mix"),
     text: id,
     time: { attention: "active", duration: "10 min" },
     ...extra,
@@ -85,8 +86,8 @@ const twoOutputs = () => {
   const impl = Implementation.parse({
     id: "two",
     produces: [
-      { port: "stew", product: "water" },
-      { port: "salad", product: "water" },
+      { port: "stew", product: productId("water") },
+      { port: "salad", product: productId("water") },
     ],
     params: {},
     nodes: [op("stew", { storage: [{ max: "30 min" }] }), op("salad")],
@@ -131,12 +132,18 @@ describe("schedule (#32): serve-by rules", () => {
     const impl = Implementation.parse({
       id: "shared",
       produces: [
-        { port: "first", product: "water" },
-        { port: "second", product: "water" },
+        { port: "first", product: productId("water") },
+        { port: "second", product: productId("water") },
       ],
       params: {},
       nodes: [
-        { id: "both", kind: "op", technique: "mix", text: "both", time: { attention: "active", duration: "10 min" } },
+        {
+          id: "both",
+          kind: "op",
+          technique: techniqueId("mix"),
+          text: "both",
+          time: { attention: "active", duration: "10 min" },
+        },
       ],
       outputs: { first: { from: "both" }, second: { from: "both" } },
     });

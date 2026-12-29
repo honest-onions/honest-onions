@@ -1,4 +1,5 @@
 // Target: packages/engines/test/split-discard.test.ts
+import { productId, techniqueId } from "./references.ts";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -19,7 +20,7 @@ const SPLIT = new Set(["split-overdraw", "partly-consumed"]);
 const impl = (nodes: unknown[]) =>
   Implementation.parse({
     id: "t",
-    produces: [{ port: "out", product: "p" }],
+    produces: [{ port: "out", product: productId("p") }],
     params: {},
     nodes,
     outputs: { out: { from: "b" } },
@@ -31,8 +32,8 @@ const split = (i: Implementation) =>
     .map((s) => `${s.rule} ${s.at}: ${s.message}`);
 /** Every finding's rule, in order. */
 const rules = (i: Implementation) => lintImplementation(i, lib).map((s) => s.rule);
-const op = (id: string, inputs: unknown[]) => ({ id, kind: "op", technique: "x", text: id, in: inputs });
-const oil = { id: "oil", kind: "input", product: "oil-neutral", qty: "10 [tbs_us]" };
+const op = (id: string, inputs: unknown[]) => ({ id, kind: "op", technique: techniqueId("x"), text: id, in: inputs });
+const oil = { id: "oil", kind: "input", product: productId("oil-neutral"), qty: "10 [tbs_us]" };
 const take = (qty: string) => ({ from: "oil", qty });
 const discard = (...inputs: unknown[]) => ({ id: "d", kind: "discard", in: inputs });
 
@@ -50,7 +51,14 @@ describe("split-overdraw with a discard of the rest", () => {
 
   it("is quiet for a discard of the rest from a use, not only an input", () => {
     const i = impl([
-      { id: "oil", kind: "use", product: "oil-neutral", select: { buy: {} }, qty: "10 [tbs_us]", measured: "before" },
+      {
+        id: "oil",
+        kind: "use",
+        product: productId("oil-neutral"),
+        select: { buy: {} },
+        qty: "10 [tbs_us]",
+        measured: "before",
+      },
       op("a", [take("5 [tbs_us]")]),
       op("b", [take("5 [tbs_us]"), "a"]),
       discard(take("remainder")),

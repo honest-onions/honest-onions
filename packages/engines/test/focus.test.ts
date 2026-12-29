@@ -1,9 +1,17 @@
+import { equipmentId } from "./references.ts";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Bundle, EquipmentSnapshot, EquipmentTypes, parseStrictJson } from "@honestonions/recipe-schema";
 import { loadLexicon } from "@honestonions/techniques";
-import { buildEquipmentRegistry, buildLibrary, expand, productName, resolveEquipment } from "../src/core/index.ts";
+import {
+  buildEquipmentRegistry,
+  buildLibrary,
+  expand,
+  productName,
+  resolveEquipment,
+  referenceLabels,
+} from "../src/core/index.ts";
 import { focusSteps, renderFocus, stepText } from "../src/render/index.ts";
 import { type Task, type Timeline, clock, fmt, schedule, setting, stationDataOf } from "../src/schedule/index.ts";
 
@@ -30,7 +38,9 @@ const kitchen = resolveEquipment(
 const stations = stationDataOf(readReference("stations.json"));
 const lexicon = loadLexicon();
 
+const labels = referenceLabels(lexicon, registry);
 const format = {
+  labels,
   clock: (at: number) => clock(at, 18 * 60),
   duration: fmt,
   setting,
@@ -75,7 +85,7 @@ describe("focusSteps (#36)", () => {
       stations,
     });
 
-    const steps = focusSteps(tl, exp, lib);
+    const steps = focusSteps(tl, exp, lib, labels);
 
     expect(steps.length).toBeGreaterThan(0);
     expect(steps.map((s) => s.node)).toEqual(tl.tasks.map((t) => t.node));
@@ -96,7 +106,7 @@ describe("focusSteps (#36)", () => {
       range: { min: 120 },
     };
 
-    const steps = focusSteps(timeline([passive]), pasta, lib);
+    const steps = focusSteps(timeline([passive]), pasta, lib, labels);
 
     expect(steps).toMatchObject([
       {
@@ -111,13 +121,13 @@ describe("focusSteps (#36)", () => {
   it("does not start a timer for active work or a zero-duration task", () => {
     const tl = timeline([task("prepare", -300, -120, 100), task("instant", -120, -120, 0)]);
 
-    expect(focusSteps(tl, pasta, lib).map((s) => s.timers)).toEqual([[], []]);
+    expect(focusSteps(tl, pasta, lib, labels).map((s) => s.timers)).toEqual([[], []]);
   });
 
   it("uses the scheduler's actual poll times, including checks moved to avoid collisions", () => {
     const tl = timeline([task("simmer", -600, 0, 10, { polls: [-480, -337, -120] })]);
 
-    const [step] = focusSteps(tl, pasta, lib);
+    const [step] = focusSteps(tl, pasta, lib, labels);
 
     expect(step?.timers).toEqual([]);
     expect(step?.reminders.map((r) => r.at)).toEqual([-480, -337, -120]);
@@ -130,7 +140,7 @@ describe("focusSteps (#36)", () => {
 
   it("does not invent polling times for an intermittent task without scheduled checks", () => {
     const tl = timeline([task("watch", -300, 0, 15)]);
-    const [step] = focusSteps(tl, pasta, lib);
+    const [step] = focusSteps(tl, pasta, lib, labels);
 
     expect(step?.reminders).toEqual([]);
     expect(step?.timers).toEqual([]);
@@ -144,7 +154,7 @@ describe("focusSteps (#36)", () => {
       task("later", -120, 0, 100),
     ]);
 
-    const steps = focusSteps(tl, pasta, lib);
+    const steps = focusSteps(tl, pasta, lib, labels);
     const current = steps.find((s) => s.node === "current");
 
     expect(current?.meanwhile).toEqual([{ node: "running", label: expect.any(String), end: -60 }]);
@@ -153,7 +163,7 @@ describe("focusSteps (#36)", () => {
   it("shows simultaneous starts to each other without listing a step as its own parallel work", () => {
     const tl = timeline([task("short", -600, -300, 0), task("long", -600, 0, 0)]);
 
-    const steps = focusSteps(tl, pasta, lib);
+    const steps = focusSteps(tl, pasta, lib, labels);
 
     expect(steps.map((s) => s.meanwhile.map((m) => m.node))).toEqual([["long"], ["short"]]);
   });
@@ -168,7 +178,7 @@ describe("focusSteps (#36)", () => {
       }),
     ]);
 
-    const [step] = focusSteps(tl, pasta, lib);
+    const [step] = focusSteps(tl, pasta, lib, labels);
 
     expect(step?.timers).toMatchObject([{ duration: 600 }]);
     expect(step?.interjections).toEqual([
@@ -197,7 +207,7 @@ describe("focusSteps (#36)", () => {
       }),
     ]);
 
-    const [step] = focusSteps(tl, pasta, lib);
+    const [step] = focusSteps(tl, pasta, lib, labels);
 
     expect(step?.interjections[0]?.text).toContain(productName(lib, source.product));
   });
@@ -207,7 +217,7 @@ describe("focusSteps (#36)", () => {
     if (!op) throw new Error("Expected a pasta operation");
 
     const tl = timeline([task(op.path, -120, 0, 100)]);
-    const [step] = focusSteps(tl, pasta, lib);
+    const [step] = focusSteps(tl, pasta, lib, labels);
 
     expect(step?.text).toBe(stepText(op, pasta, lib));
     expect(step?.inferred).toBe(false);
@@ -215,28 +225,28 @@ describe("focusSteps (#36)", () => {
 
   it("keeps scheduler-added work and its equipment settings without requiring a recipe node", () => {
     const preheat: Task = {
-      ...task("preheat@oven", -900, -300, 0, {
+      ...task(`preheat@${equipmentId("oven")}`, -900, -300, 0, {
         inferred: true,
-        settings: { oven: "375 [degF]" },
+        settings: { [equipmentId("oven")]: "375 [degF]" },
       }),
-      resources: ["oven"],
+      resources: [equipmentId("oven")],
     };
 
-    const steps = focusSteps(timeline([preheat]), pasta, lib);
+    const steps = focusSteps(timeline([preheat]), pasta, lib, labels);
 
     expect(steps).toMatchObject([
       {
-        node: "preheat@oven",
+        node: `preheat@${equipmentId("oven")}`,
         inferred: true,
-        resources: ["oven"],
-        settings: { oven: "375 [degF]" },
+        resources: [equipmentId("oven")],
+        settings: { [equipmentId("oven")]: "375 [degF]" },
         timers: [{ duration: 600 }],
       },
     ]);
   });
 
   it("returns an empty sequence for an empty timeline", () => {
-    expect(focusSteps(timeline([]), pasta, lib)).toEqual([]);
+    expect(focusSteps(timeline([]), pasta, lib, labels)).toEqual([]);
   });
 
   it("leaves the timeline unchanged and produces the same sequence on repeated calls", () => {
@@ -249,8 +259,8 @@ describe("focusSteps (#36)", () => {
     ]);
     const before = structuredClone(tl);
 
-    const first = focusSteps(tl, pasta, lib);
-    const second = focusSteps(tl, pasta, lib);
+    const first = focusSteps(tl, pasta, lib, labels);
+    const second = focusSteps(tl, pasta, lib, labels);
 
     expect(first).toEqual(second);
     expect(tl).toEqual(before);
@@ -267,7 +277,7 @@ describe("renderFocus (#36)", () => {
       }),
     ]);
 
-    const text = renderFocus(focusSteps(tl, pasta, lib), format);
+    const text = renderFocus(focusSteps(tl, pasta, lib, labels), format);
 
     expect(text).toContain("serve by 18:00");
     expect(text).toContain("17:45");
@@ -289,7 +299,7 @@ describe("renderFocus (#36)", () => {
 
   it("uses the supplied serving deadline and preserves previous-day clock labels", () => {
     const tl = timeline([task("overnight", -7200, 0, 0)]);
-    const text = renderFocus(focusSteps(tl, pasta, lib), {
+    const text = renderFocus(focusSteps(tl, pasta, lib, labels), {
       ...format,
       clock: (at) => clock(at, 60),
     });
@@ -300,16 +310,33 @@ describe("renderFocus (#36)", () => {
 
   it("uses the scheduler's equipment-setting formatter", () => {
     const preheat: Task = {
-      ...task("preheat@oven", -600, 0, 0, {
+      ...task(`preheat@${equipmentId("oven")}`, -600, 0, 0, {
         inferred: true,
-        settings: { oven: "375 [degF]" },
+        settings: { [equipmentId("oven")]: "375 [degF]" },
       }),
-      resources: ["oven"],
+      resources: [equipmentId("oven")],
     };
 
-    const text = renderFocus(focusSteps(timeline([preheat]), pasta, lib), format);
+    const text = renderFocus(focusSteps(timeline([preheat]), pasta, lib, labels), format);
 
     expect(text).toContain(`oven @ ${setting("375 [degF]")}`);
     expect(text).toContain("(inferred)");
   });
+});
+
+it("places the carbonara mixing bowls at the counter between the stove and the sink", () => {
+  // Both slots used the mixing-bowl alias. Their canonical bowl type now matches
+  // the station data, so the cook needs both 30-second moves.
+  const bowl = registry.byName.get("mixing-bowl")!;
+  const slots = lib.implementations.get(pasta.root)?.equipment;
+  expect(slots).toMatchObject({ fat_bowl: { type: bowl.id }, sauce_bowl: { type: bowl.id } });
+  const tl = schedule(pasta, lib, { equipment: { kitchen, registry }, lexicon, stations });
+  const moves = tl.tasks.filter((t) => t.node.startsWith("move@"));
+  expect(moves.map((t) => [t.node, t.end - t.start])).toEqual([
+    ["move@stove", 30],
+    ["move@counter", 30],
+    ["move@sink", 30],
+  ]);
+  expect(moves[1]?.end).toBe(tl.tasks.find((t) => t.node === "strain_bacon")?.start);
+  expect(moves[2]?.end).toBe(tl.tasks.find((t) => t.node === "drain")?.start);
 });

@@ -1,12 +1,13 @@
+import { productId } from "./references.ts";
 import { FORMAT, Implementation, implementationId } from "@honestonions/recipe-schema";
 import { describe, expect, it } from "vitest";
 import { buildLibrary, lockIssues, wrapLibrary } from "../src/core/index.ts";
 
-function recipe(id: string, source: Record<string, unknown> = { kind: "input", product: "base", qty: "1" }) {
+function recipe(id: string, source: Record<string, unknown> = { kind: "input", product: productId("base"), qty: "1" }) {
   return Implementation.parse({
     id,
     params: {},
-    produces: [{ port: "out", product: id }],
+    produces: [{ port: "out", product: productId(id) }],
     nodes: [{ id: "source", ...source }],
     outputs: { out: { from: "source" } },
   });
@@ -14,11 +15,16 @@ function recipe(id: string, source: Record<string, unknown> = { kind: "input", p
 
 const child = recipe("child");
 const pin = implementationId(FORMAT, child);
-const made = { product: "child", qty: "1", measured: "after", select: { implementation: "child", version: pin } };
+const made = {
+  product: productId("child"),
+  qty: "1",
+  measured: "after",
+  select: { implementation: "child", version: pin },
+};
 const independent = recipe("independent");
 const grandparent = recipe("grandparent", {
   kind: "use",
-  product: "parent",
+  product: productId("parent"),
   qty: "1",
   measured: "after",
   select: { implementation: "parent" },

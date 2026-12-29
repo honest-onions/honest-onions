@@ -13,10 +13,10 @@ export const EXAMPLE_SOURCE: ConversionSource = {
 
 export const EXAMPLE_BUNDLE = {
   products: [
-    { id: "bread", name: "bread" },
-    { id: "butter-unsalted", name: "unsalted butter" },
-    { id: "garlic", name: "garlic" },
-    { id: "garlic-toast", name: "garlic toast" },
+    { slug: "bread", name: "bread" },
+    { slug: "butter-unsalted", name: "unsalted butter" },
+    { slug: "garlic", name: "garlic" },
+    { slug: "garlic-toast", name: "garlic toast" },
   ],
   implementations: [
     {
@@ -26,7 +26,7 @@ export const EXAMPLE_BUNDLE = {
       equipment: {
         oven: { type: "oven" },
         bowl: { type: "mixing-bowl", size: "small" },
-        sheet: { type: "sheet-pan" },
+        sheet: { type: "rimmed-baking-sheet" },
       },
       nodes: [
         {
@@ -97,7 +97,7 @@ export const EXAMPLE_BUNDLE = {
         {
           id: "soften",
           kind: "op",
-          technique: "soften",
+          technique: "rest",
           in: ["butter"],
           text: "Leave {butter} out until soft.",
           time: { attention: "passive", duration: "30-60 min" },

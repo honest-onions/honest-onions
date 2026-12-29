@@ -1,7 +1,7 @@
 // Target: apps/api/test/cook-cleaning.test.ts
 // A cleaning the scheduler added is worded for the cook (#428).
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
-import { FORMAT, Version, versionId } from "@honestonions/recipe-schema";
+import { localReferenceId, FORMAT, Version, versionId } from "@honestonions/recipe-schema";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createApp } from "../src/app.ts";
 import { createAuth, createInvite } from "../src/auth.ts";
@@ -75,7 +75,7 @@ describe("a cook's cleaning steps (#428)", () => {
     const op = (id: string, uses: string, after: string[]) => ({
       id,
       kind: "op",
-      technique: "whisk",
+      technique: localReferenceId("t", "whisk"),
       text: "Whisk.",
       uses: [uses],
       after,
@@ -88,9 +88,12 @@ describe("a cook's cleaning steps (#428)", () => {
         implementation: {
           id: "batter",
           name: "Batter",
-          produces: [{ port: "out", product: "water" }],
+          produces: [{ port: "out", product: localReferenceId("p", "water") }],
           params: {},
-          equipment: { first: { type: "whisk" }, second: { type: "whisk" } },
+          equipment: {
+            first: { type: localReferenceId("e", "whisk") },
+            second: { type: localReferenceId("e", "whisk") },
+          },
           nodes: [op("wet", "first", []), op("dry", "second", ["wet"])],
           outputs: { out: { from: "dry" } },
         },
@@ -99,8 +102,8 @@ describe("a cook's cleaning steps (#428)", () => {
       }),
     );
     const batter = await cook("batter");
-    expect(batter.steps.find((step) => step.node === "clean@whisk")).toEqual({
-      node: "clean@whisk",
+    expect(batter.steps.find((step) => step.node === `clean@${localReferenceId("e", "whisk")}`)).toEqual({
+      node: `clean@${localReferenceId("e", "whisk")}`,
       text: "Clean the whisk.",
       ingredients: [],
       recipe: null,

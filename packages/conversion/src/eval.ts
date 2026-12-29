@@ -12,6 +12,8 @@ import {
   type Quantity,
 } from "@honestonions/recipe-schema";
 
+import { lexicon } from "./references.ts";
+
 /** How a gold edge depends on coreference; none means the source names the food directly. */
 export type Via = "eq" | "part" | "set";
 
@@ -108,10 +110,11 @@ function cited(node: Node, kind: "step" | "ingredient"): number[] {
 /** A bundle's one recipe as a graph to score, or to score against. */
 export function bundleGraph(bundle: Bundle): ScoredGraph {
   const impl = bundle.implementations[0];
-  return impl === undefined ? { ingredients: [], ops: [], edges: [] } : implementationGraph(impl);
+  const slugs = new Map(bundle.products?.map((p) => [p.id, p.slug]));
+  return impl === undefined ? { ingredients: [], ops: [], edges: [] } : implementationGraph(impl, slugs);
 }
 
-function implementationGraph(impl: Implementation): ScoredGraph {
+function implementationGraph(impl: Implementation, slugs: ReadonlyMap<string, string>): ScoredGraph {
   const ops: ScoredNode[] = [];
   const ingredients: ScoredNode[] = [];
   const edges: ScoredEdge[] = [];
@@ -119,10 +122,11 @@ function implementationGraph(impl: Implementation): ScoredGraph {
     for (const item of inputs(node)) edges.push({ from: source(item), to: node.id, label: "data" });
     if (node.kind === "op") {
       for (const from of node.after ?? []) edges.push({ from, to: node.id, label: "after" });
+      const technique = lexicon.techniques.get(node.technique)?.slug ?? "";
       ops.push({
         id: node.id,
-        technique: node.technique,
-        text: `${node.technique} ${node.text}`,
+        technique,
+        text: `${technique} ${node.text}`,
         steps: cited(node, "step"),
         lines: cited(node, "ingredient"),
         ...(node.optional === true ? { optional: true } : {}),
@@ -132,7 +136,9 @@ function implementationGraph(impl: Implementation): ScoredGraph {
       const product = node.kind === "choice" ? undefined : node.product;
       ingredients.push({
         id: node.id,
-        text: [node.id, product, "prep" in node ? node.prep : undefined].filter((w) => w !== undefined).join(" "),
+        text: [node.id, product && slugs.get(product), "prep" in node ? node.prep : undefined]
+          .filter((w) => w !== undefined)
+          .join(" "),
         steps: cited(node, "step"),
         lines: cited(node, "ingredient"),
         ...(product === undefined ? {} : { product }),
@@ -271,7 +277,7 @@ function onlyOne(a: readonly number[], b: readonly number[]): number {
 function alignIngredients(gold: readonly ScoredNode[], converted: readonly ScoredNode[]): Map<string, string> {
   const matches = new Map<string, string>();
   for (const ingredient of gold) {
-    const words = stems(`${ingredient.text} ${ingredient.product ?? ""}`);
+    const words = stems(ingredient.text);
     let best: { id: string; rank: number; extra: number } | undefined;
     for (const candidate of converted) {
       const theirs = stems(candidate.text);

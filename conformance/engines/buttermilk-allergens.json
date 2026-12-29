@@ -4,9 +4,9 @@
   "implementation": "biscuits-flaky-buttermilk",
   "expect": {
     "allergens": {
-      "dairy": ["butter-unsalted", "buttermilk"],
-      "gluten": ["flour-all-purpose"],
-      "wheat": ["flour-all-purpose"]
+      "dairy": ["p-5m7x4n7t4pc", "p-s5n6zst43dr"],
+      "gluten": ["p-cmpqg2v3yud"],
+      "wheat": ["p-cmpqg2v3yud"]
     }
   }
 }

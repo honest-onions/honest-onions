@@ -1,3 +1,4 @@
+import { productId, techniqueId } from "./references.ts";
 import { type InItem, Implementation, canonicalForm } from "@honestonions/recipe-schema";
 import { expect, it } from "vitest";
 import { type Recipe, applyDiff, diff, renderDiff } from "../src/core/index.ts";
@@ -6,11 +7,11 @@ function dough(inputs: InItem[]): Recipe {
   const implementation = Implementation.parse({
     id: "dough",
     params: {},
-    produces: [{ port: "out", product: "dough" }],
+    produces: [{ port: "out", product: productId("dough") }],
     nodes: [
-      { id: "flour", kind: "input", product: "flour" },
-      { id: "water", kind: "input", product: "water", qty: "60 g" },
-      { id: "mix", kind: "op", technique: "mix", in: inputs, text: "Mix." },
+      { id: "flour", kind: "input", product: productId("flour") },
+      { id: "water", kind: "input", product: productId("water"), qty: "60 g" },
+      { id: "mix", kind: "op", technique: techniqueId("mix"), in: inputs, text: "Mix." },
     ],
     outputs: { out: { from: "mix" } },
   });

@@ -1,6 +1,6 @@
 import { schema, withNamespace } from "@honestonions/db";
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
-import { FORMAT, Version, versionId } from "@honestonions/recipe-schema";
+import { localReferenceId, FORMAT, Version, versionId } from "@honestonions/recipe-schema";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createApp } from "../src/app.ts";
 import { createAuth, createInvite } from "../src/auth.ts";
@@ -27,11 +27,18 @@ const stock = (water: string, salt: string) =>
         amount: { kind: "quantity", default: "2 g" },
         texture: { kind: "state", default: "smooth" },
       },
-      produces: [{ port: "out", product: "stock" }],
+      produces: [{ port: "out", product: localReferenceId("p", "stock") }],
       nodes: [
-        { id: "water", kind: "input", product: "water", qty: water },
-        { id: "salt", kind: "use", product: "salt", qty: salt, measured: "after", select: { buy: {} } },
-        { id: "mix", kind: "op", technique: "mix", text: "Mix.", in: ["water", "salt"] },
+        { id: "water", kind: "input", product: localReferenceId("p", "water"), qty: water },
+        {
+          id: "salt",
+          kind: "use",
+          product: localReferenceId("p", "salt"),
+          qty: salt,
+          measured: "after",
+          select: { buy: {} },
+        },
+        { id: "mix", kind: "op", technique: localReferenceId("t", "mix"), text: "Mix.", in: ["water", "salt"] },
       ],
       outputs: { out: { from: "mix" } },
     },
@@ -77,12 +84,12 @@ async function setup(child: Version) {
     implementation: {
       id: "soup",
       params: {},
-      produces: [{ port: "out", product: "soup" }],
+      produces: [{ port: "out", product: localReferenceId("p", "soup") }],
       nodes: [
         {
           id: "base",
           kind: "use",
-          product: "stock",
+          product: localReferenceId("p", "stock"),
           qty: "100 g",
           measured: "after",
           select: { implementation: "stock" },
@@ -140,6 +147,8 @@ test.each(["stock", "soup"])("%s expands scale and quantity references", async (
     issues: [],
     expanded: expect.stringContaining("100 g"),
     graph: { nodes: expect.arrayContaining([expect.objectContaining({ kind: "input" })]) },
-    shopping: expect.arrayContaining([expect.objectContaining({ product: "salt", totals: ["2 g"] })]),
+    shopping: expect.arrayContaining([
+      expect.objectContaining({ product: localReferenceId("p", "salt"), totals: ["2 g"] }),
+    ]),
   });
 });

@@ -1,5 +1,6 @@
 // Target: packages/engines/test/tethered.test.ts
 // Tethered steps (#396): while one runs, the cook's other hands-on steps are at the same station.
+import { equipmentId } from "./references.ts";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -35,7 +36,9 @@ function stations(extra: readonly string[] = [], without: readonly string[] = []
   return {
     stations: doc.stations.map((s) => ({
       id: s.id,
-      equipment: [...s.equipment, ...(s.id === "stove" ? extra : [])].filter((t) => !without.includes(t)),
+      equipment: [...s.equipment, ...(s.id === "stove" ? extra.map(equipmentId) : [])].filter(
+        (t) => !without.map(equipmentId).includes(t),
+      ),
     })),
     move: doc.move,
     wash: doc.wash,

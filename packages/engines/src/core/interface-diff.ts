@@ -9,7 +9,7 @@ import {
 } from "@honestonions/recipe-schema";
 import { allergens } from "./allergens.ts";
 import { type Expansion, expand } from "./expand.ts";
-import { type Library, conversionsOf, isA, lineage, storageOf } from "./library.ts";
+import { type Library, conversionsOf, isA, lineage, storageOf, productName } from "./library.ts";
 import { compareCodeUnits } from "./order.ts";
 
 /**
@@ -294,11 +294,19 @@ export function interfaceDiff(a: Resolved, b: Resolved): InterfaceDiff {
     const pb = portsB.get(pa.port);
     if (!pb) add("products", pa.port, `port ${pa.port} was removed or renamed`);
     else if (!isA(b.lib, pb.product, pa.product))
-      add("products", pa.port, `port ${pa.port} now makes ${pb.product}, which is not a kind of ${pa.product}`);
+      add(
+        "products",
+        pa.port,
+        `port ${pa.port} now makes ${productName(b.lib, pb.product)}, which is not a kind of ${productName(a.lib, pa.product)}`,
+      );
   }
   for (const pb of ib.produces)
     if (!portsA.has(pb.port) && served.has(pb.product))
-      add("products", pb.port, `new port ${pb.port} makes ${pb.product}, which another port already makes`);
+      add(
+        "products",
+        pb.port,
+        `new port ${pb.port} makes ${productName(b.lib, pb.product)}, which another port already makes`,
+      );
 
   // Per port: states, batch size, storage, conversions.
   for (const pa of ia.produces) {
@@ -411,7 +419,11 @@ export function interfaceDiff(a: Resolved, b: Resolved): InterfaceDiff {
     const nb = openB.get(id);
     if (!nb) add("open-input", id, `open input ${id} was removed or renamed`);
     else if (!isA(b.lib, na.product, nb.product))
-      add("open-input", id, `open input ${id} now takes ${nb.product} instead of ${na.product}`);
+      add(
+        "open-input",
+        id,
+        `open input ${id} now takes ${productName(b.lib, nb.product)} instead of ${productName(a.lib, na.product)}`,
+      );
   }
   for (const [id, nb] of openB)
     if (!openA.has(id) && !nb.optional) add("open-input", id, `new open input ${id} is required`);

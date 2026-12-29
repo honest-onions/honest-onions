@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { FORMAT, Version } from "@honestonions/recipe-schema";
+import { localReferenceId, FORMAT, Version } from "@honestonions/recipe-schema";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { draftOn, withAmount, withEdge, withNode } from "../src/ui/draft.ts";
@@ -11,11 +11,11 @@ const version = Version.parse({
     id: "toast",
     name: "Toast",
     params: {},
-    produces: [{ port: "out", product: "toast" }],
+    produces: [{ port: "out", product: localReferenceId("p", "toast") }],
     nodes: [
-      { id: "bread", kind: "input", product: "bread", qty: "60 g" },
-      { id: "brown", kind: "op", technique: "toast", in: ["bread"], text: "Toast the bread." },
-      { id: "serve", kind: "op", technique: "serve", in: ["brown"], text: "Serve it." },
+      { id: "bread", kind: "input", product: localReferenceId("p", "bread"), qty: "60 g" },
+      { id: "brown", kind: "op", technique: localReferenceId("t", "toast"), in: ["bread"], text: "Toast the bread." },
+      { id: "serve", kind: "op", technique: localReferenceId("t", "serve"), in: ["brown"], text: "Serve it." },
     ],
     outputs: { out: { from: "serve" } },
   },
@@ -57,7 +57,12 @@ test.each(["HTTP error", "network error"])(
   "after a failed check (%s), only the next successful edit shows diagnostics",
   async (failure) => {
     const { user, check } = await open();
-    const added = withNode(initial, { id: "step", kind: "op", technique: "combine", text: "New step" });
+    const added = withNode(initial, {
+      id: "step",
+      kind: "op",
+      technique: localReferenceId("t", "combine"),
+      text: "New step",
+    });
     check.mockImplementation((draft) => {
       const bread = nodeOf(draft, "bread");
       if (bread?.kind === "input" && bread.qty === "80 g") return diagnostics("Updated");

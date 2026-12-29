@@ -1,4 +1,5 @@
 // Target: packages/engines/test/render-named-units.test.ts
+import { productId, techniqueId } from "./references.ts";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -102,14 +103,14 @@ describe("names that don't repeat the unit render as they do today", () => {
 });
 
 describe("synthetic names", () => {
-  const product = (id: string, name: string) => ({ id, name });
+  const product = (id: string, name: string) => ({ id: productId(id), slug: id, name });
   const recipe = (id: string, food: string, qty: string): Implementation => ({
     id,
-    produces: [{ port: "out", product: "water" }],
+    produces: [{ port: "out", product: productId("water") }],
     params: {},
     nodes: [
-      { id: "food", kind: "input", product: food, qty },
-      { id: "prep", kind: "op", technique: "x", text: "Chop {food}.", in: ["food"] },
+      { id: "food", kind: "input", product: productId(food), qty },
+      { id: "prep", kind: "op", technique: techniqueId("x"), text: "Chop {food}.", in: ["food"] },
     ],
     outputs: { out: { from: "prep" } },
   });

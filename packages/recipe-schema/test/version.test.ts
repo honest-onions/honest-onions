@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { FORMAT, Ref, Version, canonicalVersion, implementationId, versionId } from "../src/index.ts";
+import { localReferenceId, FORMAT, Ref, Version, canonicalVersion, implementationId, versionId } from "../src/index.ts";
 
 const A = `sha-256:${"a".repeat(64)}`;
 const B = `sha-256:${"b".repeat(64)}`;
@@ -8,7 +8,13 @@ const B = `sha-256:${"b".repeat(64)}`;
 const version = (extra: Record<string, unknown> = {}) =>
   Version.parse({
     format: FORMAT,
-    implementation: { id: "t", params: {}, produces: [{ port: "out", product: "p" }], nodes: [], outputs: {} },
+    implementation: {
+      id: "t",
+      params: {},
+      produces: [{ port: "out", product: localReferenceId("p", "p") }],
+      nodes: [],
+      outputs: {},
+    },
     parents: [],
     lock: {},
     ...extra,
@@ -18,7 +24,7 @@ describe("Version", () => {
   it("hashes the JCS text of its canonical form", () => {
     const text =
       `{"format":"recipe-graph/1","implementation":{"id":"t","nodes":[],"outputs":{},"params":{},` +
-      `"produces":[{"port":"out","product":"p"}]},"lock":{},"parents":[]}`;
+      `"produces":[{"port":"out","product":"p-umdrnkvu3br"}]},"lock":{},"parents":[]}`;
     expect(versionId(version())).toBe(`sha-256:${createHash("sha256").update(text).digest("hex")}`);
   });
 

@@ -105,7 +105,9 @@ function pollingOf(
           ? undefined
           : seconds(fallback.every);
   if (cost === undefined || every === undefined || every <= 0) {
-    issues.push(`${x.path}: no polling defaults for ${node.technique}; taking all of the cook`);
+    issues.push(
+      `${x.path}: no polling defaults for ${lexicon.techniques.get(node.technique)?.slug ?? node.technique}; taking all of the cook`,
+    );
     return { load: 100 };
   }
   return {
@@ -162,61 +164,65 @@ export function pollTimes(placed: readonly Placed[], ops: Map<string, Op>): Map<
 
 const instance = (o: Op) => `${o.x.impl} ${o.x.path.slice(0, o.x.path.lastIndexOf("/") + 1)}`;
 
+// These rules use fixed identities even without a lexicon or a kitchen.
+const PREHEAT = "t-hj5jtmsvqtk";
+const CLEAN = "t-eau45xswyu3";
+
 // The recipe slot identifies the vessel even when no kitchen was selected.
 const COOKING_VESSELS = new Set([
-  "pot",
-  "stockpot",
-  "saucepan",
-  "pan",
-  "frying-pan",
-  "saute-pan",
-  "skillet",
-  "cast-iron-skillet",
-  "wok",
-  "dutch-oven",
-  "cooker",
-  "pressure-cooker",
-  "slow-cooker",
-  "rice-cooker",
+  "e-bxkwj7y9g3n", // pot
+  "e-qumt9m96t3z", // stockpot
+  "e-j7zyyd9rh85", // saucepan
+  "e-sem42yq43at", // pan
+  "e-h4stvxr3bjd", // frying-pan
+  "e-c883zfu5hva", // saute-pan
+  "e-jck88jxe2bc", // skillet
+  "e-nxybegwmdan", // cast-iron-skillet
+  "e-gxgurwxwa59", // wok
+  "e-2r7bb2z85mw", // dutch-oven
+  "e-hhxuntfwk9e", // cooker
+  "e-zp2pxj6epyb", // pressure-cooker
+  "e-ggynakq5trb", // slow-cooker
+  "e-c8g2c5jat7p", // rice-cooker
 ]);
 
 // Sharing equipment alone cannot tell us that the food is hot. Draining,
 // transferring and cold prep break the inference even if the pot is reused.
 const HOT_TECHNIQUES = new Set([
-  "bake",
-  "baste",
-  "blanch",
-  "boil",
-  "braise",
-  "brown",
-  "caramelize",
-  "char",
-  "confit",
-  "cook",
-  "deep-fry",
-  "deglaze",
-  "flambe",
-  "fry",
-  "griddle",
-  "heat",
-  "melt",
-  "poach",
-  "pressure-cook",
-  "reduce",
-  "reheat",
-  "render",
-  "roast",
-  "saute",
-  "scald",
-  "sear",
-  "simmer",
-  "slow-cook",
-  "steam",
-  "stew",
-  "stir-fry",
-  "sweat",
-  "toast",
-  "warm",
+  "t-zj9nmb6x73s", // bake
+  "t-pjfg7j47ncy", // baste
+  "t-jdhjhf4jgwe", // blanch
+  "t-4kgnm4g358z", // boil
+  "t-k3qe7q43vxj", // braise
+  "t-44s5kygyfdk", // brown
+  "t-qxyrk5sw53s", // caramelize
+  "t-xbm6ujr8g4n", // char
+  "t-junp8hb793n", // confit
+  "t-4sxv9kut8fe", // cook
+  "t-zszg67bp56x", // deep-fry
+  "t-w2wsgbe36aj", // deglaze
+  "t-ebtsqfych55", // flambe
+  "t-7ynady4wkgq", // fry
+  "t-cnzxtr8jaha", // griddle
+  "t-3xdygnumczg", // heat
+  "t-c3ppf2m48jb", // melt
+  "t-95vf5mqtq3p", // poach
+  "t-gvx67j5cf85", // pressure-cook
+  "t-ms2wjk7gscy", // reduce
+  "t-987zqwpsfsv", // reheat
+  "t-g329bg3fgeg", // render
+  "t-ddbxxfx3se5", // roast
+  "t-ddwt7gfbb3v", // saute
+  "t-r2b7g4dpjxg", // scald
+  "t-fcxk5u8cu4b", // sear
+  "t-xaabh42arpj", // simmer
+  "t-3x4qrdj4j42", // slow-cook
+  "t-mypnfqvpfa2", // steam
+  "t-rusam8542vn", // stew
+  "t-9fevjy2ekmq", // stir-fry
+  "t-k2tvm9936wm", // sweat
+  "t-pvmdvrg4aeu", // toast
+  "t-hd2jrdzqg7b", // warm
 ]);
 
 /** Whether the cooking step and food draw share a vessel slot in one recipe instance. */
@@ -321,13 +327,13 @@ export function buildOps(
   // A preheat makes no food, so nothing limits how long its heat waits.
   const limit = (p: string): Limit => {
     const op = ops.get(p)!;
-    return op.x.node.kind === "op" && op.x.node.technique === "preheat"
+    return op.x.node.kind === "op" && op.x.node.technique === PREHEAT
       ? { max: undefined, imputed: false }
       : limitOf(storageFor(op.x, lib));
   };
   for (const op of ops.values()) {
     const technique = op.x.node.kind === "op" ? op.x.node.technique : undefined;
-    const ahead = technique === "preheat" ? undefined : aheadOf(storageFor(op.x, lib));
+    const ahead = technique === PREHEAT ? undefined : aheadOf(storageFor(op.x, lib));
     if (ahead) op.ahead = ahead;
   }
   for (const op of ops.values()) {
@@ -539,7 +545,12 @@ export function addCleanings(
       if (!dirty.length) continue;
       const before = new Set(dirty.flatMap((d) => [...d]));
       const path = `clean@${lane}${++n > 1 ? `#${n}` : ""}`;
-      const node: OpNode = { id: `clean-${lane}`, kind: "op", technique: "clean", text: `Wash the ${lane}.` };
+      const node: OpNode = {
+        id: `clean-${lane}`,
+        kind: "op",
+        technique: CLEAN,
+        text: `Wash the ${type?.slug ?? lane}.`,
+      };
       const x: XNode = { path, impl: "", node, factor: ONE, state: {}, inputs: [], after: [] };
       const first = [...s.paths].filter((p) => !must(ops, p).preds.some((e) => s.paths.has(e.op)));
       const last = [...before].filter((p) => !must(ops, p).succs.some((e) => before.has(e.op)));
@@ -837,12 +848,12 @@ function needsOf(
   for (const slot of node.uses ?? []) {
     const spec = impl?.equipment?.[slot];
     if (!impl || !spec) continue;
-    const types = slotTypes(spec).filter((t) => reg.byName.has(t));
-    if (!types.length || types.every((t) => reg.byName.get(t)!.consumable)) continue;
+    const types = slotTypes(spec).filter((t) => reg.types.has(t));
+    if (!types.length || types.every((t) => reg.types.get(t)!.consumable)) continue;
     const serving = [...pools.capacity.keys()].filter((have) => types.some((t) => canServe(reg, have, t)));
     const [first] = serving;
     if (first === undefined) {
-      issues.push(`${prefix}${slot}: the kitchen has no ${types.join(" or ")}`);
+      issues.push(`${prefix}${slot}: the kitchen has no ${types.map((t) => reg.types.get(t)?.slug ?? t).join(" or ")}`);
       continue;
     }
     const count = slotCount(spec["count"], impl, x);
@@ -863,7 +874,9 @@ function needsOf(
     const capacity = lanes.reduce((s, l) => s + must(pools.capacity, l), 0);
     const n = slots.reduce((s, [, count]) => s + count, 0);
     if (n > capacity)
-      issues.push(`${slots.map(([s]) => s).join(", ")}: needs ${n} ${lanes.join(" or ")}, the kitchen has ${capacity}`);
+      issues.push(
+        `${slots.map(([s]) => s).join(", ")}: needs ${n} ${lanes.map((l) => reg.types.get(l)?.slug ?? l).join(" or ")}, the kitchen has ${capacity}`,
+      );
     let left = capacity;
     for (const [slot, count] of slots) {
       const units = Math.min(count, left);
@@ -875,7 +888,7 @@ function needsOf(
     const holds = Math.max(...stateful.get(lane)!.items);
     if (n > holds)
       issues.push(
-        `${slots.map((sl) => prefix + sl).join(", ")}: needs ${n} places in one ${lane}, which holds ${holds}`,
+        `${slots.map((sl) => prefix + sl).join(", ")}: needs ${n} places in one ${reg.types.get(lane)?.slug ?? lane}, which holds ${holds}`,
       );
     const sets = slots.map((sl) => node.effects?.[sl]).find((v) => v !== undefined);
     const state = sets ?? slots.map((sl) => node.settings?.[sl]).find((v) => v !== undefined);
@@ -883,7 +896,7 @@ function needsOf(
       lane,
       state,
       sets: sets !== undefined,
-      exclusive: sets !== undefined && node.technique === "preheat",
+      exclusive: sets !== undefined && node.technique === PREHEAT,
       units: Math.min(n, holds),
     });
   }

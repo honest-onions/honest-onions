@@ -20,6 +20,11 @@ Each row quotes the spec and names the data that pins it. `packages/engines/test
 | 3 | A Reader MUST reject: | `canonical/reject-duplicate-key.json`, `canonical/reject-duplicate-key-escaped.json`, `canonical/reject-fraction.json`, `canonical/reject-exponent.json`, `canonical/reject-unsafe-integer.json`, `canonical/reject-lone-surrogate.json` |
 | 3 | a Hasher MUST reject `null` anywhere | `canonical/reject-null.json` |
 | 3 | A Hasher MUST also reject a string or member name that isn't in Unicode NFC. It MUST NOT normalize it | `canonical/reject-nfd-string.json`, `canonical/reject-nfd-key.json` |
+| 4 | Product, Technique and EquipmentType ids MUST follow the [reference ID contract](reference-ids.md) | `reader/reject-product-slug.json`, `reader/reject-technique-checksum.json`, `reader/reject-equipment-kind.json` |
+| 4 | A Reader MUST check the kind (`p`, `t` or `e` respectively), length, alphabet and check symbol at every definition and typed reference | `reader/reject-product-slug.json`, `reader/reject-technique-checksum.json`, `reader/reject-equipment-kind.json` |
+| 4 | Slugs and aliases MUST NOT stand in for ids | `reader/reject-product-slug.json`, `reader/reject-technique-checksum.json`, `reader/reject-equipment-kind.json` |
+| 4 | A required `slug` follows the general id grammar | `reader/reject-reserved-slug.json` |
+| 4 | Slugs and aliases MUST NOT have the reserved shape of a reference id, even with a wrong check symbol. | `reader/reject-reserved-slug.json` |
 | 5 | A Reader MUST reject a quantity that isn't canonical, or that names an unknown unit | `reader/reject-quantity-unreduced.json`, `reader/reject-quantity-unknown-unit.json` |
 | 5 | An Engine MUST do arithmetic on quantities exactly | `engines/exact-thirds.json` |
 | 5 | An Engine MUST NOT assume a density | `engines/no-assumed-density.json`, `engines/convert-two-facts.json`, `engines/convert-never-three-facts.json`, `engines/convert-direct-wins.json`, `engines/convert-first-fact-wins.json` |

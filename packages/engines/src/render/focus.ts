@@ -1,5 +1,5 @@
 import type { Expansion, Library, XNode } from "../core/index.ts";
-import { nodeOfRef, productName } from "../core/index.ts";
+import { equipmentLabel, nodeOfRef, productName } from "../core/index.ts";
 
 /**
  * The scheduled task fields focus mode consumes, with times in seconds relative to serving.
@@ -89,14 +89,19 @@ export function buildFocusSteps(
   exp: Expansion,
   lib: Library,
   stepText: StepText,
+  labels?: ReadonlyMap<string, string>,
 ): FocusStep[] {
   const nodes = new Map(exp.nodes.map((n) => [n.path, n]));
 
   // schedule() already defines the order, including ties at the same start time.
   const entries = timeline.tasks.map((task) => {
     const n = task.inferred ? undefined : nodes.get(task.node);
-    const action = task.node.replace(/[-_@/]+/g, " ");
-    const label = n?.node.kind === "op" ? `${n.node.technique.replaceAll("_", " ")} (${action})` : action;
+    const path = task.inferred ? equipmentLabel(task.node, labels) : task.node;
+    const action = path.replace(/[-_@/]+/g, " ");
+    const label =
+      n?.node.kind === "op"
+        ? `${labels?.get(n.node.technique)?.replaceAll("_", " ") ?? n.node.text} (${action})`
+        : action;
     const text = n && (n.node.kind === "op" || n.node.kind === "discard") ? stepText(n, exp, lib) : action;
     return { task, label, text };
   });
@@ -159,6 +164,7 @@ export function buildFocusSteps(
 export function renderFocus(
   steps: readonly FocusStep[],
   format: {
+    readonly labels?: ReadonlyMap<string, string>;
     readonly clock: (at: number) => string;
     readonly duration: (seconds: number) => string;
     readonly setting: (value: string) => string;
@@ -171,7 +177,8 @@ export function renderFocus(
       .filter((resource) => resource !== "cook")
       .map((resource) => {
         const state = step.settings[resource];
-        return state === undefined ? resource : `${resource} @ ${format.setting(state)}`;
+        const name = equipmentLabel(resource, format.labels);
+        return state === undefined ? name : `${name} @ ${format.setting(state)}`;
       });
 
     const inferred = step.inferred ? " (inferred)" : "";

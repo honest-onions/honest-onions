@@ -1,4 +1,5 @@
 // Target: packages/engines/test/refactor.test.ts
+import { equipmentId, productId, techniqueId } from "./references.ts";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -36,12 +37,12 @@ const totals = (l: Library, id: string) =>
 
 describe("extracting a sub-recipe", () => {
   const original = get("beets-pickled-quick");
-  const { parent, child } = extractSubRecipe(original, ["brine"], "pickling-brine");
+  const { parent, child } = extractSubRecipe(original, ["brine"], productId("pickling-brine"), "pickling-brine");
 
   it("moves the chosen step and everything only it draws into the new recipe", () => {
     expect(child.id).toBe("pickling-brine");
     expect(ids(child)).toEqual(["brine", "salt", "sugar", "vinegar", "water"]);
-    expect(child.produces).toEqual([{ port: "out", product: "pickling-brine" }]);
+    expect(child.produces).toEqual([{ port: "out", product: productId("pickling-brine") }]);
     expect(child.params).toEqual({ batch: { kind: "scale", default: "1 {recipe}" } });
     expect(child.outputs).toEqual({ out: { from: "brine" } });
     expect(Object.keys(child.equipment ?? {}).sort()).toEqual(["bowl", "whisk"]);
@@ -53,7 +54,7 @@ describe("extracting a sub-recipe", () => {
     expect(node(parent, "brine")).toEqual({
       id: "brine",
       kind: "use",
-      product: "pickling-brine",
+      product: productId("pickling-brine"),
       qty: "1 {recipe}",
       measured: "after",
       select: { implementation: "pickling-brine" },
@@ -74,14 +75,14 @@ describe("extracting a sub-recipe", () => {
   });
 
   it("takes a given id for the new recipe", () => {
-    const named = extractSubRecipe(original, ["brine"], "pickling-brine", "quick-brine");
+    const named = extractSubRecipe(original, ["brine"], productId("pickling-brine"), "quick-brine");
     expect(named.child.id).toBe("quick-brine");
-    expect(named.child.produces).toEqual([{ port: "out", product: "pickling-brine" }]);
+    expect(named.child.produces).toEqual([{ port: "out", product: productId("pickling-brine") }]);
     expect(node(named.parent, "brine")).toMatchObject({ select: { implementation: "quick-brine" } });
   });
 
   it("points a parent output at the use when the chosen step was an output", () => {
-    const whole = extractSubRecipe(original, ["pickle"], "pickled-beets", "all-of-it");
+    const whole = extractSubRecipe(original, ["pickle"], productId("pickled-beets"), "all-of-it");
     expect(ids(whole.parent)).toEqual(["pickle"]);
     expect(whole.parent.outputs).toEqual(original.outputs);
     expect(whole.parent.equipment).toBeUndefined();
@@ -95,7 +96,7 @@ describe("extracting a sub-recipe", () => {
     ["a step whose ancestor something else also draws", "pie-shell-blind-baked", ["chill"]],
     ["a step that depends on the recipe's state", "baby-root-vegetables-chefsteps", ["season"]],
   ])("refuses %s", (_what, id, nodeIds) => {
-    expect(() => extractSubRecipe(get(id), nodeIds, "part")).toThrow();
+    expect(() => extractSubRecipe(get(id), nodeIds, productId("part"), "part")).toThrow();
   });
 });
 
@@ -109,7 +110,7 @@ describe("inlining is the inverse of extracting", () => {
     ["cheese-sauce-cheddar-sous-vide", "bag"],
   ])("gives back %s after extracting %s", (id, at) => {
     const original = get(id);
-    const { parent, child } = extractSubRecipe(original, [at], "part", "part-recipe");
+    const { parent, child } = extractSubRecipe(original, [at], productId("part"), "part-recipe");
     const back = inlineSubRecipe(parent, at, withRecipes(child));
     expect(sorted(back)).toEqual(sorted(original));
   });
@@ -118,16 +119,16 @@ describe("inlining is the inverse of extracting", () => {
 describe("inlining", () => {
   const sauce = Implementation.parse({
     id: "sauce",
-    produces: [{ port: "out", product: "sauce" }],
+    produces: [{ port: "out", product: productId("sauce") }],
     params: { batch: { kind: "scale", default: "1 {recipe}" } },
-    equipment: { pan: { type: "pan" } },
+    equipment: { pan: { type: equipmentId("pan") } },
     nodes: [
-      { id: "butter", kind: "input", product: "butter", qty: "3 [tbs_us]" },
-      { id: "salt", kind: "input", product: "salt", qty: "1 g", scaling: "fixed" },
+      { id: "butter", kind: "input", product: productId("butter"), qty: "3 [tbs_us]" },
+      { id: "salt", kind: "input", product: productId("salt"), qty: "1 g", scaling: "fixed" },
       {
         id: "melt",
         kind: "op",
-        technique: "melt",
+        technique: techniqueId("melt"),
         text: "melt",
         in: [{ from: "butter", qty: "1 [tbs_us]" }, "salt"],
         uses: ["pan"],
@@ -137,20 +138,20 @@ describe("inlining", () => {
   });
   const dish = Implementation.parse({
     id: "dish",
-    produces: [{ port: "out", product: "dish" }],
+    produces: [{ port: "out", product: productId("dish") }],
     params: {},
-    equipment: { pan: { type: "skillet" } },
+    equipment: { pan: { type: equipmentId("skillet") } },
     nodes: [
-      { id: "salt", kind: "input", product: "salt", qty: "5 g" },
+      { id: "salt", kind: "input", product: productId("salt"), qty: "5 g" },
       {
         id: "gravy",
         kind: "use",
-        product: "sauce",
+        product: productId("sauce"),
         qty: "2 {recipe}",
         measured: "after",
         select: { implementation: "sauce" },
       },
-      { id: "fry", kind: "op", technique: "fry", text: "fry", in: ["salt", "gravy"], uses: ["pan"] },
+      { id: "fry", kind: "op", technique: techniqueId("fry"), text: "fry", in: ["salt", "gravy"], uses: ["pan"] },
     ],
     outputs: { out: { from: "fry" } },
   });
@@ -166,7 +167,7 @@ describe("inlining", () => {
     expect(ids(back)).toEqual(["butter", "fry", "gravy_salt", "melt", "salt"]);
     expect(node(back, "fry")).toMatchObject({ in: ["salt", "melt"], uses: ["pan"] });
     expect(node(back, "melt")).toMatchObject({ uses: ["gravy_pan"] });
-    expect(back.equipment).toEqual({ pan: { type: "skillet" }, gravy_pan: { type: "pan" } });
+    expect(back.equipment).toEqual({ pan: { type: equipmentId("skillet") }, gravy_pan: { type: equipmentId("pan") } });
     expect(graphIssues(back)).toEqual([]);
     expect(Implementation.safeParse(back).success).toBe(true);
   });

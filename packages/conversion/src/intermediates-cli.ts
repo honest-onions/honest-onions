@@ -65,7 +65,7 @@ const fixtureProducts = await Promise.all(
     .filter((file) => file.endsWith(".json"))
     .map(async (file) => Bundle.parse(parseStrictJson(await readFile(`${ROOT}fixtures/recipes/${file}`, "utf8")))),
 );
-const bases = [...new Set(fixtureProducts.flatMap((b) => (b.products ?? []).map((p) => p.id)))].sort();
+const bases = [...new Set(fixtureProducts.flatMap((b) => (b.products ?? []).map((p) => p.slug)))].sort();
 
 const source = conversionsDirectory(DATA, values.conversions, values.prompt);
 const out = `${DATA}intermediates/${values.conversions}`;
@@ -89,7 +89,7 @@ async function nameNext(): Promise<void> {
       skipped += 1;
       continue;
     }
-    const prompt = namePrompt(impl.name ?? impl.id, impl, bases);
+    const prompt = namePrompt(impl.name ?? impl.id, impl, bases, cached.bundle?.products);
     const hash = createHash("sha256").update(JSON.stringify(prompt)).digest("hex").slice(0, 12);
     const path = `${out}/${file.replace(/\.json$/, "")}-${hash}.txt`;
     try {

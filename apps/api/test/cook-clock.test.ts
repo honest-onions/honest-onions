@@ -1,6 +1,6 @@
 // Target: apps/api/test/cook-clock.test.ts
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
-import { FORMAT, Version, versionId } from "@honestonions/recipe-schema";
+import { localReferenceId, FORMAT, Version, versionId } from "@honestonions/recipe-schema";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createApp } from "../src/app.ts";
 import { createAuth, createInvite } from "../src/auth.ts";
@@ -16,9 +16,9 @@ const toast = Version.parse({
     name: "Toast",
     maturity: "L0",
     raw_ingredients: ["2 slices bread"],
-    produces: [{ port: "out", product: "toast" }],
+    produces: [{ port: "out", product: localReferenceId("p", "toast") }],
     params: {},
-    nodes: [{ id: "step-1", kind: "op", technique: "step", text: "Toast the bread." }],
+    nodes: [{ id: "step-1", kind: "op", technique: localReferenceId("t", "step"), text: "Toast the bread." }],
     outputs: { out: { from: "step-1" } },
   },
   parents: [],

@@ -26,7 +26,8 @@
   ],
   "products": [
     {
-      "id": "spaghetti-carbonara",
+      "id": "p-ruewx7d4gfp",
+      "slug": "spaghetti-carbonara",
       "name": "spaghetti carbonara",
       "allergens": ["egg", "dairy", "wheat"],
       "conversions": [
@@ -38,24 +39,24 @@
       ],
       "provenance": { "status": "paraphrased", "spans": ["src-carbonara"] }
     },
-    { "id": "bacon", "name": "bacon", "state": { "doneness": { "values": ["crisp"] } }, "allergens": ["pork"] },
-    { "id": "bacon-fat", "name": "rendered bacon fat" },
-    { "id": "bacon-solids", "name": "browned bacon and garlic" },
-    { "id": "pecorino-romano", "name": "Pecorino Romano", "state": { "cut": { "values": ["grated"] } }, "allergens": ["dairy"] },
-    { "id": "black-pepper", "name": "black pepper", "state": { "cut": { "values": ["ground"] } } },
-    { "id": "spaghetti-dried", "name": "dried spaghetti", "allergens": ["wheat"] },
-    { "id": "cooked-spaghetti", "name": "cooked spaghetti", "allergens": ["wheat"] },
-    { "id": "pasta-cooking-water", "name": "starchy pasta-cooking water" },
-    { "id": "carbonara-sauce-base", "name": "egg and cheese sauce base", "allergens": ["egg", "dairy"] },
-    { "id": "carbonara-sauce", "name": "carbonara sauce", "allergens": ["egg", "dairy"] }
+    { "id": "p-g9ujczxd49s", "slug": "bacon", "name": "bacon", "state": { "doneness": { "values": ["crisp"] } }, "allergens": ["pork"] },
+    { "id": "p-9twfefnstw7", "slug": "bacon-fat", "name": "rendered bacon fat" },
+    { "id": "p-g5srqhyykqg", "slug": "bacon-solids", "name": "browned bacon and garlic" },
+    { "id": "p-jvg5bpbv32z", "slug": "pecorino-romano", "name": "Pecorino Romano", "state": { "cut": { "values": ["grated"] } }, "allergens": ["dairy"] },
+    { "id": "p-usvk3n87pqy", "slug": "black-pepper", "name": "black pepper", "state": { "cut": { "values": ["ground"] } } },
+    { "id": "p-zd5c8a287q5", "slug": "spaghetti-dried", "name": "dried spaghetti", "allergens": ["wheat"] },
+    { "id": "p-63wvyppnw9z", "slug": "cooked-spaghetti", "name": "cooked spaghetti", "allergens": ["wheat"] },
+    { "id": "p-k4k4gf4zvq7", "slug": "pasta-cooking-water", "name": "starchy pasta-cooking water" },
+    { "id": "p-6xrhkkyaqvt", "slug": "carbonara-sauce-base", "name": "egg and cheese sauce base", "allergens": ["egg", "dairy"] },
+    { "id": "p-et3vdw6j43e", "slug": "carbonara-sauce", "name": "carbonara sauce", "allergens": ["egg", "dairy"] }
   ],
   "implementations": [
     {
       "id": "spaghetti-carbonara-bacon",
       "name": "Spaghetti carbonara with bacon",
       "produces": [
-        { "port": "out", "product": "spaghetti-carbonara", "qty": "4 {serving}" },
-        { "port": "fat", "product": "bacon-fat" }
+        { "port": "out", "product": "p-ruewx7d4gfp", "qty": "4 {serving}" },
+        { "port": "fat", "product": "p-9twfefnstw7" }
       ],
       "params": { "servings": { "kind": "scale", "default": "4 {serving}" } },
       "provenance": {
@@ -64,44 +65,44 @@
         "authored": ["outputs.fat"]
       },
       "equipment": {
-        "board": { "type": "cutting-board" },
-        "knife": { "type": "chef-knife" },
-        "skillet": { "type": "skillet", "size": "10 [in_i]", "surface": "nonstick" },
-        "burner_a": { "type": "burner" },
-        "burner_b": { "type": "burner" },
-        "strainer": { "type": "fine-mesh-strainer" },
-        "fat_bowl": { "type": "mixing-bowl", "size": "small" },
-        "sauce_bowl": { "type": "mixing-bowl", "size": "medium" },
-        "whisk": { "type": "whisk" },
-        "pot": { "type": "dutch-oven" },
-        "colander": { "type": "colander" },
-        "bowl": { "type": "mixing-bowl", "size": "large" },
-        "measuring_cup": { "type": "liquid-measuring-cup" },
-        "tongs": { "type": "tongs" }
+        "board": { "type": "e-8r2p5jx8vvc" },
+        "knife": { "type": "e-tp23uaymb8j" },
+        "skillet": { "type": "e-jck88jxe2bc", "size": "10 [in_i]", "surface": "nonstick" },
+        "burner_a": { "type": "e-f3fs3b725qd" },
+        "burner_b": { "type": "e-f3fs3b725qd" },
+        "strainer": { "type": "e-cr2buhabrww" },
+        "fat_bowl": { "type": "e-xag44r7ghjv", "size": "small" },
+        "sauce_bowl": { "type": "e-xag44r7ghjv", "size": "medium" },
+        "whisk": { "type": "e-8c76rkb3xth" },
+        "pot": { "type": "e-2r7bb2z85mw" },
+        "colander": { "type": "e-eyd6fc35eqf" },
+        "bowl": { "type": "e-xag44r7ghjv", "size": "large" },
+        "measuring_cup": { "type": "e-3uy7kcrvb6w" },
+        "tongs": { "type": "e-p5chx2gqk24" }
       },
       "nodes": [
-        { "id": "bacon", "kind": "input", "product": "bacon", "qty": "8 {slice}", "provenance": { "spans": ["src-carbonara ingredient 1"] } },
-        { "id": "render_water", "kind": "input", "product": "water", "utility": true, "qty": "1/2 [cup_us]", "provenance": { "spans": ["src-carbonara ingredient 2"] } },
-        { "id": "garlic", "kind": "input", "product": "garlic", "qty": "3 {clove}", "prep": "minced", "provenance": { "spans": ["src-carbonara ingredient 3"] } },
+        { "id": "bacon", "kind": "input", "product": "p-g9ujczxd49s", "qty": "8 {slice}", "provenance": { "spans": ["src-carbonara ingredient 1"] } },
+        { "id": "render_water", "kind": "input", "product": "p-y5x55juqsqw", "utility": true, "qty": "1/2 [cup_us]", "provenance": { "spans": ["src-carbonara ingredient 2"] } },
+        { "id": "garlic", "kind": "input", "product": "p-vttw52qu4hg", "qty": "3 {clove}", "prep": "minced", "provenance": { "spans": ["src-carbonara ingredient 3"] } },
         {
           "id": "pecorino",
           "kind": "input",
-          "product": "pecorino-romano",
+          "product": "p-jvg5bpbv32z",
           "state": { "cut": "grated" },
           "qty": "5/2 [oz_av]",
           "note": "about 1 1/4 cups",
           "provenance": { "spans": ["src-carbonara ingredient 4"] }
         },
-        { "id": "eggs", "kind": "input", "product": "egg", "state": { "size": "large" }, "qty": "3 {egg}", "ratio_group": "emulsion", "provenance": { "spans": ["src-carbonara ingredient 5"] } },
-        { "id": "yolk", "kind": "input", "product": "egg-yolk", "state": { "size": "large" }, "qty": "1 {egg}", "ratio_group": "emulsion", "provenance": { "spans": ["src-carbonara ingredient 5"] } },
-        { "id": "pepper", "kind": "input", "product": "black-pepper", "state": { "cut": "ground" }, "qty": "1 [tsp_us]", "provenance": { "spans": ["src-carbonara ingredient 6"] } },
-        { "id": "spaghetti", "kind": "input", "product": "spaghetti-dried", "qty": "1 [lb_av]", "provenance": { "spans": ["src-carbonara ingredient 7"] } },
-        { "id": "salt", "kind": "input", "product": "salt-table", "qty": "1 [tsp_us]", "provenance": { "spans": ["src-carbonara ingredient 8"] } },
-        { "id": "boil_water", "kind": "input", "product": "water", "utility": true, "qty": "2 [qt_us]", "provenance": { "spans": ["src-carbonara step 2"] } },
+        { "id": "eggs", "kind": "input", "product": "p-833cxdk9ruw", "state": { "size": "large" }, "qty": "3 {egg}", "ratio_group": "emulsion", "provenance": { "spans": ["src-carbonara ingredient 5"] } },
+        { "id": "yolk", "kind": "input", "product": "p-rqmywf6vjsd", "state": { "size": "large" }, "qty": "1 {egg}", "ratio_group": "emulsion", "provenance": { "spans": ["src-carbonara ingredient 5"] } },
+        { "id": "pepper", "kind": "input", "product": "p-usvk3n87pqy", "state": { "cut": "ground" }, "qty": "1 [tsp_us]", "provenance": { "spans": ["src-carbonara ingredient 6"] } },
+        { "id": "spaghetti", "kind": "input", "product": "p-zd5c8a287q5", "qty": "1 [lb_av]", "provenance": { "spans": ["src-carbonara ingredient 7"] } },
+        { "id": "salt", "kind": "input", "product": "p-njrcquwuz7y", "qty": "1 [tsp_us]", "provenance": { "spans": ["src-carbonara ingredient 8"] } },
+        { "id": "boil_water", "kind": "input", "product": "p-y5x55juqsqw", "utility": true, "qty": "2 [qt_us]", "provenance": { "spans": ["src-carbonara step 2"] } },
         {
           "id": "cut_bacon",
           "kind": "op",
-          "technique": "cut",
+          "technique": "t-fvcjf35r8m3",
           "in": ["bacon"],
           "uses": ["board", "knife"],
           "text": "Cut {bacon} into 1/2-inch pieces.",
@@ -111,7 +112,7 @@
         {
           "id": "render_bacon",
           "kind": "op",
-          "technique": "simmer",
+          "technique": "t-xaabh42arpj",
           "in": ["cut_bacon", "render_water"],
           "uses": ["skillet", "burner_a"],
           "settings": { "burner_a": "medium" },
@@ -122,7 +123,7 @@
         {
           "id": "brown_bacon",
           "kind": "op",
-          "technique": "fry",
+          "technique": "t-7ynady4wkgq",
           "in": ["render_bacon", { "from": "garlic", "interject": { "before": "end", "for": "~30 s" } }],
           "uses": ["skillet", "burner_a"],
           "settings": { "burner_a": "medium-low" },
@@ -136,32 +137,32 @@
         {
           "id": "strain_bacon",
           "kind": "op",
-          "technique": "strain",
+          "technique": "t-eqzxy2wwayx",
           "in": ["brown_bacon"],
           "uses": ["strainer", "fat_bowl"],
           "text": "Strain the bacon mixture through the fine-mesh strainer set over a bowl; set the bacon aside.",
           "time": { "attention": "active", "duration": "~1 min" },
           "out": {
-            "solids": { "product": "bacon-solids", "vessel": "strainer" },
-            "fat": { "product": "bacon-fat", "vessel": "fat_bowl" }
+            "solids": { "product": "p-g5srqhyykqg", "vessel": "strainer" },
+            "fat": { "product": "p-9twfefnstw7", "vessel": "fat_bowl" }
           },
           "provenance": { "spans": ["src-carbonara step 1"], "authored": ["time.duration"] }
         },
         {
           "id": "whisk_base",
           "kind": "op",
-          "technique": "whisk",
+          "technique": "t-aupg9e2zv3v",
           "in": [{ "from": "strain_bacon.fat", "qty": "1 [tbs_us]" }, "pecorino", "eggs", "yolk", "pepper"],
           "uses": ["sauce_bowl", "whisk"],
           "text": "Measure the bacon fat into the medium bowl and whisk in {pecorino}, {eggs}, {yolk}, and {pepper} until combined.",
           "time": { "attention": "active", "duration": "1-2 min" },
-          "out": { "sauce": { "product": "carbonara-sauce-base", "vessel": "sauce_bowl" } },
+          "out": { "sauce": { "product": "p-6xrhkkyaqvt", "vessel": "sauce_bowl" } },
           "provenance": { "spans": ["src-carbonara step 1"], "authored": ["time.duration"] }
         },
         {
           "id": "heat_water",
           "kind": "op",
-          "technique": "boil",
+          "technique": "t-4kgnm4g358z",
           "in": ["boil_water"],
           "uses": ["pot", "burner_b"],
           "settings": { "burner_b": "high" },
@@ -172,7 +173,7 @@
         {
           "id": "cook_pasta",
           "kind": "op",
-          "technique": "boil",
+          "technique": "t-4kgnm4g358z",
           "in": ["heat_water", "spaghetti", "salt"],
           "uses": ["pot", "burner_b"],
           "text": "Boil {spaghetti} with {salt}, stirring now and then, until al dente.",
@@ -182,22 +183,22 @@
             "endpoint": { "sensory": "al dente" }
           },
           "out": {
-            "pasta": { "product": "cooked-spaghetti", "vessel": "pot" },
-            "water": { "product": "pasta-cooking-water", "vessel": "pot" }
+            "pasta": { "product": "p-63wvyppnw9z", "vessel": "pot" },
+            "water": { "product": "p-k4k4gf4zvq7", "vessel": "pot" }
           },
           "provenance": { "spans": ["src-carbonara step 2"], "authored": ["time.attention.poll_every", "time.duration"] }
         },
         {
           "id": "drain",
           "kind": "op",
-          "technique": "drain",
+          "technique": "t-pjzzhpfdy9r",
           "in": ["cook_pasta"],
           "uses": ["colander", "bowl"],
           "text": "Drain the pasta in the colander set in the large bowl, keeping the cooking water.",
           "time": { "attention": "active", "duration": "30 s" },
           "out": {
-            "pasta": { "product": "cooked-spaghetti", "vessel": "colander" },
-            "water": { "product": "pasta-cooking-water", "vessel": "bowl" }
+            "pasta": { "product": "p-63wvyppnw9z", "vessel": "colander" },
+            "water": { "product": "p-k4k4gf4zvq7", "vessel": "bowl" }
           },
           "storage": [{ "max": "0 s", "note": "use at once: the heat of the pasta and its water cooks the sauce" }],
           "provenance": { "spans": ["src-carbonara step 2", "src-carbonara headnote"], "authored": ["time.duration"] }
@@ -205,12 +206,12 @@
         {
           "id": "reserve_water",
           "kind": "op",
-          "technique": "measure",
+          "technique": "t-9sqbm73e6sm",
           "in": [{ "from": "drain.water", "qty": "1 [cup_us]" }],
           "uses": ["measuring_cup"],
           "text": "Pour 1 cup of the cooking water into the measuring cup; then return the pasta to the empty bowl.",
           "time": { "attention": "active", "duration": "15 s" },
-          "out": { "out": { "product": "pasta-cooking-water", "vessel": "measuring_cup" } },
+          "out": { "out": { "product": "p-k4k4gf4zvq7", "vessel": "measuring_cup" } },
           "storage": [{ "max": "0 s", "note": "use while hot" }],
           "provenance": { "spans": ["src-carbonara step 2", "src-carbonara headnote"], "authored": ["time.duration"] }
         },
@@ -223,19 +224,19 @@
         {
           "id": "temper_sauce",
           "kind": "op",
-          "technique": "whisk",
+          "technique": "t-aupg9e2zv3v",
           "in": ["whisk_base.sauce", { "from": "reserve_water.out", "qty": "1/2 [cup_us]" }],
           "uses": ["sauce_bowl", "whisk"],
           "text": "Slowly whisk the hot water into the egg-and-cheese mixture.",
           "time": { "attention": "active", "duration": "30 s" },
-          "out": { "out": { "product": "carbonara-sauce", "vessel": "sauce_bowl" } },
+          "out": { "out": { "product": "p-et3vdw6j43e", "vessel": "sauce_bowl" } },
           "storage": [{ "max": "0 s", "note": "pour over the pasta at once" }],
           "provenance": { "spans": ["src-carbonara step 3", "src-carbonara headnote"], "authored": ["time.duration"] }
         },
         {
           "id": "combine",
           "kind": "op",
-          "technique": "toss",
+          "technique": "t-3dxbjtftaw4",
           "in": [
             "drain.pasta",
             "temper_sauce",
@@ -249,7 +250,7 @@
             "duration": "2-4 min",
             "endpoint": { "sensory": "sauce lightly thickened and coating the pasta" }
           },
-          "out": { "out": { "product": "spaghetti-carbonara", "vessel": "bowl" } },
+          "out": { "out": { "product": "p-ruewx7d4gfp", "vessel": "bowl" } },
           "provenance": { "spans": ["src-carbonara step 3"] }
         }
       ],

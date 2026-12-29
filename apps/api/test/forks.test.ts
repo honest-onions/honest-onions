@@ -1,7 +1,7 @@
 import { schema, withNamespace } from "@honestonions/db";
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
 import { applyDiff, diff } from "@honestonions/engines/core";
-import { canonicalVersion, FORMAT, Version, versionId } from "@honestonions/recipe-schema";
+import { localReferenceId, canonicalVersion, FORMAT, Version, versionId } from "@honestonions/recipe-schema";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createApp } from "../src/app.ts";
 import { createAuth, createInvite } from "../src/auth.ts";
@@ -30,8 +30,8 @@ function version(message: string, qty = "1 g", parents: string[] = []): Version 
     implementation: {
       id: "toast",
       params: {},
-      produces: [{ port: "out", product: "p" }],
-      nodes: [{ id: "water", kind: "input", product: "water", qty }],
+      produces: [{ port: "out", product: localReferenceId("p", "p") }],
+      nodes: [{ id: "water", kind: "input", product: localReferenceId("p", "water"), qty }],
       outputs: { out: { from: "water" } },
     },
     parents,
@@ -47,13 +47,13 @@ function pinnedParent(target: string): Version {
     implementation: {
       id: "breakfast",
       params: {},
-      produces: [{ port: "out", product: "p" }],
+      produces: [{ port: "out", product: localReferenceId("p", "p") }],
       nodes: [
         {
           id: "toast",
           kind: "use",
           measured: "before",
-          product: "p",
+          product: localReferenceId("p", "p"),
           select: { implementation: "toast" },
           qty: "1 g",
         },

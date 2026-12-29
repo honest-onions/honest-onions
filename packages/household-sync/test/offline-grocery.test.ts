@@ -1,3 +1,4 @@
+import { localReferenceId } from "@honestonions/recipe-schema";
 import { startTestServer, type TestDatabase, type TestServer } from "@honestonions/db/testing";
 import { beforeAll, describe, expect, test } from "vitest";
 import {
@@ -113,7 +114,7 @@ describe.each(["phone", "tablet"])("offline groceries when the %s reconnects fir
 
   test("independent adds of one Product leave two items", async () => {
     const db = await freshDatabase();
-    const fields = { product: "milk", checked: false };
+    const fields = { product: localReferenceId("p", "milk"), checked: false };
     const phone = edit(emptyReplica, put(PHONE, fields));
     const tablet = edit(emptyReplica, put(TABLET, fields, OTHER_MILK));
     await reconnect(db, phone, tablet, { cursor: 2, rows: [item(fields), item(fields, OTHER_MILK)] });

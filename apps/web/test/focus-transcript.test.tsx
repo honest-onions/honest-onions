@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { localReferenceId } from "@honestonions/recipe-schema";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter } from "react-router";
 import { expect, test, vi } from "vitest";
@@ -132,7 +133,7 @@ const task = (node: string, load: number) => ({
   load,
   start: -600,
   end: 0,
-  resources: load === 0 ? ["oven"] : ["cook"],
+  resources: load === 0 ? [localReferenceId("e", "oven")] : ["cook"],
   range: { min: 600 },
 });
 

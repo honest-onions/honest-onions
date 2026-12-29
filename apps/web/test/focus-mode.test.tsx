@@ -1,5 +1,6 @@
 // Target: apps/web/test/focus-mode.test.tsx
 // @vitest-environment jsdom
+import { localReferenceId } from "@honestonions/recipe-schema";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { json, renderAt, type FakeApi } from "./render.tsx";
@@ -9,7 +10,7 @@ const task = (node: string, load: number) => ({
   start: -600,
   end: 0,
   load,
-  resources: load > 0 ? ["cook"] : ["oven"],
+  resources: load > 0 ? ["cook"] : [localReferenceId("e", "oven")],
   range: { min: 600 },
 });
 const step = (node: string, text: string, recipe: string | null = null) => ({

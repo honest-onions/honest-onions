@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { compareCodeUnits, diff, interfaceDiff, merge, portFor, usesIn } from "@honestonions/engines/core";
+import { actionOf } from "./draft.ts";
+import { productName, compareCodeUnits, diff, interfaceDiff, merge, portFor, usesIn } from "@honestonions/engines/core";
 import { canonicalJson, versionId, type Version } from "@honestonions/recipe-schema";
 
 type Diff = ReturnType<typeof diff>;
@@ -66,7 +67,7 @@ function stepLabel(id: string | undefined, versions: readonly Version[]): string
       if ("text" in node && typeof node.text === "string" && node.text.length > 0) {
         return `Step ${id} — ${node.text}`;
       }
-      return `Step ${id} — ${node.technique}`;
+      return `Step ${id} — ${actionOf(node) || id}`;
     }
   }
   return `Step ${id}`;
@@ -203,7 +204,7 @@ function ParentUses({
         {
           path: `${parent.implementation.id}/${at}`,
           parentId: versionId(parent),
-          product: use.product,
+          product: productName(local.lib, use.product),
           oldPort: oldPort?.port,
           newPort: newPort?.port,
         },

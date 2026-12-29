@@ -1,6 +1,6 @@
 import { schema, withNamespace } from "@honestonions/db";
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
-import { FORMAT, Product, Version, versionId } from "@honestonions/recipe-schema";
+import { localReferenceId, FORMAT, Product, Version, versionId } from "@honestonions/recipe-schema";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { createApp } from "../src/app.ts";
 import { createAuth, createInvite } from "../src/auth.ts";
@@ -11,7 +11,8 @@ import { CookSchema, CreatedCookSchema } from "../src/routes/cooks.ts";
 const ORIGIN = "http://localhost";
 
 const salt = Product.parse({
-  id: "salt-table",
+  id: localReferenceId("p", "salt-table"),
+  slug: "salt-table",
   name: "table salt",
   conversions: [{ qty: "1 {pinch}", equals: "1/16 [tsp_us]" }],
 });
@@ -19,7 +20,7 @@ const salt = Product.parse({
 const simmer = (id: string, from: string, qty: string, asNeeded: boolean, previous?: string) => ({
   id,
   kind: "op",
-  technique: "simmer",
+  technique: localReferenceId("t", "simmer"),
   text: `Add {${from}}.`,
   time: { attention: "passive", duration: "5 min" },
   in: [...(previous ? [previous] : []), { from, qty, as_needed: asNeeded, interject: { at: "2 min" } }],
@@ -29,10 +30,10 @@ const soup = Version.parse({
   format: FORMAT,
   implementation: {
     id: "soup",
-    produces: [{ port: "out", product: "soup" }],
+    produces: [{ port: "out", product: localReferenceId("p", "soup") }],
     params: { volume: { kind: "scale", default: "2 [cup_us]" } },
     nodes: [
-      { id: "stock", kind: "input", product: "stock", qty: "2 [cup_us]" },
+      { id: "stock", kind: "input", product: localReferenceId("p", "stock"), qty: "2 [cup_us]" },
       { id: "salt", kind: "input", product: salt.id, qty: "2 {pinch}" },
       simmer("start", "stock", "1 [cup_us]", false),
       simmer("thin", "stock", "1/2 [cup_us]", true, "start"),
@@ -70,8 +71,9 @@ async function startSoup(volume: string) {
     .getSetCookie()
     .map((cookie) => cookie.split(";")[0])
     .join("; ");
+  const stock = { id: localReferenceId("p", "stock"), slug: "stock", name: "stock" };
   await withNamespace(db, household, (tx) =>
-    tx.insert(schema.products).values({ namespaceId: household, id: salt.id, body: salt }),
+    tx.insert(schema.products).values([stock, salt].map((body) => ({ namespaceId: household, id: body.id, body }))),
   );
   const id = versionId(soup);
   expect(await putVersion(db, household, id, soup)).toEqual({ ok: true, id });

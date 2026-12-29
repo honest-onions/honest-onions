@@ -102,7 +102,14 @@ function stepsOf(impl: Implementation): OpNode[] {
 }
 
 /** One Implementation as Cooklang, with cooklang-rs step references (`@&(~1)dough{}`) for the edges between steps. */
-export function toCooklang(impl: Implementation, options: { readonly products?: readonly Product[] } = {}): string {
+export function toCooklang(
+  impl: Implementation,
+  options: {
+    readonly products?: readonly Product[];
+    readonly equipmentTypes?: readonly { id: string; slug: string }[];
+  } = {},
+): string {
+  const types = new Map(options.equipmentTypes?.map((t) => [t.id, t.slug]));
   const names = new Map((options.products ?? []).map((p) => [p.id, p.name]));
   const nameOfProduct = (id: string) => names.get(id) ?? words(id);
   const byId = new Map(impl.nodes.map((n) => [n.id, n]));
@@ -149,7 +156,7 @@ export function toCooklang(impl: Implementation, options: { readonly products?: 
       // Two slots of one type are one piece of cookware to Cooklang.
       if (typeof type !== "string" || cookware.has(type)) return [];
       cookware.add(type);
-      return [`#${nameText(words(type))}{}`];
+      return [`#${nameText(words(types.get(type) ?? slot))}{}`];
     });
     if (tools.length > 0) text += ` Use ${tools.join(", ")}.`;
     const duration = op.time?.duration;

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { localReferenceId } from "@honestonions/recipe-schema";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { json, renderAt } from "./render.tsx";
@@ -32,7 +33,9 @@ test("one ingredient switch changes the view, grocery list and Cook together", a
         ],
         graph: null,
         issues: [],
-        shopping: included ? [{ product: "nuts", name: "Walnuts", totals: ["10 g"], unquantified: [] }] : [],
+        shopping: included
+          ? [{ product: localReferenceId("p", "nuts"), name: "Walnuts", totals: ["10 g"], unquantified: [] }]
+          : [],
         optionalShopping: included ? [] : [{ path: "nuts", name: "Walnuts" }],
       });
     },

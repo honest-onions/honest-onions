@@ -1,3 +1,4 @@
+import { localReferenceId } from "@honestonions/recipe-schema";
 import { describe, expect, it } from "vitest";
 import { collectTimingSamples, type TimingConsent, type TimingCook, type TimingEvent } from "../src/timing-samples.ts";
 
@@ -32,10 +33,10 @@ const cook = {
   steps: [
     { node, text: "Private instruction" },
     { node: "finish", text: "Another private instruction" },
-    { node: "preheat@oven", text: "Private equipment instruction" },
+    { node: `preheat@${localReferenceId("e", "oven")}`, text: "Private equipment instruction" },
   ],
   timeline: {
-    tasks: [{ node }, { node: "finish" }, { node: "preheat@oven", inferred: true }],
+    tasks: [{ node }, { node: "finish" }, { node: `preheat@${localReferenceId("e", "oven")}`, inferred: true }],
   },
 } satisfies Omit<TimingCook, "steps"> & {
   ref: string;
@@ -209,7 +210,7 @@ describe("household timing samples", () => {
   });
 
   it("excludes missing, unknown and scheduler-inferred nodes", () => {
-    for (const candidate of [null, "", "unknown", "preheat@oven"]) {
+    for (const candidate of [null, "", "unknown", `preheat@${localReferenceId("e", "oven")}`]) {
       expect(collect(history.map((entry) => ({ ...entry, node: candidate })))).toEqual([]);
     }
   });

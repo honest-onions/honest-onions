@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { buildEquipmentRegistry, resolveEquipment } from "@honestonions/engines/core";
-import { EquipmentSnapshot, EquipmentTypes, parseStrictJson } from "@honestonions/recipe-schema";
+import { localReferenceId, EquipmentSnapshot, EquipmentTypes, parseStrictJson } from "@honestonions/recipe-schema";
 import { KitchenEditor } from "../src/ui/kitchen-editor.tsx";
 
 const directory = join(import.meta.dirname, "../../../packages/reference-data");
@@ -26,7 +26,7 @@ function setup(snapshot = typical()) {
   const props = {
     registry,
     snapshot,
-    requirements: ["food-processor", "skillet", "mixing-bowl"],
+    requirements: ["food-processor", "skillet", "bowl"].map((slug) => localReferenceId("e", slug)),
     onConfirm,
     onCancel,
   };
@@ -61,11 +61,12 @@ it("shows the typical kitchen and previews a missing requirement and substitutio
   expect(screen.getByText("Skillet available")).toBeDefined();
 });
 
-it("resolves aliases and preserves raw names, overrides and attributes", () => {
+it("resolves an alias to its type ID and preserves overrides and attributes", () => {
+  expect(registry.byName.get("mixing-bowl")?.id).toBe(localReferenceId("e", "bowl"));
   const snapshot = typical();
   snapshot.items = [
     {
-      type: "mixing-bowl",
+      type: localReferenceId("e", "bowl"),
       holds: 3,
       unattended: false,
       attributes: { size: "small" },
@@ -86,7 +87,7 @@ it("resolves aliases and preserves raw names, overrides and attributes", () => {
   expect(saved.items[0]?.attributes).not.toBe(snapshot.items[0]?.attributes);
   expect(resolveEquipment(saved, registry).items).toEqual([
     {
-      type: "bowl",
+      type: localReferenceId("e", "bowl"),
       count: 2,
       holds: 3,
       unattended: false,
@@ -126,7 +127,7 @@ it("undoes count changes and cancels without publishing edits", () => {
 it("supports keyboard editing, removal, undo and confirmation", async () => {
   const user = userEvent.setup();
   const snapshot = typical();
-  snapshot.items = [{ type: "oven", count: 1 }];
+  snapshot.items = [{ type: localReferenceId("e", "oven"), count: 1 }];
   const { onConfirm } = setup(snapshot);
 
   await user.tab();
@@ -139,7 +140,7 @@ it("supports keyboard editing, removal, undo and confirmation", async () => {
   await user.keyboard("{Enter}{Tab}{Enter}");
   expect(onConfirm).toHaveBeenCalledWith({
     ...snapshot,
-    items: [{ type: "oven", count: 3 }],
+    items: [{ type: localReferenceId("e", "oven"), count: 3 }],
   });
 });
 

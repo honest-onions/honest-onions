@@ -1,4 +1,5 @@
 // Target: packages/engines/test/technique-check.test.ts
+import { productId, techniqueId } from "./references.ts";
 import { execFileSync } from "node:child_process";
 import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -12,22 +13,29 @@ import { schedule } from "../src/schedule/index.ts";
 const fixtures = join(import.meta.dirname, "../../../fixtures/recipes");
 const lexicon = loadLexicon();
 
-const bad = (technique: string) => ({ technique, text: "move it" });
+const bad = (technique: string) => ({ technique: techniqueId(technique), text: "move it" });
 
 const soup = {
   format: "recipe-graph/1.0",
-  products: [{ id: "broth", name: "broth", storage: [{ condition: "freezer", max: "30 d", exit: bad("zap") }] }],
+  products: [
+    {
+      id: productId("broth"),
+      slug: "broth",
+      name: "broth",
+      storage: [{ condition: "freezer", max: "30 d", exit: bad("zap") }],
+    },
+  ],
   implementations: [
     {
       id: "soup",
       params: {},
-      produces: [{ port: "out", product: "broth" }],
+      produces: [{ port: "out", product: productId("broth") }],
       nodes: [
-        { id: "boil", kind: "op", technique: "frobnicate", text: "boil" },
+        { id: "boil", kind: "op", technique: techniqueId("frobnicate"), text: "boil" },
         {
           id: "rest",
           kind: "op",
-          technique: "rest",
+          technique: techniqueId("rest"),
           text: "rest",
           in: ["boil"],
           storage: [{ condition: "fridge", max: "1 d", enter: bad("teleport") }],
@@ -43,13 +51,15 @@ const untimed = (technique: string, time?: object) =>
   buildLibrary([
     Bundle.parse({
       format: "recipe-graph/1.0",
-      products: [{ id: "broth", name: "broth" }],
+      products: [{ id: productId("broth"), slug: "broth", name: "broth" }],
       implementations: [
         {
           id: "soup",
           params: {},
-          produces: [{ port: "out", product: "broth" }],
-          nodes: [{ id: "only", kind: "op", technique, text: "do it", ...(time ? { time } : {}) }],
+          produces: [{ port: "out", product: productId("broth") }],
+          nodes: [
+            { id: "only", kind: "op", technique: techniqueId(technique), text: "do it", ...(time ? { time } : {}) },
+          ],
           outputs: { out: { from: "only" } },
         },
       ],
@@ -60,10 +70,10 @@ describe("technique references resolve", () => {
   it("reports every unknown technique on a step or a storage step, in a fixed order", () => {
     const lib = buildLibrary([Bundle.parse(soup)]);
     expect(techniqueIssues(lib, lexicon.techniques)).toEqual([
-      'product broth storage freezer exit: unknown technique "zap"',
-      'soup/boil: unknown technique "frobnicate"',
-      'soup/rest storage fridge enter: unknown technique "teleport"',
-      'soup/out storage fridge exit: unknown technique "warp"',
+      `product broth storage freezer exit: unknown technique "${techniqueId("zap")}"`,
+      `soup/boil: unknown technique "${techniqueId("frobnicate")}"`,
+      `soup/rest storage fridge enter: unknown technique "${techniqueId("teleport")}"`,
+      `soup/out storage fridge exit: unknown technique "${techniqueId("warp")}"`,
     ]);
   });
 
@@ -87,7 +97,7 @@ describe("technique references resolve", () => {
           cwd: root,
           stdio: "pipe",
         });
-      expect(run).toThrow('soup/boil: unknown technique "frobnicate"');
+      expect(run).toThrow(`soup/boil: unknown technique "${techniqueId("frobnicate")}"`);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

@@ -511,60 +511,64 @@ exports[`focusSteps (#36) > shows the complete focus sequence for menu-fall-dinn
 exports[`focusSteps (#36) > shows the complete focus sequence for spaghetti-carbonara-bacon 1`] = `
 "focus — serve by 18:00
 
-1. 17:32  Meanwhile, bring 2 qt water to a boil in the pot. [dutch-oven, burner]
+1. 17:31  Meanwhile, bring 2 qt water to a boil in the pot. [dutch-oven, burner]
    Start timer: 10 min — boil (heat water)
 
-2. 17:35  Cut 8 slices bacon into 1/2-inch pieces. [cutting-board, chef-knife]
+2. 17:34  Cut 8 slices bacon into 1/2-inch pieces. [cutting-board, chef-knife]
    Meanwhile:
-     boil (heat water) until 17:42
+     boil (heat water) until 17:41
 
-3. 17:38  move stove (inferred)
+3. 17:37  move stove (inferred)
    Meanwhile:
-     boil (heat water) until 17:42
+     boil (heat water) until 17:41
 
-4. 17:38  Bring the bacon and ½ cup water to a simmer in the skillet and cook until the water is gone and the bacon starts to sizzle. [burner, skillet]
+4. 17:37  Bring the bacon and ½ cup water to a simmer in the skillet and cook until the water is gone and the bacon starts to sizzle. [burner, skillet]
    Meanwhile:
-     boil (heat water) until 17:42
-   17:42 (+4 min)  Check simmer (render bacon)
+     boil (heat water) until 17:41
+   17:41 (+4 min)  Check simmer (render bacon)
 
-5. 17:42  Boil 1 lb dried spaghetti with 1 tsp table salt, stirring now and then, until al dente. [dutch-oven, burner]
+5. 17:41  Boil 1 lb dried spaghetti with 1 tsp table salt, stirring now and then, until al dente. [dutch-oven, burner]
    Meanwhile:
-     simmer (render bacon) until 17:46
-   17:43 (+57 s)  Check boil (cook pasta)
-   17:44 (+1 min 55 s)  Check boil (cook pasta)
-   17:45 (+2 min 52 s)  Check boil (cook pasta)
-   17:46 (+3 min 49 s)  Check boil (cook pasta)
-   17:47 (+4 min 46 s)  Check boil (cook pasta)
-   17:47 (+5 min 44 s)  Check boil (cook pasta)
-   17:48 (+6 min 41 s)  Check boil (cook pasta)
-   17:49 (+7 min 38 s)  Check boil (cook pasta)
-   17:50 (+8 min 35 s)  Check boil (cook pasta)
-   17:51 (+9 min 33 s)  Check boil (cook pasta)
+     simmer (render bacon) until 17:45
+   17:42 (+57 s)  Check boil (cook pasta)
+   17:43 (+1 min 55 s)  Check boil (cook pasta)
+   17:44 (+2 min 52 s)  Check boil (cook pasta)
+   17:45 (+3 min 49 s)  Check boil (cook pasta)
+   17:46 (+4 min 46 s)  Check boil (cook pasta)
+   17:46 (+5 min 44 s)  Check boil (cook pasta)
+   17:47 (+6 min 41 s)  Check boil (cook pasta)
+   17:48 (+7 min 38 s)  Check boil (cook pasta)
+   17:49 (+8 min 35 s)  Check boil (cook pasta)
+   17:50 (+9 min 33 s)  Check boil (cook pasta)
 
-6. 17:46  Lower the heat and keep cooking until the fat renders and the bacon browns; then stir in 3 cloves garlic until fragrant. [burner, skillet]
+6. 17:45  Lower the heat and keep cooking until the fat renders and the bacon browns; then stir in 3 cloves garlic until fragrant. [burner, skillet]
    Meanwhile:
-     boil (cook pasta) until 17:52
-   17:47 (+56 s)  Check fry (brown bacon)
-   17:48 (+1 min 51 s)  Check fry (brown bacon)
-   17:49 (+2 min 47 s)  Check fry (brown bacon)
-   17:50 (+3 min 43 s)  Check fry (brown bacon)
-   17:51 (+4 min 39 s)  Check fry (brown bacon)
-   17:52 (+5 min 34 s)  Check fry (brown bacon)
-   17:52 (+6 min)  Add garlic to fry (brown bacon) (15 s)
+     boil (cook pasta) until 17:51
+   17:46 (+56 s)  Check fry (brown bacon)
+   17:47 (+1 min 51 s)  Check fry (brown bacon)
+   17:48 (+2 min 47 s)  Check fry (brown bacon)
+   17:49 (+3 min 43 s)  Check fry (brown bacon)
+   17:50 (+4 min 39 s)  Check fry (brown bacon)
+   17:51 (+5 min 34 s)  Check fry (brown bacon)
+   17:51 (+6 min)  Add garlic to fry (brown bacon) (15 s)
 
-7. 17:53  Strain the bacon mixture through the fine-mesh strainer set over a bowl; set the bacon aside. [fine-mesh-strainer, bowl]
+7. 17:52  move counter (inferred)
 
-8. 17:54  Measure the bacon fat into the medium bowl and whisk in 2½ oz Pecorino Romano, 3 eggs, 1 egg yolk, and 1 tsp black pepper until combined. [bowl, whisk]
+8. 17:52  Strain the bacon mixture through the fine-mesh strainer set over a bowl; set the bacon aside. [fine-mesh-strainer, bowl]
 
-9. 17:55  wash sink (inferred)
+9. 17:53  Measure the bacon fat into the medium bowl and whisk in 2½ oz Pecorino Romano, 3 eggs, 1 egg yolk, and 1 tsp black pepper until combined. [bowl, whisk]
 
-10. 17:56  Drain the pasta in the colander set in the large bowl, keeping the cooking water. [colander, bowl]
+10. 17:55  wash sink (inferred)
 
-11. 17:56  Pour 1 cup of the cooking water into the measuring cup; then return the pasta to the empty bowl. [liquid-measuring-cup]
+11. 17:55  move sink (inferred)
 
-12. 17:57  Slowly whisk the hot water into the egg-and-cheese mixture. [bowl, whisk]
+12. 17:56  Drain the pasta in the colander set in the large bowl, keeping the cooking water. [colander, bowl]
 
-13. 17:57  Pour the sauce gradually over the pasta, tossing; add the bacon and toss again. Let it stand, tossing often, until the sauce thickens a little and clings to the pasta, loosening it with the rest of the water if needed. [bowl, tongs]
+13. 17:56  Pour 1 cup of the cooking water into the measuring cup; then return the pasta to the empty bowl. [liquid-measuring-cup]
+
+14. 17:57  Slowly whisk the hot water into the egg-and-cheese mixture. [bowl, whisk]
+
+15. 17:57  Pour the sauce gradually over the pasta, tossing; add the bacon and toss again. Let it stand, tossing often, until the sauce thickens a little and clings to the pasta, loosening it with the rest of the water if needed. [bowl, tongs]
    17:58 (+45 s)  Check toss (combine)
    17:59 (+1 min 30 s)  Check toss (combine)
    17:59 (+2 min 15 s)  Check toss (combine)"

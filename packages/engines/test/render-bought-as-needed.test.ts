@@ -1,25 +1,31 @@
+import { productId, techniqueId } from "./references.ts";
 import { describe, expect, it } from "vitest";
 import { Bundle, FORMAT } from "@honestonions/recipe-schema";
 import { buildLibrary, expand } from "../src/core/index.ts";
 import { renderExpansion } from "../src/render/index.ts";
 import { shoppingList } from "../src/scale/index.ts";
 
-const buy = (product: string, qty: string) => ({ product, qty, measured: "after", select: { buy: {} } });
+const buy = (product: string, qty: string) => ({
+  product: productId(product),
+  qty,
+  measured: "after",
+  select: { buy: {} },
+});
 
 const lib = buildLibrary([
   Bundle.parse({
     format: FORMAT,
     products: [
-      { id: "crouton", name: "crouton" },
-      { id: "olive-oil", name: "olive oil" },
-      { id: "sesame-oil", name: "sesame oil" },
-      { id: "stock", name: "stock" },
-      { id: "soup", name: "soup" },
+      { id: productId("crouton"), slug: "crouton", name: "crouton" },
+      { id: productId("olive-oil"), slug: "olive-oil", name: "olive oil" },
+      { id: productId("sesame-oil"), slug: "sesame-oil", name: "sesame oil" },
+      { id: productId("stock"), slug: "stock", name: "stock" },
+      { id: productId("soup"), slug: "soup", name: "soup" },
     ],
     implementations: [
       {
         id: "soup",
-        produces: [{ port: "out", product: "soup" }],
+        produces: [{ port: "out", product: productId("soup") }],
         params: { volume: { kind: "scale", default: "2 [cup_us]" } },
         nodes: [
           { id: "stock", kind: "use", ...buy("stock", "2 [cup_us]") },
@@ -33,7 +39,7 @@ const lib = buildLibrary([
           {
             id: "finish",
             kind: "op",
-            technique: "stir",
+            technique: techniqueId("stir"),
             text: "Stir in {stock}. Top with {croutons} and {oil}.",
             in: [
               { from: "stock", qty: "1/2 [cup_us]", as_needed: true },
@@ -64,9 +70,9 @@ describe("as-needed draws from purchases", () => {
       );
       expect(text).toContain(`← stock (${draw}, as needed), up to ${croutons}, up to ${oil} oil`);
       expect(shoppingList(exp, lib).lines).toMatchObject([
-        { product: "crouton", totals: [croutons] },
-        { product: "olive-oil", totals: [oil] },
-        { product: "stock", totals: [stock] },
+        { product: productId("crouton"), totals: [croutons] },
+        { product: productId("stock"), totals: [stock] },
+        { product: productId("olive-oil"), totals: [oil] },
       ]);
     },
   );

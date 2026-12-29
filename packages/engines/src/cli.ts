@@ -22,7 +22,6 @@ import {
   allergens,
   buildEquipmentRegistry,
   buildLibrary,
-  dependents,
   diff,
   equipmentIssues,
   expand,
@@ -30,6 +29,7 @@ import {
   productName,
   renderDiff,
   resolveEquipment,
+  referenceLabels,
   storageAttentionIssues,
   techniqueIssues,
 } from "./core/index.ts";
@@ -47,6 +47,7 @@ import {
 
 import { shoppingList, trimBatches } from "./scale/index.ts";
 import {
+  renderDependents,
   renderExpansion,
   renderImplementation,
   renderPrint,
@@ -84,7 +85,7 @@ options:
   --mode jit|relaxed           schedule: just in time (default) or relaxed (70% of the cook per 20 min)
   --equipment <file.json>      schedule: the kitchen (default <reference>/kitchens/typical-us-apartment.json)
   --set k=v                    root param (state value or canonical quantity, e.g. servings="16 {serving}")
-  --select product=impl        what-if: replace the pin (authoring); impl "buy" pins a purchase
+  --select product=impl        product by id, slug or alias. What-if: replace the pin (authoring); impl "buy" pins a purchase
   --choose path=option         the cook's pick for a choice ("include"/"omit" for an optional node;
                                "together"/"separate" for a shared batch, e.g. batch:<impl>=separate)
   --prefs <file.json>          saved preferences: { "choices": { "impl/node": option }, "pins": { product: pin } }
@@ -189,8 +190,28 @@ function main(argv: string[]): number {
   const lib = buildLibrary(bundles);
   problems.push(...lib.issues);
   for (const impl of lib.implementations.values()) problems.push(...graphIssues(impl));
-  problems.push(...techniqueIssues(lib, loadLexicon().techniques));
+  const lexicon = loadLexicon();
+  problems.push(...techniqueIssues(lib, lexicon.techniques));
   const ref = loadReference(resolve(opts.reference), problems);
+  const labels = referenceLabels(lexicon, ref.registry);
+  const resolveProducts = (pins: Readonly<Record<string, string>>) => {
+    const resolved = new Map<string, string>();
+    for (const [name, pin] of Object.entries(pins)) {
+      const product = lib.productsByName.get(name);
+      if (!product) throw new Error(`unknown or ambiguous product ${name}`);
+      if (resolved.has(product.id) && resolved.get(product.id) !== pin)
+        throw new Error(`conflicting pins for ${product.slug}`);
+      resolved.set(product.id, pin);
+    }
+    return Object.fromEntries(resolved);
+  };
+  try {
+    opts.select = resolveProducts(opts.select);
+    if (opts.prefs?.pins) opts.prefs = { ...opts.prefs, pins: resolveProducts(opts.prefs.pins) };
+  } catch (error) {
+    console.error((error as Error).message);
+    return 1;
+  }
   for (const impl of lib.implementations.values()) problems.push(...equipmentIssues(impl, ref.registry));
   // Lint findings fail the check unless a fixture records them in expect.lint as intended.
   const expected = new Set(
@@ -228,7 +249,7 @@ function main(argv: string[]): number {
     case "show": {
       const impl = lib.implementations.get(opts.args[0] ?? "");
       if (!impl) return (console.error(`unknown implementation ${opts.args[0]}`), 1);
-      console.log(renderImplementation(impl, lib, ref.conditions) + lintSection([impl.id]));
+      console.log(renderImplementation(impl, lib, ref.conditions, labels) + lintSection([impl.id]));
       return 0;
     }
     case "print":
@@ -326,10 +347,10 @@ function main(argv: string[]): number {
       return 0;
     }
     case "deps": {
-      const product = opts.args[0] ?? "";
+      const product = lib.productsByName.get(opts.args[0] ?? "")?.id;
+      if (!product) return (console.error(`unknown or ambiguous product ${opts.args[0]}`), 1);
       console.log(`depends on ${productName(lib, product)}:`);
-      for (const d of dependents(lib, product))
-        console.log(`  ${d.impl}  [${d.pin}]${d.via.length > 1 ? `  (via ${d.via.slice(1).join(" → ")})` : ""}`);
+      for (const line of renderDependents(lib, product)) console.log(`  ${line}`);
       return 0;
     }
     case "focus":
@@ -389,7 +410,7 @@ function main(argv: string[]): number {
       const options: ScheduleOptions = {
         mode,
         equipment: { kitchen, registry: ref.registry },
-        lexicon: loadLexicon(),
+        lexicon,
         stations,
         serveBy: outputServeBy,
         ...(start !== undefined ? { available: [[start, 0]] } : {}),
@@ -403,11 +424,12 @@ function main(argv: string[]): number {
       const issues = [...extra, ...tl.issues];
 
       if (cmd === "focus") {
-        const steps = focusSteps(tl, exp, lib);
+        const steps = focusSteps(tl, exp, lib, labels);
         const text = renderFocus(steps, {
           clock: (at) => clock(at, serveBy),
           duration: fmt,
           setting,
+          labels,
         });
         const warnings = exp.warnings.length ? "\n\nwarnings:\n" + exp.warnings.map((w) => `  ! ${w}`).join("\n") : "";
         const problems = issues.length ? "\n\nissues:\n" + issues.map((i) => `  ! ${i}`).join("\n") : "";
@@ -415,7 +437,7 @@ function main(argv: string[]): number {
         return 0;
       }
 
-      console.log(renderTimeline({ ...tl, issues }, exp, serveBy));
+      console.log(renderTimeline({ ...tl, issues }, exp, serveBy, labels));
       return 0;
     }
     default:

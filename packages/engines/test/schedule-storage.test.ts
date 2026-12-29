@@ -1,11 +1,12 @@
 // Target: packages/engines/test/schedule-storage.test.ts
+import { productId, techniqueId } from "./references.ts";
 import { describe, expect, it } from "vitest";
 import { Implementation } from "@honestonions/recipe-schema";
 import { buildLibrary, expand } from "../src/core/index.ts";
 import { type Timeline, type Window, replan, schedule, validateTimeline } from "../src/schedule/index.ts";
 
 const H = 3600;
-const op = (id: string, extra: object) => ({ id, kind: "op", technique: "mix", text: id, ...extra });
+const op = (id: string, extra: object) => ({ id, kind: "op", technique: techniqueId("mix"), text: id, ...extra });
 const active = (id: string, extra: object = {}) =>
   op(id, { time: { attention: "active", duration: "10 min" }, ...extra });
 
@@ -13,7 +14,7 @@ const active = (id: string, extra: object = {}) =>
 const build = (storage: readonly object[] | undefined, gap: number) => {
   const impl = Implementation.parse({
     id: "stored",
-    produces: [{ port: "out", product: "water" }],
+    produces: [{ port: "out", product: productId("water") }],
     params: {},
     equipment: {},
     nodes: [active("make", storage ? { storage } : {}), active("finish", { in: ["make"] })],
@@ -74,7 +75,7 @@ describe("schedule: the condition a waiting step's output is stored in (#317)", 
   it("counts the wait for serving: a finished dish made ahead", () => {
     const impl = Implementation.parse({
       id: "ahead",
-      produces: [{ port: "out", product: "water" }],
+      produces: [{ port: "out", product: productId("water") }],
       params: {},
       equipment: {},
       nodes: [active("make", { storage: [{ condition: "fridge", max: "3 d" }] })],
@@ -123,7 +124,7 @@ describe("schedule: making ahead past a written as-made limit (#30)", () => {
 
 describe("schedule: a condition's written enter and exit steps must fit in the wait (#30)", () => {
   const step = (technique: string, duration: string) => ({
-    technique,
+    technique: techniqueId(technique),
     text: technique,
     time: { attention: "passive", duration },
   });
@@ -144,8 +145,12 @@ describe("schedule: a stored output's enter and exit steps are tasks (#372)", ()
   const steps = {
     condition: "fridge",
     max: "3 d",
-    enter: { technique: "chill", text: "cool, then refrigerate", time: { attention: "passive", duration: "1 h" } },
-    exit: { technique: "thaw", text: "let it come up", time: { attention: "active", duration: "10 min" } },
+    enter: {
+      technique: techniqueId("chill"),
+      text: "cool, then refrigerate",
+      time: { attention: "passive", duration: "1 h" },
+    },
+    exit: { technique: techniqueId("thaw"), text: "let it come up", time: { attention: "active", duration: "10 min" } },
   };
 
   it("puts the enter step right after the producer and the exit step right before the consumer", () => {
@@ -177,7 +182,7 @@ describe("schedule: a consumer's required state is bridged by an exit step (#373
   const needing = (storage: readonly object[], gap: number): Timeline => {
     const impl = Implementation.parse({
       id: "needy",
-      produces: [{ port: "out", product: "water" }],
+      produces: [{ port: "out", product: productId("water") }],
       params: {},
       equipment: {},
       nodes: [
@@ -193,7 +198,11 @@ describe("schedule: a consumer's required state is bridged by an exit step (#373
     ];
     return schedule(expand(lib, "needy"), lib, { available });
   };
-  const temper = { technique: "temper", text: "warm up", time: { attention: "passive", duration: "30 min" } };
+  const temper = {
+    technique: techniqueId("temper"),
+    text: "warm up",
+    time: { attention: "passive", duration: "30 min" },
+  };
   const noBridge = (tl: Timeline) => tl.issues.filter((i) => /exit step/.test(i));
 
   it("made just before: roll at once, no storage and no exit step", () => {

@@ -11,12 +11,12 @@
       "name": "Refrigerator",
       "aliases": ["refrigerator"],
       "enter": {
-        "technique": "refrigerate",
+        "technique": "t-g9ehepnny8g",
         "text": "Cool, cover, and refrigerate.",
         "time": { "attention": "passive", "duration": "~1 h" }
       },
       "exit": {
-        "technique": "unwrap",
+        "technique": "t-348wbdz2b2n",
         "text": "Take out of the fridge and uncover.",
         "time": { "attention": "active", "duration": "~1 min" }
       }
@@ -25,12 +25,12 @@
       "id": "freezer",
       "name": "Freezer",
       "enter": {
-        "technique": "freeze",
+        "technique": "t-26u6taw7m98",
         "text": "Cool, wrap or seal, and freeze.",
         "time": { "attention": "passive", "duration": "~1 h" }
       },
       "exit": {
-        "technique": "thaw",
+        "technique": "t-muwkbwth3dw",
         "text": "Thaw in the fridge.",
         "time": { "attention": "passive", "duration": "~1 d" }
       }
@@ -40,7 +40,7 @@
       "name": "Counter",
       "aliases": ["room temperature", "cool room temperature"],
       "enter": {
-        "technique": "cover",
+        "technique": "t-uvvxxf8ag3q",
         "text": "Cover and keep at room temperature.",
         "time": { "attention": "active", "duration": "~1 min" }
       }

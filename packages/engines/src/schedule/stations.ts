@@ -1,3 +1,4 @@
+import { EquipmentTypeId, ProductId, TechniqueId } from "@honestonions/recipe-schema";
 import { isRecord } from "../core/entities.ts";
 import { type XNode, type Library, nodeOfRef, slotTypes, isA } from "../core/index.ts";
 import { span } from "./duration.ts";
@@ -21,11 +22,12 @@ function stringField(doc: Record<string, unknown>, field: string): string {
   return value;
 }
 
-function stringList(value: unknown, field: string): readonly string[] {
+function referenceList(value: unknown, field: string, schema: typeof ProductId): readonly string[] {
   if (!Array.isArray(value)) throw new Error(`stations: ${field} must be a list of strings`);
   const out: string[] = [];
   for (const item of value) {
     if (typeof item !== "string") throw new Error(`stations: ${field} must be a list of strings`);
+    if (!schema.safeParse(item).success) throw new Error(`stations: invalid reference in ${field}`);
     out.push(item);
   }
   return out;
@@ -42,15 +44,15 @@ export function stationDataOf(doc: unknown): StationData {
   const stations = rawStations.map((entry) => {
     if (!isRecord(entry)) throw new Error("stations: each station must be an object");
     const id = stringField(entry, "id");
-    const equipment = stringList(entry["equipment"], "station equipment");
+    const equipment = referenceList(entry["equipment"], "station equipment", EquipmentTypeId);
     return { id, equipment };
   });
   return {
     stations,
     move: stringField(doc, "move"),
     wash: stringField(doc, "wash"),
-    rawProducts: stringList(doc["raw_products"], "raw_products"),
-    tetheredTechniques: stringList(doc["tethered_techniques"], "tethered_techniques"),
+    rawProducts: referenceList(doc["raw_products"], "raw_products", ProductId),
+    tetheredTechniques: referenceList(doc["tethered_techniques"], "tethered_techniques", TechniqueId),
   };
 }
 

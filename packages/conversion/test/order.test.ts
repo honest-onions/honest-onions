@@ -38,7 +38,7 @@ function problems({ after, slot = "pot", type = "dutch-oven" }: Options = {}): r
   });
   const result = validateDraft(
     JSON.stringify({
-      products: ["shank", "wine", "shanks"].map((id) => ({ id, name: id })),
+      products: ["shank", "wine", "shanks"].map((slug) => ({ slug, name: slug })),
       implementations: [
         {
           id: "shanks",

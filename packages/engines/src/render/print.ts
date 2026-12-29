@@ -20,6 +20,9 @@ import {
 } from "../core/index.ts";
 import { recipeIngredients } from "../scale/index.ts";
 
+const COOL = "t-gwx9redp23e";
+const MEASURE = "t-9sqbm73e6sm";
+
 /**
  * Presentation choices keyed by expanded recipe instance path.
  * @experimental
@@ -70,7 +73,9 @@ function ingredients(exp: Expansion, lib: Library, text: PrintText): string[] {
     if (!list.length) continue;
 
     lines.push("", componentName(first, exp, lib));
-    for (const line of list) {
+    for (const line of list.toSorted((a, b) =>
+      compareCodeUnits(lib.products.get(a.product)?.slug ?? a.product, lib.products.get(b.product)?.slug ?? b.product),
+    )) {
       const name = productName(lib, line.product);
       for (const amount of line.totals) {
         lines.push(`- ${text.ingredient(amount, countName(amount, name))}`);
@@ -148,7 +153,7 @@ function ordered(exp: Expansion, lib: Library): XNode[] {
   const early = new Set(exp.batches.map((batch) => batch.path));
   for (const n of exp.nodes) {
     const path = component(n.path);
-    if (path && n.node.kind === "op" && n.node.technique === "cool") {
+    if (path && n.node.kind === "op" && n.node.technique === COOL) {
       const last = exp.nodes.findLast((other) => component(other.path) === path && other.node.kind === "op");
       if (last === n) early.add(path);
     }
@@ -296,7 +301,7 @@ function instructions(exp: Expansion, lib: Library, options: PrintOptions, text:
     const next = sequence[index + 1];
     if (
       n.node.kind === "op" &&
-      n.node.technique === "measure" &&
+      n.node.technique === MEASURE &&
       next?.node.kind === "discard" &&
       next.inputs.length === 1 &&
       next.inputs.some((e) => e.qty === "remainder" && n.inputs.some((input) => input.from === e.from)) &&

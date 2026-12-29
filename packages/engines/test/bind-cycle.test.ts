@@ -1,16 +1,23 @@
 // Target: packages/engines/test/bind-cycle.test.ts
+import { productId, techniqueId } from "./references.ts";
 import { describe, expect, it } from "vitest";
 import { Implementation } from "@honestonions/recipe-schema";
 import { extractSubRecipe, graphIssues } from "../src/core/index.ts";
 
 // #490: a `bind`'s `from` is a data edge of the recipe graph, on a use and on a choice option.
 
-const op = (id: string, ...inputs: string[]) => ({ id, kind: "op", technique: "mix", in: inputs, text: id });
-const input = (id: string) => ({ id, kind: "input", product: id, qty: "100 g" });
+const op = (id: string, ...inputs: string[]) => ({
+  id,
+  kind: "op",
+  technique: techniqueId("mix"),
+  in: inputs,
+  text: id,
+});
+const input = (id: string) => ({ id, kind: "input", product: productId(id), qty: "100 g" });
 const use = (from: string) => ({
   id: "u",
   kind: "use",
-  product: "sauce",
+  product: productId("sauce"),
   qty: "100 g",
   measured: "after",
   select: { implementation: "sauce" },
@@ -22,7 +29,7 @@ const choice = (from: string) => ({
   default: "made",
   options: {
     made: {
-      product: "sauce",
+      product: productId("sauce"),
       qty: "100 g",
       measured: "after",
       select: { implementation: "sauce" },
@@ -33,7 +40,7 @@ const choice = (from: string) => ({
 const recipe = (nodes: unknown[], from: string) =>
   Implementation.parse({
     id: "dish",
-    produces: [{ port: "out", product: "dish" }],
+    produces: [{ port: "out", product: productId("dish") }],
     params: {},
     nodes,
     outputs: { out: { from } },
@@ -55,7 +62,7 @@ describe.each([
 
   it("moves its source into an extracted sub-recipe", () => {
     const impl = recipe([input("tomato"), op("prep", "tomato"), bound("prep"), op("finish", "u")], "finish");
-    const { parent, child } = extractSubRecipe(impl, ["u"], "topping");
+    const { parent, child } = extractSubRecipe(impl, ["u"], productId("topping"), "topping");
     expect(child.nodes.map((n) => n.id).sort()).toEqual(["prep", "tomato", "u"]);
     expect(parent.nodes.map((n) => n.id).sort()).toEqual(["finish", "u"]);
     expect(graphIssues(child)).toEqual([]);

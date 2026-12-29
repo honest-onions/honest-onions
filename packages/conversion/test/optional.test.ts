@@ -30,9 +30,9 @@ function reply({ walnuts = true, chop = true, fold = true, foldIn = ["boil", "ch
   const mark = (on: boolean) => (on ? { optional: true } : {});
   return JSON.stringify({
     products: [
-      { id: "oats", name: "oats" },
-      { id: "walnuts", name: "walnuts" },
-      { id: "porridge", name: "porridge" },
+      { slug: "oats", name: "oats" },
+      { slug: "walnuts", name: "walnuts" },
+      { slug: "porridge", name: "porridge" },
     ],
     implementations: [
       {

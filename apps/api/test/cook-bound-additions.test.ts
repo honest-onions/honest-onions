@@ -1,7 +1,7 @@
 import { schema, withNamespace } from "@honestonions/db";
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
 import { buildLibrary, wrapLibrary } from "@honestonions/engines/core";
-import { Bundle, FORMAT } from "@honestonions/recipe-schema";
+import { localReferenceId, Bundle, FORMAT } from "@honestonions/recipe-schema";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { createApp } from "../src/app.ts";
 import { createAuth, createInvite } from "../src/auth.ts";
@@ -13,21 +13,21 @@ const ORIGIN = "http://localhost";
 const soup = Bundle.parse({
   format: FORMAT,
   products: [
-    { id: "herb", name: "herb" },
-    { id: "basil", name: "fresh basil", is_a: ["herb"] },
-    { id: "soup", name: "soup" },
+    { id: localReferenceId("p", "herb"), slug: "herb", name: "herb" },
+    { id: localReferenceId("p", "basil"), slug: "basil", name: "fresh basil", is_a: [localReferenceId("p", "herb")] },
+    { id: localReferenceId("p", "soup"), slug: "soup", name: "soup" },
   ],
   implementations: [
     {
       id: "make-soup",
-      produces: [{ port: "out", product: "soup" }],
+      produces: [{ port: "out", product: localReferenceId("p", "soup") }],
       params: { volume: { kind: "scale", default: "1 [cup_us]" } },
       nodes: [
-        { id: "seasoning", kind: "input", product: "herb", open: true },
+        { id: "seasoning", kind: "input", product: localReferenceId("p", "herb"), open: true },
         {
           id: "simmer",
           kind: "op",
-          technique: "simmer",
+          technique: localReferenceId("t", "simmer"),
           text: "Add {seasoning}.",
           time: { attention: "passive", duration: "5 min" },
           in: [{ from: "seasoning", interject: { at: "2 min" } }],
@@ -37,17 +37,17 @@ const soup = Bundle.parse({
     },
     {
       id: "basil-soup",
-      produces: [{ port: "out", product: "soup" }],
+      produces: [{ port: "out", product: localReferenceId("p", "soup") }],
       params: { volume: { kind: "scale", default: "1 [cup_us]" } },
       nodes: [
         {
           id: "pot",
           kind: "use",
-          product: "soup",
+          product: localReferenceId("p", "soup"),
           qty: "1 [cup_us]",
           measured: "after",
           select: { implementation: "make-soup" },
-          bind: { seasoning: { product: "basil", qty: "3 g" } },
+          bind: { seasoning: { product: localReferenceId("p", "basil"), qty: "3 g" } },
         },
       ],
       outputs: { out: { from: "pot" } },

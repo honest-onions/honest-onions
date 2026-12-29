@@ -1,3 +1,4 @@
+import { productId, techniqueId } from "./references.ts";
 import { Implementation, canonicalForm } from "@honestonions/recipe-schema";
 import { expect, it } from "vitest";
 import { type Recipe, applyDiff, diff, merge } from "../src/core/index.ts";
@@ -7,11 +8,17 @@ function recipe(port: string, qty?: string): Recipe {
   const implementation = Implementation.parse({
     id: "topping",
     params: {},
-    produces: [{ port: "out", product: "topping" }],
+    produces: [{ port: "out", product: productId("topping") }],
     nodes: [
-      { id: "milk", kind: "input", product: "milk", qty: "100 g" },
-      { id: "split", kind: "op", technique: "skim", text: "Skim.", in: ["milk"], out: { [port]: {} } },
-      { id: "whip", kind: "op", technique: "whip", text: "Whip.", in: [qty === undefined ? { from } : { from, qty }] },
+      { id: "milk", kind: "input", product: productId("milk"), qty: "100 g" },
+      { id: "split", kind: "op", technique: techniqueId("skim"), text: "Skim.", in: ["milk"], out: { [port]: {} } },
+      {
+        id: "whip",
+        kind: "op",
+        technique: techniqueId("whip"),
+        text: "Whip.",
+        in: [qty === undefined ? { from } : { from, qty }],
+      },
     ],
     outputs: { out: { from: "whip" } },
   });

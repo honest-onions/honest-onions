@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { FORMAT, Implementation, Ref, Version, canonicalJson, versionId } from "@honestonions/recipe-schema";
+import {
+  localReferenceId,
+  FORMAT,
+  Implementation,
+  Ref,
+  Version,
+  canonicalJson,
+  versionId,
+} from "@honestonions/recipe-schema";
 import { type MirrorSnapshot, previewMirror } from "../src/mirror-preview.ts";
 import { moveRef, moveRefIn, putVersion, putVersionIn } from "../src/objects.ts";
 
@@ -14,11 +22,11 @@ function bread(flour = "500 g", water = "350 g", parents: string[] = []): Versio
   const implementation = Implementation.parse({
     id: "bread",
     params: { servings: { kind: "scale", default: "4 {serving}" } },
-    produces: [{ port: "loaf", product: "bread" }],
+    produces: [{ port: "loaf", product: localReferenceId("p", "bread") }],
     nodes: [
-      { id: "flour", kind: "input", product: "flour", qty: flour },
-      { id: "water", kind: "input", product: "water", qty: water },
-      { id: "mix", kind: "op", technique: "mix", in: ["flour", "water"], text: "Mix." },
+      { id: "flour", kind: "input", product: localReferenceId("p", "flour"), qty: flour },
+      { id: "water", kind: "input", product: localReferenceId("p", "water"), qty: water },
+      { id: "mix", kind: "op", technique: localReferenceId("t", "mix"), in: ["flour", "water"], text: "Mix." },
     ],
     outputs: { loaf: { from: "mix" } },
   });

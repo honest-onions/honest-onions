@@ -1,3 +1,4 @@
+import { productId, techniqueId } from "./references.ts";
 import { describe, expect, it } from "vitest";
 import { Implementation } from "@honestonions/recipe-schema";
 import { buildLibrary, expand } from "../src/core/index.ts";
@@ -5,14 +6,14 @@ import { type Timeline, type Window, replan, schedule, validateTimeline } from "
 
 const H = 3600;
 const step = (technique: string, attention: string, duration: string) => ({
-  technique,
+  technique: techniqueId(technique),
   text: technique,
   time: { attention, duration },
 });
 const active = (id: string, extra: object = {}) => ({
   id,
   kind: "op",
-  technique: "mix",
+  technique: techniqueId("mix"),
   text: id,
   time: { attention: "active", duration: "10 min" },
   ...extra,
@@ -22,7 +23,7 @@ const active = (id: string, extra: object = {}) => ({
 const build = (entry: object) => {
   const impl = Implementation.parse({
     id: "stored",
-    produces: [{ port: "out", product: "water" }],
+    produces: [{ port: "out", product: productId("water") }],
     params: {},
     equipment: {},
     nodes: [

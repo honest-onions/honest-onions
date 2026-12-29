@@ -1,5 +1,7 @@
 # Honest Onions — fixture authoring guide
 
+Shared Products, Techniques and EquipmentTypes have [permanent IDs](../registry/README.md). Use the checked ID for every typed reference, including state targets and storage steps. Keep local node, port and equipment slot names readable.
+
 How agents and the operator write and change the golden fixtures in `fixtures/recipes/`. These rules were the shared "rules for every handoff" in the R4b/R4c roadmap. Issues that touch fixtures link here instead of repeating them.
 
 ## Sources

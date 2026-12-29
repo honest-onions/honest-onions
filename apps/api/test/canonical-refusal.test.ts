@@ -2,7 +2,7 @@
 // A body with no canonical form is a 422 that stores nothing, never a 500 (#445).
 import { schema, withNamespace } from "@honestonions/db";
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
-import { FORMAT, Version, versionId } from "@honestonions/recipe-schema";
+import { localReferenceId, FORMAT, Version, versionId } from "@honestonions/recipe-schema";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createApp } from "../src/app.ts";
 import { createAuth, createInvite } from "../src/auth.ts";
@@ -26,7 +26,7 @@ const recipe = (id: string, nodes: unknown[], from: string, lock: Record<string,
     implementation: {
       id,
       name: id,
-      produces: [{ port: "out", product: id }],
+      produces: [{ port: "out", product: localReferenceId("p", id) }],
       params: { batch: { kind: "scale", default: "1 {recipe}" } },
       nodes,
       outputs: { out: { from } },
@@ -34,12 +34,23 @@ const recipe = (id: string, nodes: unknown[], from: string, lock: Record<string,
     parents: [],
     lock,
   });
-const input = (id: string, product: string = id) => ({ id, kind: "input", product, qty: "100 g" });
-const op = (id: string, ...inputs: string[]) => ({ id, kind: "op", technique: "mix", in: inputs, text: "Mix." });
+const input = (id: string, product: string = id) => ({
+  id,
+  kind: "input",
+  product: localReferenceId("p", product),
+  qty: "100 g",
+});
+const op = (id: string, ...inputs: string[]) => ({
+  id,
+  kind: "op",
+  technique: localReferenceId("t", "mix"),
+  in: inputs,
+  text: "Mix.",
+});
 const use = (id: string, implementation: string) => ({
   id,
   kind: "use",
-  product: implementation,
+  product: localReferenceId("p", implementation),
   qty: "1 {recipe}",
   measured: "after",
   select: { implementation },
@@ -75,7 +86,11 @@ async function setup() {
     .join("; ");
   await withNamespace(db, home, async (tx) => {
     for (const id of ["flour", "water", "salt", "dough", "bread"])
-      await tx.insert(schema.products).values({ namespaceId: home, id, body: { id, name: id } });
+      await tx.insert(schema.products).values({
+        namespaceId: home,
+        id: localReferenceId("p", id),
+        body: { id: localReferenceId("p", id), slug: id, name: id },
+      });
   });
   for (const [ref, version] of [
     ["dough", dough],

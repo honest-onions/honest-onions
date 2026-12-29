@@ -2,7 +2,7 @@
 import { schema, withNamespace } from "@honestonions/db";
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
 import { buildLibrary, wrapLibrary } from "@honestonions/engines/core";
-import { Bundle, Version, versionId } from "@honestonions/recipe-schema";
+import { localReferenceId, Bundle, Version, versionId } from "@honestonions/recipe-schema";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createApp } from "../src/app.ts";
@@ -51,7 +51,12 @@ async function setup() {
   const mine = await owner("mine");
   const theirs = await owner("theirs");
   await withNamespace(database.db, mine.id, async (tx) => {
-    const spelt = { id: "flour-spelt", name: "spelt flour", aliases: ["Dinkel meal"] };
+    const spelt = {
+      id: localReferenceId("p", "flour-spelt"),
+      slug: "flour-spelt",
+      name: "spelt flour",
+      aliases: ["Dinkel meal"],
+    };
     for (const product of [...(pies.products ?? []), spelt])
       await tx.insert(schema.products).values({ namespaceId: mine.id, id: product.id, body: product });
   });
@@ -74,6 +79,7 @@ async function setup() {
 }
 
 interface Checked {
+  productNames: Record<string, string>;
   issues: string[];
   findings: { rule: string; severity: string; at: string; message: string }[];
 }
@@ -87,6 +93,17 @@ describe("checking a draft", () => {
   test("an unchanged draft has no issues", async () => {
     const { check, draft } = await setup();
     expect((await checkedOf(await check(draft()))).issues).toEqual([]);
+  });
+
+  test("a draft check gives the editor names only for the ingredients in the draft", async () => {
+    const { check, draft } = await setup();
+    const version = draft();
+    const ingredient = version.implementation.nodes.find((node) => node.kind === "input");
+    if (!ingredient) throw new Error("missing input");
+    ingredient.product = localReferenceId("p", "flour-spelt");
+    const { productNames } = await checkedOf(await check(version));
+    expect(productNames[ingredient.product]).toBe("spelt flour");
+    expect(productNames[localReferenceId("p", "apple-pie")]).toBeUndefined();
   });
 
   test("reports a recipe lint finding, without storing the draft or moving the ref", async () => {
@@ -138,11 +155,12 @@ describe("searching Products", () => {
     ]);
   });
 
-  test("matches an alias or an id", async () => {
+  test("matches an alias, slug or opaque id", async () => {
     const { search } = await setup();
-    const spelt = [{ id: "flour-spelt", name: "spelt flour" }];
+    const spelt = [{ id: localReferenceId("p", "flour-spelt"), slug: "flour-spelt", name: "spelt flour" }];
     expect(await found(await search("?q=dinkel"))).toEqual(spelt);
     expect(await found(await search("?q=flour-sp"))).toEqual(spelt);
+    expect(await found(await search("?q=" + localReferenceId("p", "flour-spelt")))).toEqual(spelt);
   });
 
   test("another household finds none of them", async () => {

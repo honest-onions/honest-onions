@@ -16,8 +16,10 @@ export class EmptyReplyError extends Error {}
 
 export interface ConvertOptions {
   readonly complete: Complete;
-  /** Product ids to reuse (the registry, such as it is). */
+  /** Product slugs to suggest in the first prompt. */
   readonly knownProducts?: readonly string[];
+  /** Persisted Product bindings, kept out of the model prompt. */
+  readonly knownProductIds?: ReadonlyMap<string, string>;
   /** Repairs allowed per stage after the first reply. */
   readonly maxRepairs?: number;
 }
@@ -64,8 +66,8 @@ export async function convert(source: ConversionSource, options: ConvertOptions)
         failures.push({ stage, problems: [error.message] });
         return undefined;
       }
-      const result: Validation = validateDraft(text, source);
-      if (result.ok) return result;
+      const result: Validation = validateDraft(text, source, options.knownProductIds);
+      if (result.ok) return { ...result, draft: jsonOf(text) };
       failures.push({ stage, problems: result.problems });
       if (repairs >= maxRepairs) return undefined;
       messages.push({ role: "assistant", content: text }, repairMessage(result.problems));
@@ -75,7 +77,7 @@ export async function convert(source: ConversionSource, options: ConvertOptions)
   const analysis = jsonOf(await ask(analyzePrompt(source, options.knownProducts ?? [])));
   const built = await checked("build", buildPrompt(source, analysis));
   if (built === undefined) return { warnings: [], failures, calls, costUsd };
-  const inferred = await checked("infer", inferPrompt(source, JSON.stringify(built.bundle)));
+  const inferred = await checked("infer", inferPrompt(source, built.draft));
   const { bundle, warnings } = inferred ?? built;
   return { bundle, warnings, failures, calls, costUsd };
 }

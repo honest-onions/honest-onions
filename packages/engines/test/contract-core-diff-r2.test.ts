@@ -1,3 +1,4 @@
+import { productId, techniqueId } from "./references.ts";
 import { Implementation, type InputNode, canonicalForm, canonicalJson } from "@honestonions/recipe-schema";
 import { expect, it } from "vitest";
 import { type FieldChange, type Recipe, applyDiff, diff, renderDiff } from "../src/core/index.ts";
@@ -6,17 +7,17 @@ function lemonZest(equivalent?: InputNode["equivalent"]): Recipe {
   const implementation = Implementation.parse({
     id: "lemon-zest",
     params: {},
-    produces: [{ port: "out", product: "lemon-zest" }],
+    produces: [{ port: "out", product: productId("lemon-zest") }],
     nodes: [
       {
         id: "lemon",
         kind: "input",
-        product: "lemon",
+        product: productId("lemon"),
         qty: "~1 {lemon}",
         measured: "before",
         ...(equivalent ? { equivalent } : {}),
       },
-      { id: "zest", kind: "op", technique: "zest", in: ["lemon"], text: "Zest the lemon." },
+      { id: "zest", kind: "op", technique: techniqueId("zest"), in: ["lemon"], text: "Zest the lemon." },
     ],
     outputs: { out: { from: "zest" } },
   });

@@ -1,4 +1,5 @@
 // Target: packages/engines/test/canonical-order.test.ts
+import { productId, techniqueId } from "./references.ts";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -81,13 +82,19 @@ describe("canonical form and the engines", () => {
   });
 
   it("print a card's tags, control edges, and storage limits in one order", () => {
-    const op = (id: string, extra: object = {}) => ({ id, kind: "op", technique: "mix", text: id, ...extra });
+    const op = (id: string, extra: object = {}) => ({
+      id,
+      kind: "op",
+      technique: techniqueId("mix"),
+      text: id,
+      ...extra,
+    });
     const card = (tags: string[], control: object[], storage: object[]) => {
       const impl = Implementation.parse({
         id: "t",
         tags,
         params: {},
-        produces: [{ port: "out", product: "p" }],
+        produces: [{ port: "out", product: productId("p") }],
         nodes: [op("a"), op("b"), op("c", { after: ["a", "b"], control, storage })],
         outputs: { out: { from: "c", storage } },
       });

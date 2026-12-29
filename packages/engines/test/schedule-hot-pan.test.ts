@@ -1,3 +1,4 @@
+import { equipmentId, productId, techniqueId } from "./references.ts";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -37,11 +38,11 @@ function example(options: Example = {}) {
 
   const impl = Implementation.parse({
     id: "hot-pan-freshness",
-    produces: [{ port: "out", product: "water" }],
+    produces: [{ port: "out", product: productId("water") }],
     params: {},
     equipment: {
-      vessel: { type },
-      ...(options.differentSlot ? { other: { type } } : {}),
+      vessel: { type: equipmentId(type) },
+      ...(options.differentSlot ? { other: { type: equipmentId(type) } } : {}),
     },
     nodes: [
       ...(prep
@@ -49,7 +50,7 @@ function example(options: Example = {}) {
             {
               id: "a_chop",
               kind: "op",
-              technique: "chop",
+              technique: techniqueId("chop"),
               text: "Chop the herbs.",
               time: { attention: "active", duration: "3 min" },
             },
@@ -58,7 +59,7 @@ function example(options: Example = {}) {
       {
         id: "z_cook",
         kind: "op",
-        technique: options.technique ?? "saute",
+        technique: techniqueId(options.technique ?? "saute"),
         text: "Cook the aromatics.",
         uses: ["vessel"],
         time: { attention: "active", duration: "4 min" },
@@ -69,7 +70,7 @@ function example(options: Example = {}) {
             {
               id: "simmer",
               kind: "op",
-              technique: "simmer",
+              technique: techniqueId("simmer"),
               text: "Simmer the sauce.",
               in: ["z_cook"],
               uses: ["vessel"],
@@ -80,7 +81,7 @@ function example(options: Example = {}) {
       {
         id: "finish",
         kind: "op",
-        technique: "mix",
+        technique: techniqueId("mix"),
         text: "Finish the sauce.",
         uses: [options.differentSlot ? "other" : "vessel"],
         ...(options.afterOnly ? { after: [source] } : { in: [source, ...(prep ? ["a_chop"] : [])] }),

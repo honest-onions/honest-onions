@@ -3,7 +3,14 @@
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
 import { buildEquipmentRegistry, expand, resolveEquipment } from "@honestonions/engines/core";
 import { schedule, stationDataOf } from "@honestonions/engines/schedule";
-import { EquipmentSnapshot, EquipmentTypes, FORMAT, Version, versionId } from "@honestonions/recipe-schema";
+import {
+  localReferenceId,
+  EquipmentSnapshot,
+  EquipmentTypes,
+  FORMAT,
+  Version,
+  versionId,
+} from "@honestonions/recipe-schema";
 import { loadLexicon } from "@honestonions/techniques";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -52,13 +59,32 @@ const scramble = Version.parse({
   implementation: {
     id: "scramble",
     name: "Scramble",
-    produces: [{ port: "out", product: "water" }],
+    produces: [{ port: "out", product: localReferenceId("p", "water") }],
     params: {},
-    equipment: { board: { type: "cutting-board" }, skillet: { type: "skillet" } },
+    equipment: {
+      board: { type: localReferenceId("e", "cutting-board") },
+      skillet: { type: localReferenceId("e", "skillet") },
+    },
     nodes: [
-      { id: "eggs", kind: "input", product: "egg", qty: "2 {egg}" },
-      { id: "chop", kind: "op", technique: "chop", in: ["eggs"], uses: ["board"], text: "Chop.", time: hands },
-      { id: "cook", kind: "op", technique: "saute", in: ["chop"], uses: ["skillet"], text: "Cook.", time: hands },
+      { id: "eggs", kind: "input", product: localReferenceId("p", "egg"), qty: "2 {egg}" },
+      {
+        id: "chop",
+        kind: "op",
+        technique: localReferenceId("t", "chop"),
+        in: ["eggs"],
+        uses: ["board"],
+        text: "Chop.",
+        time: hands,
+      },
+      {
+        id: "cook",
+        kind: "op",
+        technique: localReferenceId("t", "saute"),
+        in: ["chop"],
+        uses: ["skillet"],
+        text: "Cook.",
+        time: hands,
+      },
     ],
     outputs: { out: { from: "cook" } },
   },

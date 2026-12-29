@@ -1,3 +1,4 @@
+import { productId } from "./references.ts";
 import { Implementation, canonicalJson } from "@honestonions/recipe-schema";
 import { expect, it } from "vitest";
 import { type Recipe, merge } from "../src/core/index.ts";
@@ -7,17 +8,17 @@ function recipe(id: string, lockDigit: string, ...ports: string[]): Recipe {
     implementation: Implementation.parse({
       id,
       params: {},
-      produces: ports.map((port) => ({ port, product: port })),
+      produces: ports.map((port) => ({ port, product: productId(port) })),
       nodes: [
         {
           id: "broth",
           kind: "use",
-          product: "broth",
+          product: productId("broth"),
           qty: "1 L",
           measured: "after",
           select: { implementation: "broth" },
         },
-        { id: "rice", kind: "input", product: "rice", qty: "100 g" },
+        { id: "rice", kind: "input", product: productId("rice"), qty: "100 g" },
       ],
       outputs: Object.fromEntries(ports.map((port) => [port, { from: port }])),
     }),

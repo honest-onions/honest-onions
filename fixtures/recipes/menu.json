@@ -25,7 +25,8 @@
   ],
   "products": [
     {
-      "id": "apple-pie-with-whipped-cream",
+      "id": "p-qh6mt2m8q5q",
+      "slug": "apple-pie-with-whipped-cream",
       "name": "apple pie with whipped cream",
       "conversions": [{ "qty": "8 {serving}", "equals": "1 {pie}", "provenance": { "status": "original", "note": "one plate per large slice, as for apple pie" } }],
       "provenance": { "status": "original", "note": "Role: a plated dessert, slices of apple pie each topped with soft whipped cream; counted in {serving}." }
@@ -36,11 +37,11 @@
       "id": "menu-fall-dinner",
       "name": "Fall dinner: roasted broccoli soup; Parmesan risotto with buttermilk biscuits; apple-pecan pie with whipped cream",
       "produces": [
-        { "port": "soup", "product": "broccoli-soup", "qty": "1 [cup_us] per {guest}" },
-        { "port": "main", "product": "risotto-parmesan", "qty": "1 {serving} per {guest}" },
-        { "port": "biscuits", "product": "biscuits", "qty": "2 {biscuit} per {guest}" },
-        { "port": "dessert", "product": "apple-pie-with-whipped-cream", "qty": "1 {serving} per {guest}" },
-        { "port": "leftover_pie", "product": "apple-pie" }
+        { "port": "soup", "product": "p-ngpjeyqtmg7", "qty": "1 [cup_us] per {guest}" },
+        { "port": "main", "product": "p-pg4rqjdf6ut", "qty": "1 {serving} per {guest}" },
+        { "port": "biscuits", "product": "p-fwytgf774vq", "qty": "2 {biscuit} per {guest}" },
+        { "port": "dessert", "product": "p-qh6mt2m8q5q", "qty": "1 {serving} per {guest}" },
+        { "port": "leftover_pie", "product": "p-stquw63w23s" }
       ],
       "params": { "guests": { "kind": "scale", "default": "6 {guest}" } },
       "provenance": { "status": "original", "hadPrimarySource": [{ "ref": "src-menu" }], "authored": ["params.guests.default"] },
@@ -52,7 +53,7 @@
         {
           "id": "soup",
           "kind": "use",
-          "product": "broccoli-soup",
+          "product": "p-ngpjeyqtmg7",
           "qty": "1 [cup_us] per {guest}",
           "measured": "after",
           "select": { "implementation": "soup-roasted-broccoli-buttermilk" },
@@ -63,7 +64,7 @@
         {
           "id": "main",
           "kind": "use",
-          "product": "risotto-parmesan",
+          "product": "p-pg4rqjdf6ut",
           "qty": "1 {serving} per {guest}",
           "measured": "after",
           "select": { "implementation": "risotto-perfect" },
@@ -74,7 +75,7 @@
         {
           "id": "biscuits",
           "kind": "use",
-          "product": "biscuits",
+          "product": "p-fwytgf774vq",
           "qty": "2 {biscuit} per {guest}",
           "measured": "after",
           "select": { "implementation": "biscuits-flaky-buttermilk" },
@@ -83,7 +84,7 @@
         {
           "id": "dessert",
           "kind": "use",
-          "product": "apple-pie",
+          "product": "p-stquw63w23s",
           "qty": "1 {serving} per {guest}",
           "measured": "after",
           "select": { "implementation": "apple-pie-pecan-bourbon-caramel" },
@@ -96,21 +97,21 @@
           "default": "mixer",
           "options": {
             "mixer": {
-              "product": "whipped-cream",
+              "product": "p-9btxkeh88nw",
               "state": { "peak": "soft" },
               "qty": "2 [tbs_us] per {guest}",
               "measured": "before",
               "select": { "implementation": "whipped-cream-electric-mixer" }
             },
             "hand": {
-              "product": "whipped-cream",
+              "product": "p-9btxkeh88nw",
               "state": { "peak": "soft" },
               "qty": "2 [tbs_us] per {guest}",
               "measured": "before",
               "select": { "implementation": "whipped-cream-by-hand" }
             },
             "blender": {
-              "product": "whipped-cream",
+              "product": "p-9btxkeh88nw",
               "state": { "peak": "soft" },
               "qty": "2 [tbs_us] per {guest}",
               "measured": "before",
@@ -123,7 +124,7 @@
         {
           "id": "plate_dessert",
           "kind": "op",
-          "technique": "plate",
+          "technique": "t-rjnhskm9udr",
           "in": [{ "from": "dessert", "qty": "1 {serving} per {guest}" }, "cream"],
           "text": "Slice {dessert} and top each slice with a spoonful of {cream}.",
           "time": { "attention": "active", "duration": "3-5 min" },

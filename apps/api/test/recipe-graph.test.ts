@@ -3,7 +3,7 @@ import { schema, withNamespace } from "@honestonions/db";
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
 import { buildLibrary, expand, productName, wrapLibrary } from "@honestonions/engines/core";
 import { stepText } from "@honestonions/engines/render";
-import { Bundle, FORMAT, Version, versionId } from "@honestonions/recipe-schema";
+import { localReferenceId, Bundle, FORMAT, Version, versionId } from "@honestonions/recipe-schema";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createApp } from "../src/app.ts";
@@ -41,9 +41,9 @@ const toast = Version.parse({
     name: "Toast",
     maturity: "L0",
     raw_ingredients: ["2 slices bread"],
-    produces: [{ port: "out", product: "toast" }],
+    produces: [{ port: "out", product: localReferenceId("p", "toast") }],
     params: {},
-    nodes: [{ id: "step-1", kind: "op", technique: "step", text: "Toast the bread." }],
+    nodes: [{ id: "step-1", kind: "op", technique: localReferenceId("t", "step"), text: "Toast the bread." }],
     outputs: { out: { from: "step-1" } },
   },
   parents: [],
@@ -113,7 +113,9 @@ describe("a recipe's view as a graph", () => {
     const slice = expansion.nodes.find((node) => node.path === "slice");
     if (slice === undefined) throw new Error("no slice step");
     expect(graph?.nodes.find((node) => node.path === "slice")?.label).toBe(stepText(slice, expansion, library));
-    expect(graph?.nodes.find((node) => node.path === "apples")?.label).toBe(productName(library, "apples-baking"));
+    expect(graph?.nodes.find((node) => node.path === "apples")?.label).toBe(
+      productName(library, localReferenceId("p", "apples-baking")),
+    );
   });
 
   test("groups a sub-recipe's nodes under its name, and leaves the recipe's own ungrouped", async () => {

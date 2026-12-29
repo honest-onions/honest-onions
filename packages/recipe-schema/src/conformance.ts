@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ProductId } from "./reference-id.ts";
 import { Bundle, Product, Version } from "./schema.ts";
 
 const Str = z.string();
@@ -8,7 +9,7 @@ const Notes = z.array(Str).optional();
 export const ConformanceOptions = z
   .object({
     params: z.record(Str, Str).optional(),
-    select: z.record(Str, Str).optional(),
+    select: z.record(ProductId, Str).optional(),
     choose: z.record(Str, Str).optional(),
     includeOptional: z.boolean().optional(),
   })
@@ -25,7 +26,7 @@ export const ConformanceExpansionExpect = z
         z
           .object({
             at: Str,
-            product: Str,
+            product: ProductId,
             impl: Str,
             demand: Str,
             /** The choice option taken at a choice node (`homemade`, `bought`, ...). */
@@ -53,11 +54,11 @@ export const ConformanceExpansionExpect = z
     /** Node path -> displayed quantity. */
     quantities: z.record(Str, Str).optional(),
     /** Product id -> the shopping line's totals joined with " + "; `null` means no such line. */
-    shopping: z.record(Str, Str.nullable()).optional(),
+    shopping: z.record(ProductId, Str.nullable()).optional(),
     /** Product ids of the optional shopping lines, in order. */
-    optional: z.array(Str).optional(),
+    optional: z.array(ProductId).optional(),
     /** Allergen id -> the bought Products that carry it, in order. */
-    allergens: z.record(Str, z.array(Str)).optional(),
+    allergens: z.record(Str, z.array(ProductId)).optional(),
   })
   .strict();
 
@@ -81,7 +82,7 @@ export const DependentsCase = z
   .object({
     description: Str,
     op: z.literal("dependents"),
-    product: Str,
+    product: ProductId,
     /** Dependent Implementation id -> the Implementation it pins. */
     expect: z.record(Str, Str),
     notes: Notes,

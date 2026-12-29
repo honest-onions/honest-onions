@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { Version, versionId } from "@honestonions/recipe-schema";
+import { localReferenceId, Version, versionId } from "@honestonions/recipe-schema";
 import { screen } from "@testing-library/react";
 import { expect, test } from "vitest";
 import type { Schemas } from "../src/api/client.ts";
@@ -15,17 +15,17 @@ const version = Version.parse({
     name: "Toast",
     maturity: "L2",
     params: {},
-    produces: [{ port: "out", product: "toast" }],
+    produces: [{ port: "out", product: localReferenceId("p", "toast") }],
     nodes: [
       {
         id: "bread",
         kind: "use",
-        product: "bread",
+        product: localReferenceId("p", "bread"),
         qty: "1 {slice}",
         measured: "before",
         select: { implementation: "bread" },
       },
-      { id: "brown", kind: "op", technique: "toast", in: ["bread"], text: "Brown it." },
+      { id: "brown", kind: "op", technique: localReferenceId("t", "toast"), in: ["bread"], text: "Brown it." },
     ],
     outputs: { out: { from: "brown" } },
   },

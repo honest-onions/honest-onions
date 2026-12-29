@@ -1,6 +1,6 @@
 import { schema, withNamespace } from "@honestonions/db";
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
-import { FORMAT, Version, versionId } from "@honestonions/recipe-schema";
+import { localReferenceId, FORMAT, Version, versionId } from "@honestonions/recipe-schema";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { commitVersions } from "../src/commit.ts";
 import { createHousehold } from "../src/household.ts";
@@ -22,8 +22,8 @@ const recipe = (message: string, parents: string[] = []) => {
     implementation: {
       id: "soup",
       params: {},
-      produces: [{ port: "out", product: "soup" }],
-      nodes: [{ id: "water", kind: "input", product: "water", qty: "1 g" }],
+      produces: [{ port: "out", product: localReferenceId("p", "soup") }],
+      nodes: [{ id: "water", kind: "input", product: localReferenceId("p", "water"), qty: "1 g" }],
       outputs: { out: { from: "water" } },
     },
     parents,
@@ -34,7 +34,7 @@ const recipe = (message: string, parents: string[] = []) => {
 };
 const one = recipe("one");
 const two = recipe("two");
-const product = { id: "soup", name: "Soup" };
+const product = { id: localReferenceId("p", "soup"), slug: "soup", name: "Soup" };
 
 async function setup() {
   const database = await server.freshDatabase();

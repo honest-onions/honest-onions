@@ -1,7 +1,7 @@
 // Target: apps/api/test/refactor.test.ts
 import { schema, withNamespace } from "@honestonions/db";
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
-import { FORMAT, Product, Version, versionId } from "@honestonions/recipe-schema";
+import { localReferenceId, FORMAT, Product, Version, versionId } from "@honestonions/recipe-schema";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createApp } from "../src/app.ts";
 import { createAuth, createInvite } from "../src/auth.ts";
@@ -27,7 +27,7 @@ const recipe = (id: string, nodes: unknown[], from: string, lock: Record<string,
     implementation: {
       id,
       name: id,
-      produces: [{ port: "out", product: id }],
+      produces: [{ port: "out", product: localReferenceId("p", id) }],
       params: { batch: { kind: "scale", default: "1 {recipe}" } },
       nodes,
       outputs: { out: { from } },
@@ -35,12 +35,23 @@ const recipe = (id: string, nodes: unknown[], from: string, lock: Record<string,
     parents: [],
     lock,
   });
-const input = (id: string, product: string = id) => ({ id, kind: "input", product, qty: "100 g" });
-const op = (id: string, ...inputs: string[]) => ({ id, kind: "op", technique: "mix", in: inputs, text: "Mix." });
+const input = (id: string, product: string = id) => ({
+  id,
+  kind: "input",
+  product: localReferenceId("p", product),
+  qty: "100 g",
+});
+const op = (id: string, ...inputs: string[]) => ({
+  id,
+  kind: "op",
+  technique: localReferenceId("t", "mix"),
+  in: inputs,
+  text: "Mix.",
+});
 const use = (id: string, implementation: string) => ({
   id,
   kind: "use",
-  product: implementation,
+  product: localReferenceId("p", implementation),
   qty: "1 {recipe}",
   measured: "after",
   select: { implementation },
@@ -81,7 +92,11 @@ async function setup() {
   const theirs = await owner("theirs");
   await withNamespace(database.db, mine.id, async (tx) => {
     for (const id of ["flour", "water", "salt", "dough", "bread", "mid", "outer"])
-      await tx.insert(schema.products).values({ namespaceId: mine.id, id, body: { id, name: id } });
+      await tx.insert(schema.products).values({
+        namespaceId: mine.id,
+        id: localReferenceId("p", id),
+        body: { id: localReferenceId("p", id), slug: id, name: id },
+      });
   });
   const store = async (ref: string, version: Version) => {
     const id = versionId(version);
@@ -149,22 +164,55 @@ describe("extracting a sub-recipe", () => {
   test("adds the named Product to the household", async () => {
     const { post, products } = await setup();
     expect((await post("extract", extractShape)).status).toBe(201);
-    expect(await products()).toContainEqual({ id: "shaped-loaf", name: "Shaped Loaf" });
+    expect(await products()).toContainEqual({
+      id: localReferenceId("p", "shaped-loaf"),
+      slug: "shaped-loaf",
+      name: "Shaped Loaf",
+    });
   });
 
   test("uses a Product the household already has by name, whatever its case", async () => {
     const { post, headOf, products, database, mine } = await setup();
     await withNamespace(database.db, mine.id, (tx) =>
-      tx
-        .insert(schema.products)
-        .values({ namespaceId: mine.id, id: "loaf-shaped", body: { id: "loaf-shaped", name: "shaped loaf" } }),
+      tx.insert(schema.products).values({
+        namespaceId: mine.id,
+        id: localReferenceId("p", "loaf-shaped"),
+        body: { id: localReferenceId("p", "loaf-shaped"), slug: "loaf-shaped", name: "shaped loaf" },
+      }),
     );
     const res = await post("extract", extractShape);
     expect(res.status).toBe(201);
     expect((await headOf("loaf-shaped")).version.implementation.produces).toEqual([
-      { port: "out", product: "loaf-shaped" },
+      { port: "out", product: localReferenceId("p", "loaf-shaped") },
     ]);
-    expect((await products()).map((p) => p.id)).not.toContain("shaped-loaf");
+    expect((await products()).map((p) => p.id)).not.toContain(localReferenceId("p", "shaped-loaf"));
+  });
+
+  test("extracting by a former slug keeps the existing Product ID and uses its current slug for the ref", async () => {
+    const { post, headOf, database, mine } = await setup();
+    const body = {
+      id: localReferenceId("p", "first-name"),
+      slug: "ready-loaf",
+      name: "Ready to bake",
+      aliases: ["shaped-loaf"],
+    };
+    await withNamespace(database.db, mine.id, (tx) =>
+      tx.insert(schema.products).values({ namespaceId: mine.id, id: body.id, body }),
+    );
+    expect((await post("extract", extractShape)).status).toBe(201);
+    expect((await headOf("ready-loaf")).version.implementation.produces).toEqual([{ port: "out", product: body.id }]);
+  });
+
+  test("an occupied ID cannot silently bind a new Product to a different one", async () => {
+    const { post, headOf, database, mine, products } = await setup();
+    const body = { id: localReferenceId("p", "shaped-loaf"), slug: "other", name: "Other" };
+    await withNamespace(database.db, mine.id, (tx) =>
+      tx.insert(schema.products).values({ namespaceId: mine.id, id: body.id, body }),
+    );
+    expect((await post("extract", extractShape)).status).toBe(201);
+    const id = (await headOf("shaped-loaf")).version.implementation.produces[0]?.product;
+    expect(id).not.toBe(body.id);
+    expect(await products()).toContainEqual({ id, slug: "shaped-loaf", name: "Shaped Loaf" });
   });
 
   test("numbers the new recipe when its name is taken", async () => {

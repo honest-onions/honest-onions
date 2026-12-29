@@ -1,3 +1,4 @@
+import { productId, techniqueId } from "./references.ts";
 import { Bundle, FORMAT } from "@honestonions/recipe-schema";
 import { describe, expect, it } from "vitest";
 import { allergens, buildLibrary, expand, graphIssues } from "../src/core/index.ts";
@@ -6,17 +7,23 @@ function dough(reverse = false) {
   const buy = (id: string, product: string) => ({
     id,
     kind: "use",
-    product,
+    product: productId(product),
     qty: "10 g",
     measured: "after",
     select: { buy: {} },
   });
-  const mix = (inputs: string[]) => ({ id: "mix", kind: "op", technique: "mix", text: "Mix.", in: inputs });
+  const mix = (inputs: string[]) => ({
+    id: "mix",
+    kind: "op",
+    technique: techniqueId("mix"),
+    text: "Mix.",
+    in: inputs,
+  });
   const inputs = [
     {
       id: "starter",
       kind: "use",
-      product: "starter",
+      product: productId("starter"),
       qty: "20 g",
       measured: "after",
       select: { implementation: "starter" },
@@ -29,28 +36,34 @@ function dough(reverse = false) {
   const bundle = Bundle.parse({
     format: FORMAT,
     products: [
-      { id: "wheat-flour", name: "Wheat flour", allergens: ["wheat", "gluten"] },
-      { id: "spelt-flour", name: "Spelt flour", is_a: ["wheat-flour"], allergens: ["wheat"] },
-      { id: "rye-flour", name: "Rye flour", allergens: ["gluten"] },
-      { id: "water", name: "Water" },
-      { id: "starter", name: "Starter", allergens: ["gluten"] },
-      { id: "dough", name: "Dough" },
+      { id: productId("wheat-flour"), slug: "wheat-flour", name: "Wheat flour", allergens: ["wheat", "gluten"] },
+      {
+        id: productId("spelt-flour"),
+        slug: "spelt-flour",
+        name: "Spelt flour",
+        is_a: [productId("wheat-flour")],
+        allergens: ["wheat"],
+      },
+      { id: productId("rye-flour"), slug: "rye-flour", name: "Rye flour", allergens: ["gluten"] },
+      { id: productId("water"), slug: "water", name: "Water" },
+      { id: productId("starter"), slug: "starter", name: "Starter", allergens: ["gluten"] },
+      { id: productId("dough"), slug: "dough", name: "Dough" },
     ],
     implementations: [
       {
         id: "starter",
-        produces: [{ port: "out", product: "starter" }],
+        produces: [{ port: "out", product: productId("starter") }],
         params: { batch: { kind: "scale", default: "20 g" } },
         nodes: [
           buy("flour", "spelt-flour"),
-          { id: "water", kind: "input", product: "water", qty: "10 g" },
+          { id: "water", kind: "input", product: productId("water"), qty: "10 g" },
           mix(["flour", "water"]),
         ],
         outputs: { out: { from: "mix" } },
       },
       {
         id: "dough",
-        produces: [{ port: "out", product: "dough" }],
+        produces: [{ port: "out", product: productId("dough") }],
         params: {},
         nodes: [...inputs, mix(inputs.map((node) => node.id))],
         outputs: { out: { from: "mix" } },
@@ -67,8 +80,8 @@ function dough(reverse = false) {
 
 describe("allergen provenance in a composed dough", () => {
   const bothFlours = [
-    ["gluten", ["rye-flour", "spelt-flour"]],
-    ["wheat", ["spelt-flour"]],
+    ["gluten", [productId("spelt-flour"), productId("rye-flour")]],
+    ["wheat", [productId("spelt-flour")]],
   ];
 
   it("lists each bought flour once per allergen in the same order for either input order", () => {
@@ -86,14 +99,14 @@ describe("allergen provenance in a composed dough", () => {
   it("removes spelt and its wheat allergen but keeps rye's gluten when both spelt paths are excluded", () => {
     const { exp, lib } = dough();
     const include = (path: string) => path !== "flour" && path !== "starter/flour";
-    expect([...allergens(exp, lib, include)]).toEqual([["gluten", ["rye-flour"]]]);
+    expect([...allergens(exp, lib, include)]).toEqual([["gluten", [productId("rye-flour")]]]);
   });
 
   it("counts wheat once when the starter's flour declares it and inherits it", () => {
     const { exp, lib } = dough();
     expect([...allergens(exp, lib, (path) => path === "starter/flour")]).toEqual([
-      ["gluten", ["spelt-flour"]],
-      ["wheat", ["spelt-flour"]],
+      ["gluten", [productId("spelt-flour")]],
+      ["wheat", [productId("spelt-flour")]],
     ]);
   });
 });

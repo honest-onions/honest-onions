@@ -1,4 +1,5 @@
 // Target: apps/api/test/conversion.test.ts
+import { localReferenceId } from "@honestonions/recipe-schema";
 import type { Complete } from "@honestonions/conversion";
 import { runDueJobs, schema, withNamespace } from "@honestonions/db";
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
@@ -120,8 +121,24 @@ describe("a conversion job", () => {
     const [imported] = await own();
     await converted(scripted("{}", GOOD));
     const after = await own();
-    expect(after.map((product) => product.id).sort()).toEqual(["bread", "butter-unsalted", "garlic", "garlic-toast"]);
-    expect(after.find((product) => product.id === "garlic-toast")).toEqual(imported);
+    expect(after.map((product) => product.id).sort()).toEqual(
+      ["bread", "butter-unsalted", "garlic", "garlic-toast"].map((slug) => localReferenceId("p", slug)).sort(),
+    );
+    expect(after.find((product) => product.id === localReferenceId("p", "garlic-toast"))).toEqual(imported);
+  });
+
+  test("a converted ingredient keeps the household's stored ID across a slug change", async () => {
+    const { db, home, converted } = await setup();
+    const bread = { id: localReferenceId("p", "original-bread"), slug: "bread", name: "House loaf" };
+    await withNamespace(db, home, (tx) =>
+      tx.insert(schema.products).values({ namespaceId: home, id: bread.id, body: bread }),
+    );
+    const row = await converted(scripted("{}", GOOD));
+    expect(row?.status).toBe("done");
+    const draft = await getVersion(db, home, row?.draft ?? "");
+    expect(draft?.implementation.nodes.find((node) => node.id === "bread")).toMatchObject({ product: bread.id });
+    const products = await withNamespace(db, home, (tx) => tx.select().from(schema.products));
+    expect(products.some((product) => product.id === localReferenceId("p", "bread"))).toBe(false);
   });
 
   test("shows the model the source's lines and the household's Products, on the row's model", async () => {
@@ -132,7 +149,7 @@ describe("a conversion job", () => {
     expect(model.prompts[0]).toContain("Title: Garlic Toast");
     expect(model.prompts[0]).toContain("3. 1 clove garlic, minced");
     expect(model.prompts[0]).toContain("1. Heat the oven to 400 F.");
-    expect(model.prompts[0]).toContain("Reuse these ids where they fit: garlic-toast.");
+    expect(model.prompts[0]).toContain("Reuse these slugs where they fit: garlic-toast.");
   });
 
   test("records the lint warnings for the reviewer", async () => {

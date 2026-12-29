@@ -1,4 +1,5 @@
 // Target: packages/engines/test/control-edges.test.ts
+import { productId, techniqueId } from "./references.ts";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -54,10 +55,10 @@ const jollofOffset = (offset: string) =>
 
 /** Two ops where `b` takes `a`'s output, so `b` can neither start with `a` nor finish with it. */
 function clash(control: unknown) {
-  const op = (id: string, extra: object) => ({ id, kind: "op", technique: "simmer", text: id, ...extra });
+  const op = (id: string, extra: object) => ({ id, kind: "op", technique: techniqueId("simmer"), text: id, ...extra });
   const impl = Implementation.parse({
     id: "clash",
-    produces: [{ port: "out", product: "water" }],
+    produces: [{ port: "out", product: productId("water") }],
     params: {},
     nodes: [
       op("a", { time: { attention: "passive", duration: "10 min" } }),
@@ -132,10 +133,16 @@ describe("control edges in the timeline (#28)", () => {
 
 describe("control edges: a miss in either direction (#28 review)", () => {
   it("says how much earlier, without a sign, when the cook can't start both at once", () => {
-    const op = (id: string, extra: object) => ({ id, kind: "op", technique: "simmer", text: id, ...extra });
+    const op = (id: string, extra: object) => ({
+      id,
+      kind: "op",
+      technique: techniqueId("simmer"),
+      text: id,
+      ...extra,
+    });
     const impl = Implementation.parse({
       id: "both-hands",
-      produces: [{ port: "out", product: "water" }],
+      produces: [{ port: "out", product: productId("water") }],
       params: {},
       nodes: [
         op("a", { time: { attention: "active", duration: "10 min" } }),

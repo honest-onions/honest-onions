@@ -264,6 +264,9 @@ importers:
       '@honestonions/recipe-schema':
         specifier: workspace:*
         version: link:../../packages/recipe-schema
+      '@honestonions/techniques':
+        specifier: workspace:*
+        version: link:../../packages/techniques
       openapi-fetch:
         specifier: ^0.17.0
         version: 0.17.0
@@ -313,6 +316,12 @@ importers:
       '@honestonions/recipe-schema':
         specifier: workspace:*
         version: link:../recipe-schema
+      '@honestonions/reference-data':
+        specifier: workspace:*
+        version: link:../reference-data
+      '@honestonions/techniques':
+        specifier: workspace:*
+        version: link:../techniques
       zod:
         specifier: ^4.6.5
         version: 4.6.7
@@ -390,6 +399,10 @@ importers:
       drizzle-orm:
         specifier: ^0.45.4
         version: 0.45.4(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1)
+    devDependencies:
+      '@honestonions/recipe-schema':
+        specifier: workspace:*
+        version: link:../recipe-schema
 
   packages/recipe-schema:
     dependencies:

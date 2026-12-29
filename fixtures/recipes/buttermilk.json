@@ -109,7 +109,8 @@
   ],
   "products": [
     {
-      "id": "buttermilk",
+      "id": "p-5m7x4n7t4pc",
+      "slug": "buttermilk",
       "name": "buttermilk",
       "allergens": ["dairy"],
       "conversions": [
@@ -121,33 +122,39 @@
       ]
     },
     {
-      "id": "pancake-mix-dry",
+      "id": "p-jdk46ffng8u",
+      "slug": "pancake-mix-dry",
       "name": "dry pancake mix",
       "storage": [{ "condition": "airtight container", "max": "3 mo" }],
       "provenance": { "spans": ["src-pancakes-lf step 1"] }
     },
     {
-      "id": "pancakes",
+      "id": "p-hcstch9mpwv",
+      "slug": "pancakes",
       "name": "pancakes",
       "conversions": [{ "qty": "1 {serving}", "equals": "3 {pancake}", "provenance": { "authored": ["equals"], "note": "a stack of three; the sources give only counts (8 pancakes)" } }]
     },
     {
-      "id": "waffles",
+      "id": "p-rb3fge2s9es",
+      "slug": "waffles",
       "name": "waffles",
       "conversions": [{ "qty": "1 {serving}", "equals": "1 {waffle}", "provenance": { "authored": ["equals"], "note": "one 7-inch round; the source gives only a count (about 8)" } }]
     },
     {
-      "id": "biscuits",
+      "id": "p-fwytgf774vq",
+      "slug": "biscuits",
       "name": "biscuits",
       "conversions": [{ "qty": "1 {serving}", "equals": "1 {biscuit}", "provenance": { "authored": ["equals"], "note": "these are large (9 from 3 cups flour); the source gives only a count" } }]
     },
     {
-      "id": "cornbread",
+      "id": "p-u79x73y5gaa",
+      "slug": "cornbread",
       "name": "cornbread",
       "conversions": [{ "qty": "8 {serving}", "equals": "1 {skillet}", "provenance": { "spans": ["src-cornbread yield"], "note": "one 10-inch skillet; the source: serves 6 to 8" } }]
     },
     {
-      "id": "broccoli-soup",
+      "id": "p-ngpjeyqtmg7",
+      "slug": "broccoli-soup",
       "name": "roasted broccoli soup",
       "conversions": [
         {
@@ -158,7 +165,8 @@
       ]
     },
     {
-      "id": "flour-tortillas",
+      "id": "p-sqt7qheaj86",
+      "slug": "flour-tortillas",
       "name": "flour tortillas",
       "conversions": [{ "qty": "1 {serving}", "equals": "2 {tortilla}", "provenance": { "authored": ["equals"], "note": "the source gives only a count (8 tortillas)" } }]
     }
@@ -167,7 +175,7 @@
     {
       "id": "buttermilk-from-powder",
       "name": "Buttermilk (from powder)",
-      "produces": [{ "port": "out", "product": "buttermilk" }],
+      "produces": [{ "port": "out", "product": "p-5m7x4n7t4pc" }],
       "params": { "buttermilk": { "kind": "quantity", "measures": "output", "default": "1 [cup_us]" } },
       "provenance": {
         "status": "original",
@@ -176,16 +184,16 @@
         "note": "The card gives only the ratio; the step is authored. The operator's cornbread annotation (12 g powder per 236 g water) is the same ratio by weight (operator, 2026-10-11)."
       },
       "equipment": {
-        "jar": { "type": "liquid-measure", "note": "or a jar" },
-        "whisk": { "type": "whisk" }
+        "jar": { "type": "e-3uy7kcrvb6w", "note": "or a jar" },
+        "whisk": { "type": "e-8c76rkb3xth" }
       },
       "nodes": [
-        { "id": "water", "kind": "input", "product": "water", "utility": true, "qty": "1 [cup_us]", "provenance": { "spans": ["src-bm-powder ing 1"] } },
-        { "id": "powder", "kind": "input", "product": "buttermilk-powder", "qty": "1/4 [cup_us]", "provenance": { "spans": ["src-bm-powder ing 2"] } },
+        { "id": "water", "kind": "input", "product": "p-y5x55juqsqw", "utility": true, "qty": "1 [cup_us]", "provenance": { "spans": ["src-bm-powder ing 1"] } },
+        { "id": "powder", "kind": "input", "product": "p-zfve43fwm28", "qty": "1/4 [cup_us]", "provenance": { "spans": ["src-bm-powder ing 2"] } },
         {
           "id": "whisk",
           "kind": "op",
-          "technique": "whisk",
+          "technique": "t-aupg9e2zv3v",
           "in": ["water", "powder"],
           "uses": ["jar", "whisk"],
           "text": "Whisk {powder} into {water} until no lumps remain. If the powder has caked, blend it instead.",
@@ -197,7 +205,7 @@
     {
       "id": "buttermilk-dairy-free",
       "name": "Buttermilk (dairy free)",
-      "produces": [{ "port": "out", "product": "buttermilk" }],
+      "produces": [{ "port": "out", "product": "p-5m7x4n7t4pc" }],
       "params": { "buttermilk": { "kind": "quantity", "measures": "output", "default": "1 [cup_us]" } },
       "provenance": {
         "status": "paraphrased",
@@ -208,16 +216,16 @@
         "note": "Ratio from the operator's card; the whisk-and-stand steps come from the dairy-free pancakes, which make it inline."
       },
       "equipment": {
-        "jar": { "type": "liquid-measure", "note": "or a jar" },
-        "whisk": { "type": "whisk" }
+        "jar": { "type": "e-3uy7kcrvb6w", "note": "or a jar" },
+        "whisk": { "type": "e-8c76rkb3xth" }
       },
       "nodes": [
-        { "id": "milk", "kind": "input", "product": "nut-milk", "qty": "1 [cup_us]", "provenance": { "spans": ["src-bm-df ing 1"] } },
-        { "id": "vinegar", "kind": "input", "product": "vinegar-cider", "qty": "1 [tbs_us]", "provenance": { "spans": ["src-bm-df ing 2"] } },
+        { "id": "milk", "kind": "input", "product": "p-sz9hvujevz8", "qty": "1 [cup_us]", "provenance": { "spans": ["src-bm-df ing 1"] } },
+        { "id": "vinegar", "kind": "input", "product": "p-syjknyp2hvr", "qty": "1 [tbs_us]", "provenance": { "spans": ["src-bm-df ing 2"] } },
         {
           "id": "combine",
           "kind": "op",
-          "technique": "whisk",
+          "technique": "t-aupg9e2zv3v",
           "in": ["milk", "vinegar"],
           "uses": ["jar", "whisk"],
           "text": "Whisk {vinegar} into {milk}.",
@@ -227,7 +235,7 @@
         {
           "id": "stand",
           "kind": "op",
-          "technique": "rest",
+          "technique": "t-xu32nutpadz",
           "actor": "food",
           "in": ["combine"],
           "uses": ["jar"],
@@ -241,7 +249,7 @@
     {
       "id": "pancake-mix-basic",
       "name": "Basic dry pancake mix",
-      "produces": [{ "port": "out", "product": "pancake-mix-dry", "qty": "1 {batch}" }],
+      "produces": [{ "port": "out", "product": "p-jdk46ffng8u", "qty": "1 {batch}" }],
       "params": { "batches": { "kind": "scale", "default": "1 {batch}" } },
       "provenance": {
         "status": "paraphrased",
@@ -249,21 +257,21 @@
         "note": "Operator's version: half the source's mix, plus 3 tbsp buttermilk powder (the source's step 1 doesn't list it)."
       },
       "equipment": {
-        "bowl": { "type": "bowl", "size": "medium" },
-        "whisk": { "type": "whisk" },
-        "container": { "type": "airtight-container" }
+        "bowl": { "type": "e-xag44r7ghjv", "size": "medium" },
+        "whisk": { "type": "e-8c76rkb3xth" },
+        "container": { "type": "e-qsn5ue8ew3q" }
       },
       "nodes": [
-        { "id": "flour", "kind": "input", "product": "flour-all-purpose", "qty": "5 [oz_av]", "note": "about 1 cup", "provenance": { "spans": ["src-pancakes-lf ing 1"] } },
-        { "id": "baking_powder", "kind": "input", "product": "baking-powder", "qty": "1/2 [tsp_us]", "provenance": { "spans": ["src-pancakes-lf ing 2"] } },
-        { "id": "baking_soda", "kind": "input", "product": "baking-soda", "qty": "1/4 [tsp_us]", "provenance": { "spans": ["src-pancakes-lf ing 3"] } },
-        { "id": "salt", "kind": "input", "product": "salt-kosher", "qty": "1/2 [tsp_us]", "provenance": { "spans": ["src-pancakes-lf ing 4"] } },
-        { "id": "sugar", "kind": "input", "product": "sugar-granulated", "qty": "1/2 [tbs_us]", "provenance": { "spans": ["src-pancakes-lf ing 5"] } },
-        { "id": "powder", "kind": "input", "product": "buttermilk-powder", "qty": "3 [tbs_us]", "provenance": { "spans": ["src-pancakes-lf ing 6"] } },
+        { "id": "flour", "kind": "input", "product": "p-cmpqg2v3yud", "qty": "5 [oz_av]", "note": "about 1 cup", "provenance": { "spans": ["src-pancakes-lf ing 1"] } },
+        { "id": "baking_powder", "kind": "input", "product": "p-mvf3jpfxc2v", "qty": "1/2 [tsp_us]", "provenance": { "spans": ["src-pancakes-lf ing 2"] } },
+        { "id": "baking_soda", "kind": "input", "product": "p-eqfbgtek8jk", "qty": "1/4 [tsp_us]", "provenance": { "spans": ["src-pancakes-lf ing 3"] } },
+        { "id": "salt", "kind": "input", "product": "p-fqwgy98474x", "qty": "1/2 [tsp_us]", "provenance": { "spans": ["src-pancakes-lf ing 4"] } },
+        { "id": "sugar", "kind": "input", "product": "p-b56wznxngqd", "qty": "1/2 [tbs_us]", "provenance": { "spans": ["src-pancakes-lf ing 5"] } },
+        { "id": "powder", "kind": "input", "product": "p-zfve43fwm28", "qty": "3 [tbs_us]", "provenance": { "spans": ["src-pancakes-lf ing 6"] } },
         {
           "id": "mix",
           "kind": "op",
-          "technique": "whisk",
+          "technique": "t-aupg9e2zv3v",
           "in": ["flour", "baking_powder", "baking_soda", "salt", "sugar", "powder"],
           "uses": ["bowl", "whisk"],
           "text": "Whisk {flour}, {baking_powder}, {baking_soda}, {salt}, {sugar}, and {powder} until evenly mixed.",
@@ -273,7 +281,7 @@
         {
           "id": "store",
           "kind": "op",
-          "technique": "transfer",
+          "technique": "t-bryvesenph5",
           "in": ["mix"],
           "uses": ["container"],
           "text": "Move to an airtight container.",
@@ -286,7 +294,7 @@
     {
       "id": "pancakes-light-fluffy",
       "name": "Light and fluffy buttermilk pancakes",
-      "produces": [{ "port": "out", "product": "pancakes", "qty": "8 {pancake}" }],
+      "produces": [{ "port": "out", "product": "p-hcstch9mpwv", "qty": "8 {pancake}" }],
       "params": { "pancakes": { "kind": "scale", "default": "8 {pancake}" } },
       "provenance": {
         "status": "paraphrased",
@@ -294,54 +302,54 @@
         "note": "Operator's version: half the source's batch (8 pancakes), with the buttermilk powder in the dry mix and water in the batch. The source's 'remaining 3 batches' assumes the full recipe."
       },
       "equipment": {
-        "whites_bowl": { "type": "bowl", "size": "medium", "note": "clean" },
-        "wet_bowl": { "type": "bowl", "size": "large" },
-        "whisk": { "type": "whisk" },
-        "spatula": { "type": "rubber-spatula" },
-        "melt_pan": { "type": "saucepan", "size": "small", "note": "or the microwave" },
-        "skillet": { "type": "skillet", "size": "large", "surface": "nonstick", "note": "or an electric griddle" },
-        "burner": { "type": "burner" },
-        "scoop": { "type": "dry-measure", "volume": "1/4 [cup_us]" },
-        "towel": { "type": "paper-towel" }
+        "whites_bowl": { "type": "e-xag44r7ghjv", "size": "medium", "note": "clean" },
+        "wet_bowl": { "type": "e-xag44r7ghjv", "size": "large" },
+        "whisk": { "type": "e-8c76rkb3xth" },
+        "spatula": { "type": "e-yvfqghbqybh" },
+        "melt_pan": { "type": "e-j7zyyd9rh85", "size": "small", "note": "or the microwave" },
+        "skillet": { "type": "e-jck88jxe2bc", "size": "large", "surface": "nonstick", "note": "or an electric griddle" },
+        "burner": { "type": "e-f3fs3b725qd" },
+        "scoop": { "type": "e-5xx43q8ckvk", "volume": "1/4 [cup_us]" },
+        "towel": { "type": "e-gt754tdrje8" }
       },
       "nodes": [
         {
           "id": "mix",
           "kind": "use",
-          "product": "pancake-mix-dry",
+          "product": "p-jdk46ffng8u",
           "qty": "1 {batch}",
           "measured": "after",
           "select": { "implementation": "pancake-mix-basic" },
           "provenance": { "spans": ["src-pancakes-lf ing 7"] }
         },
-        { "id": "egg", "kind": "input", "product": "egg", "state": { "size": "large" }, "qty": "1", "provenance": { "spans": ["src-pancakes-lf ing 8"] } },
+        { "id": "egg", "kind": "input", "product": "p-833cxdk9ruw", "state": { "size": "large" }, "qty": "1", "provenance": { "spans": ["src-pancakes-lf ing 8"] } },
         {
           "id": "water",
           "kind": "input",
-          "product": "water",
+          "product": "p-y5x55juqsqw",
           "utility": true,
           "qty": "3/4 [cup_us]",
           "note": "stands in for buttermilk: the powder is already in the mix",
           "provenance": { "spans": ["src-pancakes-lf ing 9", "src-pancakes-lf step 2"] }
         },
-        { "id": "sour_cream", "kind": "input", "product": "sour-cream", "qty": "1/2 [cup_us]", "note": "about 4 oz", "provenance": { "spans": ["src-pancakes-lf ing 10"] } },
-        { "id": "butter", "kind": "input", "product": "butter-unsalted", "qty": "2 [tbs_us]", "provenance": { "spans": ["src-pancakes-lf ing 11"] } },
+        { "id": "sour_cream", "kind": "input", "product": "p-yjfs2gesvzv", "qty": "1/2 [cup_us]", "note": "about 4 oz", "provenance": { "spans": ["src-pancakes-lf ing 10"] } },
+        { "id": "butter", "kind": "input", "product": "p-s5n6zst43dr", "qty": "2 [tbs_us]", "provenance": { "spans": ["src-pancakes-lf ing 11"] } },
         {
           "id": "griddle_fat",
           "kind": "choice",
           "default": "oil",
           "options": {
-            "butter": { "product": "butter-unsalted", "qty_text": "a little, for the pan" },
-            "oil": { "product": "oil-neutral", "qty_text": "a little, for the pan" }
+            "butter": { "product": "p-s5n6zst43dr", "qty_text": "a little, for the pan" },
+            "oil": { "product": "p-mv7rraqzhys", "qty_text": "a little, for the pan" }
           },
           "provenance": { "spans": ["src-pancakes-lf step 3"] }
         },
-        { "id": "butter_serve", "kind": "input", "product": "butter-unsalted", "optional": true, "provenance": { "spans": ["src-pancakes-lf ing 11", "src-pancakes-lf step 3"] } },
-        { "id": "syrup", "kind": "input", "product": "maple-syrup", "optional": true, "state": { "temp": "warm" }, "provenance": { "spans": ["src-pancakes-lf ing 12"] } },
+        { "id": "butter_serve", "kind": "input", "product": "p-s5n6zst43dr", "optional": true, "provenance": { "spans": ["src-pancakes-lf ing 11", "src-pancakes-lf step 3"] } },
+        { "id": "syrup", "kind": "input", "product": "p-tdxu6xf5rjd", "optional": true, "state": { "temp": "warm" }, "provenance": { "spans": ["src-pancakes-lf ing 12"] } },
         {
           "id": "separate",
           "kind": "op",
-          "technique": "separate",
+          "technique": "t-gm5n6fdwetz",
           "in": ["egg"],
           "uses": ["whites_bowl", "wet_bowl"],
           "out": { "white": { "vessel": "whites_bowl" }, "yolk": { "vessel": "wet_bowl" } },
@@ -352,7 +360,7 @@
         {
           "id": "melt",
           "kind": "op",
-          "technique": "melt",
+          "technique": "t-c3ppf2m48jb",
           "in": ["butter"],
           "uses": ["melt_pan"],
           "text": "Melt {butter}.",
@@ -362,7 +370,7 @@
         {
           "id": "whip_white",
           "kind": "op",
-          "technique": "whip",
+          "technique": "t-8vz4rvxqwjx",
           "in": ["separate.white"],
           "uses": ["whites_bowl", "whisk"],
           "text": "Whisk the egg white to stiff peaks.",
@@ -372,7 +380,7 @@
         {
           "id": "wet",
           "kind": "op",
-          "technique": "whisk",
+          "technique": "t-aupg9e2zv3v",
           "in": ["separate.yolk", "water", "sour_cream"],
           "uses": ["wet_bowl", "whisk"],
           "text": "Whisk the yolk with {water} and {sour_cream} until smooth.",
@@ -382,7 +390,7 @@
         {
           "id": "emulsify",
           "kind": "op",
-          "technique": "whisk",
+          "technique": "t-aupg9e2zv3v",
           "in": ["wet", "melt"],
           "uses": ["wet_bowl", "whisk"],
           "text": "Keep whisking while you drizzle in the melted butter.",
@@ -392,7 +400,7 @@
         {
           "id": "lighten",
           "kind": "op",
-          "technique": "fold",
+          "technique": "t-3d5p2cxq8ak",
           "in": ["emulsify", "whip_white"],
           "uses": ["wet_bowl", "spatula"],
           "text": "Gently fold in the whipped white until just combined.",
@@ -402,7 +410,7 @@
         {
           "id": "batter",
           "kind": "op",
-          "technique": "fold",
+          "technique": "t-3d5p2cxq8ak",
           "in": ["mix", "lighten"],
           "uses": ["wet_bowl", "spatula"],
           "text": "Add {mix} and fold until just combined; plenty of lumps should remain.",
@@ -412,7 +420,7 @@
         {
           "id": "preheat",
           "kind": "op",
-          "technique": "heat",
+          "technique": "t-3xdygnumczg",
           "actor": "appliance",
           "uses": ["skillet", "burner"],
           "settings": { "burner": "medium" },
@@ -424,7 +432,7 @@
         {
           "id": "grease",
           "kind": "op",
-          "technique": "grease",
+          "technique": "t-sxgqahwcp2m",
           "in": ["griddle_fat"],
           "after": ["preheat"],
           "uses": ["skillet", "towel"],
@@ -435,7 +443,7 @@
         {
           "id": "cook",
           "kind": "op",
-          "technique": "griddle",
+          "technique": "t-cnzxtr8jaha",
           "in": ["batter", "grease"],
           "uses": ["skillet", "burner", "scoop"],
           "settings": { "burner": "medium" },
@@ -450,7 +458,7 @@
         {
           "id": "serve",
           "kind": "op",
-          "technique": "serve",
+          "technique": "t-zu44s7j5uxg",
           "in": ["cook", "butter_serve", "syrup"],
           "text": "Serve with {syrup} and {butter_serve}.",
           "time": { "attention": "active", "duration": "1 min" },
@@ -464,7 +472,7 @@
     {
       "id": "pancakes-dairy-free",
       "name": "Dairy-free buttermilk pancakes",
-      "produces": [{ "port": "out", "product": "pancakes", "qty": "10 {pancake}" }],
+      "produces": [{ "port": "out", "product": "p-hcstch9mpwv", "qty": "10 {pancake}" }],
       "params": { "pancakes": { "kind": "scale", "default": "10 {pancake}" } },
       "provenance": {
         "status": "paraphrased",
@@ -473,37 +481,37 @@
         "note": "Operator's edits (card notes): 1 egg instead of 2 (too tough, too much rise; the baking powder might come down too) and 2 tbsp sugar instead of 3-4, because the almond milk is sweetened. The source makes its buttermilk inline from almond milk and cider vinegar; here that is a use of buttermilk. The source gives no yield."
       },
       "equipment": {
-        "wet_bowl": { "type": "bowl", "size": "large" },
-        "dry_bowl": { "type": "bowl", "size": "medium" },
-        "whisk": { "type": "whisk" },
-        "spatula": { "type": "rubber-spatula" },
-        "skillet": { "type": "skillet" },
-        "burner": { "type": "burner" }
+        "wet_bowl": { "type": "e-xag44r7ghjv", "size": "large" },
+        "dry_bowl": { "type": "e-xag44r7ghjv", "size": "medium" },
+        "whisk": { "type": "e-8c76rkb3xth" },
+        "spatula": { "type": "e-yvfqghbqybh" },
+        "skillet": { "type": "e-jck88jxe2bc" },
+        "burner": { "type": "e-f3fs3b725qd" }
       },
       "nodes": [
         {
           "id": "buttermilk",
           "kind": "use",
-          "product": "buttermilk",
+          "product": "p-5m7x4n7t4pc",
           "qty": "1 [cup_us]",
           "measured": "after",
           "select": { "implementation": "buttermilk-dairy-free" },
           "note": "source: 1 cup almond milk (sweetened, per the operator) soured with 1 tbsp cider vinegar",
           "provenance": { "spans": ["src-pancakes-df ing 1-2", "src-pancakes-df step 1"] }
         },
-        { "id": "flour", "kind": "input", "product": "flour-gluten-free", "qty": "7/4 [cup_us]", "provenance": { "spans": ["src-pancakes-df ing 3"] } },
-        { "id": "egg", "kind": "input", "product": "egg", "qty": "1", "provenance": { "spans": ["src-pancakes-df ing 4", "src-pancakes-df notes"] } },
-        { "id": "sugar", "kind": "input", "product": "sugar-granulated", "qty": "2 [tbs_us]", "provenance": { "spans": ["src-pancakes-df ing 5", "src-pancakes-df notes"] } },
-        { "id": "oil", "kind": "input", "product": "oil-neutral", "qty": "2 [tbs_us]", "note": "canola", "provenance": { "spans": ["src-pancakes-df ing 6", "src-pancakes-df step 2"] } },
-        { "id": "vanilla", "kind": "input", "product": "vanilla-extract", "qty": "1 [tsp_us]", "provenance": { "spans": ["src-pancakes-df ing 7"] } },
-        { "id": "salt", "kind": "input", "product": "salt-table", "qty": "1/4 [tsp_us]", "provenance": { "spans": ["src-pancakes-df ing 8"] } },
-        { "id": "baking_powder", "kind": "input", "product": "baking-powder", "qty": "1 [tsp_us]", "provenance": { "spans": ["src-pancakes-df ing 9"] } },
-        { "id": "baking_soda", "kind": "input", "product": "baking-soda", "qty": "1 [tsp_us]", "provenance": { "spans": ["src-pancakes-df ing 10"] } },
-        { "id": "pan_oil", "kind": "input", "product": "oil-neutral", "note": "for the skillet", "provenance": { "spans": ["src-pancakes-df step 5"] } },
+        { "id": "flour", "kind": "input", "product": "p-asucb85dp5k", "qty": "7/4 [cup_us]", "provenance": { "spans": ["src-pancakes-df ing 3"] } },
+        { "id": "egg", "kind": "input", "product": "p-833cxdk9ruw", "qty": "1", "provenance": { "spans": ["src-pancakes-df ing 4", "src-pancakes-df notes"] } },
+        { "id": "sugar", "kind": "input", "product": "p-b56wznxngqd", "qty": "2 [tbs_us]", "provenance": { "spans": ["src-pancakes-df ing 5", "src-pancakes-df notes"] } },
+        { "id": "oil", "kind": "input", "product": "p-mv7rraqzhys", "qty": "2 [tbs_us]", "note": "canola", "provenance": { "spans": ["src-pancakes-df ing 6", "src-pancakes-df step 2"] } },
+        { "id": "vanilla", "kind": "input", "product": "p-csfamq9477x", "qty": "1 [tsp_us]", "provenance": { "spans": ["src-pancakes-df ing 7"] } },
+        { "id": "salt", "kind": "input", "product": "p-njrcquwuz7y", "qty": "1/4 [tsp_us]", "provenance": { "spans": ["src-pancakes-df ing 8"] } },
+        { "id": "baking_powder", "kind": "input", "product": "p-mvf3jpfxc2v", "qty": "1 [tsp_us]", "provenance": { "spans": ["src-pancakes-df ing 9"] } },
+        { "id": "baking_soda", "kind": "input", "product": "p-eqfbgtek8jk", "qty": "1 [tsp_us]", "provenance": { "spans": ["src-pancakes-df ing 10"] } },
+        { "id": "pan_oil", "kind": "input", "product": "p-mv7rraqzhys", "note": "for the skillet", "provenance": { "spans": ["src-pancakes-df step 5"] } },
         {
           "id": "wet",
           "kind": "op",
-          "technique": "whisk",
+          "technique": "t-aupg9e2zv3v",
           "in": ["egg", "vanilla", "oil", "sugar", "buttermilk"],
           "uses": ["wet_bowl", "whisk"],
           "text": "Whisk {egg}, {vanilla}, {oil}, {sugar}, and {buttermilk} together.",
@@ -513,7 +521,7 @@
         {
           "id": "dry",
           "kind": "op",
-          "technique": "whisk",
+          "technique": "t-aupg9e2zv3v",
           "in": ["flour", "salt", "baking_powder", "baking_soda"],
           "uses": ["dry_bowl", "whisk"],
           "text": "In another bowl, whisk {flour}, {salt}, {baking_powder}, and {baking_soda}.",
@@ -523,7 +531,7 @@
         {
           "id": "batter",
           "kind": "op",
-          "technique": "stir",
+          "technique": "t-sbxvmg8wa9v",
           "in": ["wet", "dry"],
           "uses": ["wet_bowl", "spatula"],
           "text": "Stir the dry mixture gradually into the wet. Don't overmix; it should stay lumpy.",
@@ -533,7 +541,7 @@
         {
           "id": "heat",
           "kind": "op",
-          "technique": "heat",
+          "technique": "t-3xdygnumczg",
           "in": ["pan_oil"],
           "uses": ["skillet", "burner"],
           "text": "Oil the skillet and heat it.",
@@ -543,7 +551,7 @@
         {
           "id": "cook",
           "kind": "op",
-          "technique": "griddle",
+          "technique": "t-cnzxtr8jaha",
           "in": ["batter", "heat"],
           "uses": ["skillet", "burner", "spatula"],
           "text": "Cook pancakes of any size until bubbles form around the edges; flip and cook a few minutes more, until browned to taste.",
@@ -556,38 +564,38 @@
     {
       "id": "waffles-whole-wheat-blender",
       "name": "Blender-milled whole-wheat buttermilk waffles",
-      "produces": [{ "port": "out", "product": "waffles", "qty": "~8 {waffle}" }],
+      "produces": [{ "port": "out", "product": "p-rb3fge2s9es", "qty": "~8 {waffle}" }],
       "params": { "waffles": { "kind": "scale", "default": "8 {waffle}" } },
       "provenance": { "status": "paraphrased", "hadPrimarySource": [{ "ref": "src-waffles" }], "note": "Yield: about eight 7-inch round waffles at 1/2 cup (120 g) batter each." },
       "equipment": {
-        "blender": { "type": "blender" },
-        "bowl": { "type": "bowl" },
-        "melt_pan": { "type": "saucepan", "size": "small", "note": "or the microwave" },
-        "iron": { "type": "waffle-iron", "shape": "round", "diameter": "7 [in_i]" },
-        "scoop": { "type": "dry-measure", "volume": "1/2 [cup_us]" }
+        "blender": { "type": "e-w3ksu3z5pss" },
+        "bowl": { "type": "e-xag44r7ghjv" },
+        "melt_pan": { "type": "e-j7zyyd9rh85", "size": "small", "note": "or the microwave" },
+        "iron": { "type": "e-vvhqu54ezaf", "shape": "round", "diameter": "7 [in_i]" },
+        "scoop": { "type": "e-5xx43q8ckvk", "volume": "1/2 [cup_us]" }
       },
       "nodes": [
-        { "id": "wheat", "kind": "input", "product": "wheat-berries", "qty": "266 g", "provenance": { "spans": ["src-waffles ing 1"] } },
-        { "id": "sugar", "kind": "input", "product": "sugar-granulated", "qty": "26 g", "provenance": { "spans": ["src-waffles ing 2"] } },
-        { "id": "salt", "kind": "input", "product": "salt-kosher", "qty": "6 g", "provenance": { "spans": ["src-waffles ing 3"] } },
+        { "id": "wheat", "kind": "input", "product": "p-wx5wcgpvdsg", "qty": "266 g", "provenance": { "spans": ["src-waffles ing 1"] } },
+        { "id": "sugar", "kind": "input", "product": "p-b56wznxngqd", "qty": "26 g", "provenance": { "spans": ["src-waffles ing 2"] } },
+        { "id": "salt", "kind": "input", "product": "p-fqwgy98474x", "qty": "6 g", "provenance": { "spans": ["src-waffles ing 3"] } },
         {
           "id": "buttermilk",
           "kind": "use",
-          "product": "buttermilk",
+          "product": "p-5m7x4n7t4pc",
           "qty": "575 g",
           "measured": "after",
           "select": { "buy": {} },
           "note": "source: 240 g plus 335 g, divided; the split is on the edges",
           "provenance": { "spans": ["src-waffles ing 4"] }
         },
-        { "id": "eggs", "kind": "input", "product": "egg", "state": { "size": "large" }, "qty": "100 g", "note": "2 large", "provenance": { "spans": ["src-waffles ing 5"] } },
-        { "id": "butter", "kind": "input", "product": "butter-unsalted", "qty": "56 g", "provenance": { "spans": ["src-waffles ing 6"] } },
-        { "id": "baking_powder", "kind": "input", "product": "baking-powder", "qty": "6 g", "provenance": { "spans": ["src-waffles ing 7"] } },
-        { "id": "baking_soda", "kind": "input", "product": "baking-soda", "qty": "5/2 g", "provenance": { "spans": ["src-waffles ing 8"] } },
+        { "id": "eggs", "kind": "input", "product": "p-833cxdk9ruw", "state": { "size": "large" }, "qty": "100 g", "note": "2 large", "provenance": { "spans": ["src-waffles ing 5"] } },
+        { "id": "butter", "kind": "input", "product": "p-s5n6zst43dr", "qty": "56 g", "provenance": { "spans": ["src-waffles ing 6"] } },
+        { "id": "baking_powder", "kind": "input", "product": "p-mvf3jpfxc2v", "qty": "6 g", "provenance": { "spans": ["src-waffles ing 7"] } },
+        { "id": "baking_soda", "kind": "input", "product": "p-eqfbgtek8jk", "qty": "5/2 g", "provenance": { "spans": ["src-waffles ing 8"] } },
         {
           "id": "melt",
           "kind": "op",
-          "technique": "melt",
+          "technique": "t-c3ppf2m48jb",
           "in": ["butter"],
           "uses": ["melt_pan"],
           "text": "Melt {butter} and let it cool slightly.",
@@ -597,7 +605,7 @@
         {
           "id": "mill",
           "kind": "op",
-          "technique": "grind",
+          "technique": "t-v6pdtye6x4s",
           "in": ["wheat", "sugar", "salt"],
           "uses": ["blender"],
           "settings": { "blender": "high" },
@@ -608,7 +616,7 @@
         {
           "id": "unload",
           "kind": "op",
-          "technique": "transfer",
+          "technique": "t-bryvesenph5",
           "in": ["mill"],
           "uses": ["blender", "bowl"],
           "text": "Tip the flour mixture into a bowl.",
@@ -618,7 +626,7 @@
         {
           "id": "blend",
           "kind": "op",
-          "technique": "blend",
+          "technique": "t-rdrnekdms3w",
           "in": [{ "from": "buttermilk", "qty": "240 g" }, "unload"],
           "uses": ["blender"],
           "settings": { "blender": "high" },
@@ -629,7 +637,7 @@
         {
           "id": "finish",
           "kind": "op",
-          "technique": "blend",
+          "technique": "t-rdrnekdms3w",
           "in": ["blend", "eggs", "melt", { "from": "buttermilk", "qty": "remainder" }],
           "uses": ["blender"],
           "text": "Add {eggs}, the melted butter, and {buttermilk}; blend until fully incorporated.",
@@ -640,7 +648,7 @@
         {
           "id": "leaven",
           "kind": "op",
-          "technique": "blend",
+          "technique": "t-rdrnekdms3w",
           "in": ["finish", "baking_powder", "baking_soda"],
           "uses": ["blender"],
           "text": "With the blender running, add {baking_powder} and {baking_soda}; blend until incorporated. (For refrigerated batter, whisk them in by hand.)",
@@ -650,7 +658,7 @@
         {
           "id": "heat_iron",
           "kind": "op",
-          "technique": "preheat",
+          "technique": "t-hj5jtmsvqtk",
           "actor": "appliance",
           "uses": ["iron"],
           "text": "Heat the waffle iron.",
@@ -660,7 +668,7 @@
         {
           "id": "bake",
           "kind": "op",
-          "technique": "bake",
+          "technique": "t-zj9nmb6x73s",
           "in": ["leaven"],
           "after": ["heat_iron"],
           "uses": ["iron", "scoop"],
@@ -674,7 +682,7 @@
     {
       "id": "biscuits-flaky-buttermilk",
       "name": "Flaky buttermilk biscuits",
-      "produces": [{ "port": "out", "product": "biscuits", "qty": "9 {biscuit}" }],
+      "produces": [{ "port": "out", "product": "p-fwytgf774vq", "qty": "9 {biscuit}" }],
       "params": { "biscuits": { "kind": "scale", "default": "9 {biscuit}" } },
       "provenance": {
         "status": "paraphrased",
@@ -683,44 +691,44 @@
       },
       "notes": ["Scaling changes the dough geometry (a 12 x 9-inch roll-out cut into 9 squares). Not modeled; see the pan-geometry fixture planned in R4."],
       "equipment": {
-        "freezer": { "type": "freezer" },
-        "sheet": { "type": "rimmed-baking-sheet", "lining": "parchment" },
-        "bowl": { "type": "bowl", "size": "large" },
-        "grater": { "type": "box-grater", "holes": "large" },
-        "spatula": { "type": "rubber-spatula" },
-        "counter": { "type": "work-surface" },
-        "pin": { "type": "rolling-pin" },
-        "scraper": { "type": "bench-scraper", "note": "or a metal spatula" },
-        "fridge": { "type": "refrigerator" },
-        "oven": { "type": "oven" },
-        "board": { "type": "cutting-board" },
-        "knife": { "type": "chef-knife" },
-        "melt_pan": { "type": "saucepan", "size": "small" },
-        "brush": { "type": "pastry-brush" },
-        "rack": { "type": "wire-rack" }
+        "freezer": { "type": "e-cv7f9kx7c3b" },
+        "sheet": { "type": "e-v8gtyw32zg9", "lining": "parchment" },
+        "bowl": { "type": "e-xag44r7ghjv", "size": "large" },
+        "grater": { "type": "e-25cgqmqvv7y", "holes": "large" },
+        "spatula": { "type": "e-yvfqghbqybh" },
+        "counter": { "type": "e-ww85ty6j9bv" },
+        "pin": { "type": "e-nk894ep2rg5" },
+        "scraper": { "type": "e-m8h63pv4qsv", "note": "or a metal spatula" },
+        "fridge": { "type": "e-txqkck64zgm" },
+        "oven": { "type": "e-jpjd4fvmnj6" },
+        "board": { "type": "e-8r2p5jx8vvc" },
+        "knife": { "type": "e-tp23uaymb8j" },
+        "melt_pan": { "type": "e-j7zyyd9rh85", "size": "small" },
+        "brush": { "type": "e-rs9696z5uzv" },
+        "rack": { "type": "e-24694e7kwjw" }
       },
       "nodes": [
-        { "id": "flour", "kind": "input", "product": "flour-all-purpose", "qty": "3 [cup_us]", "note": "higher-protein, e.g. King Arthur", "provenance": { "spans": ["src-biscuits ing 1"] } },
-        { "id": "sugar", "kind": "input", "product": "sugar-granulated", "qty": "2 [tbs_us]", "provenance": { "spans": ["src-biscuits ing 2"] } },
-        { "id": "baking_powder", "kind": "input", "product": "baking-powder", "qty": "4 [tsp_us]", "provenance": { "spans": ["src-biscuits ing 3"] } },
-        { "id": "baking_soda", "kind": "input", "product": "baking-soda", "qty": "1/2 [tsp_us]", "provenance": { "spans": ["src-biscuits ing 4"] } },
-        { "id": "salt", "kind": "input", "product": "salt-table", "qty": "3/2 [tsp_us]", "provenance": { "spans": ["src-biscuits ing 5"] } },
-        { "id": "butter", "kind": "input", "product": "butter-unsalted", "qty": "16 [tbs_us]", "note": "2 sticks", "provenance": { "spans": ["src-biscuits ing 6"] } },
+        { "id": "flour", "kind": "input", "product": "p-cmpqg2v3yud", "qty": "3 [cup_us]", "note": "higher-protein, e.g. King Arthur", "provenance": { "spans": ["src-biscuits ing 1"] } },
+        { "id": "sugar", "kind": "input", "product": "p-b56wznxngqd", "qty": "2 [tbs_us]", "provenance": { "spans": ["src-biscuits ing 2"] } },
+        { "id": "baking_powder", "kind": "input", "product": "p-mvf3jpfxc2v", "qty": "4 [tsp_us]", "provenance": { "spans": ["src-biscuits ing 3"] } },
+        { "id": "baking_soda", "kind": "input", "product": "p-eqfbgtek8jk", "qty": "1/2 [tsp_us]", "provenance": { "spans": ["src-biscuits ing 4"] } },
+        { "id": "salt", "kind": "input", "product": "p-njrcquwuz7y", "qty": "3/2 [tsp_us]", "provenance": { "spans": ["src-biscuits ing 5"] } },
+        { "id": "butter", "kind": "input", "product": "p-s5n6zst43dr", "qty": "16 [tbs_us]", "note": "2 sticks", "provenance": { "spans": ["src-biscuits ing 6"] } },
         {
           "id": "buttermilk",
           "kind": "use",
-          "product": "buttermilk",
+          "product": "p-5m7x4n7t4pc",
           "qty": "5/4 [cup_us]",
           "measured": "after",
           "select": { "buy": {} },
           "note": "chilled",
           "provenance": { "spans": ["src-biscuits ing 7"] }
         },
-        { "id": "bench_flour", "kind": "input", "product": "flour-all-purpose", "utility": true, "note": "for the counter, the dough, and the knife", "provenance": { "spans": ["src-biscuits headnote", "src-biscuits step 2-4"] } },
+        { "id": "bench_flour", "kind": "input", "product": "p-cmpqg2v3yud", "utility": true, "note": "for the counter, the dough, and the knife", "provenance": { "spans": ["src-biscuits headnote", "src-biscuits step 2-4"] } },
         {
           "id": "freeze",
           "kind": "op",
-          "technique": "freeze",
+          "technique": "t-26u6taw7m98",
           "actor": "food",
           "in": ["butter"],
           "uses": ["freezer"],
@@ -731,7 +739,7 @@
         {
           "id": "line",
           "kind": "op",
-          "technique": "line",
+          "technique": "t-hx9k69xzfp4",
           "uses": ["sheet"],
           "text": "Line the rimmed baking sheet with parchment.",
           "time": { "attention": "active", "duration": "1 min" },
@@ -740,7 +748,7 @@
         {
           "id": "dry",
           "kind": "op",
-          "technique": "whisk",
+          "technique": "t-aupg9e2zv3v",
           "in": ["flour", "sugar", "baking_powder", "baking_soda", "salt"],
           "uses": ["bowl"],
           "text": "Whisk {flour}, {sugar}, {baking_powder}, {baking_soda}, and {salt} in the large bowl.",
@@ -750,7 +758,7 @@
         {
           "id": "grate",
           "kind": "op",
-          "technique": "grate",
+          "technique": "t-fjfbvrujpkf",
           "in": [{ "from": "freeze", "qty": "14 [tbs_us]" }, "dry"],
           "uses": ["bowl", "grater"],
           "text": "Coat the frozen sticks in the flour mixture, then grate 7 tablespoons from each on the large holes straight into the bowl. Toss gently. Keep the 2 leftover tablespoons.",
@@ -760,7 +768,7 @@
         {
           "id": "mix",
           "kind": "op",
-          "technique": "fold",
+          "technique": "t-3d5p2cxq8ak",
           "in": ["grate", "buttermilk"],
           "uses": ["bowl", "spatula"],
           "text": "Fold in {buttermilk} with the spatula until just combined. The dough looks dry; don't add more buttermilk.",
@@ -770,7 +778,7 @@
         {
           "id": "shape",
           "kind": "op",
-          "technique": "press",
+          "technique": "t-7khpujhna5z",
           "in": ["mix", "bench_flour"],
           "uses": ["counter"],
           "text": "Turn the dough onto a well-floured counter, dust the top, and press it with floured hands into a rough 7-inch square.",
@@ -780,7 +788,7 @@
         {
           "id": "laminate",
           "kind": "op",
-          "technique": "fold",
+          "technique": "t-3d5p2cxq8ak",
           "in": ["shape"],
           "uses": ["counter", "pin", "scraper"],
           "text": "Roll the dough to 12 x 9 inches, a short edge toward you; fold it into thirds, using the scraper to lift it, press the edges shut, and rotate it a quarter turn clockwise. After 5 folds in all, roll it out to a square 8 1/2 inches across and about 1 inch thick.",
@@ -790,7 +798,7 @@
         {
           "id": "rest",
           "kind": "op",
-          "technique": "chill",
+          "technique": "t-g9ehepnny8g",
           "actor": "food",
           "in": ["laminate"],
           "after": ["line"],
@@ -802,7 +810,7 @@
         {
           "id": "preheat",
           "kind": "op",
-          "technique": "preheat",
+          "technique": "t-hj5jtmsvqtk",
           "actor": "appliance",
           "uses": ["oven"],
           "settings": { "oven": "400 [degF]", "rack": "upper-middle" },
@@ -814,7 +822,7 @@
         {
           "id": "trim",
           "kind": "op",
-          "technique": "cut",
+          "technique": "t-fvcjf35r8m3",
           "in": ["rest", "bench_flour"],
           "uses": ["board", "knife"],
           "out": { "dough": {}, "scraps": {} },
@@ -826,7 +834,7 @@
         {
           "id": "cut",
           "kind": "op",
-          "technique": "cut",
+          "technique": "t-fvcjf35r8m3",
           "in": ["trim.dough"],
           "uses": ["board", "knife"],
           "text": "Cut into 9 squares, flouring the knife after each cut.",
@@ -836,7 +844,7 @@
         {
           "id": "arrange",
           "kind": "op",
-          "technique": "arrange",
+          "technique": "t-gqwppvka9pt",
           "in": ["cut"],
           "uses": ["sheet"],
           "text": "Set the biscuits at least 1 inch apart on the sheet.",
@@ -846,7 +854,7 @@
         {
           "id": "melt",
           "kind": "op",
-          "technique": "melt",
+          "technique": "t-c3ppf2m48jb",
           "in": [{ "from": "freeze", "qty": "remainder" }],
           "uses": ["melt_pan"],
           "text": "Melt the reserved butter.",
@@ -856,7 +864,7 @@
         {
           "id": "brush",
           "kind": "op",
-          "technique": "brush",
+          "technique": "t-67qdhgyyt45",
           "in": ["arrange", "melt"],
           "uses": ["brush", "sheet"],
           "text": "Brush the tops with the melted butter.",
@@ -866,7 +874,7 @@
         {
           "id": "bake",
           "kind": "op",
-          "technique": "bake",
+          "technique": "t-zj9nmb6x73s",
           "in": ["brush"],
           "after": ["preheat"],
           "uses": ["sheet", "oven"],
@@ -878,7 +886,7 @@
         {
           "id": "cool",
           "kind": "op",
-          "technique": "cool",
+          "technique": "t-gwx9redp23e",
           "actor": "food",
           "in": ["bake"],
           "uses": ["rack"],
@@ -892,7 +900,7 @@
     {
       "id": "cornbread-brown-butter",
       "name": "Moist and tender brown butter cornbread",
-      "produces": [{ "port": "out", "product": "cornbread", "qty": "6-8 {serving}" }],
+      "produces": [{ "port": "out", "product": "p-u79x73y5gaa", "qty": "6-8 {serving}" }],
       "params": { "servings": { "kind": "scale", "default": "8 {serving}" } },
       "provenance": { "status": "paraphrased", "hadPrimarySource": [{ "ref": "src-cornbread" }], "authored": ["params.servings.default"] },
       "notes": [
@@ -900,41 +908,41 @@
         "Scaling changes the pan: this batch uses one 10-inch round skillet. Pan-area scaling is advisory; baking time is not scaled."
       ],
       "equipment": {
-        "oven": { "type": "oven" },
-        "skillet": { "type": "skillet", "material": "cast-iron", "shape": "round", "count": "1", "diameter": "10 [in_i]" },
-        "cup": { "type": "measuring-cup", "heatproof": true },
-        "dry_bowl": { "type": "bowl", "size": "large" },
-        "wet_bowl": { "type": "bowl" },
-        "whisk": { "type": "whisk" },
-        "spoon": { "type": "spoon" },
-        "skewer": { "type": "skewer", "material": "wood" }
+        "oven": { "type": "e-jpjd4fvmnj6" },
+        "skillet": { "type": "e-jck88jxe2bc", "material": "cast-iron", "shape": "round", "count": "1", "diameter": "10 [in_i]" },
+        "cup": { "type": "e-3uy7kcrvb6w", "heatproof": true },
+        "dry_bowl": { "type": "e-xag44r7ghjv", "size": "large" },
+        "wet_bowl": { "type": "e-xag44r7ghjv" },
+        "whisk": { "type": "e-8c76rkb3xth" },
+        "spoon": { "type": "e-wd26dtj977q" },
+        "skewer": { "type": "e-fqjgj4cqhfr", "material": "wood" }
       },
       "nodes": [
-        { "id": "butter", "kind": "input", "product": "butter-unsalted", "qty": "7 [tbs_us]", "provenance": { "spans": ["src-cornbread ing 1"] } },
-        { "id": "cornmeal", "kind": "input", "product": "cornmeal-yellow-fine", "qty": "1 [cup_us]", "note": "about 5 oz", "provenance": { "spans": ["src-cornbread ing 2"] } },
-        { "id": "flour", "kind": "input", "product": "flour-all-purpose", "qty": "1 [cup_us]", "note": "about 5 oz", "provenance": { "spans": ["src-cornbread ing 3"] } },
-        { "id": "sugar", "kind": "input", "product": "sugar-granulated", "qty": "4 [tbs_us]", "provenance": { "spans": ["src-cornbread ing 4"] } },
-        { "id": "salt", "kind": "input", "product": "salt-kosher", "qty": "1 [tsp_us]", "provenance": { "spans": ["src-cornbread ing 5"] } },
-        { "id": "baking_powder", "kind": "input", "product": "baking-powder", "qty": "2 [tsp_us]", "provenance": { "spans": ["src-cornbread ing 6"] } },
-        { "id": "baking_soda", "kind": "input", "product": "baking-soda", "qty": "1/4 [tsp_us]", "provenance": { "spans": ["src-cornbread ing 7"] } },
-        { "id": "eggs", "kind": "input", "product": "egg", "qty": "2", "provenance": { "spans": ["src-cornbread ing 8"] } },
-        { "id": "sour_cream", "kind": "input", "product": "sour-cream", "qty": "6 [oz_av]", "note": "about 3/4 cup", "provenance": { "spans": ["src-cornbread ing 9"] } },
+        { "id": "butter", "kind": "input", "product": "p-s5n6zst43dr", "qty": "7 [tbs_us]", "provenance": { "spans": ["src-cornbread ing 1"] } },
+        { "id": "cornmeal", "kind": "input", "product": "p-nss8nthahsd", "qty": "1 [cup_us]", "note": "about 5 oz", "provenance": { "spans": ["src-cornbread ing 2"] } },
+        { "id": "flour", "kind": "input", "product": "p-cmpqg2v3yud", "qty": "1 [cup_us]", "note": "about 5 oz", "provenance": { "spans": ["src-cornbread ing 3"] } },
+        { "id": "sugar", "kind": "input", "product": "p-b56wznxngqd", "qty": "4 [tbs_us]", "provenance": { "spans": ["src-cornbread ing 4"] } },
+        { "id": "salt", "kind": "input", "product": "p-fqwgy98474x", "qty": "1 [tsp_us]", "provenance": { "spans": ["src-cornbread ing 5"] } },
+        { "id": "baking_powder", "kind": "input", "product": "p-mvf3jpfxc2v", "qty": "2 [tsp_us]", "provenance": { "spans": ["src-cornbread ing 6"] } },
+        { "id": "baking_soda", "kind": "input", "product": "p-eqfbgtek8jk", "qty": "1/4 [tsp_us]", "provenance": { "spans": ["src-cornbread ing 7"] } },
+        { "id": "eggs", "kind": "input", "product": "p-833cxdk9ruw", "qty": "2", "provenance": { "spans": ["src-cornbread ing 8"] } },
+        { "id": "sour_cream", "kind": "input", "product": "p-yjfs2gesvzv", "qty": "6 [oz_av]", "note": "about 3/4 cup", "provenance": { "spans": ["src-cornbread ing 9"] } },
         {
           "id": "buttermilk",
           "kind": "use",
-          "product": "buttermilk",
+          "product": "p-5m7x4n7t4pc",
           "qty": "4 [oz_av]",
           "measured": "after",
           "select": { "implementation": "buttermilk-from-powder" },
           "note": "about 1/2 cup; cultured. Pinned: the operator's annotation makes it from powder",
           "provenance": { "spans": ["src-cornbread ing 10"] }
         },
-        { "id": "butter_serve", "kind": "input", "product": "butter-unsalted", "optional": true, "provenance": { "spans": ["src-cornbread ing 1", "src-cornbread step 3"] } },
-        { "id": "honey", "kind": "input", "product": "honey", "optional": true, "provenance": { "spans": ["src-cornbread ing 11"] } },
+        { "id": "butter_serve", "kind": "input", "product": "p-s5n6zst43dr", "optional": true, "provenance": { "spans": ["src-cornbread ing 1", "src-cornbread step 3"] } },
+        { "id": "honey", "kind": "input", "product": "p-dhwkq8a4xk9", "optional": true, "provenance": { "spans": ["src-cornbread ing 11"] } },
         {
           "id": "preheat",
           "kind": "op",
-          "technique": "preheat",
+          "technique": "t-hj5jtmsvqtk",
           "actor": "appliance",
           "uses": ["oven"],
           "settings": { "oven": "425 [degF]", "rack": "center" },
@@ -946,7 +954,7 @@
         {
           "id": "brown",
           "kind": "op",
-          "technique": "brown",
+          "technique": "t-44s5kygyfdk",
           "actor": "appliance",
           "in": ["butter"],
           "uses": ["skillet", "oven"],
@@ -957,7 +965,7 @@
         {
           "id": "pour_off",
           "kind": "op",
-          "technique": "pour",
+          "technique": "t-df3xcywgn67",
           "in": ["brown"],
           "uses": ["skillet", "cup"],
           "out": { "cup": { "vessel": "cup" }, "residue": { "vessel": "skillet", "qty": "~1 [tbs_us]" } },
@@ -968,7 +976,7 @@
         {
           "id": "dry",
           "kind": "op",
-          "technique": "whisk",
+          "technique": "t-aupg9e2zv3v",
           "in": ["cornmeal", "flour", "sugar", "salt", "baking_powder", "baking_soda"],
           "uses": ["dry_bowl", "whisk"],
           "text": "Combine {cornmeal}, {flour}, {sugar}, {salt}, {baking_powder}, and {baking_soda} in the large bowl.",
@@ -978,7 +986,7 @@
         {
           "id": "wet",
           "kind": "op",
-          "technique": "whisk",
+          "technique": "t-aupg9e2zv3v",
           "in": ["eggs", "sour_cream", "buttermilk"],
           "uses": ["wet_bowl", "whisk"],
           "text": "Whisk {eggs}, {sour_cream}, and {buttermilk} until smooth.",
@@ -988,7 +996,7 @@
         {
           "id": "emulsify",
           "kind": "op",
-          "technique": "whisk",
+          "technique": "t-aupg9e2zv3v",
           "in": ["wet", "pour_off.cup"],
           "uses": ["wet_bowl", "whisk"],
           "text": "Whisking constantly, drizzle in the browned butter from the cup.",
@@ -998,7 +1006,7 @@
         {
           "id": "batter",
           "kind": "op",
-          "technique": "whisk",
+          "technique": "t-aupg9e2zv3v",
           "in": ["dry", "emulsify"],
           "uses": ["dry_bowl", "whisk"],
           "text": "Whisk the wet ingredients into the dry until smooth.",
@@ -1008,7 +1016,7 @@
         {
           "id": "coat",
           "kind": "op",
-          "technique": "swirl",
+          "technique": "t-g9u9dh54ddq",
           "in": ["pour_off.residue"],
           "uses": ["skillet"],
           "text": "Take the skillet from the oven and swirl the butter left in it over every surface.",
@@ -1018,7 +1026,7 @@
         {
           "id": "fill",
           "kind": "op",
-          "technique": "transfer",
+          "technique": "t-bryvesenph5",
           "in": ["batter", "coat"],
           "uses": ["skillet", "spoon"],
           "text": "Spoon the batter into the skillet and smooth the top lightly.",
@@ -1028,7 +1036,7 @@
         {
           "id": "bake",
           "kind": "op",
-          "technique": "bake",
+          "technique": "t-zj9nmb6x73s",
           "in": ["fill"],
           "after": ["preheat"],
           "uses": ["skillet", "oven", "skewer"],
@@ -1040,7 +1048,7 @@
         {
           "id": "cool",
           "kind": "op",
-          "technique": "cool",
+          "technique": "t-gwx9redp23e",
           "actor": "food",
           "in": ["bake"],
           "uses": ["skillet"],
@@ -1051,7 +1059,7 @@
         {
           "id": "serve",
           "kind": "op",
-          "technique": "serve",
+          "technique": "t-zu44s7j5uxg",
           "in": ["cool", "butter_serve", "honey"],
           "uses": ["skillet"],
           "text": "Serve with {butter_serve} and {honey} at the table.",
@@ -1064,31 +1072,31 @@
     {
       "id": "soup-roasted-broccoli-buttermilk",
       "name": "Creamy roasted broccoli soup with buttermilk and spiced pepitas",
-      "produces": [{ "port": "out", "product": "broccoli-soup", "qty": "~10 [cup_us]" }],
+      "produces": [{ "port": "out", "product": "p-ngpjeyqtmg7", "qty": "~10 [cup_us]" }],
       "params": { "soup": { "kind": "scale", "default": "10 [cup_us]" } },
       "provenance": { "status": "paraphrased", "hadPrimarySource": [{ "ref": "src-soup" }] },
       "equipment": {
-        "oven": { "type": "oven" },
-        "sheets": { "type": "rimmed-baking-sheet", "count": "2" },
-        "pot": { "type": "dutch-oven" },
-        "burner": { "type": "burner" },
-        "blender": { "type": "blender" },
-        "clean_pot": { "type": "pot", "note": "or the rinsed Dutch oven" },
-        "seed_bowl": { "type": "bowl" },
-        "seed_sheet": { "type": "rimmed-baking-sheet", "lining": "parchment" },
-        "bowls": { "type": "soup-bowl", "count": "1 per {serving}" }
+        "oven": { "type": "e-jpjd4fvmnj6" },
+        "sheets": { "type": "e-v8gtyw32zg9", "count": "2" },
+        "pot": { "type": "e-2r7bb2z85mw" },
+        "burner": { "type": "e-f3fs3b725qd" },
+        "blender": { "type": "e-w3ksu3z5pss" },
+        "clean_pot": { "type": "e-bxkwj7y9g3n", "note": "or the rinsed Dutch oven" },
+        "seed_bowl": { "type": "e-xag44r7ghjv" },
+        "seed_sheet": { "type": "e-v8gtyw32zg9", "lining": "parchment" },
+        "bowls": { "type": "e-wpsw428gf8p", "count": "1 per {serving}" }
       },
       "nodes": [
-        { "id": "broccoli", "kind": "input", "product": "broccoli", "qty": "2 [lb_av]", "measured": "before", "prep": "stalks trimmed, heads cut into florets", "provenance": { "spans": ["src-soup ing 1"] } },
-        { "id": "oil", "kind": "input", "product": "olive-oil-extra-virgin", "qty": "10 [tbs_us]", "provenance": { "spans": ["src-soup ing 2"] } },
-        { "id": "onion", "kind": "input", "product": "onion-yellow", "state": { "size": "large" }, "qty": "1", "measured": "before", "prep": "thinly sliced (about 1 1/2 cups)", "provenance": { "spans": ["src-soup ing 3"] } },
-        { "id": "garlic", "kind": "input", "product": "garlic", "state": { "size": "medium" }, "qty": "4 {clove}", "measured": "before", "prep": "crushed (about 4 tsp)", "provenance": { "spans": ["src-soup ing 4"] } },
-        { "id": "coriander", "kind": "input", "product": "coriander-ground", "qty": "1 [tsp_us]", "provenance": { "spans": ["src-soup ing 5"] } },
-        { "id": "pepper_flakes", "kind": "input", "product": "red-pepper-flakes", "qty": "1/4 [tsp_us]", "provenance": { "spans": ["src-soup ing 6"] } },
+        { "id": "broccoli", "kind": "input", "product": "p-fr4ftn8kuuw", "qty": "2 [lb_av]", "measured": "before", "prep": "stalks trimmed, heads cut into florets", "provenance": { "spans": ["src-soup ing 1"] } },
+        { "id": "oil", "kind": "input", "product": "p-jz4enwd2cth", "qty": "10 [tbs_us]", "provenance": { "spans": ["src-soup ing 2"] } },
+        { "id": "onion", "kind": "input", "product": "p-6jrddhj9j2k", "state": { "size": "large" }, "qty": "1", "measured": "before", "prep": "thinly sliced (about 1 1/2 cups)", "provenance": { "spans": ["src-soup ing 3"] } },
+        { "id": "garlic", "kind": "input", "product": "p-vttw52qu4hg", "state": { "size": "medium" }, "qty": "4 {clove}", "measured": "before", "prep": "crushed (about 4 tsp)", "provenance": { "spans": ["src-soup ing 4"] } },
+        { "id": "coriander", "kind": "input", "product": "p-mh5gtf35auk", "qty": "1 [tsp_us]", "provenance": { "spans": ["src-soup ing 5"] } },
+        { "id": "pepper_flakes", "kind": "input", "product": "p-sgfmcqnwwcm", "qty": "1/4 [tsp_us]", "provenance": { "spans": ["src-soup ing 6"] } },
         {
           "id": "buttermilk",
           "kind": "use",
-          "product": "buttermilk",
+          "product": "p-5m7x4n7t4pc",
           "qty": "3/2 [cup_us]",
           "measured": "after",
           "select": { "buy": {} },
@@ -1099,25 +1107,25 @@
           "kind": "choice",
           "default": "chicken-bought",
           "options": {
-            "chicken-bought": { "product": "stock-chicken-low-sodium", "qty": "3/2 [qt_us]", "measured": "after", "select": { "buy": {} } },
-            "chicken-homemade": { "product": "stock-chicken", "qty": "3/2 [qt_us]", "measured": "after", "select": { "implementation": "stock-chicken-brown-pressure-cooked" } },
-            "vegetable-bought": { "product": "stock-vegetable-low-sodium", "qty": "3/2 [qt_us]", "measured": "after", "select": { "buy": {} } },
-            "vegetable-homemade": { "product": "stock-vegetable", "qty": "3/2 [qt_us]", "measured": "after", "select": { "implementation": "stock-vegetable-hearty" } }
+            "chicken-bought": { "product": "p-3tqwumb5qed", "qty": "3/2 [qt_us]", "measured": "after", "select": { "buy": {} } },
+            "chicken-homemade": { "product": "p-7n6wmbej565", "qty": "3/2 [qt_us]", "measured": "after", "select": { "implementation": "stock-chicken-brown-pressure-cooked" } },
+            "vegetable-bought": { "product": "p-hsrdhzm93p5", "qty": "3/2 [qt_us]", "measured": "after", "select": { "buy": {} } },
+            "vegetable-homemade": { "product": "p-thcqcgvar5d", "qty": "3/2 [qt_us]", "measured": "after", "select": { "implementation": "stock-vegetable-hearty" } }
           },
           "note": "low-sodium chicken or vegetable stock, made or bought",
           "provenance": { "spans": ["src-soup ing 8"] }
         },
-        { "id": "salt", "kind": "input", "product": "salt-kosher", "provenance": { "spans": ["src-soup ing 9"] } },
-        { "id": "pepitas", "kind": "input", "product": "pumpkin-seeds", "qty": "1 [cup_us]", "provenance": { "spans": ["src-soup ing 10"] } },
-        { "id": "cumin", "kind": "input", "product": "cumin-ground", "qty": "1/2 [tsp_us]", "provenance": { "spans": ["src-soup ing 11"] } },
-        { "id": "mustard", "kind": "input", "product": "mustard-ground", "qty": "1/4 [tsp_us]", "provenance": { "spans": ["src-soup ing 12"] } },
-        { "id": "turmeric", "kind": "input", "product": "turmeric", "qty": "1/4 [tsp_us]", "provenance": { "spans": ["src-soup ing 13"] } },
-        { "id": "parsley", "kind": "input", "product": "parsley", "qty": "2 [tbs_us]", "measured": "after", "prep": "leaves, minced", "provenance": { "spans": ["src-soup ing 14"] } },
-        { "id": "lemon", "kind": "input", "product": "lemon", "qty": "1", "prep": "zest only", "provenance": { "spans": ["src-soup ing 15"] } },
+        { "id": "salt", "kind": "input", "product": "p-fqwgy98474x", "provenance": { "spans": ["src-soup ing 9"] } },
+        { "id": "pepitas", "kind": "input", "product": "p-tef8uy38h98", "qty": "1 [cup_us]", "provenance": { "spans": ["src-soup ing 10"] } },
+        { "id": "cumin", "kind": "input", "product": "p-xyhv9ksc9b7", "qty": "1/2 [tsp_us]", "provenance": { "spans": ["src-soup ing 11"] } },
+        { "id": "mustard", "kind": "input", "product": "p-fu6h5xsk4qt", "qty": "1/4 [tsp_us]", "provenance": { "spans": ["src-soup ing 12"] } },
+        { "id": "turmeric", "kind": "input", "product": "p-j3sh6u4n8gy", "qty": "1/4 [tsp_us]", "provenance": { "spans": ["src-soup ing 13"] } },
+        { "id": "parsley", "kind": "input", "product": "p-fv9kmsq6mcy", "qty": "2 [tbs_us]", "measured": "after", "prep": "leaves, minced", "provenance": { "spans": ["src-soup ing 14"] } },
+        { "id": "lemon", "kind": "input", "product": "p-82x86dwyrc2", "qty": "1", "prep": "zest only", "provenance": { "spans": ["src-soup ing 15"] } },
         {
           "id": "preheat",
           "kind": "op",
-          "technique": "preheat",
+          "technique": "t-hj5jtmsvqtk",
           "actor": "appliance",
           "uses": ["oven"],
           "settings": { "oven": "375 [degF]" },
@@ -1129,7 +1137,7 @@
         {
           "id": "toss",
           "kind": "op",
-          "technique": "toss",
+          "technique": "t-3dxbjtftaw4",
           "in": ["broccoli", { "from": "oil", "qty": "2 [tbs_us]" }],
           "uses": ["sheets"],
           "text": "Toss {broccoli} with {oil} and spread it evenly over the two sheets.",
@@ -1139,7 +1147,7 @@
         {
           "id": "roast",
           "kind": "op",
-          "technique": "roast",
+          "technique": "t-ddbxxfx3se5",
           "actor": "appliance",
           "in": ["toss"],
           "after": ["preheat"],
@@ -1152,7 +1160,7 @@
         {
           "id": "heat_oil",
           "kind": "op",
-          "technique": "heat",
+          "technique": "t-3xdygnumczg",
           "in": [{ "from": "oil", "qty": "2 [tbs_us]" }],
           "uses": ["pot", "burner"],
           "settings": { "burner": "medium-high" },
@@ -1163,7 +1171,7 @@
         {
           "id": "sweat",
           "kind": "op",
-          "technique": "saute",
+          "technique": "t-ddwt7gfbb3v",
           "in": ["heat_oil", "onion", "garlic"],
           "uses": ["pot", "burner"],
           "settings": { "burner": "medium-high" },
@@ -1174,7 +1182,7 @@
         {
           "id": "bloom",
           "kind": "op",
-          "technique": "saute",
+          "technique": "t-ddwt7gfbb3v",
           "in": ["sweat", { "from": "coriander", "qty": "1/2 [tsp_us]" }, "pepper_flakes"],
           "uses": ["pot", "burner"],
           "text": "Stir in {coriander} and {pepper_flakes}; cook until fragrant.",
@@ -1184,7 +1192,7 @@
         {
           "id": "simmer",
           "kind": "op",
-          "technique": "simmer",
+          "technique": "t-xaabh42arpj",
           "in": ["bloom", "roast", "buttermilk", { "from": "stock", "qty": "remainder", "as_needed": true }],
           "uses": ["pot", "burner"],
           "text": "Add the roasted broccoli, {buttermilk}, and just enough stock to barely cover. Bring to a simmer, then take off the heat.",
@@ -1194,7 +1202,7 @@
         {
           "id": "puree",
           "kind": "op",
-          "technique": "blend",
+          "technique": "t-rdrnekdms3w",
           "in": ["simmer", { "from": "oil", "qty": "4 [tbs_us]" }],
           "uses": ["blender"],
           "text": "In batches if needed, blend from the lowest speed up to the highest until smooth, drizzling in {oil} with the motor running.",
@@ -1204,7 +1212,7 @@
         {
           "id": "thin",
           "kind": "op",
-          "technique": "stir",
+          "technique": "t-sbxvmg8wa9v",
           "in": ["puree", { "from": "stock", "qty": "remainder", "as_needed": true }, "salt"],
           "uses": ["clean_pot"],
           "text": "Pour into a clean pot, thin to a creamy consistency with as much of the remaining stock as needed, and season with {salt}.",
@@ -1214,7 +1222,7 @@
         {
           "id": "lower_oven",
           "kind": "op",
-          "technique": "preheat",
+          "technique": "t-hj5jtmsvqtk",
           "actor": "appliance",
           "after": ["roast"],
           "uses": ["oven"],
@@ -1227,7 +1235,7 @@
         {
           "id": "season_seeds",
           "kind": "op",
-          "technique": "toss",
+          "technique": "t-3dxbjtftaw4",
           "in": ["pepitas", { "from": "oil", "qty": "2 [tbs_us]" }, { "from": "coriander", "qty": "remainder" }, "cumin", "mustard", "turmeric", "salt"],
           "uses": ["seed_bowl"],
           "text": "Toss {pepitas} with {oil}, {coriander}, {cumin}, {mustard}, {turmeric}, and {salt}.",
@@ -1237,7 +1245,7 @@
         {
           "id": "toast",
           "kind": "op",
-          "technique": "roast",
+          "technique": "t-ddbxxfx3se5",
           "actor": "appliance",
           "in": ["season_seeds"],
           "after": ["lower_oven"],
@@ -1250,7 +1258,7 @@
         {
           "id": "cool_seeds",
           "kind": "op",
-          "technique": "cool",
+          "technique": "t-gwx9redp23e",
           "actor": "food",
           "in": ["toast"],
           "uses": ["seed_sheet"],
@@ -1261,7 +1269,7 @@
         {
           "id": "dress",
           "kind": "op",
-          "technique": "stir",
+          "technique": "t-sbxvmg8wa9v",
           "in": ["cool_seeds", "parsley", "lemon", { "from": "oil", "qty": "remainder" }],
           "uses": ["seed_bowl"],
           "text": "Scrape the seeds into the bowl and stir in {parsley}, the zest of {lemon}, and {oil}.",
@@ -1271,7 +1279,7 @@
         {
           "id": "warm",
           "kind": "op",
-          "technique": "heat",
+          "technique": "t-3xdygnumczg",
           "in": ["thin"],
           "uses": ["clean_pot", "burner"],
           "text": "Rewarm the soup.",
@@ -1281,7 +1289,7 @@
         {
           "id": "serve",
           "kind": "op",
-          "technique": "garnish",
+          "technique": "t-t7wckn8wjnn",
           "in": ["warm", "dress"],
           "uses": ["bowls"],
           "text": "Ladle into bowls and top with the spiced pepitas and some of their oil.",
@@ -1294,46 +1302,46 @@
     {
       "id": "tortillas-buttermilk-bacon-fat",
       "name": "Buttermilk bacon-fat flour tortillas",
-      "produces": [{ "port": "out", "product": "flour-tortillas", "qty": "8 {tortilla}" }],
+      "produces": [{ "port": "out", "product": "p-sqt7qheaj86", "qty": "8 {tortilla}" }],
       "params": { "tortillas": { "kind": "scale", "default": "8 {tortilla}" } },
       "provenance": { "status": "paraphrased", "hadPrimarySource": [{ "ref": "src-tortillas" }], "note": "From Lisa Fain's The Homesick Texan's Family Table, via Serious Eats." },
       "equipment": {
-        "pot": { "type": "saucepan", "size": "small" },
-        "burner": { "type": "burner" },
-        "bowl": { "type": "bowl" },
-        "counter": { "type": "work-surface" },
-        "pin": { "type": "rolling-pin", "note": "or a palote" },
-        "skillet": { "type": "skillet", "material": "cast-iron" },
-        "cloth": { "type": "kitchen-towel" },
-        "warmer": { "type": "kitchen-towel", "note": "for the cooked ones" }
+        "pot": { "type": "e-j7zyyd9rh85", "size": "small" },
+        "burner": { "type": "e-f3fs3b725qd" },
+        "bowl": { "type": "e-xag44r7ghjv" },
+        "counter": { "type": "e-ww85ty6j9bv" },
+        "pin": { "type": "e-nk894ep2rg5", "note": "or a palote" },
+        "skillet": { "type": "e-jck88jxe2bc", "material": "cast-iron" },
+        "cloth": { "type": "e-ez6fkp7vmzc" },
+        "warmer": { "type": "e-ez6fkp7vmzc", "note": "for the cooked ones" }
       },
       "nodes": [
         {
           "id": "grease",
           "kind": "input",
-          "product": "bacon-grease",
+          "product": "p-yeruz2qxjfn",
           "qty": "2 [tbs_us]",
           "note": "the fat left in the pan after cooking bacon; the source keeps it in a jar in the fridge",
           "provenance": { "spans": ["src-tortillas ing 1", "src-tortillas step 5"] }
         },
-        { "id": "butter", "kind": "input", "product": "butter-unsalted", "qty": "2 [tbs_us]", "provenance": { "spans": ["src-tortillas ing 2"] } },
-        { "id": "flour", "kind": "input", "product": "flour-all-purpose", "qty": "2 [cup_us]", "provenance": { "spans": ["src-tortillas ing 3"] } },
-        { "id": "baking_powder", "kind": "input", "product": "baking-powder", "qty": "1/2 [tsp_us]", "provenance": { "spans": ["src-tortillas ing 4"] } },
-        { "id": "salt", "kind": "input", "product": "salt-kosher", "qty": "1/4 [tsp_us]", "provenance": { "spans": ["src-tortillas ing 5"] } },
+        { "id": "butter", "kind": "input", "product": "p-s5n6zst43dr", "qty": "2 [tbs_us]", "provenance": { "spans": ["src-tortillas ing 2"] } },
+        { "id": "flour", "kind": "input", "product": "p-cmpqg2v3yud", "qty": "2 [cup_us]", "provenance": { "spans": ["src-tortillas ing 3"] } },
+        { "id": "baking_powder", "kind": "input", "product": "p-mvf3jpfxc2v", "qty": "1/2 [tsp_us]", "provenance": { "spans": ["src-tortillas ing 4"] } },
+        { "id": "salt", "kind": "input", "product": "p-fqwgy98474x", "qty": "1/4 [tsp_us]", "provenance": { "spans": ["src-tortillas ing 5"] } },
         {
           "id": "buttermilk",
           "kind": "use",
-          "product": "buttermilk",
+          "product": "p-5m7x4n7t4pc",
           "qty": "3/4 [cup_us]",
           "measured": "after",
           "select": { "buy": {} },
           "provenance": { "spans": ["src-tortillas ing 6"] }
         },
-        { "id": "bench_flour", "kind": "input", "product": "flour-all-purpose", "utility": true, "note": "for the counter", "provenance": { "spans": ["src-tortillas step 2-3"] } },
+        { "id": "bench_flour", "kind": "input", "product": "p-cmpqg2v3yud", "utility": true, "note": "for the counter", "provenance": { "spans": ["src-tortillas step 2-3"] } },
         {
           "id": "melt",
           "kind": "op",
-          "technique": "melt",
+          "technique": "t-c3ppf2m48jb",
           "in": ["grease", "butter"],
           "uses": ["pot", "burner"],
           "settings": { "burner": "medium-low" },
@@ -1344,7 +1352,7 @@
         {
           "id": "dry",
           "kind": "op",
-          "technique": "stir",
+          "technique": "t-sbxvmg8wa9v",
           "in": ["flour", "baking_powder", "salt"],
           "uses": ["bowl"],
           "text": "Stir {flour}, {baking_powder}, and {salt} together in the bowl.",
@@ -1354,7 +1362,7 @@
         {
           "id": "rub",
           "kind": "op",
-          "technique": "stir",
+          "technique": "t-sbxvmg8wa9v",
           "in": ["dry", "melt"],
           "uses": ["bowl"],
           "text": "Pour in the melted fat and stir until the flour is crumbly.",
@@ -1364,7 +1372,7 @@
         {
           "id": "dough",
           "kind": "op",
-          "technique": "stir",
+          "technique": "t-sbxvmg8wa9v",
           "in": ["rub", "buttermilk"],
           "uses": ["bowl"],
           "text": "Stir in {buttermilk} until a soft dough forms.",
@@ -1374,7 +1382,7 @@
         {
           "id": "knead",
           "kind": "op",
-          "technique": "knead",
+          "technique": "t-eq2y778tz5q",
           "in": ["dough", "bench_flour"],
           "uses": ["counter"],
           "text": "Knead on a floured surface until firm and smooth.",
@@ -1384,7 +1392,7 @@
         {
           "id": "rest",
           "kind": "op",
-          "technique": "rest",
+          "technique": "t-xu32nutpadz",
           "actor": "food",
           "in": ["knead"],
           "uses": ["bowl"],
@@ -1395,7 +1403,7 @@
         {
           "id": "divide",
           "kind": "op",
-          "technique": "portion",
+          "technique": "t-kw5y6ap9yxw",
           "in": ["rest"],
           "uses": ["counter"],
           "text": "Divide into 8 pieces and roll each into a ball.",
@@ -1406,7 +1414,7 @@
         {
           "id": "roll",
           "kind": "op",
-          "technique": "roll",
+          "technique": "t-m5hctj8xs9c",
           "in": ["divide.balls", "bench_flour"],
           "uses": ["counter", "pin", "cloth"],
           "text": "One at a time, pat a ball into a 4-inch round on a floured surface, then roll from the center out until thin and about 8 inches across. Keep the rolled tortillas covered, side by side.",
@@ -1416,7 +1424,7 @@
         {
           "id": "heat",
           "kind": "op",
-          "technique": "preheat",
+          "technique": "t-hj5jtmsvqtk",
           "actor": "appliance",
           "uses": ["skillet", "burner"],
           "settings": { "burner": "medium-high" },
@@ -1427,7 +1435,7 @@
         {
           "id": "cook",
           "kind": "op",
-          "technique": "griddle",
+          "technique": "t-cnzxtr8jaha",
           "in": ["roll"],
           "after": ["heat"],
           "uses": ["skillet", "burner", "warmer"],

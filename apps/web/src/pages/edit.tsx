@@ -34,6 +34,8 @@ import { useWrite } from "../ui/useWrite.ts";
 type Match = Schemas["ProductMatch"];
 type Recipe = Schemas["Recipe"];
 
+const COMBINE = "t-5kn45nn247e";
+
 /** The search key for the new ingredient's Product; no node id has a space. */
 const NEW_INGREDIENT = "new ingredient";
 
@@ -98,6 +100,7 @@ export function Editor(props: {
   const [past, setPast] = useState<readonly Version[]>([]);
   const [settled, setSettled] = useState(0);
   const [bad, setBad] = useState<Readonly<Record<string, boolean>>>({});
+  const [searchedNames, setSearchedNames] = useState<Readonly<Record<string, string>>>({});
   const [matches, setMatches] = useState<Readonly<Record<string, readonly Match[]>>>({});
   const { saving, message, write } = useWrite();
   const [ticked, setTicked] = useState<ReadonlySet<string>>(() => new Set());
@@ -115,6 +118,8 @@ export function Editor(props: {
   );
   const check = useLoad(checkDraft);
   const checked = check.state === "ready" ? check.data : undefined;
+
+  const names = { ...searchedNames, ...checked?.productNames };
 
   /** Makes `next` the draft, keeping the one it replaces as an undo step. */
   const commit = (next: Version) => {
@@ -164,6 +169,10 @@ export function Editor(props: {
     try {
       const { data, response } = await api.GET("/api/v1/products", { params: { query: { q } } });
       if (asked.current[id] !== seq || !response.ok || data === undefined) return;
+      setSearchedNames((previous) => ({
+        ...previous,
+        ...Object.fromEntries(data.products.map((product) => [product.id, product.name])),
+      }));
       setMatches((results) => ({ ...results, [id]: data.products }));
     } catch {
       // A search that fails shows nothing; typing once more asks again.
@@ -172,15 +181,15 @@ export function Editor(props: {
 
   /** Adds a step with the first free `step` id, continuing the ordered chain on an L0 import. */
   const addStep = () => {
-    const step: Node = { id: nextId(draft, "step"), kind: "op", technique: "combine", text: "New step" };
+    const step: Node = { id: nextId(draft, "step"), kind: "op", technique: COMBINE, text: "New step" };
     const previous = impl.maturity === "L0" ? nodes.at(-1) : undefined;
     commit(withNode(draft, previous === undefined ? step : { ...step, after: [previous.id] }));
   };
 
-  /** Adds an ingredient for a Product from the search, its id the Product's, as one undo step. */
+  /** Adds an ingredient for a Product from the search, using the slug for its local node id, as one undo step. */
   const addIngredient = (product: Match) => {
     setMatches((results) => ({ ...results, [NEW_INGREDIENT]: [] }));
-    commit(withNode(draft, { id: nextId(draft, product.id), kind: "input", product: product.id, qty: "1" }));
+    commit(withNode(draft, { id: nextId(draft, product.slug), kind: "input", product: product.id, qty: "1" }));
   };
 
   /** Feeds one node into another when the format allows it, as one undo step. */
@@ -331,7 +340,7 @@ export function Editor(props: {
         />
       ) : null}
       <DraftGraph
-        nodes={nodes.map((node) => ({ id: node.id, label: labelOf(node) }))}
+        nodes={nodes.map((node) => ({ id: node.id, label: labelOf(node, names) }))}
         edges={edgesOf(nodes, review !== undefined)}
         onConnect={connect}
       />
@@ -339,6 +348,7 @@ export function Editor(props: {
         <EditorNode
           key={node.id}
           node={node}
+          names={names}
           nodes={nodes}
           settled={settled}
           bad={bad[node.id] === true}

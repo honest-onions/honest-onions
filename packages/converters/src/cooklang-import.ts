@@ -2,6 +2,7 @@
 // generic steps. It reads what people write, not every corner of the grammar; README.md lists what is lost.
 import {
   FORMAT,
+  localReferenceId,
   cmp,
   formatQuantity,
   parseLooseNumber,
@@ -161,7 +162,7 @@ export function fromCooklang(text: string, source: CooklangSource): Bundle {
         out += prose((braces ?? "").replace("%", " ")) + trailing;
       } else if (sigil === "#") {
         const type = slugOf(label);
-        equipment[type] = { type };
+        equipment[type] = { type: localReferenceId("e", type) };
         if (!uses.includes(type)) uses.push(type);
         out += prose(shown) + trailing;
       } else if (number !== undefined) {
@@ -204,7 +205,7 @@ export function fromCooklang(text: string, source: CooklangSource): Bundle {
         nodes.push({
           id: node,
           kind: "input",
-          product,
+          product: localReferenceId("p", product),
           ...(qty === undefined ? {} : { qty }),
           ...(modifiers.includes("?") ? { optional: true } : {}),
           ...(prep ? { prep } : {}),
@@ -224,7 +225,7 @@ export function fromCooklang(text: string, source: CooklangSource): Bundle {
     ops.push({
       id,
       kind: "op",
-      technique: "step",
+      technique: "t-fqp67cexthu", // step
       text: out,
       ...(inputs.length === 0 ? {} : { in: inputs }),
       ...(after.length === 0 ? {} : { after }),
@@ -235,7 +236,7 @@ export function fromCooklang(text: string, source: CooklangSource): Bundle {
     });
   });
 
-  /** The product id for an ingredient name, never the made recipe's own. */
+  /** The Product slug for an ingredient name, never the made recipe's own. */
   function nextFreeProduct(stem: string, name: string): string {
     const id = stem === slug ? `${stem}-ingredient` : stem;
     if (!products.has(id)) products.set(id, name);
@@ -253,7 +254,7 @@ export function fromCooklang(text: string, source: CooklangSource): Bundle {
     id: `${slug}-l1`,
     name: title,
     maturity: "L1",
-    produces: [{ port: "out", product: slug, ...(qty === undefined ? {} : { qty }) }],
+    produces: [{ port: "out", product: localReferenceId("p", slug), ...(qty === undefined ? {} : { qty }) }],
     params: {},
     provenance: {
       status: "private-source",
@@ -267,7 +268,7 @@ export function fromCooklang(text: string, source: CooklangSource): Bundle {
   };
   return {
     format: FORMAT,
-    products: [...products].map(([id, name]) => ({ id, name })),
+    products: [...products].map(([stem, name]) => ({ id: localReferenceId("p", stem), slug: stem, name })),
     sources: [{ id: sourceId, title, retrieved: source.retrieved, via: "Cooklang", license_status: "private-source" }],
     implementations: [implementation],
   };
