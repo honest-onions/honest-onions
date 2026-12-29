@@ -27,6 +27,7 @@ import { editorAmounts } from "../ui/editor-amount.tsx";
 import { edgesOf } from "../ui/editor-edges.ts";
 import { EditorNode } from "../ui/editor-node.tsx";
 import { EditorAdd, EditorExtract, EditorProblems } from "../ui/editor-panels.tsx";
+import { editorSteps } from "../ui/editor-step.tsx";
 import { Loaded } from "../ui/loaded.tsx";
 import { Page } from "../ui/page.tsx";
 import { DraftGraph } from "../ui/recipe-graph.tsx";
@@ -101,7 +102,7 @@ export function Editor(props: {
   const [past, setPast] = useState<readonly Version[]>([]);
   const [settled, setSettled] = useState(0);
   const [bad, setBad] = useState<Readonly<Record<string, boolean>>>({});
-  const [searchedNames, setSearchedNames] = useState<Readonly<Record<string, string>>>({});
+  const [knownNames, setKnownNames] = useState<Readonly<Record<string, string>>>({});
   const [matches, setMatches] = useState<Readonly<Record<string, readonly Match[]>>>({});
   const { saving, message, write } = useWrite();
   const [ticked, setTicked] = useState<ReadonlySet<string>>(() => new Set());
@@ -120,12 +121,18 @@ export function Editor(props: {
   const check = useLoad(checkDraft);
   const checked = check.state === "ready" ? check.data : undefined;
 
-  const names = { ...searchedNames, ...checked?.productNames };
+  const names = useMemo(() => ({ ...knownNames, ...checked?.productNames }), [knownNames, checked]);
+
+  /** Product names belong to their IDs. Keep them when a change invalidates the check's diagnostics. */
+  const changeDraft = (next: Version) => {
+    if (checked?.productNames) setKnownNames((previous) => ({ ...previous, ...checked.productNames }));
+    setDraft(next);
+  };
 
   /** Makes `next` the draft, keeping the one it replaces as an undo step. */
   const commit = (next: Version) => {
     setPast([...past, draft]);
-    setDraft(next);
+    changeDraft(next);
   };
 
   /** Puts back the draft before the last change, and every box with it. */
@@ -133,7 +140,7 @@ export function Editor(props: {
     const previous = past.at(-1);
     if (previous === undefined) return;
     setPast(past.slice(0, -1));
-    setDraft(previous);
+    changeDraft(previous);
     setBad({});
     setSettled(settled + 1);
   };
@@ -170,7 +177,7 @@ export function Editor(props: {
     try {
       const { data, response } = await api.GET("/api/v1/products", { params: { query: { q } } });
       if (asked.current[id] !== seq || !response.ok || data === undefined) return;
-      setSearchedNames((previous) => ({
+      setKnownNames((previous) => ({
         ...previous,
         ...Object.fromEntries(data.products.map((product) => [product.id, product.name])),
       }));
@@ -283,6 +290,7 @@ export function Editor(props: {
   const impl = draft.implementation;
   const nodes = impl.nodes;
   const amounts = useMemo(() => editorAmounts(impl), [impl]);
+  const steps = useMemo(() => editorSteps(impl, names), [impl, names]);
   const findings = checked?.findings ?? [];
   const otherFindings = findings.filter((finding) => !nodes.some((node) => findingAt(finding, impl.id, node.id)));
   const issues = checked?.issues ?? [];
@@ -344,7 +352,7 @@ export function Editor(props: {
         />
       ) : null}
       <DraftGraph
-        nodes={nodes.map((node) => ({ id: node.id, label: labelOf(node, names) }))}
+        nodes={nodes.map((node) => ({ id: node.id, label: labelOf(node, names, steps.label) }))}
         edges={edgesOf(nodes, review !== undefined)}
         onConnect={connect}
       />
@@ -352,6 +360,7 @@ export function Editor(props: {
         <EditorNode
           key={node.id}
           node={node}
+          steps={steps}
           names={names}
           nodes={nodes}
           amount={amounts.get(node)}

@@ -4,12 +4,14 @@ import type { Schemas } from "../api/client.ts";
 import type { Review } from "../pages/edit.tsx";
 import { actionOf, labelOf, productOf, type Finding } from "./draft.ts";
 import { EditorAmount, type AmountFields } from "./editor-amount.tsx";
+import { EditorStep, type EditorSteps } from "./editor-step.tsx";
 
 type Match = Schemas["ProductMatch"];
 
 /** One node's section of the editor: its boxes, actions, and findings. */
 export function EditorNode(props: {
   readonly node: Node;
+  readonly steps: EditorSteps;
   readonly names: Readonly<Record<string, string>>;
   readonly nodes: readonly Node[];
   readonly amount: AmountFields | undefined;
@@ -36,7 +38,7 @@ export function EditorNode(props: {
     const index = steps.findIndex((step) => step.id === id);
     const step = steps[index];
     if (!step) return id;
-    const action = actionOf(step);
+    const action = actionOf(step, props.steps.label(step));
     return `Step ${String(index + 1)}${action ? " (" + action + ")" : ""}`;
   };
   const name = nameOf(node.id);
@@ -70,20 +72,11 @@ export function EditorNode(props: {
         <p className="review-inferred">Added by the conversion</p>
       ) : null}
       {node.kind === "op" ? (
-        <label>
-          {name}
-          <textarea
-            key={settled}
-            defaultValue={node.text}
-            onBlur={(event) => {
-              props.onCommitStep(node, event.currentTarget.value);
-            }}
-          />
-        </label>
+        <EditorStep key={settled} node={node} name={name} steps={props.steps} onCommit={props.onCommitStep} />
       ) : null}
       {product === undefined ? null : (
         <>
-          <p className="editor-product">{labelOf(node, props.names)}</p>
+          <p className="editor-product">{labelOf(node, props.names, props.steps.label)}</p>
           {node.kind === "input" && node.per_batch ? <p>Amount per {node.per_batch} batch</p> : null}
           {amount === undefined ? null : (
             <EditorAmount
@@ -165,7 +158,7 @@ export function EditorNode(props: {
               .filter((other) => other.id !== node.id && !dependencies(node).includes(other.id))
               .map((other) => (
                 <option key={other.id} value={other.id}>
-                  {labelOf(other, props.names)}
+                  {labelOf(other, props.names, props.steps.label)}
                 </option>
               ))}
           </select>
