@@ -15,6 +15,7 @@ import {
 } from "./model.ts";
 import { lagOf, additionsOf } from "./interjections.ts";
 import { heldStorageSteps, keptAhead, limitedBy, additionsByTask, storageTimingIssues } from "./storage-plan.ts";
+import { assignmentOf } from "./people.ts";
 import { buildOps, addCleanings, statefulLanes } from "./operations.ts";
 import {
   buildGroups,
@@ -109,7 +110,9 @@ export function replan(
       start: t.start,
       end: t.end,
       load: t.load,
-      station: taskStation(t.node) ?? op?.station,
+      // Only the old binding can establish a no-wait exception in the original plan.
+      station:
+        op?.x.node.kind === "op" && op.x.node.place ? t.assignment?.station : (taskStation(t.node) ?? op?.station),
       raw: op?.raw,
     };
   };
@@ -374,12 +377,14 @@ export function replan(
       const t = planned.get(p.path);
       if (t === undefined) return [];
       // A check stays the same distance from the step's start.
+      const { assignment: _previous, ...original } = t;
       const moved = p.start - t.start;
       const polls = t.polls === undefined ? undefined : t.polls.map((at) => at + moved);
       const additions = added.get(p.path);
       return [
         {
-          ...t,
+          ...original,
+          ...assignmentOf(ops.get(t.node), p),
           start: p.start,
           end: p.end,
           ...(polls !== undefined ? { polls } : {}),
@@ -395,7 +400,7 @@ export function replan(
     tasks,
     // As in schedule(), measure freshness on the original food draws including time in storage steps.
     goals: measure(limitedBy(kept, chosen, lib), [...recipe, ...transitions]),
-    issues: [...new Set(issues)],
+    issues: [...new Set([...built.serviceIssues, ...issues])],
     ...(timeline.lexicon !== undefined ? { lexicon: timeline.lexicon } : {}),
   };
 }

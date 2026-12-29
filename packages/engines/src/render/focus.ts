@@ -7,6 +7,7 @@ import { equipmentLabel, nodeOfRef, productName } from "../core/index.ts";
  */
 export interface FocusTask {
   readonly node: string;
+  readonly assignment?: { readonly station?: string; readonly person?: string; readonly unavailable?: true };
   readonly start: number;
   readonly end: number;
   readonly load: number;
@@ -103,7 +104,20 @@ export function buildFocusSteps(
         ? `${labels?.get(n.node.technique)?.replaceAll("_", " ") ?? n.node.text} (${action})`
         : action;
     const text = n && (n.node.kind === "op" || n.node.kind === "discard") ? stepText(n, exp, lib) : action;
-    return { task, label, text };
+    const op = n?.node.kind === "op" ? n.node : undefined;
+    const who = task.assignment?.person
+      ? task.assignment.unavailable
+        ? ` ${task.assignment.person} is unavailable.`
+        : ` Assigned to ${task.assignment.person}.`
+      : op?.role
+        ? " Performer unassigned."
+        : "";
+    const where = task.assignment?.station
+      ? ` Station — ${task.assignment.station}.`
+      : op?.place
+        ? " Station unassigned."
+        : "";
+    return { task, label, text: text + who + where };
   });
 
   const sourceLabel = (from: string): string => {

@@ -24,6 +24,7 @@ import {
   madeStorage,
 } from "../core/index.ts";
 import { span, seconds, num } from "./duration.ts";
+import { personFor } from "./people.ts";
 import { stationFor, takesRaw, washTime } from "./stations.ts";
 import { type Limit, limitOf, aheadOf, storageStep } from "./storage.ts";
 import {
@@ -56,6 +57,7 @@ interface BuiltOps {
   readonly ops: Map<string, Op>;
   readonly pools: Pools;
   readonly untimed: readonly string[];
+  readonly serviceIssues: readonly string[];
   readonly intermittent: readonly string[];
 }
 
@@ -284,6 +286,7 @@ export function buildOps(
   const pools = poolsOf(opts.equipment);
   const intermittent: string[] = [];
   const untimed: string[] = [];
+  const serviceIssues: string[] = [];
   const raw = new Map<string, RawHeat[]>();
   const perItems = new Map<string, PerItem>();
   for (const x of exp.nodes) {
@@ -295,7 +298,11 @@ export function buildOps(
     const { needs, heat } = opts.equipment
       ? needsOf(x, lib, opts.equipment, pools, stateful, issues)
       : { needs: [], heat: [] };
-    const station = opts.stations ? stationFor(x, lib, opts.stations) : undefined;
+    const { place, role, actor } = x.node;
+    const people = opts.service?.people;
+    const station = stationFor(x, lib, opts, serviceIssues);
+    const assign = role || (place && (actor ?? "cook") === "cook" && people?.assigned.has(x.path));
+    const person = assign ? personFor(x.path, people, role, serviceIssues) : undefined;
     const tethered = opts.stations?.tetheredTechniques.includes(x.node.technique) ? (true as const) : undefined;
     let r = t?.duration === undefined ? undefined : remainingDuration(x, t.duration, byPath, issues);
     // A preheat with no time takes its equipment type's.
@@ -326,6 +333,7 @@ export function buildOps(
       succs: [],
       control: [],
       station,
+      ...(person ? { person } : {}),
       tethered,
       ...(rawFood ? { raw: true as const } : {}),
     });
@@ -400,7 +408,7 @@ export function buildOps(
   }
   for (const [p, at] of outputTimes) ops.get(p)!.deadline = { ...limit(p), at };
   applyPipelines(ops, perItems, outputTimes, pools, opPreds);
-  return { ops, pools, untimed, intermittent };
+  return { ops, pools, untimed, intermittent, serviceIssues };
 }
 
 /**
