@@ -351,3 +351,13 @@ it("sends history tips across pages and restarts, retaining both unrelated heads
     [data.revisedBroth.id, data.revisedSoup.id],
   ]);
 });
+
+it("reuses cached ancestors when a ref rewinds to the previous tip’s locked child", async () => {
+  const { server, library } = setup();
+  server.publish(mine, { refs: [{ name: "soup", target: data.soup.id, seq: 1 }], objects: data.initial.objects });
+  expect(await library.refresh()).toBe(true);
+  server.publish(mine, { refs: [{ name: "soup", target: data.broth.id, seq: 2 }], objects: [data.broth] });
+  expect(await library.refresh()).toBe(true);
+  expect(library.open(data.broth.id)).toEqual(data.broth.body);
+  expect(library.open(data.soup.id)).toBeUndefined();
+});

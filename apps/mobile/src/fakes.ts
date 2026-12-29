@@ -67,25 +67,26 @@ export function fixture(label: string) {
 
 /** A household-scoped, dependency-first fake sync/fetch endpoint. */
 export class FakeServer {
-  readonly #feeds = new Map<string, Feed>();
+  readonly #feeds = new Map<string, { feed: Feed; dependencies: Map<string, string[]> }>();
   online = true;
   batchSize = 100;
 
   publish(scope: Scope, feed: Feed): void {
-    this.#feeds.set(scopeKey(scope), feed);
+    const key = scopeKey(scope);
+    // The real server keeps immutable Versions even when no ref points to them.
+    const dependencies = this.#feeds.get(key)?.dependencies ?? new Map<string, string[]>();
+    for (const { id, body } of feed.objects) dependencies.set(id, [...body.parents, ...Object.values(body.lock)]);
+    this.#feeds.set(key, { feed, dependencies });
   }
 
   readonly fetch: Transport = (scope, { have }) => {
-    const feed = this.#feeds.get(scopeKey(scope));
-    if (!this.online || !feed) return Promise.reject(new Error("Unavailable"));
+    const history = this.#feeds.get(scopeKey(scope));
+    if (!this.online || !history) return Promise.reject(new Error("Unavailable"));
 
+    const { feed, dependencies } = history;
     const held = new Set(have);
-    // The feed is in dependency order. Walk backwards to include the entire held closure.
-    for (let i = feed.objects.length - 1; i >= 0; i--) {
-      const item = feed.objects[i];
-      if (!item || !held.has(item.id)) continue;
-      for (const need of [...item.body.parents, ...Object.values(item.body.lock)]) held.add(need);
-    }
+    // Iteration includes new entries. Walk the whole closure, including superseded tips.
+    for (const id of held) for (const need of dependencies.get(id) ?? []) held.add(need);
     const missing = feed.objects.filter(({ id }) => !held.has(id));
     const objects = missing.slice(0, this.batchSize);
 
