@@ -27,34 +27,47 @@ export function lockFor(
  * Lock holds nothing else. `versions` is keyed by Version id. Checks this Version's Lock, not its children's.
  * @experimental
  */
-export function lockIssues(version: Version, versions: ReadonlyMap<string, Version>): string[] {
+export function lockProblems(
+  version: Pick<Version, "implementation" | "lock">,
+  versions: ReadonlyMap<string, Version>,
+): { at: string; message: string }[] {
   const impl = version.implementation;
-  const issues: string[] = [];
+  const issues: { at: string; message: string }[] = [];
   const pinned = new Set<string>();
   for (const { at, use } of usesIn(impl)) {
     if (!("implementation" in use.select)) continue;
     pinned.add(at);
-    const where = `${impl.id}/${at}`;
     const id = Object.hasOwn(version.lock, at) ? version.lock[at] : undefined;
     if (id === undefined) {
-      issues.push(`${where}: not in the Lock`);
+      issues.push({ at, message: "not in the Lock" });
       continue;
     }
     const child = versions.get(id);
     if (!child) {
-      issues.push(`${where}: locked to unknown Version ${id}`);
+      issues.push({ at, message: `locked to unknown Version ${id}` });
       continue;
     }
     if (child.implementation.id !== use.select.implementation) {
-      issues.push(`${where}: locked to a Version of ${child.implementation.id}, not ${use.select.implementation}`);
+      issues.push({
+        at,
+        message: `locked to a Version of ${child.implementation.id}, not ${use.select.implementation}`,
+      });
     } else if (use.select.version && use.select.version !== implementationId(child.format, child.implementation)) {
-      issues.push(`${where}: the locked Version isn't the pinned ${use.select.version}`);
+      issues.push({ at, message: `the locked Version isn't the pinned ${use.select.version}` });
     }
   }
   for (const at of Object.keys(version.lock).sort(compareCodeUnits)) {
-    if (!pinned.has(at)) issues.push(`${impl.id}/${at}: in the Lock, but no use pins a recipe there`);
+    if (!pinned.has(at)) issues.push({ at, message: "in the Lock, but no use pins a recipe there" });
   }
   return issues;
+}
+
+/**
+ * Lock problems as issue strings prefixed with the recipe id and Lock key.
+ * @experimental
+ */
+export function lockIssues(version: Version, versions: ReadonlyMap<string, Version>): string[] {
+  return lockProblems(version, versions).map(({ at, message }) => `${version.implementation.id}/${at}: ${message}`);
 }
 
 /**
