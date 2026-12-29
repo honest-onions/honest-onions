@@ -89,8 +89,11 @@ export function allowedWait(from: string, edge: Edge, forced: ReadonlyMap<string
 const IMPUTED_NOTE = " (imputed: no storage limit is written; set one on the recipe)";
 
 const overbooking = (node: string, resource = "the cook or equipment") => `${node}: over-books ${resource}`;
+const tetherNeed = (other: string, who: string) => `${other}: needs ${who}`;
+const tetherLimit = (node: string, station: string | undefined) =>
+  ` while ${node} keeps them ${station === undefined ? "there" : `at the ${station}`}`;
 const tetherConflict = (other: string, node: string, station: string | undefined, who = "the cook") =>
-  `${other}: needs ${who} while ${node} keeps them ${station === undefined ? "there" : `at the ${station}`}`;
+  tetherNeed(other, who) + tetherLimit(node, station);
 const forPerson = (issue: string, name?: string) => (name === undefined ? issue : `${name}: ${issue}`);
 
 function operationWindows(op: Op, me: Placed, windows: readonly Window[], occupancy?: Occupancy): string[] {
@@ -250,6 +253,10 @@ export function retainedIssues(
   const shared = checkSharedWork(ops, placed, occupancy);
   const replaced = new Set<string>();
   const deletedWindows: string[] = [];
+  // When both tasks are gone, match each half of the tether warning separately
+  // so each deleted task needs only one pass over the roster.
+  const deletedNeeds = new Set<string>();
+  const deletedTethers: string[] = [];
   const paths = new Map(placed.map((step) => [step.path, step.addition?.to ?? step.path]));
   for (const [node, op] of ops) {
     if (tasks.has(node)) continue;
@@ -273,7 +280,10 @@ export function retainedIssues(
       // Only the name can be missing from a deleted step's saved window warning.
       // Its complete path and diagnosis still have to match.
       for (const issue of messages) deletedWindows.push(forPerson(issue, ""));
-      for (const person of people) replaced.add(overbooking(path, person));
+      for (const person of people) {
+        replaced.add(overbooking(path, person));
+        if (path === node) deletedNeeds.add(tetherNeed(node, person));
+      }
     }
   }
   for (const [node, op] of ops) {
@@ -285,6 +295,9 @@ export function retainedIssues(
       !task && op.x.node.kind === "op" && op.x.node.place
         ? [undefined, ...(opts.stations?.stations.map((s) => s.id) ?? [])]
         : [savedStation(task, op)];
+    if (!task) {
+      for (const station of possible) deletedTethers.push(tetherLimit(node, station));
+    }
     for (const other of nodes) {
       const owner = task?.assignment?.person ?? tasks.get(other)?.assignment?.person;
       for (const station of possible) {
@@ -297,6 +310,7 @@ export function retainedIssues(
     (issue) =>
       !replaced.has(issue) &&
       !deletedWindows.some((suffix) => issue.endsWith(suffix)) &&
+      !deletedTethers.some((suffix) => issue.endsWith(suffix) && deletedNeeds.has(issue.slice(0, -suffix.length))) &&
       !nodes.some((node) => {
         const op = ops.get(node);
         return ownerBindingIssue(issue, node, op) || stationBindingIssue(issue, op?.x);
