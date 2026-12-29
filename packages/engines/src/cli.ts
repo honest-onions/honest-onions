@@ -8,6 +8,7 @@ import {
   Implementation,
   bundleJsonSchema,
   canonicalProblems,
+  canonicalSetProblems,
   FORMAT,
   implementationId,
   parseStrictJson,
@@ -176,17 +177,27 @@ function main(argv: string[]): number {
   for (const f of files) {
     try {
       const raw = parseStrictJson(readFileSync(join(dir, f), "utf8"));
-      problems.push(...canonicalProblems(raw).map((p) => `${f}: ${p}`));
+      const rawProblems = canonicalProblems(raw);
+      problems.push(...rawProblems.map((p) => `${f}: ${p}`));
       const parsed = Bundle.safeParse(raw);
       if (!parsed.success) {
         for (const iss of parsed.error.issues) problems.push(`${f}: ${iss.path.join("/")}: ${iss.message}`);
         continue;
       }
-      bundles.push(parsed.data);
+      if (rawProblems.length) continue;
+      const setProblems = canonicalSetProblems(parsed.data);
+      problems.push(...setProblems.map((p) => `${f}: ${p}`));
+      if (!setProblems.length) bundles.push(parsed.data);
     } catch (e) {
       problems.push(`${f}: ${(e as Error).message}`);
     }
   }
+  const reportProblems = () => {
+    console.error(`\n${problems.length} problem(s):\n` + problems.map((p) => `  ${p}`).join("\n"));
+    return 1;
+  };
+  // Only check can use a partial library to report more problems in the remaining fixtures.
+  if (cmd !== "check" && problems.length) return reportProblems();
   const lib = buildLibrary(bundles);
   problems.push(...lib.issues);
   for (const impl of lib.implementations.values()) problems.push(...graphIssues(impl));
@@ -237,10 +248,7 @@ function main(argv: string[]): number {
     case "check": {
       for (const impl of lib.implementations.values())
         console.log(`${implementationId(lib.formats.get(impl.id) ?? FORMAT, impl)}  ${impl.id}`);
-      if (problems.length) {
-        console.error(`\n${problems.length} problem(s):\n` + problems.map((p) => `  ${p}`).join("\n"));
-        return 1;
-      }
+      if (problems.length) return reportProblems();
       console.log(
         `\n${files.length} fixture file(s), ${lib.implementations.size} implementations, ${ref.registry.types.size} equipment types, ${ref.kitchens} kitchen(s): OK`,
       );

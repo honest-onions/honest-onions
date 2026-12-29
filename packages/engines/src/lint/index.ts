@@ -14,7 +14,16 @@ import {
   parseQuantity,
   rat,
 } from "@honestonions/recipe-schema";
-import { type Expansion, type Library, conversionsOf, nearestOps, nodeOfRef, refOf, sourcesOf } from "../core/index.ts";
+import {
+  type Expansion,
+  type Library,
+  conversionsOf,
+  nearestOps,
+  nodeOfRef,
+  refOf,
+  slotTypes,
+  sourcesOf,
+} from "../core/index.ts";
 
 /**
  * A rule's finding. Errors make a recipe wrong; warnings ask the author to decide (fix, or record it in `expect.lint`).
@@ -409,15 +418,33 @@ const partlyConsumed: Rule = {
   },
 };
 
-/** A recipe that uses the oven must say how hot: some step sets `settings.oven`, or a preheat's `effects.oven`. */
+// Equipment types have stable identities even when a recipe names the slot differently.
+const OVEN = "e-jpjd4fvmnj6";
+
+/** Each oven slot in use needs a setting or a preheat effect on that slot. */
 const ovenTemperatureMissing: Rule = {
   id: "oven-temperature-missing",
   severity: "warning",
   check(impl) {
     const ops = impl.nodes.filter((n) => n.kind === "op");
-    if (ops.some((n) => n.settings?.["oven"] !== undefined || n.effects?.["oven"] !== undefined)) return [];
-    const first = ops.find((n) => n.uses?.includes("oven"));
-    return first ? [{ at: `${impl.id}/${first.id}`, message: "uses the oven, but no step sets its temperature" }] : [];
+    const unset = new Set(
+      Object.entries(impl.equipment ?? {}).flatMap(([slot, spec]) => (slotTypes(spec).includes(OVEN) ? [slot] : [])),
+    );
+    for (const op of ops) {
+      for (const slot of Object.keys(op.settings ?? {})) unset.delete(slot);
+      for (const slot of Object.keys(op.effects ?? {})) unset.delete(slot);
+    }
+    const findings: Finding[] = [];
+    for (const op of ops) {
+      for (const slot of op.uses ?? []) {
+        if (unset.delete(slot))
+          findings.push({
+            at: `${impl.id}/${op.id}`,
+            message: `uses the oven "${slot}", but no step sets its temperature`,
+          });
+      }
+    }
+    return findings;
   },
 };
 
