@@ -58,6 +58,33 @@ describe("the shipped lexicon", () => {
       expect(names.get(slug)?.never_unattended, slug).toBe(true);
   });
 
+  test.each([
+    ["cover", "covered", "uncover", "uncovered"],
+    ["wrap", "wrapped", "unwrap", "unwrapped"],
+    ["freeze", "frozen", "thaw", "thawed"],
+    ["rise", "risen", "punch-down", "deflated"],
+    ["close", "closed", "open", "open"],
+    ["open", "open", "close", "closed"],
+  ])("%s leaves the target %s for %s", (first, before, next, after) => {
+    expect(names.get(first)?.postconditions).toContain(before);
+    expect(names.get(next)).toMatchObject({ preconditions: [before], postconditions: [after] });
+  });
+
+  test("deglazing dissolves the fond already in the pan", () => {
+    expect(names.get("deglaze")).toMatchObject({ preconditions: ["fond in pan"], postconditions: ["fond dissolved"] });
+  });
+
+  test("measuring determines an amount without specifying a unit", () => {
+    expect(names.get("measure")?.postconditions).toEqual(["amount determined"]);
+  });
+
+  test.each(["prepare", "step"])("%s leaves both conditions to the recipe", (slug) => {
+    const technique = names.get(slug);
+    expect(technique).toBeDefined();
+    expect(technique?.preconditions).toBeUndefined();
+    expect(technique?.postconditions).toBeUndefined();
+  });
+
   test("knows the common words an importer meets", () => {
     const words = ["add", "set aside", "turn over", "proof", "thread", "smash", "butter", "stand", "tip"];
     expect(words.map((w) => names.get(w)?.slug)).toEqual([
@@ -119,6 +146,8 @@ describe("parseLexicon", () => {
     ["a repeated id", file(entry, entry)],
     ["a synonym that is another entry's id", file(whip, { ...entry, synonyms: [whip.id] })],
     ["a synonym shaped like a mistyped ID", file({ ...entry, synonyms: ["t-42nz8uvsa78"] })],
+    ["unsorted preconditions", file({ ...entry, preconditions: ["wrapped", "frozen"] })],
+    ["a repeated postcondition", file({ ...entry, postconditions: ["combined", "combined"] })],
     ["unsorted synonyms", file({ ...entry, synonyms: ["b", "a"] })],
     ["an unknown field", file({ ...entry, speed: "high" })],
   ])("rejects %s", (_name, value) => {

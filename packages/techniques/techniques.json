@@ -22,6 +22,7 @@
       "slots": ["target"],
       "attention": "active",
       "duration_model": "constant",
+      "preconditions": ["covered"],
       "postconditions": ["uncovered"]
     },
     {
@@ -148,6 +149,7 @@
       "slots": ["target"],
       "attention": "active",
       "duration_model": "linear",
+      "preconditions": ["wrapped"],
       "postconditions": ["unwrapped"]
     },
     {
@@ -242,6 +244,7 @@
       "attention": "active",
       "duration_model": "linear",
       "equipment": ["e-vcs63vzk9p5"],
+      "preconditions": ["pit present"],
       "postconditions": ["pitted"],
       "synonyms": ["stone"]
     },
@@ -389,6 +392,7 @@
       "slots": ["target"],
       "attention": "active",
       "duration_model": "linear",
+      "preconditions": ["in a mold"],
       "postconditions": ["unmolded"],
       "synonyms": ["turn out", "turn-out", "unmould"]
     },
@@ -419,6 +423,7 @@
       "slots": ["target", "topping"],
       "attention": "active",
       "duration_model": "linear",
+      "postconditions": ["topping scattered over target"],
       "synonyms": ["scatter"]
     },
     {
@@ -467,6 +472,7 @@
       "slots": ["target"],
       "attention": "active",
       "duration_model": "linear",
+      "preconditions": ["stem attached"],
       "postconditions": ["stemmed"],
       "synonyms": ["hull", "stem"]
     },
@@ -591,6 +597,7 @@
       "attention": "active",
       "duration_model": "linear",
       "equipment": ["e-vcs63vzk9p5"],
+      "preconditions": ["vein present"],
       "postconditions": ["deveined"]
     },
     {
@@ -721,6 +728,7 @@
       "slots": ["target", "amount"],
       "attention": "active",
       "duration_model": "linear",
+      "postconditions": ["amount determined"],
       "synonyms": ["measure out"]
     },
     {
@@ -731,6 +739,7 @@
       "attention": "active",
       "duration_model": "constant",
       "equipment": ["e-3zayuv9f5r7"],
+      "preconditions": ["material floating on the surface"],
       "postconditions": ["skimmed"]
     },
     {
@@ -775,6 +784,7 @@
       "slots": ["container"],
       "attention": "active",
       "duration_model": "constant",
+      "preconditions": ["open"],
       "postconditions": ["closed"]
     },
     {
@@ -931,6 +941,7 @@
         "cost": "10 s"
       },
       "equipment": ["e-f3fs3b725qd", "e-j7zyyd9rh85"],
+      "preconditions": ["at least partly solid"],
       "postconditions": ["melted"]
     },
     {
@@ -1145,6 +1156,7 @@
       "attention": "active",
       "duration_model": "constant",
       "equipment": ["e-xag44r7ghjv"],
+      "preconditions": ["risen"],
       "postconditions": ["deflated"],
       "synonyms": ["punch", "punch down"]
     },
@@ -1225,6 +1237,7 @@
       "attention": "active",
       "duration_model": "linear",
       "equipment": ["e-s3wtd9mt8g5"],
+      "preconditions": ["skin, rind or shell present"],
       "postconditions": ["peeled"],
       "synonyms": ["skin"]
     },
@@ -1386,6 +1399,7 @@
       "attention": "active",
       "duration_model": "linear",
       "equipment": ["e-v6c4wc7q9pe"],
+      "preconditions": ["outer rind present"],
       "postconditions": ["zested"]
     },
     {
@@ -1534,6 +1548,7 @@
       "attention": "passive",
       "duration_model": "constant",
       "equipment": ["e-txqkck64zgm"],
+      "preconditions": ["frozen"],
       "postconditions": ["thawed"],
       "synonyms": ["defrost"]
     },
@@ -1555,6 +1570,7 @@
       "attention": "passive",
       "duration_model": "constant",
       "equipment": ["e-zp2pxj6epyb"],
+      "preconditions": ["pressurized"],
       "postconditions": ["pressure released"],
       "synonyms": ["release pressure"]
     },
@@ -1576,6 +1592,7 @@
       "attention": "active",
       "duration_model": "linear",
       "equipment": ["e-wd26dtj977q"],
+      "preconditions": ["seeds present"],
       "postconditions": ["seeded"],
       "synonyms": ["deseed"]
     },
@@ -1620,6 +1637,7 @@
         "cost": "5 s"
       },
       "equipment": ["e-eyd6fc35eqf"],
+      "preconditions": ["free liquid present"],
       "postconditions": ["drained"]
     },
     {
@@ -1671,6 +1689,7 @@
       "slots": ["target"],
       "attention": "active",
       "duration_model": "linear",
+      "preconditions": ["husk or shell present"],
       "postconditions": ["shucked"],
       "synonyms": ["husk"]
     },
@@ -1682,6 +1701,7 @@
       "attention": "passive",
       "duration_model": "constant",
       "equipment": ["e-b4njms2qm6h"],
+      "preconditions": ["moisture present"],
       "postconditions": ["dried"]
     },
     {
@@ -1692,6 +1712,7 @@
       "attention": "active",
       "duration_model": "linear",
       "equipment": ["e-8r2p5jx8vvc", "e-vcs63vzk9p5"],
+      "preconditions": ["core present"],
       "postconditions": ["cored"]
     },
     {
@@ -1807,6 +1828,7 @@
       "slots": ["container"],
       "attention": "active",
       "duration_model": "constant",
+      "preconditions": ["closed"],
       "postconditions": ["open"]
     },
     {
@@ -1853,7 +1875,8 @@
       "name": "Garnish",
       "slots": ["target", "garnish"],
       "attention": "active",
-      "duration_model": "linear"
+      "duration_model": "linear",
+      "postconditions": ["finishing ingredient added"]
     },
     {
       "id": "t-t8vnc6buung",
@@ -1987,7 +2010,8 @@
       "name": "Drizzle",
       "slots": ["target", "liquid"],
       "attention": "active",
-      "duration_model": "linear"
+      "duration_model": "linear",
+      "postconditions": ["liquid applied in drops or thin streams"]
     },
     {
       "id": "t-w2wsgbe36aj",
@@ -1997,6 +2021,7 @@
       "attention": "active",
       "duration_model": "constant",
       "equipment": ["e-8x2g2qm2g44", "e-f3fs3b725qd"],
+      "preconditions": ["fond in pan"],
       "postconditions": ["fond dissolved"]
     },
     {
@@ -2020,6 +2045,7 @@
         "every": "30 min",
         "cost": "30 s"
       },
+      "preconditions": ["moisture present"],
       "postconditions": ["dry"],
       "synonyms": ["air-dry"]
     },
@@ -2031,6 +2057,7 @@
       "attention": "active",
       "duration_model": "linear",
       "equipment": ["e-8r2p5jx8vvc", "e-vcs63vzk9p5"],
+      "preconditions": ["bone-in"],
       "postconditions": ["boneless"],
       "synonyms": ["bone"]
     },
@@ -2171,6 +2198,7 @@
       "attention": "active",
       "duration_model": "linear",
       "equipment": ["e-gt754tdrje8"],
+      "preconditions": ["surface moist"],
       "postconditions": ["surface dry"],
       "synonyms": ["blot"]
     },
