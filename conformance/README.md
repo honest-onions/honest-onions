@@ -17,7 +17,7 @@ Each row quotes the spec and names the data that pins it. `packages/engines/test
 | 2 | `format` MUST match | `reader/reject-format.json` |
 | 2 | A Reader MUST reject a version it doesn't know | `reader/reject-format-unknown-version.json`, `reader/reject-format-0x.json` |
 | 2 | a Reader MUST reject a member that this document doesn't define for it | `reader/reject-unknown-member.json` |
-| 3 | A Reader MUST reject: | `canonical/reject-duplicate-key.json`, `canonical/reject-duplicate-key-escaped.json`, `canonical/reject-fraction.json`, `canonical/reject-exponent.json`, `canonical/reject-unsafe-integer.json`, `canonical/reject-lone-surrogate.json` |
+| 3 | A Reader MUST reject: | `canonical/reject-duplicate-key.json`, `canonical/reject-duplicate-key-escaped.json`, `canonical/reject-fraction.json`, `canonical/reject-exponent.json`, `canonical/reject-unsafe-integer.json`, `canonical/reject-lone-surrogate.json`, `canonical/nesting-depth.json`, `canonical/reject-nesting-depth.json` |
 | 3 | a Hasher MUST reject `null` anywhere | `canonical/reject-null.json` |
 | 3 | A Hasher MUST also reject a string or member name that isn't in Unicode NFC. It MUST NOT normalize it | `canonical/reject-nfd-string.json`, `canonical/reject-nfd-key.json` |
 | 4 | Product, Technique and EquipmentType ids MUST follow the [reference ID contract](reference-ids.md) | `reader/reject-product-slug.json`, `reader/reject-technique-checksum.json`, `reader/reject-equipment-kind.json` |

@@ -44,7 +44,9 @@ def string(s):
     return json.dumps(s, ensure_ascii=False)
 
 
-def canonical(v):
+def canonical(v, depth=0):
+    if isinstance(v, (list, dict)) and depth >= 256:
+        raise Rejected("nesting-depth")
     if v is None:
         raise Rejected("null")
     if isinstance(v, bool):
@@ -56,10 +58,10 @@ def canonical(v):
     if isinstance(v, str):
         return string(v)
     if isinstance(v, list):
-        return "[" + ",".join(map(canonical, v)) + "]"
+        return "[" + ",".join(canonical(item, depth + 1) for item in v) + "]"
     # RFC 8785 sorts keys by UTF-16 code units; big-endian bytes compare the same way.
     keys = sorted(v, key=lambda k: k.encode("utf-16-be", "surrogatepass"))
-    return "{" + ",".join(string(k) + ":" + canonical(v[k]) for k in keys) + "}"
+    return "{" + ",".join(string(k) + ":" + canonical(v[k], depth + 1) for k in keys) + "}"
 
 
 def check(vector):

@@ -22,7 +22,7 @@ For each vector, parse `input` strictly and canonicalize it by its `kind`:
 - `product`: the document's canonical form, with no added envelope.
 - `version`: the Version's canonical form, with its `format` cut to the major version (`recipe-graph/1`).
 
-Then compare your text with `canonical` and your digest with `id`. For a rejection vector, fail if you accept the input. The `reject` values are `duplicate-key`, `non-integer-number` (any fraction or exponent), `unsafe-integer` (beyond ±(2^53−1)), `null`, `lone-surrogate`, `not-nfc` (refused, never normalized: a writer normalizes before hashing), and `duplicate-set-element`.
+Then compare your text with `canonical` and your digest with `id`. For a rejection vector, fail if you accept the input. The `reject` values are `duplicate-key`, `non-integer-number` (any fraction or exponent), `unsafe-integer` (beyond ±(2^53−1)), `nesting-depth` (more than 256 nested arrays and objects combined), `null`, `lone-surrogate`, `not-nfc` (refused, never normalized: a writer normalizes before hashing), and `duplicate-set-element`.
 
 ## Checking ours
 
