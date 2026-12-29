@@ -802,9 +802,25 @@ describe("pie-dough composition", () => {
   it("optional ops drop out with their optional inputs; the output passes through", () => {
     const exp = expand(lib, "peanut-butter-pie");
     expect(exp.issues).toEqual([]);
-    expect(exp.dropped.map((d) => d.path)).toEqual(expect.arrayContaining(["melt", "drizzle", "chocolate"]));
+    expect(exp.dropped.map((d) => d.path)).toEqual(
+      expect.arrayContaining(["melt", "drizzle", "chocolate", "chop_chocolate"]),
+    );
     expect(exp.nodes.at(-1)!.path).toBe("set");
     expect(exp.selections.find((s) => s.at === "cream")).toMatchObject({ state: { peak: "stiff" }, problems: [] });
+  });
+
+  it.each([
+    ["peanut-butter-pie", "chocolate", "chop_chocolate", "melt"],
+    ["devils-food-cake-bravetart", "crumbs", "grind_crumbs", "coat_crumbs"],
+    ["risotto-perfect", "herbs", "chop_herbs", "season"],
+  ] as const)("keeps optional prep off the default %s timeline", (id, input, prep, consumer) => {
+    const omitted = expand(lib, id);
+    expect(omitted.dropped.map((d) => d.path)).toEqual(expect.arrayContaining([input, prep]));
+    expect(omitted.nodes.some((n) => n.path === prep)).toBe(false);
+    const included = expand(lib, id, { includeOptional: true });
+    const draws = (path: string) => included.nodes.find((n) => n.path === path)?.inputs.map((e) => e.from);
+    expect(draws(prep)).toEqual([input]);
+    expect(draws(consumer)).toContain(prep);
   });
 
   it("a choice option with several inputs swaps the crust's flour", () => {

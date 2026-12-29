@@ -889,6 +889,17 @@
         },
         { "id": "herbs", "kind": "input", "product": "p-bn2gt7cmsc7", "optional": true, "note": "or other garnishes, as you like", "provenance": { "spans": ["src-risotto ing 11"] } },
         {
+          "id": "chop_herbs",
+          "kind": "op",
+          "technique": "t-ap27yutyenk",
+          "optional": true,
+          "in": ["herbs"],
+          "uses": ["board", "knife"],
+          "text": "Chop {herbs} if using fresh herbs for the garnish.",
+          "time": { "attention": "active", "duration": "~1 min" },
+          "provenance": { "spans": ["src-risotto ing 11"], "authored": ["time.duration", "uses"] }
+        },
+        {
           "id": "agitate",
           "kind": "op",
           "technique": "t-vnjaq7q9se6",
@@ -988,11 +999,11 @@
           "id": "season",
           "kind": "op",
           "technique": "t-89dkz26ydug",
-          "in": ["fold", "salt", "grind_pepper", "herbs", "finish_butter"],
-          "uses": ["skillet", "spatula", "board", "knife"],
-          "text": "Season with {salt} and the freshly ground pepper. If using {herbs}, chop them and stir them in. Add more butter if you like.",
-          "time": { "attention": "active", "duration": "~1-2 min" },
-          "provenance": { "spans": ["src-risotto step 4", "src-risotto ing 11"], "authored": ["time.duration"] }
+          "in": ["fold", "salt", "grind_pepper", "chop_herbs", "finish_butter"],
+          "uses": ["skillet", "spatula"],
+          "text": "Season with {salt} and the freshly ground pepper. Stir in chopped herbs or another garnish and more butter if you like.",
+          "time": { "attention": "active", "duration": "~1 min" },
+          "provenance": { "spans": ["src-risotto step 4"], "authored": ["time.duration"] }
         },
         {
           "id": "serve",

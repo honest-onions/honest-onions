@@ -23,21 +23,21 @@ prep bowls: 1 small, 1 medium, 1 large, 1 unknown
   - the rest all-purpose flour
   bowl free at 12:09
 
-12:40  large bowl 1  → batch:stock-chicken-brown-pressure-cooked/cut
+12:40  large bowl 1  → soup/cut_broccoli
+  Trim the stalks of about 1¼ lb broccoli and cut the heads into florets.
+  - about 1¼ lb broccoli
+  bowl free at 12:44
+
+12:44  small bowl 1  → soup/toss
+  Toss the broccoli florets with about 1¼ tbsp of the extra-virgin olive oil and spread it evenly over the two sheets.
+  - about 1¼ tbsp extra-virgin olive oil
+  bowl free at 12:46
+
+12:46  large bowl 1  → batch:stock-chicken-brown-pressure-cooked/cut
   Quarter about 537⅝ g yellow onion; trim about 153⅝ g carrot and cut it into large pieces.
   - tare → weigh about 537⅝ g yellow onion
   - tare → weigh about 153⅝ g carrot
-  bowl free at 12:44
-
-12:44  large bowl 1  → soup/cut_broccoli
-  Trim the stalks of about 1¼ lb broccoli and cut the heads into florets.
-  - about 1¼ lb broccoli
-  bowl free at 12:48
-
-12:48  small bowl 1  → soup/toss
-  Toss the broccoli florets with about 1¼ tbsp of the extra-virgin olive oil and spread it evenly over the two sheets.
-  - about 1¼ tbsp extra-virgin olive oil
-  bowl free at 12:51
+  bowl free at 12:50
 
 12:51  unknown bowl 1  → batch:stock-chicken-brown-pressure-cooked/heat_oil
   Heat a film of neutral oil in the pressure cooker.
@@ -210,30 +210,30 @@ prep bowls: 1 small, 1 medium, 1 large, 1 unknown
   - the rest extra-virgin olive oil
   bowl free at 16:50
 
-16:53  medium bowl 1  → main/grate_parmesan
-  Finely grate 4½ oz Parmesan.
-  - 4½ oz Parmesan
-  bowl free at 16:55
-
-16:55  unknown bowl 1  → main/grate_garlic
-  Grate 3 cloves garlic (about 3 tsp after prep) on a Microplane.
-  - 3 cloves (about 3 tsp after prep) garlic
-  bowl free at 16:56
-
-16:56  medium bowl 1  → batch:whipped-cream-electric-mixer/low
-  Beat 1⅞ cups heavy cream (with any sweetener and flavoring) on low until fine bubbles appear.
-  - 1⅞ cups heavy cream
-  bowl free at 16:56
-
-16:56  unknown bowl 1  → main/grind_pepper
-  Grind whole black peppercorns to taste.
-  - whole black peppercorns
-  bowl free at 16:57
-
-16:59  unknown bowl 1  → main/mince_shallots
+16:53  unknown bowl 1  → main/mince_shallots
   Finely mince 3 shallot (about 3 tbsp after prep).
   - 3 (about 3 tbsp after prep) shallot
-  bowl free at 17:01
+  bowl free at 16:55
+
+16:55  medium bowl 1  → main/grate_parmesan
+  Finely grate 4½ oz Parmesan.
+  - 4½ oz Parmesan
+  bowl free at 16:57
+
+16:57  unknown bowl 1  → main/grate_garlic
+  Grate 3 cloves garlic (about 3 tsp after prep) on a Microplane.
+  - 3 cloves (about 3 tsp after prep) garlic
+  bowl free at 16:58
+
+16:58  medium bowl 1  → batch:whipped-cream-electric-mixer/low
+  Beat 1⅞ cups heavy cream (with any sweetener and flavoring) on low until fine bubbles appear.
+  - 1⅞ cups heavy cream
+  bowl free at 16:58
+
+16:58  unknown bowl 1  → main/grind_pepper
+  Grind whole black peppercorns to taste.
+  - whole black peppercorns
+  bowl free at 16:59
 
 17:01  large bowl 1  → main/agitate
   Combine 2¼ cups risotto rice, chicken stock, and 1½ cups dry white wine in a large bowl; agitate the rice with your fingers or a whisk to release its starch.
@@ -248,13 +248,13 @@ prep bowls: 1 small, 1 medium, 1 large, 1 unknown
   - 3 tbsp extra-virgin olive oil
   bowl free at 17:07
 
-17:52  medium bowl 1  → main/fold
+17:53  medium bowl 1  → main/fold
   Off the heat, fold in whipped cream and the finely grated Parmesan.
   - 1⅛ cups whipped cream
-  bowl free at 17:53
+  bowl free at 17:54
 
-17:53  unknown bowl 1  → main/season
-  Season with kosher salt and the freshly ground pepper. If using fresh herbs, chop them and stir them in. Add more butter if you like.
+17:54  unknown bowl 1  → main/season
+  Season with kosher salt and the freshly ground pepper. Stir in chopped herbs or another garnish and more butter if you like.
   - kosher salt
   bowl free at 17:55
 
