@@ -1,3 +1,4 @@
+import { additionsOf } from "./interjections.ts";
 import { type Window, GRID, WINDOW, CEILING, type Need, type Op, type Placed, must } from "./model.ts";
 
 interface Span {
@@ -41,6 +42,17 @@ export function windowProblem(
   if (!present(windows, at.start)) return [`${node}: starts while the cook is away`];
   if (!present(windows, at.end)) return [`${node}: ends while the cook is away, and can't stretch to a window`];
   return [];
+}
+
+/** An unattended step still needs its owner present for each hands-on addition.
+ * @experimental
+ */
+export function opWindowProblems(windows: readonly Window[], op: Op, at: Pick<Placed, "start" | "end">): string[] {
+  const problems = windowProblem(windows, { node: op.x.path, load: op.load, safe: op.safe }, at);
+  if (problems.length || !windows.length || !op.enters.length) return problems;
+  return additionsOf(op, at.start, at.end).flatMap((slice) =>
+    slice.load > 0 ? windowProblem(windows, { node: slice.path, load: slice.load, safe: false }, slice) : [],
+  );
 }
 
 /** The windows sorted and merged: ones that overlap or touch count as one.

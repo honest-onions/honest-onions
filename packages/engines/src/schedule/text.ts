@@ -56,14 +56,18 @@ export function renderTimeline(
     "",
   ];
   for (const t of tl.tasks) {
-    const who = t.load === 100 ? "cook" : t.load > 0 ? `cook ${t.load}%` : "";
+    const node = nodes.get(t.node)?.node;
+    const assigned = t.assignment?.unavailable ? `${t.assignment.person} (unavailable)` : t.assignment?.person;
+    const person = assigned ?? (node?.kind === "op" && node.role ? "unassigned" : "cook");
+    const who = t.load === 100 ? person : t.load > 0 ? `${person} ${t.load}%` : (assigned ?? "");
+    const where = t.assignment?.station ? ` at ${t.assignment.station}` : "";
     const keep = t.imputedKeep !== undefined ? `  (keeps ≤ ${fmt(t.imputedKeep)}, imputed)` : "";
     L.push(
-      `  ${clock(t.start, serveBy).padEnd(5)}–${clock(t.end, serveBy).padEnd(5)}  ${fmt(t.end - t.start).padStart(12)}  ${who.padEnd(8)} ${label(t)}  [${lanesOf(t).join(", ")}]${keep}`,
+      `  ${clock(t.start, serveBy).padEnd(5)}–${clock(t.end, serveBy).padEnd(5)}  ${fmt(t.end - t.start).padStart(12)}  ${who.padEnd(8)} ${label(t)}${where}  [${lanesOf(t).join(", ")}]${keep}`,
     );
     for (const a of t.additions ?? [])
       L.push(
-        `  ${clock(a.at, serveBy).padEnd(5)}          ${"".padStart(12)}  ${"cook".padEnd(8)} add ${a.from} to ${t.node}`,
+        `  ${clock(a.at, serveBy).padEnd(5)}          ${"".padStart(12)}  ${person.padEnd(8)} add ${a.from} to ${t.node}`,
       );
   }
   const lanes = [...new Set(tl.tasks.flatMap((t) => t.resources))];
