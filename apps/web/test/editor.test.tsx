@@ -202,7 +202,37 @@ describe("the editor", () => {
     expect((await button("Undo")).disabled).toBe(true);
   });
 
-  test("switching views keeps an exact amount and leaves complex amounts intact", async () => {
+  test("switching amount views by keyboard focuses the new amount and only edits enter undo history", async () => {
+    const { user, checked } = await open();
+    (await button("Advanced amount for butter")).focus();
+    await user.keyboard("{Enter}");
+    const expression = await box("Amount of butter");
+    expect(document.activeElement).toBe(expression);
+    expect(expression.value).toBe("10 g");
+
+    await user.keyboard("2 g + 1/16 g{Tab}");
+    expect(document.activeElement).toBe(await button("Simple amount for butter"));
+    await user.keyboard("{Enter}");
+    expect(document.activeElement).toBe(await box("Amount 1 of butter"));
+    expect((await box("Amount 1 of butter")).value).toBe("2");
+    expect((await box("Amount 2 of butter")).value).toBe("1/16");
+    await user.keyboard("0.33{Tab}");
+    expect(document.activeElement).toBe(screen.getByRole("combobox", { name: "Unit 1 for butter" }));
+    await waitFor(() => {
+      expect(nodeOf(checked.at(-1), "butter")).toMatchObject({ qty: "33/100 g + 1/16 g" });
+    });
+
+    const undo = await button("Undo");
+    undo.focus();
+    await user.keyboard("{Enter}");
+    expect((await box("Amount 1 of butter")).value).toBe("2");
+    expect((await box("Amount 2 of butter")).value).toBe("1/16");
+    await user.keyboard("{Enter}");
+    expect((await box("Amount of butter")).value).toBe("10");
+    expect(undo.disabled).toBe(true);
+  });
+
+  test("switching views preserves exact measures and their order without creating undo steps", async () => {
     const { advanced, edit, user, checked } = await open();
     await advanced("butter");
     await edit("Amount of butter", "1/16 [tsp_us]");
@@ -210,7 +240,13 @@ describe("the editor", () => {
     expect((await box("Amount of butter")).value).toBe("1/16");
     await advanced("butter");
     await edit("Amount of butter", "1 [cup_us] + 1 [tbs_us]");
-    expect((await button("Simple amount for butter")).disabled).toBe(true);
+    expect((await button("Simple amount for butter")).disabled).toBe(false);
+    await user.click(await button("Simple amount for butter"));
+    expect((await box("Amount 1 of butter")).value).toBe("1");
+    expect((await box("Amount 2 of butter")).value).toBe("1");
+    expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Unit 1 for butter" }).value).toBe("[cup_us]");
+    expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Unit 2 for butter" }).value).toBe("[tbs_us]");
+    await advanced("butter");
     expect((await box("Amount of butter")).value).toBe("1 [cup_us] + 1 [tbs_us]");
     await user.click(await button("Undo"));
     expect((await box("Amount of butter")).value).toBe("1/16");
@@ -218,6 +254,64 @@ describe("the editor", () => {
       expect(nodeOf(checked.at(-1), "butter")).toMatchObject({ qty: "1/16 [tsp_us]" });
     });
   });
+
+  test("adds, removes and saves exact measures without writing an expression", async () => {
+    const { edit, user, saved } = await open();
+    await edit("Amount of butter", "1");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Unit for butter" }), "[cup_us]");
+    await user.click(await button("Add measure for butter"));
+    expect(document.activeElement).toBe(await box("Amount 2 of butter"));
+    const second = screen.getByRole("combobox", { name: "Unit 2 for butter" });
+    await user.selectOptions(second, within(second).getByRole("option", { name: "US tbsp" }));
+    await edit("Amount 2 of butter", "0.33");
+    await user.click(await button("Add measure for butter"));
+    await edit("Amount 3 of butter", "1/16");
+    await user.click(await button("Remove measure 2 for butter"));
+    expect(document.activeElement).toBe(await box("Amount 2 of butter"));
+    expect((await box("Amount 2 of butter")).value).toBe("1/16");
+    await user.click(await button("Remove measure 1 for butter"));
+    expect((await box("Amount of butter")).value).toBe("1/16");
+    expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Unit for butter" }).value).toBe("[tbs_us]");
+    await user.click(await button("Undo"));
+    expect((await box("Amount 1 of butter")).value).toBe("1");
+    expect((await box("Amount 2 of butter")).value).toBe("1/16");
+    await user.click(await button("Save"));
+    await waitFor(() => {
+      expect(nodeOf(saved[0], "butter")).toMatchObject({ qty: "1 [cup_us] + 1/16 [tbs_us]" });
+    });
+  });
+
+  test("an invalid measure keeps sibling edits pending until the whole amount is valid", async () => {
+    const { edit, user, checked } = await open();
+    await user.click(await button("Add measure for bread"));
+    await edit("Amount 2 of bread", "1/0");
+    await edit("Amount 1 of bread", "1 1/2");
+    expect((await box("Amount 2 of bread")).value).toBe("1/0");
+    expect((await box("Amount 2 of bread")).getAttribute("aria-invalid")).toBe("true");
+    expect((await button("Save")).disabled).toBe(true);
+    expect((await button("Add measure for bread")).disabled).toBe(true);
+    expect((await button("Remove measure 1 for bread")).disabled).toBe(true);
+    expect((await button("Advanced amount for bread")).disabled).toBe(true);
+    expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Unit 1 for bread" }).disabled).toBe(true);
+    expect(nodeOf(checked.at(-1), "bread")).toMatchObject({ qty: "2 {slice} + 1 {slice}" });
+    await edit("Amount 2 of bread", "0.33");
+    await waitFor(() => {
+      expect(nodeOf(checked.at(-1), "bread")).toMatchObject({ qty: "3/2 {slice} + 33/100 {slice}" });
+    });
+    expect((await button("Save")).disabled).toBe(false);
+  });
+
+  test.each(["1 g + 2-3 g", "1 g + ~2 g", "1 g + >=2 g", "1 g + 2 g per {guest}", "1 h + 2 min"])(
+    "keeps %s intact in Advanced when a measure cannot be edited as a number and unit",
+    async (amount) => {
+      const { advanced, edit, checked } = await open();
+      await advanced("butter");
+      await edit("Amount of butter", amount);
+      expect((await button("Simple amount for butter")).disabled).toBe(true);
+      expect((await box("Amount of butter")).value).toBe(amount);
+      expect(nodeOf(checked.at(-1), "butter")).toMatchObject({ qty: amount });
+    },
+  );
 
   test("says so when the recipe isn't there", async () => {
     renderAt("/recipes/toast/edit");
