@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "version": { "type": "number", "const": 1 },
+    "rows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "implementationId": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$" },
+          "nodeId": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$" },
+          "contributorCount": { "type": "integer", "minimum": 2, "maximum": 9007199254740991 },
+          "meanSeconds": { "type": "string", "pattern": "^(?:0|[1-9][0-9]*(?:/(?:[2-9]|[1-9][0-9]+))?)$" }
+        },
+        "required": ["implementationId", "nodeId", "contributorCount", "meanSeconds"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["version", "rows"],
+  "additionalProperties": false,
+  "title": "Honest Onions synthetic timing export v1",
+  "$comment": "Also check strict JSON, sorted unique keys, reduced means within range and the caller's contributor threshold."
+}

@@ -599,6 +599,7 @@ The app uses [different sync rules](technical-design.md#adr-005-two-sync-models-
 - *Settled:* opt-in, private by default. An anonymized aggregate feeds commons estimates.
 - **Estimator v1:** commons prior × a per-user speed multiplier, with shrinkage and robust outlier handling (G10).
 - *Local experiment* ([#111](https://github.com/richard-berg/honest-onions/issues/111)): `estimatePrivateStepTime` uses synthetic CookEvents attributed to one user, the household's current grant and a supplied prior in seconds. It compares the same bound Version, Implementation, expanded step path, canonical quantity text and equipment lanes. Each Cook contributes at most one elapsed interval in milliseconds. Without eligible history the prior stands. Stored CookEvents lack user attribution. The experiment has no route, persistence or connection to the synthetic export prototype.
+- *Local experiment* ([synthetic timing export v1](../apps/api/timing-export/README.md)): Each public Implementation and stable node pair must meet a caller-supplied threshold of distinct opted-in contributors. The row contains only those IDs, the contributor count and the exact mean time in seconds. The format has its own version and no connection to household data.
 
 ## Provenance
 - **Per Version:** source URL, author, publication, retrieval date, import method, and license status (`private-source`, `paraphrased`, `original`).
