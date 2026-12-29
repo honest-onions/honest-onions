@@ -503,7 +503,7 @@ export interface paths {
         put?: never;
         /**
          * Import a recipe from a web page
-         * @description Queues a fetch of one public web page, whose JSON-LD Recipe becomes an L0 recipe, and returns the import's id.
+         * @description Queues a public web page for L0 import and returns the import's id. The first JSON-LD Recipe takes precedence over inline microdata.
          */
         post: operations["createUrlImport"];
         delete?: never;
@@ -1155,7 +1155,7 @@ export interface components {
         UrlImport: {
             /**
              * Format: uri
-             * @description A public web page whose JSON-LD holds a Recipe.
+             * @description A public web page with a schema.org Recipe in JSON-LD or microdata.
              */
             url: string;
         };
