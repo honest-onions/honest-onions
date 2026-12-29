@@ -38,6 +38,7 @@ test.each(["peas", "broth"])("a new state reference in the amount of %s blocks s
       json({ ref: "soup", target, seq: 1, updatedAt: "2026-12-20T00:00:00.000Z", version }),
     "POST /api/v1/recipes/soup/check": () => json({ issues: [], findings: [] }),
   });
+  await user.click(await screen.findByRole("button", { name: `Advanced amount for ${id}` }));
   const amount = await screen.findByRole("textbox", { name: `Amount of ${id}` });
   const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save" });
   const problem = `soup/${id}: state param $texture is not a quantity`;

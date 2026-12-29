@@ -46,6 +46,7 @@ test("an invalid amount blocks extracting and inlining until the original amount
   await user.type(screen.getByRole("textbox", { name: "Name of the new recipe" }), "Buttered toast");
   const extract = screen.getByRole<HTMLButtonElement>("button", { name: "Extract" });
   const inline = screen.getByRole<HTMLButtonElement>("button", { name: "Inline butter" });
+  await user.click(await screen.findByRole("button", { name: "Advanced amount for bread" }));
   const amount = screen.getByRole<HTMLInputElement>("textbox", { name: "Amount of bread" });
   expect(extract.disabled).toBe(false);
   expect(inline.disabled).toBe(false);
