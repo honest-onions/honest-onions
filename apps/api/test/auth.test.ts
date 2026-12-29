@@ -52,7 +52,7 @@ describe("sign-up is by invite only", () => {
     expect(res.status).toBe(200);
     const mine = await me(cookies(res));
     expect(mine.status).toBe(200);
-    expect(await mine.json()).toMatchObject({ email: "cook@example.com", name: "Cook" });
+    expect(await mine.json()).toEqual({ id: expect.any(String), email: "cook@example.com", name: "Cook" });
   });
 
   test("no invite, a made-up invite, and an expired invite are refused", async () => {

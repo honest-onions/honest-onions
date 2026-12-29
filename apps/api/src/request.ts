@@ -1,8 +1,8 @@
 // Shared request helpers: reading a JSON body, and naming a refused body field or the caller's household.
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
-import type { Context } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
 import type { AppEnv } from "./context.ts";
-import { problem } from "./problems.ts";
+import { problem, type ProblemContext } from "./problems.ts";
 import { membershipOf } from "./routes/household.ts";
 
 /** A request's JSON body, or the problem response that answers instead of one. */
@@ -22,10 +22,22 @@ export function invalidField(c: Context<AppEnv>, field: string): Response {
 }
 
 /** The caller's household id, or the problem response that answers instead. */
-export async function householdOf(c: Context<AppEnv>, db: NodePgDatabase): Promise<string | Response> {
+export async function householdOf(c: ProblemContext, db: NodePgDatabase) {
   const user = c.var.ctx.user;
   if (user === undefined) return problem(c, "unauthorized");
   const membership = await membershipOf(db, user.id);
   if (membership === undefined) return problem(c, "not-found");
   return membership.householdId;
+}
+
+/** Resolve membership before app.openapi validates the request, as in the manually parsed routes. */
+export function requireHousehold(
+  db: NodePgDatabase,
+): MiddlewareHandler<AppEnv & { Variables: { householdId: string } }> {
+  return async (c, next) => {
+    const householdId = await householdOf(c, db);
+    if (typeof householdId !== "string") return householdId;
+    c.set("householdId", householdId);
+    return next();
+  };
 }

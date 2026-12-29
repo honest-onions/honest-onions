@@ -49,9 +49,12 @@ export const problemResponses = {
   "5XX": { description: "Server error", content: problemContent },
 } as const;
 
+/** A route may carry additional variables set by its own middleware. */
+export type ProblemContext = Pick<Context<AppEnv>, "var" | "json">;
+
 /** Let c.json infer the body and status for app.openapi while retaining the RFC 9457 media type. */
 export function problem(
-  c: Context<AppEnv>,
+  c: ProblemContext,
   slug: ProblemSlug,
   extra: { detail?: string; errors?: ValidationError[] } = {},
 ) {

@@ -5,7 +5,7 @@ import type { AppEnv } from "../context.ts";
 import { previewFork } from "../fork-preview.ts";
 import { createFork, getForkLineage } from "../forks.ts";
 import { problem, problemResponses, toValidationErrors } from "../problems.ts";
-import { householdOf, jsonOf } from "../request.ts";
+import { householdOf, jsonOf, requireHousehold } from "../request.ts";
 import { RecipeVersionSchema } from "./library.ts";
 
 // Pending conversions are temporary refs. Recording either end of a fork would prevent draft deletion.
@@ -89,7 +89,7 @@ export const ForkPreviewSchema = z
         descendants: z.array(z.object({ newer: Ref.shape.target, older: Ref.shape.target })),
         compatibility: z.object({
           compatibility: z.enum(["compatible", "breaking"]),
-          reasons: z.array(z.object({ part: z.string(), at: z.string(), reason: z.string() })),
+          reasons: z.array(z.object({ part: z.string(), at: z.string(), reason: z.string() })).readonly(),
         }),
         uses: z.array(
           z.object({
@@ -124,8 +124,6 @@ const getForkPreviewRoute = createRoute({
 /** Registers the household's fork creation and lineage operations. */
 export function registerForks(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): void {
   app.openAPIRegistry.registerPath(createForkRoute);
-  app.openAPIRegistry.registerPath(getForkLineageRoute);
-  app.openAPIRegistry.registerPath(getForkPreviewRoute);
 
   app.post("/api/v1/forks", async (c) => {
     const householdId = await householdOf(c, db);
@@ -147,48 +145,54 @@ export function registerForks(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): voi
     return c.json(result.lineage, 201);
   });
 
-  app.get("/api/v1/forks/lineage", async (c) => {
-    const householdId = await householdOf(c, db);
-    if (typeof householdId !== "string") return householdId;
+  const middleware = requireHousehold(db);
+  app.openapi(
+    { ...getForkLineageRoute, middleware },
+    async (c) => {
+      const lineage = await getForkLineage(db, c.var.householdId, c.req.valid("query").fork);
+      if (lineage === undefined) return problem(c, "not-found");
+      return c.json(lineage, 200);
+    },
+    (result, c) => {
+      if (!result.success)
+        return problem(c, "validation-failed", { errors: [{ pointer: "/query/fork", code: "custom" }] });
+    },
+  );
 
-    const parsed = ForkQuery.safeParse(c.req.query());
-    if (!parsed.success || c.req.queries().fork?.length !== 1)
-      return problem(c, "validation-failed", {
-        errors: [{ pointer: "/query/fork", code: "custom" }],
-      });
+  app.openapi(
+    { ...getForkPreviewRoute, middleware },
+    async (c) => {
+      const { householdId } = c.var;
+      const { fork, expected, upstream, expectedUpstream, base } = c.req.valid("query");
+      const origin = await getForkLineage(db, householdId, fork);
+      if (!origin) return problem(c, "not-found");
+      if (
+        origin.base !== base ||
+        origin.fork.target !== expected ||
+        origin.upstream.name !== upstream ||
+        origin.upstream.target !== expectedUpstream
+      )
+        return problem(c, "conflict");
 
-    const lineage = await getForkLineage(db, householdId, parsed.data.fork);
-    if (lineage === undefined) return problem(c, "not-found");
-    return c.json(lineage);
-  });
-
-  app.get("/api/v1/forks/preview", async (c) => {
-    const householdId = await householdOf(c, db);
-    if (typeof householdId !== "string") return householdId;
-
-    const parsed = PreviewQuery.safeParse(c.req.query());
-    if (!parsed.success) return problem(c, "validation-failed", { errors: toValidationErrors("query", parsed.error) });
-    for (const key of Object.keys(parsed.data)) {
-      if (c.req.queries(key)?.length !== 1)
-        return problem(c, "validation-failed", { errors: [{ pointer: "/query/" + key, code: "custom" }] });
-    }
-
-    const { fork, expected, upstream, expectedUpstream, base } = parsed.data;
-    const origin = await getForkLineage(db, householdId, fork);
-    if (!origin) return problem(c, "not-found");
-    if (
-      origin.base !== base ||
-      origin.fork.target !== expected ||
-      origin.upstream.name !== upstream ||
-      origin.upstream.target !== expectedUpstream
-    )
-      return problem(c, "conflict");
-
-    const review = await previewFork(db, householdId, origin);
-    if (review === undefined) return problem(c, "conflict");
-    const current = await getForkLineage(db, householdId, fork);
-    if (!current || current.fork.seq !== origin.fork.seq || current.upstream.seq !== origin.upstream.seq)
-      return problem(c, "conflict");
-    return c.json({ review });
-  });
+      const review = await previewFork(db, householdId, origin);
+      if (review === undefined) return problem(c, "conflict");
+      const current = await getForkLineage(db, householdId, fork);
+      if (!current || current.fork.seq !== origin.fork.seq || current.upstream.seq !== origin.upstream.seq)
+        return problem(c, "conflict");
+      return c.json({ review }, 200);
+    },
+    (result, c) => {
+      if (result.success) return;
+      // Hono gives repeated keys to Zod as arrays. Keep errors in the first values ahead of duplicate keys.
+      const query = c.req.queries();
+      const duplicate = Object.keys(PreviewQuery.shape).find((key) => (query[key]?.length ?? 0) > 1);
+      if (duplicate === undefined)
+        return problem(c, "validation-failed", { errors: toValidationErrors("query", result.error) });
+      const first = PreviewQuery.safeParse(c.req.query());
+      const errors = first.success
+        ? [{ pointer: "/query/" + duplicate, code: "custom" }]
+        : toValidationErrors("query", first.error);
+      return problem(c, "validation-failed", { errors });
+    },
+  );
 }

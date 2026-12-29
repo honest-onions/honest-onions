@@ -121,9 +121,16 @@ describe("households", () => {
   });
 
   test("someone in no household gets a 404 problem", async () => {
-    const { database, signUp, mine, newInvite } = await setup();
+    const { database, app, signUp, mine, newInvite } = await setup();
     const session = await signUp("alone@example.com", await createInvite(database.db, { expiresAt: later() }));
-    for (const res of [await mine(session), await newInvite(session)]) {
+    // Even malformed fork queries must check membership before reporting validation problems.
+    const headers = { Cookie: session };
+    for (const res of [
+      await mine(session),
+      await newInvite(session),
+      await app.request("/api/v1/forks/lineage", { headers }),
+      await app.request("/api/v1/forks/preview", { headers }),
+    ]) {
       expect(res.status).toBe(404);
       expect(await res.json()).toMatchObject({ type: `${PROBLEMS}not-found` });
     }
