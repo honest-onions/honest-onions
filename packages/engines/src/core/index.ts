@@ -5,6 +5,7 @@ export * from "./expand.ts";
 export * from "./amounts.ts";
 export * from "./allergens.ts";
 export * from "./equipment.ts";
+export * from "./capacity.ts";
 export * from "./order.ts";
 export * from "./version.ts";
 export * from "./diff.ts";

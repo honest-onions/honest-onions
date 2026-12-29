@@ -9,6 +9,7 @@
     "THIRD_PARTY.md",
     "src/core/allergens.ts",
     "src/core/amounts.ts",
+    "src/core/capacity.ts",
     "src/core/diff.ts",
     "src/core/entities.ts",
     "src/core/equipment.ts",

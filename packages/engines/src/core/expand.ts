@@ -1078,7 +1078,7 @@ class ExpansionBuilder {
         if (param?.kind === "state") measured[key] = stateValue(name, param, state);
       }
     }
-    return [...(child.outputs[port]?.conversions ?? []), ...conversionsOf(this.lib, made.product, measured)];
+    return conversionsOf(this.lib, made.product, measured, child.outputs[port]?.conversions);
   }
 
   /** Why the pinned Implementation can't serve this use. Fatal problems leave the use unexpanded (bought). */
