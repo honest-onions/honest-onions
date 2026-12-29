@@ -1,5 +1,5 @@
 import { dependencies } from "@honestonions/engines/core";
-import type { Node } from "@honestonions/recipe-schema";
+import type { Implementation, Node } from "@honestonions/recipe-schema";
 import type { Schemas } from "../api/client.ts";
 import type { Review } from "../pages/edit.tsx";
 import { actionOf, amountOf, labelOf, productOf, type Finding } from "./draft.ts";
@@ -12,6 +12,7 @@ export function EditorNode(props: {
   readonly node: Node;
   readonly names: Readonly<Record<string, string>>;
   readonly nodes: readonly Node[];
+  readonly params: Implementation["params"];
   readonly settled: number;
   readonly bad: boolean;
   readonly ticked: boolean;
@@ -87,9 +88,9 @@ export function EditorNode(props: {
           {amount === undefined ? null : (
             <EditorAmount
               key={settled}
-              id={node.id}
+              node={node}
+              params={props.params}
               product={product}
-              perBatch={node.kind === "input" && !!node.per_batch}
               amount={amount}
               bad={bad}
               onCommit={(qty) => {

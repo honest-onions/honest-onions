@@ -45,8 +45,15 @@ function open(head = version, saved: Version[] = []) {
   });
 }
 
-function perBatchVersion() {
+function menu() {
   const draft = structuredClone(version);
+  draft.implementation.params.guests = { kind: "scale", default: "4 {guest}" };
+  draft.implementation.params.bowls = { kind: "quantity", default: "2 {bowl}" };
+  return draft;
+}
+
+function perBatchVersion() {
+  const draft = menu();
   const impl = draft.implementation;
   impl.equipment = { box: { type: localReferenceId("e", "container") } };
   impl.nodes.push({
@@ -96,6 +103,7 @@ test.each([
 test("a batch rate takes one measure and an unsupported compound in Advanced can be corrected", async () => {
   const { user } = open(perBatchVersion());
   await screen.findByText("Amount per box batch");
+  expect(screen.queryByRole("combobox", { name: "Amount basis for liner" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Add measure for liner" })).toBeNull();
   expect(screen.getByRole("button", { name: "Add measure for peas" })).toBeDefined();
   await user.click(screen.getByRole("button", { name: "Advanced amount for liner" }));
@@ -115,15 +123,118 @@ test("a batch rate takes one measure and an unsupported compound in Advanced can
 
 test("opening and leaving an existing quantity reference preserves the expression", async () => {
   const { user } = open(withAmount(version, "peas", "$amount"));
-  const amount = await screen.findByRole<HTMLInputElement>("textbox", { name: "Amount of peas" });
-  expect(amount.value).toBe("$amount");
+  const basis = await screen.findByRole<HTMLSelectElement>("combobox", { name: "Amount basis for peas" });
+  expect(basis.selectedOptions[0]?.textContent).toBe("Use amount (default 250 g)");
+  expect(screen.queryByRole("textbox", { name: "Amount of peas" })).toBeNull();
   expect(screen.queryByRole("combobox", { name: "Unit for peas" })).toBeNull();
-  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Simple amount for peas" }).disabled).toBe(true);
+  await user.click(screen.getByRole("button", { name: "Advanced amount for peas" }));
+  const amount = screen.getByRole<HTMLInputElement>("textbox", { name: "Amount of peas" });
+  expect(amount.value).toBe("$amount");
   await user.click(amount);
   await user.tab();
+  await user.click(screen.getByRole("button", { name: "Simple amount for peas" }));
+  expect(document.activeElement).toBe(screen.getByRole("combobox", { name: "Amount basis for peas" }));
   expect(screen.queryByRole("alert")).toBeNull();
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Undo" }).disabled).toBe(true);
 });
+
+test("a rate applies to every measure and keeps its exact units and qualifiers across edits", async () => {
+  const saved: Version[] = [];
+  const original = "~1/16-1/8 [cup_us] + <=1/3 {pinch} per {guest}";
+  const { user } = open(withAmount(menu(), "broth", original), saved);
+  const basis = () => screen.getByRole<HTMLSelectElement>("combobox", { name: "Amount basis for broth" });
+  await screen.findByRole("textbox", { name: "Minimum 1 of broth" });
+  expect(basis().selectedOptions[0]?.textContent).toBe("Per guest");
+  await user.click(screen.getByRole("button", { name: "Advanced amount for broth" }));
+  expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Amount of broth" }).value).toBe(original);
+  await user.click(screen.getByRole("button", { name: "Simple amount for broth" }));
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Undo" }).disabled).toBe(true);
+  await user.selectOptions(basis(), "Whole recipe");
+  await user.click(screen.getByRole("button", { name: "Advanced amount for broth" }));
+  expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Amount of broth" }).value).toBe(
+    "~1/16-1/8 [cup_us] + <=1/3 {pinch}",
+  );
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  expect(basis().selectedOptions[0]?.textContent).toBe("Per guest");
+  await user.selectOptions(basis(), "Per bowl");
+  const minimum = screen.getByRole<HTMLInputElement>("textbox", { name: "Minimum 1 of broth" });
+  await user.clear(minimum);
+  await user.type(minimum, "1/0");
+  await user.tab();
+  expect(minimum.value).toBe("1/0");
+  expect(basis().disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(true);
+  await user.clear(minimum);
+  await user.type(minimum, "0.05");
+  await user.tab();
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => {
+    expect(saved).toHaveLength(1);
+  });
+  expect(saved[0]?.implementation.nodes[1]).toMatchObject({
+    qty: "~1/20-1/8 [cup_us] + <=1/3 {pinch} per {bowl}",
+    measured: "after",
+    select: { buy: {} },
+  });
+});
+
+test("creates rates and references and starts a literal amount from the exact parameter default", async () => {
+  const saved: Version[] = [];
+  const draft = menu();
+  draft.implementation.params.amount = { kind: "quantity", default: "1/16 [cup_m]" };
+  const { user } = open(draft, saved);
+  const peas = await screen.findByRole("combobox", { name: "Amount basis for peas" });
+  await user.selectOptions(peas, "Per guest");
+  const broth = screen.getByRole("combobox", { name: "Amount basis for broth" });
+  await user.selectOptions(broth, "$guests");
+  expect(screen.queryByRole("button", { name: "Add measure for broth" })).toBeNull();
+  await user.selectOptions(broth, "$amount");
+  await user.selectOptions(broth, "Whole recipe");
+  expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Amount of broth" }).value).toBe("1/16");
+  expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Unit for broth" }).value).toBe("[cup_m]");
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Amount basis for broth" }).value).toBe("$amount");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => {
+    expect(saved).toHaveLength(1);
+  });
+  expect(saved[0]?.implementation.nodes[0]).toMatchObject({ qty: "100 g per {guest}" });
+  expect(saved[0]?.implementation.nodes[1]).toMatchObject({ qty: "$amount" });
+  expect(saved[0]?.implementation.params).toEqual(draft.implementation.params);
+});
+
+test("offers each declared named rate unit once and only supported quantity or scale references", async () => {
+  const draft = menu();
+  Object.assign(draft.implementation.params, {
+    adults: { kind: "quantity", default: "3 {guest}" },
+    mix: { kind: "quantity", default: "1 {scoop} + 1 g" },
+    broken: { kind: "scale", default: "four {person}" },
+    timer: { kind: "quantity", default: "1 min" },
+    "invalid-name": { kind: "quantity", default: "1 g" },
+    texture: { kind: "state", default: "1 {smooth}" },
+  });
+  open(draft);
+  const basis = await screen.findByRole<HTMLSelectElement>("combobox", { name: "Amount basis for peas" });
+  expect([...basis.options].map((option) => option.value)).toEqual([
+    "",
+    "{guest}",
+    "{bowl}",
+    "$amount",
+    "$guests",
+    "$bowls",
+    "$adults",
+    "$mix",
+  ]);
+});
+
+test.each(["1 min per {guest}", "1 g per {diner}", "$missing", "$texture"])(
+  "keeps %s intact in Advanced when the amount cannot be offered in Simple",
+  async (qty) => {
+    open(withAmount(menu(), "peas", qty));
+    expect((await screen.findByRole<HTMLInputElement>("textbox", { name: "Amount of peas" })).value).toBe(qty);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Simple amount for peas" }).disabled).toBe(true);
+  },
+);
 
 test.each(["peas", "broth"])("a new state reference in the amount of %s blocks saving until corrected", async (id) => {
   const { user, requests } = open();
@@ -137,12 +248,16 @@ test.each(["peas", "broth"])("a new state reference in the amount of %s blocks s
   await user.tab();
   expect(save.disabled).toBe(true);
   expect(screen.getByText(problem)).toBeDefined();
+  const simple = screen.getByRole<HTMLButtonElement>("button", { name: `Simple amount for ${id}` });
+  expect(simple.disabled).toBe(true);
   await user.click(save);
   expect(requests).not.toContain("POST /api/v1/recipes/soup/versions");
 
   await user.clear(amount);
   await user.type(amount, "$amount");
   await user.tab();
+  await user.click(simple);
+  expect(screen.getByRole<HTMLSelectElement>("combobox", { name: `Amount basis for ${id}` }).value).toBe("$amount");
   expect(screen.queryByText(problem)).toBeNull();
   expect(save.disabled).toBe(false);
 });
