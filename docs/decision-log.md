@@ -84,7 +84,7 @@ A household can use a Product without waiting for promotion.
 These cover IDs, aliases, consumables, unattended use, [capacity](https://github.com/honest-onions/honest-onions/issues/25) and [preheat time](https://github.com/honest-onions/honest-onions/issues/26).
 [Issue 110](https://github.com/honest-onions/honest-onions/issues/110) covers kitchen templates to simplify inventory entry.
 
-**Open** — [Issue 27](https://github.com/honest-onions/honest-onions/issues/27) covers substitutes, size matching and vessel occupancy.
+**Open** — [Issue 27](https://github.com/honest-onions/honest-onions/issues/27) covers substitutes, size matching and how the scheduler infers vessel occupancy.
 [Issue 348](https://github.com/honest-onions/honest-onions/issues/348) covers inferred cleaning.
 The scheduler implements substitution and inferred cleaning. Both proposals still need operator approval.
 
