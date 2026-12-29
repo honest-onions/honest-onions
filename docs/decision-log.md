@@ -126,3 +126,18 @@ Under the [version policy](spec/recipe-graph-1.md#20-version-policy) in D9, the 
 **Open** — [Issue 117](https://github.com/honest-onions/honest-onions/issues/117) covers scheduling and focus mode for multiple people in one Cook.
 The first experiment used one cook's attention limit for all pending work.
 [Pull request 899](https://github.com/honest-onions/honest-onions/pull/899) lets replanning preserve existing overlaps so that one person's progress need not delay another's independent work.
+
+## Version history
+
+**Settled 2026-10-11.** The operator chose SHA-256 to hash [canonical JSON](technical-design.md#adr-002-canonical-format-our-own-json-format-with-an-mit-schema-settled-revised-2026-10-11-after-r4a) for [Version IDs](domain-model.md#version-immutable-content-addressed).
+The [schema adoption review](research/schema-adoption.md#2-content-addressing) (R4a) led to the `sha-256:` prefix.
+Including the algorithm name allows a future change of algorithm.
+
+**Open** — [Issue 18](https://github.com/honest-onions/honest-onions/issues/18) covers the proposed [Version and Ref objects](domain-model.md#version-and-ref-objects).
+[Issue 48](https://github.com/honest-onions/honest-onions/issues/48) covers the proposed format for golden histories.
+
+The [versioning decision](technical-design.md#adr-003-versioning-content-addressed-objects-in-our-own-db-github-as-a-mirror-settled-id-format-revised-2026-10-11-after-r4a) makes GitHub an optional mirror.
+[Issue 115](https://github.com/honest-onions/honest-onions/issues/115) covers the mirror, including [local review](domain-model.md#local-mirror-review).
+
+**Settled 2026-12-25.** The operator chose the update rules for [floating dependencies](domain-model.md#floating-dependencies) in [issue 45](https://github.com/honest-onions/honest-onions/issues/45).
+Authors can follow several forks while keeping control over which upstream can supply automatic updates.

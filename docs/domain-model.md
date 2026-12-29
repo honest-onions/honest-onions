@@ -200,41 +200,87 @@ Inlining updates instruction references along with the recipe graph edges. For e
 The editor refuses an extract that would separate a step from a reference it needs, or an inline that would give an unresolved child placeholder a meaning in the parent.
 
 ## Version (immutable, content-addressed)
-- **Identity:**
-  - SHA-256 over **RFC 8785 (JCS)** canonical JSON plus our canonicalization rules (technical-design ADR-002), written as `sha-256:<hex>` so the algorithm can change later (*Settled* 2026-10-11; ID format revised after R4a);
-  - frozen within a format major version.
-- **Parents:** one for an edit, two for a merge.
-- **Contents:**
-  - metadata;
-  - **params** (the scale variable or variables);
-  - nodes, edges, and outputs;
-  - prose;
-  - media references;
-  - provenance;
-  - **the Lock**: the resolved Versions of every dependency, so the content hash covers the resolution and a version is reproducible.
-- **Human label:** a per-branch counter (v12) for display. The hash is the identity.
-- **Objects** (*Proposed*, #18; `Version` and `Ref` in `recipe-schema`):
-  - A **Version** is `{ format, implementation, parents, lock, meta?, lineage? }`. It embeds the whole Implementation, so one object is the whole recipe. `parents` is ordered and holds none (the first Version), one, or two Version ids. `meta` is `{ author?, created?, message? }`, and it is hashed.
-  - The **Lock** maps every recipe pin to the exact child Version id, including pins in every choice alternative. The existing keys are `node` for a recipe-pinned `use` and `choice:option` for a recipe-pinned option. Each child's own Lock covers the next level down. Purchases resolve through their pins. Neither purchases nor plain ingredients need Lock entries. A pin's optional `version` still names the child Implementation's content id, and the locked Version must hold that recipe.
-  - A **Ref** is `{ name, target, seq? }`: a mutable branch. The display counter is its `seq`, so it is never hashed.
-  - A **golden history** (*Proposed*, #48; `fixtures/history/`) is `{ description, format, provenance?, products, versions }`: Versions under names the conformance cases use. Every parent and Lock entry is another Version of the same file.
-- The **[interface diff](#interface-diff)** compares the outputs, scaling behavior, and required inputs of two resolved Versions. It classifies the change as **compatible** or **breaking**. It never selects an upstream.
 
-### Local mirror review (ADR-003, #115)
+A **Version** records a recipe at one point in the history graph.
+It includes metadata, scale parameters (`params`), nodes, edges, outputs, prose, media references and provenance.
+The first Version has no parents. An edit creates a Version with one parent. A merge creates a Version with two parents.
 
-[The local export](../apps/api/src/mirror-selection.ts) takes explicitly selected library refs from one authorized household. Select one head per Implementation, including each exact Version its Lock needs. Each file contains the selected Version, its hash and its ordered parent hashes. Keep the original ref names and counters with the export in memory.
+A Version's **Lock** records the exact child Version for each recipe dependency, including [floating dependencies](#floating-dependencies).
+Each child has its own Lock for its dependencies.
+An update to a dependency creates a new parent Version.
+Existing Versions keep their Locks, so the recipe stays reproducible.
 
-The export's `preview` method checks returned files against those refs and the household's current heads. It follows their parents and Locks locally. An omitted file proposes no deletion. A ref move makes an edit stale even if the ref returned to its old target. The preview reports stale edits and any three-way merge conflicts for review. This local check never contacts a remote, saves a Version or moves a ref.
+The [Version ID](decision-log.md#version-history) is the SHA-256 hash of the Version's [canonical JSON](spec/recipe-graph-1.md#17-canonical-form-and-content-ids), written as `sha-256:<hex>`.
+The hasher applies the recipe format's rules, then the JSON Canonicalization Scheme (JCS) from RFC 8785.
+The hash covers the recipe, the parent IDs in order and the Lock.
+From the first public format release, the [version policy](spec/recipe-graph-1.md#20-version-policy) freezes canonicalization and hashing within each major version.
+Each branch has its own counter for display labels such as `v12`.
 
-### Floating dependencies (*Settled* by the operator 2026-12-25, [#45](https://github.com/richard-berg/honest-onions/issues/45))
+### Version and Ref objects
 
-Recipe dependencies are **pinned by default**. The parent author can opt an individual dependency into floating and list trusted upstreams in order of preference. The first entry is the **preferred upstream**. This order applies only to that dependency and never ranks cooks globally.
+**Open** — The [recipe schema](../packages/recipe-schema/src/schema.ts) implements these [proposed object formats](spec/recipe-graph-1.md#18-versions-locks-and-refs).
 
-- **Automatic updates.** Only a revision from the currently preferred upstream can advance automatically. It must satisfy the dependency's version constraint and be compatible with the locked child Version. Breaking changes always appear as suggestions and require explicit acceptance, even on the preferred upstream.
-- **Fork suggestions.** Other explicitly followed forks offer [semantic diffs](#semantic-diff) and possible [merges](#three-way-merge) in the author's chosen order. Switching forks or accepting a merge requires the author's explicit choice. There is no automatic fallback to another fork, even if the preferred upstream is unavailable or offers only breaking changes.
-- **Lock.** Each parent Version's Lock records the exact child Version id, even for a floating dependency. An update creates a new parent Version. Existing Versions keep their Locks and remain reproducible.
+- A **Version** has the form `{ format, implementation, parents, lock, meta?, lineage? }`.
+  The `implementation` field contains the full recipe.
+  The `parents` list contains Version IDs. A merge lists the previous head of the receiving branch first.
+  The hash includes the optional metadata `{ author?, created?, message? }` in `meta`.
+  The optional [lineage](#lineage) describes changes to node IDs.
+- The `lock` field maps each recipe pin to the child Version ID.
+  The key is `node` for a `use` and `choice:option` for a choice option.
+  The Lock includes every option that pins a recipe, even if the cook selects another option.
+  Purchases resolve through their pins. Purchases and plain ingredients have no Lock entries.
+  The locked Version must contain the pinned Implementation.
+  If the pin sets `version`, its value must match the content ID of that Implementation.
+- A **Ref** has the form `{ name, target, seq? }`.
+  It names a branch and points to its current Version.
+  The branch can move. The optional `seq` field holds its display counter.
+  The format never hashes a Ref.
 
-For example, a lasagna follows Alice's béchamel first and Bob's fork second. A compatible technique update from Alice can advance automatically within the version constraint. Bob's addition of nutmeg appears as a suggested diff even if it's compatible and newer. If only Bob updates, the lasagna keeps its current béchamel Version until the author acts.
+**Open** — A [golden history](../fixtures/history/) has the form `{ description, format, provenance?, products, versions }`.
+The [conformance cases](../packages/recipe-schema/src/conformance.ts) refer to these Versions by name.
+Each parent ID and Lock entry identifies another Version in the same file.
+
+<a name="local-mirror-review-adr-003-115"></a>
+
+### Local mirror review
+
+A [local export](../apps/api/src/mirror-selection.ts) uses only the library refs that the user explicitly selects in one authorized household.
+Select one head per Implementation. Include each exact Version that the selected Locks require.
+Each file contains the selected Version, its hash and the hashes of its parents in order.
+The export keeps the original ref names and counters in memory.
+
+The export's `preview` method [checks returned files](../apps/api/src/mirror-preview.ts) against those refs and the household's current heads.
+It follows parent links and Locks in the local history.
+Omitting a file never proposes its deletion.
+An edit is stale if its ref moves after export, even if the ref returns to its original target.
+The preview reports stale edits and any [three-way merge](#three-way-merge) conflicts for review.
+It never contacts a remote, saves a Version or moves a ref.
+
+<a name="floating-dependencies-settled-by-the-operator-2026-12-25-45"></a>
+
+### Floating dependencies
+
+Recipe dependencies are [pinned by default](decision-log.md#version-history).
+The parent author can enable floating for each dependency separately.
+The author lists trusted upstreams in order of preference. The first is the **preferred upstream**.
+This order applies only to that dependency. It never ranks cooks globally.
+
+The [interface diff](#interface-diff) compares the outputs, scaling behavior and required inputs of two resolved Versions.
+It classifies the change as **compatible** or **breaking**. It never selects an upstream.
+
+- Only the currently preferred upstream can supply an automatic update.
+  The revision must satisfy the dependency's version constraint and be compatible with the locked child Version.
+- Breaking changes always appear as suggestions, even from the preferred upstream.
+  They take effect only if the author explicitly accepts them.
+- The app offers [semantic diffs](#semantic-diff) and possible [merges](#three-way-merge) from the other forks that the author explicitly follows.
+  It presents these suggestions in the author's chosen order.
+  The author must explicitly choose to switch forks or accept a merge.
+  The app never switches forks automatically, even if the preferred upstream is unavailable or offers only breaking changes.
+
+For example, a lasagna recipe follows Alice's béchamel first and Bob's fork second.
+A compatible technique change from Alice can update the lasagna automatically within the version constraint.
+Bob's addition of nutmeg appears as a suggested diff even if his revision is newer and compatible.
+If only Bob updates, the lasagna keeps its current béchamel Version until the author acts.
 
 ## Nodes (inside the recipe graph)
 **Stable node IDs (invariant):** a node keeps its ID across edits, so diffs, merges, timing telemetry, and provenance can follow it through history. Only extract, inline, split, and merge refactors mint new IDs, and they record lineage (*Change requests › Lineage*).
