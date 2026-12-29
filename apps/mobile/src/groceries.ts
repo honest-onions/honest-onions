@@ -12,10 +12,17 @@ import {
 } from "@honestonions/household-sync/client";
 import { parseStrictJson } from "@honestonions/recipe-schema";
 import { z } from "zod";
-import { groceryBatch, GrocerySyncError } from "./grocery-exchange.ts";
+import { groceryBatch, GrocerySyncError, rejectedRename } from "./grocery-exchange.ts";
 import type { Device, Library, Scope } from "./library.ts";
 
-export type Exchange = (scope: Scope, request: { cursor: number; ops: readonly Op[] }) => Promise<Changes>;
+export type GroceryRequest = Readonly<{ cursor: number; ops: readonly Op[] }>;
+export type Exchange = (scope: Scope, request: GroceryRequest) => Promise<Changes>;
+
+interface RenameReview {
+  readonly editNumber: number;
+  readonly itemNumber: number | undefined;
+  discard(): boolean;
+}
 
 // Postgres stores UUIDs in lowercase and rejects NUL in text and jsonb.
 const uuid = z.guid().toLowerCase();
@@ -159,6 +166,7 @@ export function groceryList(session: Pick<Library, "scope" | "active">, cache: D
   let replica: Replica | undefined;
   let conflicts: ReturnType<typeof lostEdits> | undefined;
   let failure: GrocerySyncError["reason"] | undefined;
+  let review: RenameReview | undefined;
   let syncing = false;
 
   function current(): Replica {
@@ -173,6 +181,38 @@ export function groceryList(session: Pick<Library, "scope" | "active">, cache: D
     replica = next;
   }
 
+  function offerDiscard(op: Op) {
+    if (!session.active) return;
+    const { confirmed, pending } = current();
+    const row = confirmed.get(rowKey(op.kind, op.rowId));
+    const index = pending.indexOf(op);
+    // Never mistake an add for a rename. An earlier delete or rename of
+    // this item also contradicts a refusal at this position.
+    if (!row || row.deleted || typeof row.fields.text !== "string" || index < 0) return;
+    for (const prior of pending.slice(0, index)) {
+      if (prior.rowId === op.rowId && (prior.type === "delete" || Object.hasOwn(prior.fields, "text"))) return;
+    }
+
+    const offer: RenameReview = Object.freeze({
+      editNumber: index + 1,
+      get itemNumber() {
+        if (!session.active || review !== offer) return undefined;
+        const position = view(current(), "grocery").findIndex((item) => item.rowId === op.rowId);
+        return position < 0 ? undefined : position + 1;
+      },
+      discard() {
+        if (!session.active || syncing || review !== offer) return false;
+        const before = current();
+        if (before.pending[index] !== op) return false;
+        commit({ ...before, pending: before.pending.filter((edit) => edit !== op) });
+        review = undefined;
+        failure = undefined;
+        return true;
+      },
+    });
+    review = offer;
+  }
+
   return {
     get items() {
       return session.active ? view(current(), "grocery") : [];
@@ -182,6 +222,9 @@ export function groceryList(session: Pick<Library, "scope" | "active">, cache: D
     },
     get syncFailure() {
       return session.active ? failure : undefined;
+    },
+    get rejectedRename() {
+      return session.active ? review : undefined;
     },
     get conflicts() {
       if (!session.active || !conflicts) return { deleted: 0, overwritten: new Set<string>() };
@@ -198,6 +241,8 @@ export function groceryList(session: Pick<Library, "scope" | "active">, cache: D
       if (syncing || !session.active) return false;
       syncing = true;
       failure = undefined;
+      review = undefined;
+      let request: GroceryRequest | undefined;
       try {
         const start = current();
         const sent = new Map<string, Row>();
@@ -205,7 +250,8 @@ export function groceryList(session: Pick<Library, "scope" | "active">, cache: D
         do {
           const { cursor } = current();
           const batch = groceryBatch(session.scope, cursor, start.pending, offset);
-          const reply = await exchange(session.scope, { cursor, ops: batch });
+          request = Object.freeze({ cursor, ops: batch });
+          const reply = await exchange(session.scope, request);
           // Recheck the session and retain edits appended while waiting.
           const before = current();
           const result = changes.parse(reply);
@@ -227,6 +273,8 @@ export function groceryList(session: Pick<Library, "scope" | "active">, cache: D
       } catch (error) {
         // The last committed cursor and original operation IDs remain available for retry.
         failure = error instanceof GrocerySyncError ? error.reason : "unavailable";
+        const refused = request && rejectedRename(session.scope, request, error);
+        if (refused) offerDiscard(refused);
         return false;
       } finally {
         syncing = false;

@@ -4,6 +4,7 @@ import { disposableDevice, FakeServer } from "../src/fakes.ts";
 import { groceryExchange } from "../src/grocery-exchange.ts";
 import type { Exchange } from "../src/groceries.ts";
 import { Library, type Scope } from "../src/library.ts";
+import { refusedPut, refusePut } from "./grocery-refusal.ts";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const home = { account: "Alex", household: id(1) };
@@ -67,9 +68,148 @@ it("refuses invalid wire fields and identities before sending, keeping the entir
     phone.edit(edit);
     expect(await phone.sync(sync)).toBe(false);
     expect(phone.syncFailure).toBe("rejected");
+    expect(phone.rejectedRename).toBeUndefined();
     expect(phone.queued).toBe(2);
   }
   expect(calls).toBe(0);
+});
+
+it("keeps a rename on ambiguous problems, malformed pointers and unrelated failures", async () => {
+  const phone = new Library(disposableDevice(), home, recipes.fetch).groceries;
+  expect(await phone.sync(() => Promise.resolve({ cursor: 1, rows: [row("milk")] }))).toBe(true);
+  phone.edit(put(10, { text: "cream" }));
+  const problem = refusedPut(0);
+  const body = JSON.stringify(problem);
+  for (const invalid of [
+    { ...problem, type: "other" },
+    { ...problem, status: 400 },
+    { ...problem, instance: "unknown" },
+    { ...problem, errors: [] },
+    { ...problem, errors: [...problem.errors, ...problem.errors] },
+    { ...problem, errors: [{ ...problem.errors[0], code: "invalid_type" }] },
+    ...["/body/cursor", "/body/ops/0/fields/text", "/body/ops/00/fields", "/body/ops/1/fields"].map((pointer) => ({
+      ...problem,
+      errors: [{ pointer, code: "custom" }],
+    })),
+  ]) {
+    expect(await phone.sync(groceryExchange(() => response(JSON.stringify(invalid), 422)))).toBe(false);
+    expect(phone.syncFailure).toBe("rejected");
+    expect(phone.rejectedRename).toBeUndefined();
+  }
+  for (const exchange of [
+    groceryExchange(() => response(body.replace("{", '{"status":422,'), 422)),
+    groceryExchange(() => Promise.resolve({ status: 422, text: () => Promise.reject(new Error("offline")) })),
+    groceryExchange(() => Promise.reject(new Error("offline"))),
+    ...[401, 404, 413, 500].map((status) => groceryExchange(() => response(body, status))),
+  ]) {
+    expect(await phone.sync(exchange)).toBe(false);
+    expect(phone.rejectedRename).toBeUndefined();
+    expect(phone.queued).toBe(1);
+    expect(phone.items).toEqual([row("cream")]);
+  }
+});
+
+it("never offers to discard an add, tick, combined edit, delete or an impossible rename", async () => {
+  const rename = put(10, { text: "cream" });
+  const remove: Op = { type: "delete", kind: "grocery", opId: id(11), rowId: id(2) };
+  for (const ops of [
+    [put(12, { text: "rice" }, id(3))],
+    [put(12, { checked: true })],
+    [put(12, { text: "cream", checked: false })],
+    [remove],
+    [remove, rename],
+    [put(12, { text: "other" }), rename],
+  ]) {
+    const phone = new Library(disposableDevice(), home, recipes.fetch).groceries;
+    expect(await phone.sync(() => Promise.resolve({ cursor: 1, rows: [row("milk")] }))).toBe(true);
+    for (const op of ops) phone.edit(op);
+    expect(await phone.sync(refusePut(ops.length - 1))).toBe(false);
+    expect(phone.rejectedRename).toBeUndefined();
+    expect(phone.queued).toBe(ops.length);
+  }
+});
+
+it("ties a refusal to this account and request and invalidates its action on any retry", async () => {
+  const phone = new Library(disposableDevice(), home, recipes.fetch).groceries;
+  expect(await phone.sync(() => Promise.resolve({ cursor: 1, rows: [row("milk")] }))).toBe(true);
+  phone.edit(put(10, { text: "cream" }));
+  const refuse = refusePut(0);
+  let stale: unknown;
+  expect(
+    await phone.sync((scope, request) =>
+      refuse(scope, request).catch((error: unknown) => {
+        stale = error;
+        throw error;
+      }),
+    ),
+  ).toBe(false);
+  const first = phone.rejectedRename;
+  expect(first?.itemNumber).toBe(1);
+  if (!(stale instanceof Error)) throw new Error("Missing rejection");
+  const rejected = stale;
+  const retry = phone.sync(() => Promise.reject(rejected));
+  expect(first?.discard()).toBe(false);
+  expect(await retry).toBe(false);
+  expect(phone.rejectedRename).toBeUndefined();
+  expect(await phone.sync((scope, request) => refuse({ ...scope, account: "Sam" }, request))).toBe(false);
+  expect(phone.rejectedRename).toBeUndefined();
+  expect(await phone.sync((scope, request) => refuse(scope, { ...request, cursor: 0 }))).toBe(false);
+  expect(phone.rejectedRename).toBeUndefined();
+  expect(await phone.sync(refuse)).toBe(false);
+  expect(first?.discard()).toBe(false);
+  expect(phone.queued).toBe(1);
+  expect(phone.rejectedRename?.discard()).toBe(true);
+  expect(phone.queued).toBe(0);
+});
+
+it("needs a fresh refusal per rename, even when a queued deletion hides the item", async () => {
+  const phone = new Library(disposableDevice(), home, recipes.fetch).groceries;
+  expect(await phone.sync(() => Promise.resolve({ cursor: 1, rows: [row("milk")] }))).toBe(true);
+  phone.edit(put(10, { text: "cream" }));
+  phone.edit(put(11, { text: "oat milk" }));
+  expect(await phone.sync(refusePut(0))).toBe(false);
+  const first = phone.rejectedRename;
+  expect(first?.discard()).toBe(true);
+  expect(phone.items).toEqual([row("oat milk")]);
+  expect(phone.rejectedRename).toBeUndefined();
+  phone.edit({ type: "delete", kind: "grocery", opId: id(12), rowId: id(2) });
+  expect(await phone.sync(refusePut(0))).toBe(false);
+  expect(first?.discard()).toBe(false);
+  expect(phone.rejectedRename?.itemNumber).toBeUndefined();
+  expect(phone.rejectedRename?.discard()).toBe(true);
+  expect(phone.queued).toBe(1);
+  expect(phone.items).toEqual([]);
+});
+
+it("removes only the indicated rename from a later batch and preserves edits appended during sync", async () => {
+  const phone = new Library(disposableDevice(), home, recipes.fetch).groceries;
+  expect(await phone.sync(() => Promise.resolve({ cursor: 1, rows: [row("milk")] }))).toBe(true);
+  for (let i = 0; i < 256; i++) phone.edit(put(100 + i, { text: "rice" }, id(3)));
+  const tick = put(400, { checked: true });
+  const later = put(402, { text: "peas" }, id(4));
+  const appended = put(403, { checked: false }, id(3));
+  phone.edit(tick);
+  phone.edit(put(401, { text: "cream" }));
+  phone.edit(later);
+  const refuse = refusePut(1);
+  const push = phone.sync((scope, request) =>
+    request.cursor === 1 ? Promise.resolve({ cursor: 257, rows: [row("rice", id(3))] }) : refuse(scope, request),
+  );
+  phone.edit(appended);
+  expect(await push).toBe(false);
+  expect(phone.queued).toBe(4);
+  const review = phone.rejectedRename;
+  expect(review?.editNumber).toBe(2);
+  expect(review?.discard()).toBe(true);
+  expect(review?.discard()).toBe(false);
+  expect(phone.syncFailure).toBeUndefined();
+  expect(phone.rejectedRename).toBeUndefined();
+  let retried;
+  await phone.sync((_, request) => {
+    retried = request;
+    return Promise.reject(new Error("offline"));
+  });
+  expect(retried).toEqual({ cursor: 257, ops: [tick, later, appended] });
 });
 
 it("never acknowledges a failed status, malformed JSON or a non-grocery response", async () => {

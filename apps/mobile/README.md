@@ -62,7 +62,15 @@ Open the library with the original user ID and household UUID. Each request carr
 
 The [API](../../docs/research/household-sync.md#authenticated-grocery-exchange) only allows renaming manual items. Pulled rows omit Product links, so the device cannot infer which items allow a rename. The demo offers no rename control. An unsupported rename blocks its entire batch. The queue keeps the edits for review.
 
-When a sync fails, `library.groceries.syncFailure` reports `rejected` for an invalid or refused batch (413 or 422), `access` for a session or membership problem (401 or 404), or `unavailable` for a transport, reply or storage failure. This session-only status carries no items or server messages. Review a rejected batch before retrying. The prototype has no interface to repair a refused queue.
+When a sync fails, `library.groceries.syncFailure` reports `rejected` for an invalid or refused batch (413 or 422), `access` for a session or membership problem (401 or 404), or `unavailable` for a transport, reply or storage failure. This session-only status carries no items or server messages.
+
+### Review a refused rename
+
+If the API identifies a text-only rename of a previously confirmed item, the screen shows the pending edit number and the current item number when visible. **Discard refused rename** removes only that edit on this device. All other changes stay queued, including checkmarks on the same item. Tap **Sync groceries** to send them. You can also leave the rename queued. The [screen test](test/demo.test.ts) supplies a synthetic refusal because the demo server accepts renames.
+
+The action is available through `library.groceries.rejectedRename`. Its `discard()` method returns `true` after saving the shorter queue. A failed save throws and leaves the action available for retry. Starting another sync, changing account or household, or signing out invalidates the action. A stale action returns `false`. After a restart, sync again for a fresh review. The adapter binds the refusal to the scope and request objects it received, so wrappers around the exchange must forward both unchanged.
+
+An ambiguous reply, a new item, or an edit that combines a rename with a checkmark offers no discard action. Keep those edits for review.
 
 ## Offline grocery tests
 

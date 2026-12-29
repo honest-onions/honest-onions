@@ -1,7 +1,8 @@
 import type { Changes, Op } from "@honestonions/household-sync/client";
 import { groceryExchangeSchemas, MAX_GROCERY_OPS } from "@honestonions/household-sync/grocery";
 import { parseStrictJson } from "@honestonions/recipe-schema";
-import type { Exchange } from "./groceries.ts";
+import { z } from "zod";
+import type { Exchange, GroceryRequest } from "./groceries.ts";
 import type { Scope } from "./library.ts";
 
 const syncPath = "/api/v1/grocery/sync";
@@ -10,10 +11,12 @@ const wire = groceryExchangeSchemas();
 const maxBodyBytes = 1_048_576;
 const encoder = new TextEncoder();
 
+type GroceryResponse = { status: number; text(): Promise<string> };
+
 export type GroceryTransport = (
   path: typeof syncPath,
   request: { method: "POST"; headers: { "Content-Type": "application/json" }; body: string },
-) => Promise<{ status: number; text(): Promise<string> }>;
+) => Promise<GroceryResponse>;
 
 export class GrocerySyncError extends Error {
   readonly reason: "rejected" | "access" | "unavailable";
@@ -22,6 +25,39 @@ export class GrocerySyncError extends Error {
     super("Grocery exchange failed");
     this.reason = reason;
   }
+}
+
+// The route reports the first refused put with one custom issue. Only a
+// text-only put can identify a rename without also discarding a checkmark.
+const refusedPut = z.strictObject({
+  type: z.literal("https://honestonions.org/problems/validation-failed"),
+  status: z.literal(422),
+  title: z.string(),
+  instance: z.templateLiteral(["urn:uuid:", z.uuid()]),
+  errors: z.tuple([z.strictObject({ pointer: z.string(), code: z.literal("custom") })]),
+});
+
+// A pointer is relative to one request. Keep its meaning private and never
+// apply a thrown error to another account, another batch or even a retry.
+const refusals = new WeakMap<GroceryRequest, { scope: Scope; error: GrocerySyncError; op: Op }>();
+
+export function rejectedRename(scope: Scope, request: GroceryRequest, error: unknown) {
+  const refusal = refusals.get(request);
+  return refusal?.scope === scope && refusal.error === error ? refusal.op : undefined;
+}
+
+async function rejection(scope: Scope, request: GroceryRequest, response: GroceryResponse) {
+  const error = new GrocerySyncError("rejected");
+  try {
+    const { errors } = refusedPut.parse(parseStrictJson(await response.text()));
+    const op = request.ops.find((_, i) => errors[0].pointer === `/body/ops/${i}/fields`);
+    if (op?.type === "put" && typeof op.fields.text === "string" && !Object.hasOwn(op.fields, "checked")) {
+      refusals.set(request, { scope, error, op });
+    }
+  } catch {
+    // An unreadable 422 still rejects the batch but identifies no edit.
+  }
+  return error;
 }
 
 function envelope({ account, household }: Scope, cursor: number, ops: readonly Op[]) {
@@ -45,15 +81,16 @@ export function groceryBatch(scope: Scope, cursor: number, pending: readonly Op[
 
 /** The caller supplies an authorized transport for the intended server and session. */
 export function groceryExchange(send: GroceryTransport): Exchange {
-  return async (scope, { cursor, ops }) => {
-    const request = wire.request.safeParse(envelope(scope, cursor, ops));
-    if (!request.success) throw new GrocerySyncError("rejected");
-    const body = JSON.stringify(request.data);
+  return async (scope, request) => {
+    const outgoing = wire.request.safeParse(envelope(scope, request.cursor, request.ops));
+    if (!outgoing.success) throw new GrocerySyncError("rejected");
+    const body = JSON.stringify(outgoing.data);
     if (encoder.encode(body).length > maxBodyBytes) throw new GrocerySyncError("rejected");
 
     try {
       const response = await send(syncPath, { method: "POST", headers: { "Content-Type": "application/json" }, body });
-      if (response.status === 413 || response.status === 422) throw new GrocerySyncError("rejected");
+      if (response.status === 422) throw await rejection(scope, request, response);
+      if (response.status === 413) throw new GrocerySyncError("rejected");
       if (response.status === 401 || response.status === 404) throw new GrocerySyncError("access");
       if (response.status !== 200) throw new GrocerySyncError("unavailable");
       // Zod's optional checked flag permits explicit undefined, which JSON cannot contain.

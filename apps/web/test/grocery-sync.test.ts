@@ -105,7 +105,7 @@ test("the authorized mobile transport drains a queue larger than one request in 
   expect(await items()).toMatchObject([{ id, text: "oat milk", checked: true }]);
 });
 
-test("a recipe rename rejected by the API leaves its entire batch on the device", async () => {
+test("a refused recipe rename keeps its entire batch until the cook discards just that rename", async () => {
   const { web, items, phone, sync } = await setup();
   const result = await web.POST("/api/v1/grocery/from-recipe", { body: { ref: "pie-dough" } });
   expect(result.response.status).toBe(201);
@@ -113,12 +113,38 @@ test("a recipe rename rejected by the API leaves its entire batch on the device"
   const original = await items();
   const [recipe] = original;
   if (!recipe) throw new Error("missing recipe item");
-  phone.edit(put(randomUUID(), { text: "milk" }));
+  const add = put(randomUUID(), { text: "milk" });
+  phone.edit(add);
   phone.edit(put(recipe.id, { text: "oat milk" }));
   expect(await phone.sync(sync)).toBe(false);
   expect(phone.syncFailure).toBe("rejected");
   expect(phone.queued).toBe(2);
   expect(await items()).toEqual(original);
+
+  const tick = put(recipe.id, { checked: true });
+  phone.edit(tick);
+  expect(await phone.sync(sync)).toBe(false);
+  expect(phone.queued).toBe(3);
+  expect(await items()).toEqual(original);
+  const refusal = phone.rejectedRename;
+  expect(refusal?.editNumber).toBe(2);
+  expect(refusal?.discard()).toBe(true);
+  expect(phone.queued).toBe(2);
+  expect(phone.items.find((row) => row.rowId === recipe.id)?.fields).toEqual({ text: recipe.text, checked: true });
+  expect(await items()).toEqual(original);
+
+  let sent;
+  expect(
+    await phone.sync((scope, request) => {
+      sent = request.ops;
+      return sync(scope, request);
+    }),
+  ).toBe(true);
+  expect(sent).toEqual([add, tick]);
+  expect(phone.queued).toBe(0);
+  const saved = await items();
+  expect(saved.find((row) => row.id === recipe.id)).toEqual({ ...recipe, checked: true });
+  expect(saved.find((row) => row.id === add.rowId)).toMatchObject({ text: "milk", checked: false });
 });
 
 test("retrying a device untick never folds in a newer web addition or exposes pinned recipe fields", async () => {
