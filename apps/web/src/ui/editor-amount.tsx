@@ -2,39 +2,96 @@ import {
   displayRational,
   formatQuantity,
   formatRational,
+  isCanonicalQuantity,
   isKitchen,
   isNamedUnit,
-  ONE,
   parseLooseNumber,
   parseQuantity,
   UNITS,
+  type Rational,
   type Term,
 } from "@honestonions/recipe-schema";
 import { useId, useRef, useState } from "react";
 
 const measures = [...UNITS.values()].filter(({ dimension }) => dimension === "mass" || dimension === "volume");
 
-/** Keep the whole expression in Advanced unless every term is an exact count, weight or volume. */
-function simpleTerms(amount: string): readonly Term[] | undefined {
+/** Text stays editable even when an endpoint is missing or a range is backwards. */
+interface Measure {
+  readonly kind: "single" | "range" | ">=" | "<=";
+  readonly approx: boolean;
+  readonly lo: string | undefined;
+  readonly hi: string | undefined;
+  readonly unit: string;
+}
+
+function numberText(n: Rational): string {
+  return isKitchen(n) ? displayRational(n) : formatRational(n);
+}
+
+/** Keep the whole expression in Advanced unless every term is a count, weight or volume. */
+function simpleMeasures(amount: string): readonly Measure[] | undefined {
   try {
     const { terms } = parseQuantity(amount);
-    for (const { approx, bound, hi, unit } of terms) {
-      if (approx || bound || hi) return undefined;
+    for (const { unit } of terms) {
       if (unit && !isNamedUnit(unit) && !measures.some(({ code }) => code === unit)) return undefined;
     }
-    return terms;
+    return terms.map(({ approx, bound, lo, hi, unit }) => ({
+      kind: hi ? "range" : (bound ?? "single"),
+      approx,
+      lo: numberText(lo),
+      hi: hi ? numberText(hi) : undefined,
+      unit: unit ?? "",
+    }));
   } catch {
     // Rates and parameter references are amounts, but aren't quantities.
     return undefined;
   }
 }
 
-function withNumber(term: Term, text: string): Term | undefined {
+function readNumber(text: string): Rational | undefined {
   try {
-    return { ...term, lo: parseLooseNumber(text) };
+    return parseLooseNumber(text);
   } catch {
     return undefined;
   }
+}
+
+function checkMeasure({ kind, lo, hi, approx, unit }: Measure): {
+  term?: Term;
+  invalidLo?: boolean;
+  invalidHi?: boolean;
+  problem?: string;
+} {
+  // A new range blocks saving immediately. Wait for blur before reporting an empty box.
+  if (kind === "range" && (lo === undefined || hi === undefined)) return {};
+  const lower = readNumber(lo ?? "");
+  const upper = kind === "range" ? readNumber(hi ?? "") : undefined;
+  const invalidHi = kind === "range" && !upper;
+  if (!lower || invalidHi) {
+    return {
+      invalidLo: !lower,
+      invalidHi,
+      problem: "Enter a number like 2, 0.5 or 1 1/2 and choose the unit separately.",
+    };
+  }
+  const term: Term = {
+    approx,
+    lo: lower,
+    ...(upper ? { hi: upper } : {}),
+    ...(kind === ">=" || kind === "<=" ? { bound: kind } : {}),
+    ...(unit ? { unit } : {}),
+  };
+  if (upper && !isCanonicalQuantity(formatQuantity({ terms: [term] }))) {
+    return { invalidLo: true, invalidHi: true, problem: "The maximum must be greater than the minimum." };
+  }
+  return { term };
+}
+
+/** Keep the applicable endpoint when moving between a one-sided bound and a range. */
+function changeKind(measure: Measure, kind: Measure["kind"]): Measure {
+  if (kind === "range" && measure.kind === "<=") return { ...measure, kind, lo: undefined, hi: measure.lo };
+  const lo = kind === "<=" ? measure.hi || measure.lo : measure.lo || measure.hi;
+  return { ...measure, kind, lo, hi: undefined };
 }
 
 export function EditorAmount(props: {
@@ -46,24 +103,27 @@ export function EditorAmount(props: {
 }) {
   const { id, product, amount, bad, onCommit } = props;
   const error = useId();
-  const terms = simpleTerms(amount);
+  const terms = simpleMeasures(amount);
   const [advanced, setAdvanced] = useState(terms === undefined);
-  const simple = advanced ? undefined : terms;
-  const focusMeasure = useRef<number | undefined>(undefined);
-  // The button that changes the view or the number of measures unmounts on click.
-  const measureRef = (index: number) => (input: HTMLInputElement | null) => {
-    if (input && focusMeasure.current === index) {
-      focusMeasure.current = undefined;
-      input.focus();
-      input.select();
-    }
-  };
+  const focusMeasure = useRef<{ index: number; field: "lo" | "hi" } | undefined>(undefined);
+  // Follow view changes, added or removed measures and the new endpoint of a range.
+  const measureRef =
+    (index: number, field: "lo" | "hi" = "lo") =>
+    (input: HTMLInputElement | null) => {
+      if (input && focusMeasure.current?.index === index && focusMeasure.current.field === field) {
+        focusMeasure.current = undefined;
+        input.focus();
+        input.select();
+      }
+    };
   // While any number is invalid, keep edits to its siblings here and leave the draft untouched.
-  const [pending, setPending] = useState<readonly (Term | undefined)[]>();
-  const commitMeasures = (next: readonly (Term | undefined)[]) => {
-    if (next.every((part) => part !== undefined)) {
+  const [pending, setPending] = useState<readonly Measure[]>();
+  const simple = advanced ? undefined : (pending ?? terms);
+  const commitMeasures = (next: readonly Measure[]) => {
+    const parts = next.map((measure) => checkMeasure(measure).term);
+    if (parts.every((part) => part !== undefined)) {
       setPending(undefined);
-      onCommit(formatQuantity({ terms: next }));
+      onCommit(formatQuantity({ terms: parts }));
     } else {
       setPending(next);
       onCommit(undefined);
@@ -88,7 +148,7 @@ export function EditorAmount(props: {
       disabled={bad || !terms}
       onClick={() => {
         rememberUnits();
-        focusMeasure.current = 0;
+        focusMeasure.current = { index: 0, field: "lo" };
         setAdvanced(!advanced);
       }}
     >
@@ -99,37 +159,68 @@ export function EditorAmount(props: {
   return (
     <>
       {simple ? (
-        simple.map((term, index) => {
+        simple.map((measure, index) => {
           const number = index + 1;
           const suffix = simple.length > 1 ? ` ${number}` : "";
-          const invalid = bad && pending?.[index] === undefined;
+          const range = measure.kind === "range";
+          const check = pending && checkMeasure(measure);
+          const errorId = `${error}-${number}`;
+          const update = (change: Partial<Measure>) => {
+            commitMeasures(simple.with(index, { ...measure, ...change }));
+          };
+          const numberBox = (field: "lo" | "hi", label: string) => {
+            const invalid = (field === "lo" ? check?.invalidLo : check?.invalidHi) ?? false;
+            return (
+              <label key={`${measure.kind}-${field}`}>
+                {`${label}${suffix} of ${id}`}
+                <input
+                  type="text"
+                  size={10}
+                  ref={measureRef(index, field)}
+                  aria-invalid={invalid}
+                  aria-describedby={invalid ? errorId : undefined}
+                  placeholder="e.g. 1 1/2"
+                  required={range}
+                  defaultValue={measure[field] ?? ""}
+                  onBlur={(event) => {
+                    update({ [field]: event.currentTarget.value });
+                  }}
+                />
+              </label>
+            );
+          };
           // Remount the uncontrolled boxes on removal so a shifted measure gets its own value.
           return (
             <div className="editor-amount" key={`${simple.length}-${number}`}>
               <label>
-                {`Amount${suffix} of ${id}`}
-                <input
-                  type="text"
-                  ref={measureRef(index)}
-                  aria-invalid={invalid}
-                  aria-describedby={invalid ? error : undefined}
-                  placeholder="e.g. 1 1/2"
-                  defaultValue={isKitchen(term.lo) ? displayRational(term.lo) : formatRational(term.lo)}
-                  onBlur={(event) => {
-                    commitMeasures((pending ?? simple).with(index, withNumber(term, event.currentTarget.value)));
+                {`Amount type${suffix} for ${id}`}
+                <select
+                  value={measure.kind}
+                  disabled={bad && !(range && check && !check.term)}
+                  onChange={(event) => {
+                    const next = changeKind(measure, event.currentTarget.value as Measure["kind"]);
+                    if (next.kind === "range") {
+                      focusMeasure.current = { index, field: next.lo ? "hi" : "lo" };
+                    }
+                    update(next);
                   }}
-                />
+                >
+                  <option value="single">Single value</option>
+                  <option value=">=">At least</option>
+                  <option value="<=">At most</option>
+                  <option value="range">Range</option>
+                </select>
               </label>
+              {numberBox("lo", range ? "Minimum" : "Amount")}
+              {range ? numberBox("hi", "Maximum") : null}
               <label>
                 {`Unit${suffix} for ${id}`}
                 <select
                   disabled={bad}
-                  value={term.unit ?? ""}
+                  value={measure.unit}
                   onChange={(event) => {
-                    const unit = event.currentTarget.value;
                     rememberUnits();
-                    const next = { approx: false, lo: term.lo, ...(unit ? { unit } : {}) };
-                    commitMeasures(simple.with(index, next));
+                    update({ unit: event.currentTarget.value });
                   }}
                 >
                   <option value="">Count</option>
@@ -145,6 +236,19 @@ export function EditorAmount(props: {
                   ))}
                 </select>
               </label>
+              <label>
+                {`Precision${suffix} of ${id}`}
+                <select
+                  disabled={bad}
+                  value={measure.approx ? "approximate" : "exact"}
+                  onChange={(event) => {
+                    update({ approx: event.currentTarget.value === "approximate" });
+                  }}
+                >
+                  <option value="exact">Exact</option>
+                  <option value="approximate">Approximate</option>
+                </select>
+              </label>
               {simple.length > 1 ? (
                 <button
                   type="button"
@@ -152,7 +256,7 @@ export function EditorAmount(props: {
                   disabled={bad}
                   onClick={() => {
                     rememberUnits();
-                    focusMeasure.current = Math.min(index, simple.length - 2);
+                    focusMeasure.current = { index: Math.min(index, simple.length - 2), field: "lo" };
                     commitMeasures(simple.toSpliced(index, 1));
                   }}
                 >
@@ -166,14 +270,22 @@ export function EditorAmount(props: {
                     aria-label={`Add measure for ${id}`}
                     disabled={bad}
                     onClick={() => {
-                      focusMeasure.current = simple.length;
-                      commitMeasures([...simple, { ...term, lo: ONE }]);
+                      focusMeasure.current = { index: simple.length, field: "lo" };
+                      commitMeasures([
+                        ...simple,
+                        { kind: "single", approx: false, lo: "1", hi: undefined, unit: measure.unit },
+                      ]);
                     }}
                   >
                     Add measure
                   </button>
                   {toggle}
                 </>
+              ) : null}
+              {check?.problem ? (
+                <p role="alert" id={errorId}>
+                  {check.problem}
+                </p>
               ) : null}
             </div>
           );
@@ -196,11 +308,9 @@ export function EditorAmount(props: {
           {toggle}
         </div>
       )}
-      {bad ? (
+      {bad && !pending ? (
         <p role="alert" id={error}>
-          {simple
-            ? "Enter a number like 2, 0.5 or 1 1/2 and choose the unit separately."
-            : "That isn't a quantity we understand."}
+          That isn't a quantity we understand.
         </p>
       ) : null}
     </>
