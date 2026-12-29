@@ -149,7 +149,7 @@ test("adding one scheduled meal sends only its Cook id and can retry a failed re
       return bodies.length === 1 ? json({}, 500) : json({ ids: ["one"] }, 201);
     },
   });
-  const add = await screen.findByRole("button", { name: "Add Original apple pie to grocery list" });
+  const add = await screen.findByRole("button", { name: "Add to grocery list for Original apple pie" });
   expect(bodies).toEqual([]);
   await user.click(add);
   await screen.findByRole("alert");
@@ -157,5 +157,14 @@ test("adding one scheduled meal sends only its Cook id and can retry a failed re
   await screen.findByText("Added to your grocery list.");
   expect(add.hasAttribute("disabled")).toBe(true);
   expect(bodies).toEqual([{ cook: pie.id }, { cook: pie.id }]);
-  expect(screen.getByRole("button", { name: "Add Soup to grocery list" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Add to grocery list for Soup" })).toBeTruthy();
+});
+
+test("a Cook with no purchases does not report groceries added", async () => {
+  const { user } = renderAt(path, {
+    "GET /api/v1/cooks": () => json({ cooks: [pie] }),
+    "POST /api/v1/grocery/from-cook": () => json({ ids: [] }, 201),
+  });
+  await user.click(await screen.findByRole("button", { name: /grocery list/ }));
+  expect((await screen.findByRole("status")).textContent).toBe("No groceries needed for this meal.");
 });

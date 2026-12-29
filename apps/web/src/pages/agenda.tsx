@@ -40,12 +40,13 @@ function failureOf(status: number): string {
 
 function MealGroceries({ id, title }: { id: string; title: string }) {
   const api = useApi();
-  const [status, setStatus] = useState<"idle" | "adding" | "added" | "failed" | "unavailable">("idle");
+  const [status, setStatus] = useState<"idle" | "adding" | "added" | "empty" | "failed" | "unavailable">("idle");
   async function add() {
     setStatus("adding");
     try {
-      const { response } = await api.POST("/api/v1/grocery/from-cook", { body: { cook: id } });
-      setStatus(response.ok ? "added" : response.status === 422 ? "unavailable" : "failed");
+      const { data, response } = await api.POST("/api/v1/grocery/from-cook", { body: { cook: id } });
+      if (data) setStatus(data.ids.length ? "added" : "empty");
+      else setStatus(response.status === 422 ? "unavailable" : "failed");
     } catch {
       setStatus("failed");
     }
@@ -54,7 +55,7 @@ function MealGroceries({ id, title }: { id: string; title: string }) {
     <>
       <button
         type="button"
-        aria-label={`Add ${title} to grocery list`}
+        aria-label={`Add to grocery list for ${title}`}
         disabled={status !== "idle" && status !== "failed"}
         onClick={() => {
           void add();
@@ -63,6 +64,7 @@ function MealGroceries({ id, title }: { id: string; title: string }) {
         Add to grocery list
       </button>
       {status === "added" ? <p role="status">Added to your grocery list.</p> : null}
+      {status === "empty" ? <p role="status">No groceries needed for this meal.</p> : null}
       {status === "failed" ? <p role="alert">Couldn't add to your grocery list. Try again.</p> : null}
       {status === "unavailable" ? <p role="alert">This meal has no usable shopping list.</p> : null}
     </>
