@@ -1,24 +1,42 @@
 # Reusable package checks
 
-Run `pnpm exec vitest run scripts/package-files.test.ts` from the repository root.
-The test uses pnpm and tar to compare archive paths, file contents and the packed
-manifest with the reviewed files in each package. It checks that pnpm rewrites
-workspace dependencies to the versions of the corresponding reusable packages.
+Run both checks from the repository root with Node 24, the pinned pnpm, installed
+workspace dependencies and tar.
 
-For a separate consumer check, run `sh scripts/check-package-consumer.sh` with
-Node 24, the pinned pnpm and a populated offline cache. Use a temporary directory
-outside the checkout for release evidence. The script creates a fresh project,
-packs all five packages and installs only production dependencies with lifecycle
-scripts disabled. Local overrides supply the unpublished recipe-schema and reference-data archives
-to its dependents. The Node process can read only the consumer directory.
+## Inspect the archives
 
-## Current blocker for #79
+Run `pnpm exec vitest run scripts/package-files.test.ts`. For each of the five
+reusable packages the test checks the paths, contents and manifest of the
+original pnpm archive. It verifies the explicit file list against the source
+modules, reviewed data and notices, and checks that pnpm resolves workspace
+dependencies to the matching package versions.
 
-In a fresh directory outside the workspace with Node 24.22.3 and pnpm 12.11.2, installation
-succeeded and the five exported data paths loaded. Node rejected all eight code
-exports with `ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING`. The schema, converters,
-techniques and five engine entry points resolve to TypeScript under `node_modules`.
+The test repeats those checks on a local consumer archive. It permits one
+additional JavaScript file per TypeScript module and compares the bytes with
+a fresh compile from the workspace. Only the file list and code export targets
+change in the packed manifest.
 
-The consumer command exits unsuccessfully while those imports fail. Passing the
-archive checks alone leaves #79 open. An independent release still needs working
-consumer imports and separate approval.
+## Install in a clean consumer
+
+Run `sh scripts/check-package-consumer.sh` with a populated offline cache and a
+temporary directory outside the checkout. The script creates a fresh project,
+installs the five consumer archives with production dependencies and lifecycle
+scripts disabled, then checks all code and data exports. Local overrides supply
+the unpublished recipe-schema and reference-data archives to their dependents.
+The Node process can read only the consumer directory.
+
+Node 24 rejects TypeScript under `node_modules` with
+`ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING`. For these checks only,
+`scripts/pack-consumer.ts` stages the files listed in each packed manifest plus
+its license. The workspace TypeScript compiler emits ES modules alongside the
+sources and rewrites relative TypeScript imports to JavaScript. It follows no
+dependencies during emit. Run `pnpm typecheck` separately for type checking.
+
+The staged code exports use the original TypeScript source for `types` and
+JavaScript for `default`. There are no standalone declaration files yet.
+TypeScript consumers check those sources with their own settings. A strict
+TypeScript 7 consumer using NodeNext, ES2024 and `skipLibCheck` also needs
+`allowImportingTsExtensions` when checking with `noEmit`.
+
+Workspace exports and ordinary `pnpm pack` output remain unchanged. These checks exercise local archives only. Issue #79 stays
+open pending release approval and evidence for the actual release archives.

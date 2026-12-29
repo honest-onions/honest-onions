@@ -5,9 +5,7 @@ export COREPACK_ENABLE_NETWORK=0 PNPM_CONFIG_IGNORE_SCRIPTS=true PNPM_CONFIG_OFF
 unset NODE_OPTIONS NODE_PATH
 consumer=$(mktemp -d)
 trap 'rm -rf "$consumer"' EXIT
-for name in converters engines recipe-schema reference-data techniques; do
-  pnpm -C "packages/$name" pack --silent --out "$consumer/$name.tgz"
-done
+node scripts/pack-consumer.ts "$consumer"
 node --input-type=module - "$consumer" <<'JS'
 import { readdirSync, writeFileSync } from 'node:fs'
 import root from './package.json' with { type: 'json' }
