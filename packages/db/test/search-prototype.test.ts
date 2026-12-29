@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { simulateDiscovery, type DiscoveryCandidate, type HostPolicy } from "../../corpora/src/index.ts";
 import { startTestServer, type TestServer } from "../src/testing.ts";
 
 // Offline experiment. All sources, ingredient facts and fingerprints are synthetic.
@@ -213,6 +214,85 @@ const bowl: IndexEntry = {
   ingredients: [{ name: "rice" }, { name: "lime" }],
   fingerprint: "fp-bowl",
 };
+
+interface Observation extends Omit<DiscoveryCandidate, "url"> {
+  readonly entry: IndexEntry;
+}
+
+// Each batch simulates one fixed policy snapshot with fresh host budgets. The registry
+// also applies to earlier results, including hosts with no candidates in this batch.
+async function simulateIndexing(
+  index: SearchIndex,
+  observations: readonly Observation[],
+  hosts: ReadonlyMap<string, HostPolicy>,
+): Promise<void> {
+  for (const [site, policy] of hosts) {
+    if (policy.optedOut) await index.optOut(site);
+  }
+
+  const candidates = observations.map(({ entry, ...observation }) => ({ ...observation, url: entry.url }));
+  const decisions = simulateDiscovery(candidates, hosts);
+  for (const [i, { entry }] of observations.entries()) {
+    if (decisions[i]?.status === "eligible") await index.insert(entry);
+  }
+}
+
+describe("offline discovery into the public index", () => {
+  const policy = { optedOut: false, budget: { limit: 1, windowMs: 10 } };
+  const hosts = new Map([
+    [tart.site, policy],
+    [salad.site, policy],
+  ]);
+
+  test("only eligible pointers can claim a fingerprint, including when a host budget resets", async () => {
+    await withIndex(async (index) => {
+      // Each earlier pointer shares the fingerprint of a later, eligible one.
+      const blocked = { ...tart, url: "https://orchard.example/blocked" };
+      const unknown = { ...salad, url: "https://pantry.example/unknown" };
+      const deferred = { ...bowl, url: "https://pantry.example/deferred" };
+      await simulateIndexing(
+        index,
+        [
+          { entry: blocked, atMs: 0, robotsAllowed: false },
+          { entry: unknown, atMs: 0 },
+          { entry: tart, atMs: 1, robotsAllowed: true },
+          { entry: salad, atMs: 1, robotsAllowed: true },
+          { entry: deferred, atMs: 10, robotsAllowed: true },
+          { entry: bowl, atMs: 11, robotsAllowed: true },
+        ],
+        hosts,
+      );
+
+      expect(await index.count()).toBe(3);
+      expect(await index.search("lime")).toEqual([tart.url, bowl.url, salad.url]);
+    });
+  });
+
+  test("applies a new opt-out without a revisit and prevents reinsertion from a stale policy snapshot", async () => {
+    await withIndex(async (index) => {
+      const candidate = { entry: tart, atMs: 0, robotsAllowed: true };
+      await simulateIndexing(index, [candidate, { ...candidate, entry: salad }], hosts);
+      expect(await index.search("lime")).toEqual([tart.url, salad.url]);
+
+      await simulateIndexing(index, [], new Map([[tart.site, { optedOut: true }]]));
+      expect(await index.search("lime")).toEqual([salad.url]);
+
+      await simulateIndexing(index, [candidate], hosts);
+      expect(await index.search("lime")).toEqual([salad.url]);
+      expect(await index.count()).toBe(1);
+    });
+  });
+
+  test("keeps the public fact checks in force for eligible candidates", async () => {
+    await withIndex(async (index) => {
+      const entry = { ...tart, instructions: "Synthetic instruction" };
+      await expect(simulateIndexing(index, [{ entry, atMs: 0, robotsAllowed: true }], hosts)).rejects.toThrow(
+        "Invalid public index entry",
+      );
+      expect(await index.count()).toBe(0);
+    });
+  });
+});
 
 describe("offline public IndexEntry search", () => {
   test("returns canonical source pointers for titles, sites and parsed ingredient facts", async () => {
