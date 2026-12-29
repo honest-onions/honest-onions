@@ -151,7 +151,8 @@ export function sharingPreview(selected: Version, source: ReviewSource): Sharing
           withhold(here, result?.visibility === "private" ? "private-child" : "unresolved-child");
           return;
         }
-        const resolved = result.version;
+        // Later callbacks must not change the contents of a Version whose Lock we checked.
+        const resolved = structuredClone(result.version);
         if (versionId(resolved) !== locked) {
           resolution.opaque = true;
           withhold(here, "unresolved-child");
@@ -234,7 +235,7 @@ export function sharingPreview(selected: Version, source: ReviewSource): Sharing
   }
 
   try {
-    inspect(selected, [], new Set<string>());
+    inspect(structuredClone(selected), [], new Set<string>());
   } catch {
     withhold([], "review-unavailable");
   }
