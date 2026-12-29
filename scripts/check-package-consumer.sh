@@ -46,10 +46,17 @@ TS
   node "$tsc" --ignoreConfig --module NodeNext --target ES2024 --strict --noEmit \
     --skipLibCheck false --listFiles consumer.mts > checked.txt || { cat checked.txt >&2; exit 1; }
   node --permission --allow-fs-read="$PWD" --no-global-search-paths --input-type=module <<'JS'
-import { ok } from 'node:assert'
+import { deepStrictEqual, ok } from 'node:assert'
 import { readFileSync, realpathSync } from 'node:fs'
 import { resolve } from 'node:path'
 import project from './package.json' with { type: 'json' }
+import { bundleJsonSchema, StorageConditions } from '@honestonions/recipe-schema'
+import schema from '@honestonions/recipe-schema/schema/recipe-graph-1.schema.json' with { type: 'json' }
+import conditions from '@honestonions/reference-data/storage-conditions.json' with { type: 'json' }
+
+deepStrictEqual(schema, bundleJsonSchema())
+StorageConditions.parse(conditions)
+
 const checked = new Set(readFileSync('checked.txt', 'utf8').trimEnd().split(/\r?\n/))
 for (const name of Object.keys(project.dependencies)) {
   const root = realpathSync('node_modules/' + name)
