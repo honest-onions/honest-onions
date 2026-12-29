@@ -9,7 +9,7 @@ For a separate consumer check, run `sh scripts/check-package-consumer.sh` with
 Node 24, the pinned pnpm and a populated offline cache. Use a temporary directory
 outside the checkout for release evidence. The script creates a fresh project,
 packs all five packages and installs only production dependencies with lifecycle
-scripts disabled. A local override supplies the unpublished recipe-schema archive
+scripts disabled. Local overrides supply the unpublished recipe-schema and reference-data archives
 to its dependents. The Node process can read only the consumer directory.
 
 ## Current blocker for #79

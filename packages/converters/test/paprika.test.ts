@@ -1,4 +1,4 @@
-import { localReferenceId } from "@honestonions/recipe-schema";
+import { privateProductId } from "@honestonions/recipe-schema";
 // Target: packages/converters/test/paprika.test.ts
 import { Bundle, canonicalProblems } from "@honestonions/recipe-schema";
 import { gzipSync, strToU8, zipSync } from "fflate";
@@ -98,10 +98,10 @@ describe("fromPaprika", () => {
 
   test("states a plain serving count on the output, and notes any other yield", () => {
     expect(implOf(firstBundle({ servings: "Serves 4" })).produces).toEqual([
-      { port: "out", product: localReferenceId("p", "cinnamon-toast"), qty: "4 {serving}" },
+      { port: "out", product: privateProductId("cinnamon-toast"), qty: "4 {serving}" },
     ]);
     const other = implOf(firstBundle({ servings: "9 biscuits" }));
-    expect(other.produces).toEqual([{ port: "out", product: localReferenceId("p", "cinnamon-toast") }]);
+    expect(other.produces).toEqual([{ port: "out", product: privateProductId("cinnamon-toast") }]);
     expect(other.notes).toEqual(["recipeYield: 9 biscuits"]);
   });
 
@@ -161,7 +161,7 @@ describe("fromPaprika", () => {
       "src-cinnamon-toast-2-2",
     ]);
     expect(bundles[1]?.implementations[0]?.name).toBe("Cinnamon Toast");
-    expect(bundles[1]?.implementations[0]?.produces[0]?.product).toBe(localReferenceId("p", "cinnamon-toast-2"));
+    expect(bundles[1]?.implementations[0]?.produces[0]?.product).toBe(privateProductId("cinnamon-toast-2"));
     expect(bundles[1]?.implementations[0]?.provenance?.hadPrimarySource).toEqual([{ ref: "src-cinnamon-toast-2" }]);
     for (const bundle of bundles) expect(Bundle.parse(bundle)).toEqual(bundle);
   });

@@ -31,7 +31,7 @@ See [Contributing](CONTRIBUTING.md) for setup and usage, [the devcontainer guide
 | Command index | Scripts |
 |---|---|
 | [Checks and builds](CONTRIBUTING.md#check-and-build) | `pnpm verify`, `pnpm test`, `pnpm typecheck`, `pnpm lint`, `pnpm format`, `pnpm format:check`, `pnpm check:action-pins`, `pnpm build` |
-| [Recipes](CONTRIBUTING.md#recipes) | `pnpm hon`, `pnpm schema` |
+| [Recipes](CONTRIBUTING.md#recipes) | `pnpm hon`, `pnpm schema`, `pnpm reference-id` |
 | [Mobile demo](apps/mobile/) | `pnpm --filter @honestonions/mobile start`, `pnpm --filter @honestonions/mobile typecheck` |
 | [Application](CONTRIBUTING.md#the-app) | `pnpm --filter @honestonions/api start`, `pnpm --filter @honestonions/web dev`, `pnpm --filter @honestonions/web build`, `pnpm --filter @honestonions/web preview`, `pnpm api:client`, `pnpm --filter @honestonions/db db:generate`, `pnpm db:seed`, `pnpm --filter @honestonions/api seed` |
 | [Research](CONTRIBUTING.md#research) | `pnpm --filter @honestonions/corpora start`, `pnpm --filter @honestonions/corpora fdc`, `pnpm --filter @honestonions/conversion start`, `pnpm --filter @honestonions/conversion eval`, `pnpm --filter @honestonions/conversion intermediates` |

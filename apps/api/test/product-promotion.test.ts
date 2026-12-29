@@ -1,4 +1,4 @@
-import { localReferenceId } from "@honestonions/recipe-schema";
+import { localReferenceId, privateProductId } from "@honestonions/recipe-schema";
 import { describe, expect, it } from "vitest";
 import { previewProductPromotion } from "../src/product-promotion.ts";
 import type { PromotionView } from "../src/product-promotion.ts";
@@ -6,7 +6,7 @@ import type { PromotionView } from "../src/product-promotion.ts";
 function view(householdId: string): PromotionView {
   return {
     product: {
-      id: localReferenceId("p", "local-cream"),
+      id: privateProductId("local-cream"),
       slug: "local-cream",
       householdId,
       visibility: "private",
@@ -34,7 +34,7 @@ function view(householdId: string): PromotionView {
         id: "maker",
         householdId,
         visibility: "private",
-        produces: [localReferenceId("p", "local-cream")],
+        produces: [privateProductId("local-cream")],
         recipeName: "Family cream recipe",
         authorNotes: "Private preparation notes",
       },
@@ -44,7 +44,7 @@ function view(householdId: string): PromotionView {
     dependencies: [
       {
         householdId,
-        productId: localReferenceId("p", "local-cream"),
+        productId: privateProductId("local-cream"),
         consumerId: "cake",
         useId: "filling",
         pin: { implementation: "maker", version: "version-1" },
@@ -53,7 +53,7 @@ function view(householdId: string): PromotionView {
       },
       {
         householdId,
-        productId: localReferenceId("p", "local-cream"),
+        productId: privateProductId("local-cream"),
         consumerId: "cake",
         useId: "topping",
         pin: { buy: { sku: "private-sku" } },
@@ -75,6 +75,21 @@ describe("Product promotion preview", () => {
     expect(first.privateReview.dependencies).toEqual(a.dependencies);
     expect(second.privateReview.dependencies).toEqual(b.dependencies);
     expect(() => previewProductPromotion("a", b)).toThrow("Invalid promotion preview");
+  });
+
+  it("keeps same-slug household and shared Products distinct until an explicit link", () => {
+    const input = view("a");
+    const { slug, label } = input.product;
+    const id = localReferenceId("p", slug);
+    input.candidates = [{ id, slug, label, householdId: null, visibility: "public" }];
+    const review = previewProductPromotion("a", input);
+    expect(review.publicProposal).toBeNull();
+    expect(review.privateReview.product.id).not.toBe(id);
+    const link = { kind: "link", globalProductId: id } as const;
+    const linked = previewProductPromotion("a", input, link);
+    expect(linked.publicProposal).toStrictEqual(link);
+    expect(linked.privateReview).toEqual(review.privateReview);
+    expect(linked.privateReview.producerIds).toEqual(["maker"]);
   });
 
   it("reports ambiguous matches without selecting or merging a Product", () => {

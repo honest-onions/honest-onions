@@ -1,7 +1,7 @@
 // Target: apps/api/test/refactor.test.ts
 import { schema, withNamespace } from "@honestonions/db";
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
-import { localReferenceId, FORMAT, Product, Version, versionId } from "@honestonions/recipe-schema";
+import { privateProductId, localReferenceId, FORMAT, Product, Version, versionId } from "@honestonions/recipe-schema";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createApp } from "../src/app.ts";
 import { createAuth, createInvite } from "../src/auth.ts";
@@ -165,7 +165,7 @@ describe("extracting a sub-recipe", () => {
     const { post, products } = await setup();
     expect((await post("extract", extractShape)).status).toBe(201);
     expect(await products()).toContainEqual({
-      id: localReferenceId("p", "shaped-loaf"),
+      id: privateProductId("shaped-loaf"),
       slug: "shaped-loaf",
       name: "Shaped Loaf",
     });
@@ -185,7 +185,7 @@ describe("extracting a sub-recipe", () => {
     expect((await headOf("loaf-shaped")).version.implementation.produces).toEqual([
       { port: "out", product: localReferenceId("p", "loaf-shaped") },
     ]);
-    expect((await products()).map((p) => p.id)).not.toContain(localReferenceId("p", "shaped-loaf"));
+    expect((await products()).map((p) => p.id)).not.toContain(privateProductId("shaped-loaf"));
   });
 
   test("extracting by a former slug keeps the existing Product ID and uses its current slug for the ref", async () => {
@@ -205,7 +205,7 @@ describe("extracting a sub-recipe", () => {
 
   test("an occupied ID cannot silently bind a new Product to a different one", async () => {
     const { post, headOf, database, mine, products } = await setup();
-    const body = { id: localReferenceId("p", "shaped-loaf"), slug: "other", name: "Other" };
+    const body = { id: privateProductId("shaped-loaf"), slug: "other", name: "Other" };
     await withNamespace(database.db, mine.id, (tx) =>
       tx.insert(schema.products).values({ namespaceId: mine.id, id: body.id, body }),
     );

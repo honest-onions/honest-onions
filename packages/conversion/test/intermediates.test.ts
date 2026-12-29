@@ -14,6 +14,7 @@ import {
   rankedCsv,
   singletonShare,
 } from "../src/intermediates.ts";
+import { lexicon } from "../src/references.ts";
 import { validateDraft } from "../src/validate.ts";
 
 const draft = validateDraft(JSON.stringify(EXAMPLE_BUNDLE), EXAMPLE_SOURCE);
@@ -33,6 +34,20 @@ describe("intermediate candidates", () => {
     expect(prompt).toContain("butter = butter-unsalted");
     expect(prompt).toContain('step "mix"');
     expect(prompt).not.toMatch(/[pte]-[a-z0-9]{11}/);
+  });
+
+  test("renaming serve keeps the finished dish out of the intermediate list", () => {
+    const serve = lexicon.techniques.get("t-zu44s7j5uxg")!;
+    const before = serve.slug;
+    const served = structuredClone(impl);
+    served.nodes.push({ id: "finish", kind: "op", technique: serve.id, text: "Serve.", in: ["bake"] });
+    served.outputs["out"] = { from: "finish" };
+    try {
+      serve.slug = "present";
+      expect(candidates(served)).toEqual(candidates(impl));
+    } finally {
+      serve.slug = before;
+    }
   });
 
   test("take names only for those nodes, with a known state and a well-formed base", () => {

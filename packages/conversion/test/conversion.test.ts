@@ -1,4 +1,4 @@
-import { Bundle, localReferenceId } from "@honestonions/recipe-schema";
+import { Bundle, localReferenceId, privateProductId } from "@honestonions/recipe-schema";
 import { describe, expect, test } from "vitest";
 import {
   convert,
@@ -10,6 +10,7 @@ import {
   type Complete,
   type Completion,
 } from "../src/index.ts";
+import { productBindings } from "../src/references.ts";
 import { EXAMPLE_BUNDLE, EXAMPLE_SOURCE } from "../src/example.ts";
 
 const good = JSON.stringify(EXAMPLE_BUNDLE);
@@ -44,6 +45,7 @@ describe("validateDraft", () => {
     const result = validateDraft(`\`\`\`json\n${good}\n\`\`\``, EXAMPLE_SOURCE);
     expect(result).toMatchObject({ ok: true });
     if (!result.ok) return;
+    expect(result.bundle.products?.[0]?.id).toBe(privateProductId("bread"));
     expect(result.bundle.format).toBe("recipe-graph/1.0");
     expect(result.bundle.implementations[0]?.maturity).toBe("L2");
     expect(result.bundle.sources?.[0]).toMatchObject({ id: "src-garlic-toast" });
@@ -109,10 +111,31 @@ describe("convert", () => {
     const copy = structuredClone(EXAMPLE_BUNDLE);
     Object.assign(copy.products[0]!, { id: localReferenceId("p", "other") });
     expect(problemsOf(JSON.stringify(copy))).toContain("omit the id");
-    const known = new Map([["renamed", localReferenceId("p", "bread")]]);
+    const known = new Map([["renamed", privateProductId("bread")]]);
     expect(validateDraft(good, EXAMPLE_SOURCE, known)).toMatchObject({
       ok: false,
       problems: ['products: conflicting slug "bread"'],
+    });
+  });
+
+  test("recognizes registered aliases but suggests only the current slug", () => {
+    const id = privateProductId("celery-root");
+    const { knownProductIds, knownProducts } = productBindings([
+      { id, slug: "celery-root", name: "Celery root", aliases: ["celeriac", "turnip-rooted celery"] },
+    ]);
+    expect(knownProducts).toEqual(["celery-root"]);
+    expect(knownProductIds.get("celery-root")).toBe(id);
+    expect(knownProductIds.get("celeriac")).toBe(id);
+    expect(knownProductIds.has("turnip-rooted celery")).toBe(false);
+  });
+
+  test("rejects model-assigned aliases, including names held outside this draft", () => {
+    const copy = structuredClone(EXAMPLE_BUNDLE);
+    Object.assign(copy.products[0]!, { aliases: ["celeriac"] });
+    const known = new Map([["celeriac", privateProductId("celery-root")]]);
+    expect(validateDraft(JSON.stringify(copy), EXAMPLE_SOURCE, known)).toMatchObject({
+      ok: false,
+      problems: [expect.stringContaining("aliases")],
     });
   });
 

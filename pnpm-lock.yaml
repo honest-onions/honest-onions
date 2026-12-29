@@ -331,6 +331,9 @@ importers:
       '@honestonions/recipe-schema':
         specifier: workspace:*
         version: link:../recipe-schema
+      '@honestonions/reference-data':
+        specifier: workspace:*
+        version: link:../reference-data
       fflate:
         specifier: ^0.8.4
         version: 0.8.4

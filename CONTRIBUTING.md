@@ -22,6 +22,7 @@ Use Node 24 and pnpm. From the repository root, run `pnpm install` before the fi
 | Command | What it does |
 |---|---|
 | `pnpm hon <command>` | Inspects recipe files: `check`, `show`, `diff`, `expand`, `review`, `lint`, `metrics`, `deps`, `schedule`, and `schema`. `pnpm hon help` lists every option. For example: `pnpm hon schedule <impl> --serve-by 18:30`. |
+| `pnpm reference-id <kind> <slug>` | Propose a new [shared reference ID](registry/README.md) in the ledger. |
 | `pnpm schema` | Regenerates and formats the published JSON Schema (`packages/recipe-schema/schema/`) after a format change. |
 
 ### Export a scheduling problem

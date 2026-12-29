@@ -3,6 +3,8 @@
 import {
   FORMAT,
   localReferenceId,
+  privateProductId,
+  EquipmentTypes,
   cmp,
   formatQuantity,
   parseLooseNumber,
@@ -13,15 +15,19 @@ import {
   type OpNode,
   type Term,
 } from "@honestonions/recipe-schema";
+import equipmentData from "@honestonions/reference-data/equipment-types.json" with { type: "json" };
 import { unitCodeOf } from "./cooklang-units.ts";
 import { nextFree } from "./paprika.ts";
 import { slugOf } from "./text.ts";
+
+export const defaultEquipmentTypes = EquipmentTypes.parse(equipmentData).equipment_types;
 
 /** Where and when the file was read; the converter never reads a clock or a file. */
 export interface CooklangSource {
   readonly retrieved: string;
   /** The title when the text states none. */
   readonly title?: string;
+  readonly equipmentTypes?: readonly { id: string; slug: string; aliases?: readonly string[] }[];
 }
 
 // A sigil, its modifiers, a step number, then `name{…}` or a single word; `(…)` right after is a preparation.
@@ -126,6 +132,14 @@ export function fromCooklang(text: string, source: CooklangSource): Bundle {
   const taken = new Set<string>(steps.map((_, i) => `step-${i + 1}`));
   const nodes: Node[] = [];
   const byName = new Map<string, string>();
+  const equipmentIds = new Map<string, string>();
+  for (const tool of source.equipmentTypes ?? defaultEquipmentTypes) {
+    for (const alias of [tool.slug, ...(tool.aliases ?? [])]) {
+      if (equipmentIds.has(alias) && equipmentIds.get(alias) !== tool.id)
+        throw new Error("Ambiguous equipment name " + alias);
+      equipmentIds.set(alias, tool.id);
+    }
+  }
   const equipment: Record<string, { type: string }> = {};
   const ops: OpNode[] = [];
   // Steps whose food a later step already took.
@@ -162,7 +176,7 @@ export function fromCooklang(text: string, source: CooklangSource): Bundle {
         out += prose((braces ?? "").replace("%", " ")) + trailing;
       } else if (sigil === "#") {
         const type = slugOf(label);
-        equipment[type] = { type: localReferenceId("e", type) };
+        equipment[type] = { type: equipmentIds.get(type) ?? localReferenceId("e", "private:" + type) };
         if (!uses.includes(type)) uses.push(type);
         out += prose(shown) + trailing;
       } else if (number !== undefined) {
@@ -205,7 +219,7 @@ export function fromCooklang(text: string, source: CooklangSource): Bundle {
         nodes.push({
           id: node,
           kind: "input",
-          product: localReferenceId("p", product),
+          product: privateProductId(product),
           ...(qty === undefined ? {} : { qty }),
           ...(modifiers.includes("?") ? { optional: true } : {}),
           ...(prep ? { prep } : {}),
@@ -254,7 +268,7 @@ export function fromCooklang(text: string, source: CooklangSource): Bundle {
     id: `${slug}-l1`,
     name: title,
     maturity: "L1",
-    produces: [{ port: "out", product: localReferenceId("p", slug), ...(qty === undefined ? {} : { qty }) }],
+    produces: [{ port: "out", product: privateProductId(slug), ...(qty === undefined ? {} : { qty }) }],
     params: {},
     provenance: {
       status: "private-source",
@@ -268,7 +282,7 @@ export function fromCooklang(text: string, source: CooklangSource): Bundle {
   };
   return {
     format: FORMAT,
-    products: [...products].map(([stem, name]) => ({ id: localReferenceId("p", stem), slug: stem, name })),
+    products: [...products].map(([stem, name]) => ({ id: privateProductId(stem), slug: stem, name })),
     sources: [{ id: sourceId, title, retrieved: source.retrieved, via: "Cooklang", license_status: "private-source" }],
     implementations: [implementation],
   };

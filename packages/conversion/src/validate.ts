@@ -3,13 +3,14 @@ import { formatSuggestion, lintImplementation } from "@honestonions/engines/lint
 import {
   Bundle,
   FORMAT,
+  EquipmentTypeId,
   StrictJsonError,
   canonicalProblems,
   isCanonicalQuantity,
   parseStrictJson,
   type Implementation,
 } from "@honestonions/recipe-schema";
-import { assembleReferences, registry } from "./references.ts";
+import { assembleReferences } from "./references.ts";
 import { sourceRef, sourceSpans, type ConversionSource } from "./source.ts";
 
 /** A draft bundle that passed every check (with lint warnings for the reviewer), or what to repair. */
@@ -116,7 +117,20 @@ function omissionProblems(impl: Implementation, without: Expansion, withAll: Exp
 }
 
 /** Equipment that holds one job at a time on or in the heat; an oven or a burner may hold several. */
-const COOKING_VESSEL = /(^|-)(dutch-oven|\w*pot|\w*pan|skillet|wok|\w*cooker|casserole)$/;
+const COOKING_VESSELS = new Set(
+  EquipmentTypeId.array().parse([
+    "e-y9u2jmn4yah", // baking pan
+    "e-nxybegwmdan", // cast iron skillet
+    "e-2r7bb2z85mw", // Dutch oven
+    "e-bxkwj7y9g3n", // pot
+    "e-zp2pxj6epyb", // pressure cooker
+    "e-mqkccubg28h", // roasting pan
+    "e-8ctrdhpzcdr", // round cake pan
+    "e-j7zyyd9rh85", // saucepan
+    "e-jck88jxe2bc", // skillet
+    "e-qumt9m96t3z", // stockpot
+  ]),
+);
 
 /**
  * Pairs of steps that use the same pot or pan with no order between them. The scheduler would run them in any
@@ -149,7 +163,7 @@ function orderProblems(impl: Implementation): string[] {
     }),
   );
   return Object.entries(impl.equipment ?? {}).flatMap(([slot, item]) => {
-    if (!item.type || !COOKING_VESSEL.test(registry.types.get(item.type)?.slug ?? "")) return [];
+    if (!item.type || !COOKING_VESSELS.has(item.type)) return [];
     const users = ops.filter((op) => op.uses?.includes(slot));
     const pairs = users.flatMap((a, i) =>
       users

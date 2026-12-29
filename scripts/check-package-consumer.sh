@@ -18,7 +18,7 @@ writeFileSync(dir + '/package.json', JSON.stringify({ private: true, packageMana
 JS
 (
   cd "$consumer"
-  printf 'overrides:\n  "@honestonions/recipe-schema": file:recipe-schema.tgz\n' > pnpm-workspace.yaml
+  printf 'overrides:\n  "@honestonions/recipe-schema": file:recipe-schema.tgz\n  "@honestonions/reference-data": file:reference-data.tgz\n' > pnpm-workspace.yaml
   pnpm install --offline --ignore-scripts --prod --no-frozen-lockfile
   node --permission --allow-fs-read="$PWD" --no-global-search-paths --input-type=module <<'JS'
 import { readFileSync } from 'node:fs'

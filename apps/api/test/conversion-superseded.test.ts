@@ -1,4 +1,4 @@
-import { localReferenceId } from "@honestonions/recipe-schema";
+import { privateProductId } from "@honestonions/recipe-schema";
 import type { Complete } from "@honestonions/conversion";
 import { enqueueJob, runDueJobs, schema, withNamespace } from "@honestonions/db";
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
@@ -121,7 +121,7 @@ test.each([
       await tx
         .select()
         .from(schema.products)
-        .where(eq(schema.products.id, localReferenceId("p", "white-bread"))),
+        .where(eq(schema.products.id, privateProductId("white-bread"))),
     ).toEqual([]);
   });
 });
@@ -136,7 +136,7 @@ test("a failure recording completion rolls back the draft, its Version and its n
   await withNamespace(db, namespaceId, async (tx) => {
     expect(await tx.select({ id: schema.objects.id }).from(schema.objects)).toHaveLength(1);
     expect(await tx.select({ id: schema.products.id }).from(schema.products)).toEqual([
-      { id: localReferenceId("p", EXAMPLE_SOURCE.id) },
+      { id: privateProductId(EXAMPLE_SOURCE.id) },
     ]);
   });
 });

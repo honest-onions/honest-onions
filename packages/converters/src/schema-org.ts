@@ -2,7 +2,7 @@
 // generic steps, and private-source provenance. Template-only: the caller names the source and its date.
 import {
   FORMAT,
-  localReferenceId,
+  privateProductId,
   formatQuantity,
   rat,
   type Bundle,
@@ -183,7 +183,7 @@ export function fromSchemaOrg(jsonld: unknown, source: SchemaOrgSource): Bundle 
   const steps = instructionTexts(recipe.recipeInstructions);
   if (steps.length === 0) throw new Error("recipe has no instructions");
   const sourceId = `src-${slug}`;
-  const productId = localReferenceId("p", slug);
+  const productId = privateProductId(slug);
   const products: Implementation["produces"] = producesOf(recipe.recipeYield, productId);
   const nodes: OpNode[] = steps.map((text, index) => ({
     id: `step-${index + 1}`,

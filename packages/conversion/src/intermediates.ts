@@ -1,10 +1,18 @@
 // The Zipf test (G5, #54): which named intermediates (base food × state) recipes use. A draft graph says
 // which results one step hands to another, but seldom what to call them, so a standardize pass names them.
-import { parseStrictJson, ReferenceSlug, type Implementation, type Product } from "@honestonions/recipe-schema";
+import {
+  parseStrictJson,
+  ReferenceSlug,
+  TechniqueId,
+  type Implementation,
+  type Product,
+} from "@honestonions/recipe-schema";
 import * as z from "zod";
 import { lexicon } from "./references.ts";
 import { PROMPT_VERSION, type Message } from "./prompts.ts";
 import { jsonOf } from "./validate.ts";
+
+const SERVE = TechniqueId.parse("t-zu44s7j5uxg");
 
 /** States a name may use, so one intermediate gets one spelling. "none" is a mixture that is itself the food. */
 export const STATES = [
@@ -31,7 +39,7 @@ export function candidates(impl: Implementation, products: readonly Product[] = 
   const slugs = new Map(products.map((p) => [p.id, p.slug]));
   const taken = new Set<string>();
   for (const node of impl.nodes) {
-    if (node.kind !== "op" || lexicon.techniques.get(node.technique)?.slug === "serve") continue;
+    if (node.kind !== "op" || node.technique === SERVE) continue;
     for (const item of node.in ?? []) {
       const from = typeof item === "string" ? item : "from" in item ? item.from : undefined;
       if (from !== undefined) taken.add(from.split(".")[0] ?? from);

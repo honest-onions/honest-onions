@@ -1,5 +1,5 @@
 // Proposed standalone tests. Not executed in this read-only review.
-import { localReferenceId } from "@honestonions/recipe-schema";
+import { privateProductId } from "@honestonions/recipe-schema";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createPageDraftImporter,
@@ -348,7 +348,7 @@ describe("local page drafts", () => {
     const independent = store.read(elsewhere).bundle.products?.[0]?.id;
     const collision = store.read(another).bundle.products?.[0]?.id;
 
-    expect(original).toBe(localReferenceId("p", "copper-bowl-crunch"));
+    expect(original).toBe(privateProductId("copper-bowl-crunch"));
     expect(independent).toBe(original);
     expect(collision).toBeDefined();
     expect(collision).not.toBe(original);

@@ -1,11 +1,22 @@
-import { buildEquipmentRegistry } from "@honestonions/engines/core";
-import { EquipmentTypes, ReferenceSlug, localReferenceId } from "@honestonions/recipe-schema";
+import { buildEquipmentRegistry, referenceIndex } from "@honestonions/engines/core";
+import { EquipmentTypes, ReferenceSlug, privateProductId, type Product } from "@honestonions/recipe-schema";
 import equipment from "@honestonions/reference-data/equipment-types.json" with { type: "json" };
 import { loadLexicon, techniqueNames } from "@honestonions/techniques";
 
 export const lexicon = loadLexicon();
 const verbs = techniqueNames(lexicon);
 export const registry = buildEquipmentRegistry(EquipmentTypes.parse(equipment).equipment_types);
+
+/** Suggest current slugs only. An identifier alias still resolves to its original Product. */
+export function productBindings(products: readonly Product[]) {
+  const issues: string[] = [];
+  const byName = referenceIndex(new Map(products.map((p) => [p.id, p])), "product", issues);
+  if (issues.length) throw new Error(issues.join("\n"));
+  return {
+    knownProducts: products.map((p) => p.slug).sort(),
+    knownProductIds: new Map([...byName].map(([name, p]) => [name, p.id])),
+  };
+}
 
 type RecordValue = Record<string, unknown>;
 const record = (v: unknown): v is RecordValue => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -24,10 +35,11 @@ export function assembleReferences(value: unknown, known: ReadonlyMap<string, st
   const products = rows(value["products"]);
   for (const product of products) {
     if ("id" in product) problems.push("products: write a slug and name only, omit the id");
+    if ("aliases" in product) problems.push("products: omit aliases, only the household can assign them");
     const slug = product["slug"];
     if (typeof slug !== "string" || !ReferenceSlug.safeParse(slug).success) continue;
     const existing = known.get(slug);
-    const id = existing ?? localReferenceId("p", slug);
+    const id = existing ?? privateProductId(slug);
     if (ids.has(slug) || (existing === undefined && reserved.has(id)))
       problems.push(`products: conflicting slug "${slug}"`);
     reserved.add(id);

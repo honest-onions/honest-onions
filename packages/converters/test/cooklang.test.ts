@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { Bundle, EquipmentTypes, localReferenceId, type Implementation } from "@honestonions/recipe-schema";
+import { Bundle, EquipmentTypes, privateProductId, type Implementation } from "@honestonions/recipe-schema";
 import { fromCooklang, toCooklang } from "../src/index.ts";
 
 const fixtures = new URL("../../../fixtures/recipes/", import.meta.url);
@@ -44,7 +44,7 @@ describe("toCooklang", () => {
   it("escapes characters Cooklang would read as markup", () => {
     const text = toCooklang({
       id: "x",
-      produces: [{ port: "out", product: localReferenceId("p", "x") }],
+      produces: [{ port: "out", product: privateProductId("x") }],
       params: {},
       nodes: [{ id: "a", kind: "op", technique: "t-fqp67cexthu", text: "Set #3 @ ~5 -- done" }],
       outputs: { out: { from: "a" } },
@@ -79,11 +79,11 @@ Serve @./sauces/jam{} to taste, @salt{a pinch}.
     expect(impl.maturity).toBe("L1");
     expect(impl.produces[0]?.qty).toBe("2 {serving}");
     expect(impl.notes).toEqual(["Better with good bread.", "Section: Serve"]);
-    expect(impl.equipment).toEqual({ toaster: { type: localReferenceId("e", "toaster") } });
+    expect(impl.equipment).toEqual({ toaster: { type: "e-nztry2re9tv" } });
   });
 
   it("reads ingredients with amounts, optional marks, and preparations", () => {
-    expect(node("bread")).toMatchObject({ kind: "input", product: localReferenceId("p", "bread"), qty: "2 {slice}" });
+    expect(node("bread")).toMatchObject({ kind: "input", product: privateProductId("bread"), qty: "2 {slice}" });
     expect(node("salted-butter")).toMatchObject({ qty: "3/2 [tbs_us]", optional: true, prep: "softened" });
     expect(node("jam")).toMatchObject({ note: "recipe reference: ./sauces/jam" });
     expect(node("salt")).toMatchObject({ note: "amount: a pinch" });
@@ -112,4 +112,15 @@ Serve @./sauces/jam{} to taste, @salt{a pinch}.
   it("refuses a file with no steps", () => {
     expect(() => fromCooklang("---\ntitle: x\n---\n", source)).toThrow("no steps");
   });
+});
+
+it("resolves Cooklang cookware aliases across renames", () => {
+  const read = (options = {}) =>
+    fromCooklang("Mix in a #mixing bowl{}.", { retrieved: "2026-12-19", ...options }).implementations[0]?.equipment?.[
+      "mixing-bowl"
+    ]?.type;
+  expect(read()).toBe("e-xag44r7ghjv");
+  expect(read({ equipmentTypes: [{ id: "e-6u5qxngz92b", slug: "basin", aliases: ["mixing-bowl"] }] })).toBe(
+    "e-6u5qxngz92b",
+  );
 });

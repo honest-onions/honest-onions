@@ -31,6 +31,11 @@ export function localReferenceId(kind: ReferenceKind, seed: string): string {
   return referenceId(kind, payload);
 }
 
+/** New private records must not inherit the shared allocation for an identical slug. */
+export function privateProductId(seed: string): string {
+  return localReferenceId("p", "private:" + seed);
+}
+
 function checkedId(kind: ReferenceKind) {
   return z
     .string()

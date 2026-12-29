@@ -1,5 +1,5 @@
 // Target: packages/converters/test/schema-org.test.ts
-import { Bundle, canonicalProblems, localReferenceId } from "@honestonions/recipe-schema";
+import { Bundle, canonicalProblems, privateProductId } from "@honestonions/recipe-schema";
 import { describe, expect, test } from "vitest";
 import { fromSchemaOrg, isoDurationToQuantity } from "../src/index.ts";
 
@@ -41,7 +41,7 @@ describe("fromSchemaOrg", () => {
     expect(canonicalProblems(bundle)).toEqual([]);
     expect(bundle.format).toBe("recipe-graph/1.0");
     expect(bundle.products).toEqual([
-      { id: localReferenceId("p", "cinnamon-toast"), slug: "cinnamon-toast", name: "Cinnamon Toast" },
+      { id: privateProductId("cinnamon-toast"), slug: "cinnamon-toast", name: "Cinnamon Toast" },
     ]);
     expect(bundle.sources).toEqual([
       {
@@ -58,7 +58,7 @@ describe("fromSchemaOrg", () => {
       name: "Cinnamon Toast",
       maturity: "L0",
       raw_ingredients: ["2 slices bread", "1 tablespoon butter", "1 teaspoon cinnamon sugar"],
-      produces: [{ port: "out", product: localReferenceId("p", "cinnamon-toast") }],
+      produces: [{ port: "out", product: privateProductId("cinnamon-toast") }],
       params: {},
       provenance: {
         status: "private-source",
@@ -186,7 +186,7 @@ describe("fromSchemaOrg", () => {
     [["one loaf", "8 portions"], "8 {serving}"],
   ])("recipeYield %j is %s", (recipeYield, qty) => {
     const bundle = fromSchemaOrg(recipe({ recipeYield }), source);
-    expect(only(bundle).produces).toEqual([{ port: "out", product: localReferenceId("p", "cinnamon-toast"), qty }]);
+    expect(only(bundle).produces).toEqual([{ port: "out", product: privateProductId("cinnamon-toast"), qty }]);
     expect(only(bundle)).not.toHaveProperty("notes");
     expect(Bundle.safeParse(bundle).success).toBe(true);
   });
@@ -195,7 +195,7 @@ describe("fromSchemaOrg", () => {
     "recipeYield %j isn't guessed: it stays in the notes",
     (recipeYield) => {
       const impl = only(fromSchemaOrg(recipe({ recipeYield }), source));
-      expect(impl.produces).toEqual([{ port: "out", product: localReferenceId("p", "cinnamon-toast") }]);
+      expect(impl.produces).toEqual([{ port: "out", product: privateProductId("cinnamon-toast") }]);
       expect(impl.notes).toEqual([`recipeYield: ${recipeYield}`]);
     },
   );

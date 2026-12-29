@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   EquipmentTypeId,
+  ReferenceAlias,
   ReferenceSlug,
   TechniqueId,
   isCanonicalQuantity,
@@ -42,7 +43,7 @@ export const Technique = z
     equipment: z.array(EquipmentTypeId).min(1).refine(ascending, "must be sorted and unique").optional(),
     preconditions: StringSet.optional(),
     postconditions: StringSet.optional(),
-    synonyms: StringSet.optional(),
+    synonyms: z.array(ReferenceAlias).min(1).refine(ascending, "must be sorted and unique").optional(),
   })
   .refine((t) => t.attention !== "intermittent" || t.polling !== undefined, {
     message: "an intermittent technique needs polling defaults",

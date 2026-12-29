@@ -14,7 +14,7 @@ import {
 } from "@honestonions/converters";
 import { schema, tasks, withNamespace } from "@honestonions/db";
 import type { runDueJobs } from "@honestonions/db";
-import { Product, versionId } from "@honestonions/recipe-schema";
+import { Product, privateProductId, versionId } from "@honestonions/recipe-schema";
 import type { Bundle, Version } from "@honestonions/recipe-schema";
 import { and, eq, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
@@ -84,14 +84,14 @@ async function heldBy(db: NodePgDatabase, namespaceId: string, savedRefs: Readon
       if (savedRefs.has(ref)) savedUids.set(ref, uid);
       else if (uid !== null) skipUids.push(uid);
     }
-    const productSlugs = await tx.select({ body: schema.products.body }).from(schema.products);
+    const rows = await tx.select({ body: schema.products.body }).from(schema.products);
+    const products = rows.map(({ body }) => Product.parse(body));
     return {
       savedUids,
       skipUids,
-      productSlugs: productSlugs.flatMap(({ body }) => {
-        const product = Product.parse(body);
-        return [product.slug, ...(product.aliases ?? [])];
-      }),
+      takenProductIds: new Set(products.map((product) => product.id)),
+      // Reserve every claim, even if two Products advertise the same alias.
+      productSlugs: products.flatMap((product) => [product.slug, ...(product.aliases ?? [])]),
     };
   });
 }
@@ -104,6 +104,11 @@ async function takenStemsOf(
 ): Promise<string[]> {
   const held = await listRefs(db, namespaceId);
   return [...held.map(({ ref }) => ref.name), ...productSlugs];
+}
+
+/** A renamed Product can still occupy the ID a new import would mint for its old slug. */
+function freeImportStem(stems: ReadonlySet<string>, productIds: ReadonlySet<string>, base: string) {
+  return nextFree({ has: (candidate) => stems.has(candidate) || productIds.has(privateProductId(candidate)) }, base);
 }
 
 /** Whether the household already imported this page: one of its private sources names it. */
@@ -218,7 +223,7 @@ async function runPaprikaImport(db: NodePgDatabase, payload: unknown): Promise<v
 
   // Replay this import's entries with their original stems, including any uids repeated within the archive.
   const savedRefs = new Set(row.recipes.map(({ ref }) => ref));
-  const { savedUids, skipUids, productSlugs } = await heldBy(db, namespaceId, savedRefs);
+  const { savedUids, skipUids, productSlugs, takenProductIds } = await heldBy(db, namespaceId, savedRefs);
   const takenStems = await takenStemsOf(db, namespaceId, productSlugs);
 
   const replay = new Map<Bundle, { base: string; rebuild: (stem: string) => Bundle }>();
@@ -226,6 +231,7 @@ async function runPaprikaImport(db: NodePgDatabase, payload: unknown): Promise<v
   try {
     parsed = fromPaprika(Buffer.from(row.archive ?? "", "base64"), {
       retrieved: row.createdAt.toISOString().slice(0, 10),
+      takenProductIds,
       takenStems: takenStems.filter((stem) => !savedRefs.has(stem)),
       savedUids,
       skipUids,
@@ -254,7 +260,12 @@ async function runPaprikaImport(db: NodePgDatabase, payload: unknown): Promise<v
 
     const inconsistent = savedUids.size !== imported || savedUids.size !== added.length;
     imported = added.length;
-    const occupied = new Set([...takenStems, ...savedRefs, ...bundles.map((b) => importedRecipe(b).added.ref)]);
+    const occupied = new Set([...takenStems, ...savedRefs]);
+    for (const bundle of bundles) {
+      const { product } = importedRecipe(bundle);
+      occupied.add(product.slug);
+      takenProductIds.add(product.id);
+    }
     const seen = new Set<string>();
     for (const [index, bundle] of bundles.entries()) {
       const uid = uids[index];
@@ -295,7 +306,8 @@ async function runPaprikaImport(db: NodePgDatabase, payload: unknown): Promise<v
         }
         if (matched) continue;
         if (savedUids.has(ref)) {
-          const fresh = nextFree(occupied, recipe.base);
+          const fresh = freeImportStem(occupied, takenProductIds, recipe.base);
+          takenProductIds.add(privateProductId(fresh));
           occupied.add(fresh);
           pending = recipe.rebuild(fresh);
         }
@@ -341,7 +353,7 @@ async function runUrlImport(db: NodePgDatabase, fetchPage: FetchPage, payload: u
     const blocks = jsonLdBlocks(await fetchPage(url));
     const [recipe] = findRecipes(blocks);
     if (recipe === undefined) throw new PageError("no recipe found on the page");
-    const slug = nextFree(new Set(takenStems), idStemOf(nameOf(recipe.name)));
+    const slug = freeImportStem(new Set(takenStems), held.takenProductIds, idStemOf(nameOf(recipe.name)));
     bundle = fromSchemaOrg(blocks, { retrieved: row.createdAt.toISOString().slice(0, 10), url, slug });
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);

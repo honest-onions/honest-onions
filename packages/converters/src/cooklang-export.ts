@@ -1,5 +1,6 @@
 // One Implementation to Cooklang text (technical-design ADR-002). Lossy: the recipe graph flattens to steps
 // in dependency order, with edges written as cooklang-rs step references. README.md lists what is lost.
+import { defaultEquipmentTypes } from "./cooklang-import.ts";
 import {
   displayQuantity,
   formatRational,
@@ -109,7 +110,7 @@ export function toCooklang(
     readonly equipmentTypes?: readonly { id: string; slug: string }[];
   } = {},
 ): string {
-  const types = new Map(options.equipmentTypes?.map((t) => [t.id, t.slug]));
+  const types = new Map((options.equipmentTypes ?? defaultEquipmentTypes).map((t) => [t.id, t.slug]));
   const names = new Map((options.products ?? []).map((p) => [p.id, p.name]));
   const nameOfProduct = (id: string) => names.get(id) ?? words(id);
   const byId = new Map(impl.nodes.map((n) => [n.id, n]));

@@ -7,6 +7,7 @@ import { ledgerPath, registry } from "./reference-ids.ts";
 const id = referenceId("p", "2222222222");
 const other = referenceId("p", "3333333333");
 const row = (slug: string, owner = id) => JSON.stringify({ id: owner, slug }) + "\n";
+const alias = (name: string) => JSON.stringify({ id, alias: name }) + "\n";
 const first = row("stock");
 
 test("allocation retries collisions, including retired IDs, and keeps names reserved", () => {
@@ -18,7 +19,9 @@ test("allocation retries collisions, including retired IDs, and keeps names rese
   }).toThrow(/retired/);
   expect(() => registry(gone + row("soup"))).toThrow(/Retired/);
   expect(() => registry(gone + row("stock", other))).toThrow(/Reserved/);
-  expect(() => registry(first + first)).toThrow(/Reserved/);
+  expect(() => registry(first + row("pea"))).toThrow(/Duplicate allocation/);
+  expect(() => registry(first + alias("stock"))).toThrow(/Reserved/);
+  expect(() => registry(alias("broth"))).toThrow(/Unallocated/);
   expect(() => registry(first, first + row("soup"))).toThrow(/append-only/);
   expect(() => registry(row("different"), first)).toThrow(/append-only/);
   expect(() => {
@@ -28,7 +31,7 @@ test("allocation retries collisions, including retired IDs, and keeps names rese
 });
 
 test("the ID, dropped aliases and all prior slugs lead directly to the current slug", () => {
-  const resolve = registry(first + row("broth") + row("soup") + row("chicken-stock")).index([
+  const resolve = registry(first + alias("broth") + alias("soup") + alias("chicken-stock")).index([
     { id, slug: "chicken-stock", aliases: ["soup", "chicken broth"] },
   ]);
   for (const name of [id, "stock", "broth", "soup"])
@@ -62,12 +65,67 @@ test("shared records and fixture references use reserved IDs and names, includin
       if (file.startsWith("fixtures/history/")) ledger.index(doc[key] ?? []);
       else records.push(...(doc[key] ?? []));
     }
-    // Validate references in arrays, state targets, storage steps and equipment choices too.
-    for (const [, ref] of text.matchAll(/"([pet]-[a-z0-9]{11})(?:\.|")/g)) if (ref) ledger.check(ref);
+    checkReferences(doc, ledger.check);
   }
   const resolve = ledger.index(records);
   for (const record of records)
     expect(resolve(record.id.startsWith("p-") ? "p" : record.id.startsWith("e-") ? "e" : "t", record.id)?.id).toBe(
       record.id,
     );
+});
+
+// Walk only reference-bearing fields. Local names, free text and open metadata are unconstrained.
+function checkReferences(doc: unknown, check: (id: string) => void) {
+  const record = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+  const one = (v: unknown) => {
+    if (typeof v === "string") check(v);
+  };
+  const each = (v: unknown, visit: (x: unknown) => void) => {
+    if (Array.isArray(v)) v.forEach(visit);
+    else if (record(v)) Object.values(v).forEach(visit);
+  };
+  function slot(v: unknown) {
+    if (!record(v)) return;
+    one(v["type"]);
+    each(v["choice"], slot);
+  }
+  function visit(v: unknown) {
+    if (!record(v)) return;
+    for (const k of ["base", "product", "technique"]) one(v[k]);
+    if (typeof v["of"] === "string") one(v["of"].split(".")[0]);
+    for (const k of ["is_a", "satisfies", "raw_products", "tethered_techniques"]) each(v[k], one);
+    const equipment = v["equipment"];
+    each(equipment, Array.isArray(equipment) ? one : slot);
+    each(v["items"], slot);
+    for (const k of [
+      "products",
+      "equipment_types",
+      "techniques",
+      "stations",
+      "storage_conditions",
+      "versions",
+      "implementations",
+      "nodes",
+      "params",
+      "produces",
+      "outputs",
+      "storage",
+      "out",
+      "options",
+      "inputs",
+      "bind",
+    ])
+      each(v[k], visit);
+    for (const k of ["implementation", "enter", "exit"]) visit(v[k]);
+  }
+  visit(doc);
+}
+
+test("local names and provenance are outside the registry, escaped reference values still count", () => {
+  const doc: unknown = JSON.parse(
+    String.raw`{"nodes":[{"id":"p-aaaaaaaaaaa","product":"\u0070-22222222222","provenance":{"product":"p-aaaaaaaaaaa"}}]}`,
+  );
+  const seen: string[] = [];
+  checkReferences(doc, (ref) => seen.push(ref));
+  expect(seen).toEqual(["p-22222222222"]);
 });

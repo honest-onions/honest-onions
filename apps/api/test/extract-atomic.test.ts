@@ -1,7 +1,7 @@
 // Target: apps/api/test/extract-atomic.test.ts
 import { schema, withNamespace } from "@honestonions/db";
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
-import { localReferenceId, FORMAT, Product, Version, versionId } from "@honestonions/recipe-schema";
+import { privateProductId, localReferenceId, FORMAT, Product, Version, versionId } from "@honestonions/recipe-schema";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createApp } from "../src/app.ts";
 import { createAuth, createInvite } from "../src/auth.ts";
@@ -157,7 +157,7 @@ describe("extracting is all or nothing", () => {
       if (status === 201) expect(head.version.parents).toEqual([before]);
       else expect(head.id).toBe(before);
     }
-    expect((await products()).filter((p) => p.id === localReferenceId("p", "shaped-loaf"))).toHaveLength(1);
+    expect((await products()).filter((p) => p.id === privateProductId("shaped-loaf"))).toHaveLength(1);
     expect(await getRef(database.db, mine.id, "shaped-loaf")).toBeDefined();
   });
 

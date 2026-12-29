@@ -12,6 +12,7 @@ import * as z from "zod";
 import { openRouter } from "./openrouter.ts";
 import { convert } from "./pipeline.ts";
 import { PROMPT_VERSION } from "./prompts.ts";
+import { productBindings } from "./references.ts";
 import { slug, type ConversionSource } from "./source.ts";
 import { meter, SpendLimitError } from "./spend.ts";
 
@@ -66,10 +67,7 @@ const fixtures = await Promise.all(
     .filter((file) => file.endsWith(".json"))
     .map(async (file) => Bundle.parse(parseStrictJson(await readFile(`${ROOT}fixtures/recipes/${file}`, "utf8")))),
 );
-const knownProductIds = new Map(
-  fixtures.flatMap((bundle) => (bundle.products ?? []).map((p) => [p.slug, p.id] as const)),
-);
-const knownProducts = [...knownProductIds.keys()].sort();
+const { knownProducts, knownProductIds } = productBindings(fixtures.flatMap((bundle) => bundle.products ?? []));
 
 const corpus = corpusSchema.parse(JSON.parse(await readFile(`${DATA}normalized/${values.corpus}.json`, "utf8")));
 const directory = `${DATA}conversions/${slug(model)}/prompt-${PROMPT_VERSION}`;

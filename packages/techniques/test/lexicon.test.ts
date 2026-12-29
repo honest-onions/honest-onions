@@ -118,6 +118,7 @@ describe("parseLexicon", () => {
     ["entries out of order", file(entry, whip)],
     ["a repeated id", file(entry, entry)],
     ["a synonym that is another entry's id", file(whip, { ...entry, synonyms: [whip.id] })],
+    ["a synonym shaped like a mistyped ID", file({ ...entry, synonyms: ["t-42nz8uvsa78"] })],
     ["unsorted synonyms", file({ ...entry, synonyms: ["b", "a"] })],
     ["an unknown field", file({ ...entry, speed: "high" })],
   ])("rejects %s", (_name, value) => {

@@ -1,5 +1,5 @@
 // Target: apps/api/test/conversion.test.ts
-import { localReferenceId } from "@honestonions/recipe-schema";
+import { privateProductId, localReferenceId } from "@honestonions/recipe-schema";
 import type { Complete } from "@honestonions/conversion";
 import { runDueJobs, schema, withNamespace } from "@honestonions/db";
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
@@ -122,9 +122,9 @@ describe("a conversion job", () => {
     await converted(scripted("{}", GOOD));
     const after = await own();
     expect(after.map((product) => product.id).sort()).toEqual(
-      ["bread", "butter-unsalted", "garlic", "garlic-toast"].map((slug) => localReferenceId("p", slug)).sort(),
+      ["bread", "butter-unsalted", "garlic", "garlic-toast"].map(privateProductId).sort(),
     );
-    expect(after.find((product) => product.id === localReferenceId("p", "garlic-toast"))).toEqual(imported);
+    expect(after.find((product) => product.id === privateProductId("garlic-toast"))).toEqual(imported);
   });
 
   test("a converted ingredient keeps the household's stored ID across a slug change", async () => {
@@ -138,7 +138,24 @@ describe("a conversion job", () => {
     const draft = await getVersion(db, home, row?.draft ?? "");
     expect(draft?.implementation.nodes.find((node) => node.id === "bread")).toMatchObject({ product: bread.id });
     const products = await withNamespace(db, home, (tx) => tx.select().from(schema.products));
-    expect(products.some((product) => product.id === localReferenceId("p", "bread"))).toBe(false);
+    expect(products.some((product) => product.id === privateProductId("bread"))).toBe(false);
+  });
+
+  test("two household Products claiming the same alias block conversion before the model is called", async () => {
+    const { db, home, converted } = await setup();
+    const products = ["white", "rye"].map((slug) => ({
+      id: privateProductId(slug),
+      slug,
+      name: slug,
+      aliases: ["bread"],
+    }));
+    await withNamespace(db, home, (tx) =>
+      tx.insert(schema.products).values(products.map((body) => ({ namespaceId: home, id: body.id, body }))),
+    );
+    const model = scripted("{}", GOOD);
+    expect(await converted(model)).toMatchObject({ status: "failed", error: "conversion failed", draft: null });
+    expect(model.asked).toEqual([]);
+    expect(await getRef(db, home, "draft/garlic-toast")).toBeUndefined();
   });
 
   test("shows the model the source's lines and the household's Products, on the row's model", async () => {

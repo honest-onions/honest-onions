@@ -1,5 +1,6 @@
 // Steps that share a pot need an order (#565): the checks ask for one, and the prompt says how to give it.
 import { describe, expect, test } from "vitest";
+import { registry } from "../src/references.ts";
 import { analyzePrompt, buildPrompt, inferPrompt } from "../src/prompts.ts";
 import type { ConversionSource } from "../src/source.ts";
 import { validateDraft } from "../src/validate.ts";
@@ -66,6 +67,17 @@ describe("steps that share a pot", () => {
     expect(problems()).toEqual([
       expect.stringContaining('shanks: these use "pot" with nothing to say which comes first: brown and deglaze'),
     ]);
+  });
+
+  test("renaming the Dutch oven does not remove its ordering check", () => {
+    const vessel = registry.types.get("e-2r7bb2z85mw")!;
+    const before = vessel.slug;
+    try {
+      vessel.slug = "braiser";
+      expect(problems({ type: vessel.id })).toEqual([expect.stringContaining("brown and deglaze")]);
+    } finally {
+      vessel.slug = before;
+    }
   });
 
   test("pass once one comes after the other, or each has its own pan", () => {

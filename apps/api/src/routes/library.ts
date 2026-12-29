@@ -27,7 +27,7 @@ import {
   Product,
   ProductId,
   ReferenceSlug,
-  localReferenceId,
+  privateProductId,
   Ref,
   Version,
   ZERO,
@@ -449,8 +449,8 @@ async function extractionProduct(db: NodePgDatabase, householdId: string, slug: 
   const held = matches[0];
   if (held) return { product: held, create: false };
   const taken = new Set(products.map((product) => product.id));
-  let id = localReferenceId("p", slug);
-  for (let n = 2; taken.has(id); n++) id = localReferenceId("p", `${slug}#${n}`);
+  let id = privateProductId(slug);
+  for (let n = 2; taken.has(id); n++) id = privateProductId(`${slug}#${n}`);
   return { product: { id, slug, name }, create: true };
 }
 

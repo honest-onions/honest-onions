@@ -45,8 +45,10 @@ export function registry(text: string, previous = "") {
       retired.add(id);
       continue;
     }
-    if (!("slug" in row)) throw new Error("Expected slug for " + id);
-    const key = kind + "/" + ReferenceSlug.parse(row.slug);
+    if ("slug" in row && ids.has(id)) throw new Error("Duplicate allocation " + id);
+    if ("alias" in row && !ids.has(id)) throw new Error("Unallocated alias target " + id);
+    const name = "alias" in row ? row.alias : "slug" in row ? row.slug : undefined;
+    const key = kind + "/" + ReferenceSlug.parse(name);
     if (names.has(key)) throw new Error("Reserved name " + key);
     names.set(key, id);
     ids.add(id);
