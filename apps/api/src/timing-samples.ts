@@ -31,6 +31,16 @@ export interface TimingSample {
   readonly elapsedMs: number;
 }
 
+/** Only these observations contribute to elapsed step time. */
+export const TIMING_EVENT_TYPES: readonly TimingEvent["type"][] = ["step-start", "timer-start", "step-done"];
+
+/** Keep expanded recipe steps and L0 ops. Scheduler-added tasks have no stable recipe node. */
+export function timingNodes(timeline: TimingCook["timeline"], steps: Iterable<string>): Set<string> {
+  const nodes = new Set(steps);
+  for (const task of timeline.tasks) if (task.kind !== "step") nodes.delete(task.node);
+  return nodes;
+}
+
 interface Observation {
   start?: TimingEvent;
   done?: TimingEvent;
@@ -61,19 +71,19 @@ export function collectTimingSamples(
   const cutoff = collectedAt.getTime();
   if (!Number.isFinite(since) || !Number.isFinite(cutoff) || since > cutoff) return [];
 
-  // cookSteps() supplies expanded paths and L0 op ids. Scheduler-added tasks
-  // have no stable recipe node to which an observation could be attributed.
-  const inferred = new Set(cook.timeline.tasks.filter((task) => task.kind !== "step").map((task) => task.node));
-  const nodes = new Set(cook.steps.map((step) => step.node));
+  const nodes = timingNodes(
+    cook.timeline,
+    cook.steps.map((step) => step.node),
+  );
   const observations = new Map<string, Observation>();
   const excluded = new Set<string>();
 
   for (const event of events) {
     if (event.namespaceId !== householdId || event.cookId !== cook.id) continue;
-    if (event.type !== "step-start" && event.type !== "timer-start" && event.type !== "step-done") continue;
+    if (!TIMING_EVENT_TYPES.includes(event.type)) continue;
 
     const node = event.node;
-    if (node === null || node.trim() === "" || !nodes.has(node) || inferred.has(node)) continue;
+    if (node === null || node.trim() === "" || !nodes.has(node)) continue;
 
     // Establish actual Cook progress before checking the consent period.
     // Otherwise a timer restart can obscure an earlier, unconsented start.
