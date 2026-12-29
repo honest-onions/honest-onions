@@ -676,7 +676,7 @@ The app uses [different sync rules](technical-design.md#adr-005-two-sync-models-
       - The usual allowance is the written or imputed storage `max` for the chosen condition.
         A written limit governs both freshness and validity, even if it equals the default.
         For food that improves with time, the recipe specifies a minimum duration or a required state.
-      - **Food in a hot pan.** A [shorter allowance](decision-log.md#schedule-goals) affects freshness and placement priority only.
+      - **Food in a hot pan.** (*Settled*) A [shorter allowance](decision-log.md#schedule-goals) affects freshness and placement priority only.
         The scheduler applies it when all these conditions hold.
         - The imputed 2-hour limit remains the hard constraint. The scheduler does not extend it for storage.
         - The producer uses a [Technique on the scheduler's list for hot food](../packages/engines/src/schedule/operations.ts), such as sautéing.
@@ -688,7 +688,6 @@ The app uses [different sync rules](technical-design.md#adr-005-two-sync-models-
         A 12-minute wait after sautéing in the same pan adds 1.2 to F.
         With a written 2-hour limit it adds 0.1. Both waits are valid.
         The cook can [chop herbs before sautéing or during a hands-off simmer](../packages/engines/test/schedule-hot-pan.test.ts).
-      - **Open** — The 10-minute value needs operator confirmation.
       - **Immediate use.** If the source explicitly requires immediate use, the [conversion prompt](../packages/conversion/src/prompts.ts) requests an as-made `max` on the producing step.
         It specifies the source's time limit or 90 seconds if the source gives none.
         Heat, step order and advice to serve warm do not imply immediate use.

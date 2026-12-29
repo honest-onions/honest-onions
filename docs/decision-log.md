@@ -113,4 +113,5 @@ The [scheduler](https://github.com/honest-onions/honest-onions/issues/570) infer
 [Conversion](https://github.com/honest-onions/honest-onions/issues/571) records a hard limit when the source requires immediate use, even for food such as drained pasta.
 The [exact oracle](https://github.com/honest-onions/honest-onions/issues/33) checks the scores and helps evaluate the comparison tolerances.
 
-**Open** — The proposal gave 10 minutes as an example. The recorded decision does not specify a duration.
+**Settled 2026-12-29.** The operator confirmed the 10-minute hot-pan freshness allowance in [the Schedule goals review](https://github.com/honest-onions/honest-onions/pull/877).
+A written limit still takes precedence.
