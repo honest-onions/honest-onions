@@ -8,8 +8,10 @@ import {
   isCanonicalQuantity,
   parseQuantity,
   quantityToBase,
+  termToBase,
   type Bundle,
   type Implementation,
+  type InputNode,
   type Node,
   type Quantity,
 } from "@honestonions/recipe-schema";
@@ -30,10 +32,12 @@ export interface ScoredNode {
   readonly technique?: string;
   readonly product?: string;
   readonly qty?: string;
+  readonly measured?: InputNode["measured"];
   /** The cook may leave it out. */
   readonly optional?: boolean;
   /** The same amount measured another way: "2 tsp" of zest, beside the lemon to buy. */
   readonly equivalent?: string;
+  readonly equivalentMeasured?: InputNode["measured"];
 }
 
 export interface ScoredEdge {
@@ -47,6 +51,15 @@ export interface ScoredGraph {
   readonly ingredients: readonly ScoredNode[];
   readonly ops: readonly ScoredNode[];
   readonly edges: readonly ScoredEdge[];
+  /** Direct draws before collapsing parallel edges or bypassing steps. Corpus graphs have no amounts. */
+  readonly draws?: readonly Draw[];
+}
+
+interface Draw {
+  /** Full source reference, including the port. */
+  readonly ref: string;
+  readonly to: string;
+  readonly qty: string | undefined;
 }
 
 /** Matches out of a total; kept as counts so that recipes add up (micro-average). */
@@ -80,6 +93,10 @@ export interface Score {
   /** Amounts equal after unit conversion, and written in the same unit, over gold ingredients with an amount. */
   readonly quantity: Count;
   readonly unit: Count;
+  /** Explicit before/after labels on input amounts and their equivalents. */
+  readonly measurementOrder: Count;
+  /** Measured portions of one source drawn by distinct steps. */
+  readonly dividedAmount: Count;
   readonly product: Count;
   /**
    * Converted optional ingredients and steps that gold marks optional, and gold ones the conversion marks.
@@ -94,17 +111,28 @@ export interface Score {
 const MAX_SECONDS = 72n * 3600n;
 const MAX_ACTIVE_SECONDS = 4n * 3600n;
 
+/** The same source can be drawn more than once in one step. */
+function inputKey(op: string, index: number): string {
+  return `${op} in ${index}`;
+}
+
 /** Resolve rates and param references at the authored yield, before rounding counts for purchase. */
 function defaultAmounts(bundle: Bundle, impl: Implementation): Map<string, string> {
   const amounts = new Map<string, string>();
   if (unusableRecipe(impl).issues.length > 0) return amounts;
   const expanded = expand(buildLibrary([bundle]), impl.id, { includeOptional: true });
-  for (const node of expanded.nodes) {
-    const qty = node.exact ?? node.qty;
-    if (qty === undefined) continue;
+  const record = (key: string, qty: Quantity | "remainder" | undefined) => {
+    if (qty === undefined || qty === "remainder") return;
     // A zero parameter can collapse a rate range to equal endpoints.
     const value = formatQuantity(qty);
-    if (isCanonicalQuantity(value)) amounts.set(node.path, value);
+    if (isCanonicalQuantity(value)) amounts.set(key, value);
+  };
+  for (const node of expanded.nodes) {
+    record(node.path, node.exact ?? node.qty);
+    // Root ops retain input order, but a skipped step can redirect two draws to the same source.
+    // Match the authored positions only if expansion kept every input.
+    if (node.path !== node.node.id || node.node.kind !== "op" || node.node.in?.length !== node.inputs.length) continue;
+    for (const [index, input] of node.inputs.entries()) record(inputKey(node.path, index), input.qty);
   }
   return amounts;
 }
@@ -122,9 +150,16 @@ export function bundleGraph(bundle: Bundle): ScoredGraph {
   if (impl === undefined) return { ingredients: [], ops: [], edges: [] };
   const slugs = new Map(bundle.products?.map((p) => [p.id, p.slug]));
   let resolved: Map<string, string> | undefined;
+  const resolve = (key: string, qty: string | undefined) => {
+    if (qty === undefined || qty === "remainder") return undefined;
+    if (isCanonicalQuantity(qty)) return qty;
+    resolved ??= defaultAmounts(bundle, impl);
+    return resolved.get(key);
+  };
   const ops: ScoredNode[] = [];
   const ingredients: ScoredNode[] = [];
   const edges: ScoredEdge[] = [];
+  const draws: Draw[] = [];
   // Discards have no alignable node on either side. Exclude their edges before bypassing inferred steps.
   const discards = new Set(impl.nodes.filter((n) => n.kind === "discard").map((n) => n.id));
   const edge = (from: string, to: string, label: ScoredEdge["label"]) => {
@@ -132,7 +167,12 @@ export function bundleGraph(bundle: Bundle): ScoredGraph {
   };
   for (const node of impl.nodes) {
     if (node.kind === "op") {
-      for (const item of node.in ?? []) edge(nodeOfRef(refOf(item)), node.id, "data");
+      for (const [index, item] of (node.in ?? []).entries()) {
+        const ref = refOf(item);
+        edge(nodeOfRef(ref), node.id, "data");
+        const qty = typeof item === "string" || item.as_needed ? undefined : item.qty;
+        draws.push({ ref, to: node.id, qty: resolve(inputKey(node.id, index), qty) });
+      }
       for (const from of node.after ?? []) edge(from, node.id, "after");
       const technique = lexicon.techniques.get(node.technique)?.slug ?? "";
       ops.push({
@@ -144,11 +184,7 @@ export function bundleGraph(bundle: Bundle): ScoredGraph {
         ...(node.optional === true ? { optional: true } : {}),
       });
     } else if (node.kind !== "discard") {
-      let qty = node.kind === "choice" ? undefined : node.qty;
-      if (qty !== undefined && !isCanonicalQuantity(qty)) {
-        resolved ??= defaultAmounts(bundle, impl);
-        qty = resolved.get(node.id);
-      }
+      const qty = node.kind === "choice" ? undefined : resolve(node.id, node.qty);
       const product = node.kind === "choice" ? undefined : node.product;
       ingredients.push({
         id: node.id,
@@ -159,8 +195,11 @@ export function bundleGraph(bundle: Bundle): ScoredGraph {
         lines: cited(node, "ingredient"),
         ...(product === undefined ? {} : { product }),
         ...(qty === undefined ? {} : { qty }),
+        ...(node.kind === "input" && qty !== undefined && node.measured ? { measured: node.measured } : {}),
         ...(node.optional === true ? { optional: true } : {}),
-        ...(node.kind === "input" && node.equivalent !== undefined ? { equivalent: node.equivalent.qty } : {}),
+        ...(node.kind === "input" && node.equivalent !== undefined
+          ? { equivalent: node.equivalent.qty, equivalentMeasured: node.equivalent.measured }
+          : {}),
       });
     }
   }
@@ -170,8 +209,10 @@ export function bundleGraph(bundle: Bundle): ScoredGraph {
     edges,
   );
   const opSteps = new Map(ops.map((op) => [op.id, op.steps]));
+  const alignable = new Set([...ingredients, ...ops.filter(isSaid)].map((n) => n.id));
   return {
     ops,
+    draws: draws.filter((d) => alignable.has(nodeOfRef(d.ref)) && alignable.has(d.to)),
     ingredients: ingredients.map((ingredient) => ({
       ...ingredient,
       steps: [
@@ -343,6 +384,43 @@ function amount(qty: string): { parsed: Quantity; base: string; unit: string } {
   return { parsed, base: base.sort().join(" "), unit: parsed.terms.map((term) => term.unit ?? "").join(" ") };
 }
 
+/** Ranges and bounds have no single amount. Exclude them even when the lower endpoints match. */
+function drawAmount(draw: Draw | undefined): string | undefined {
+  if (draw?.qty === undefined) return undefined;
+  const { parsed, base } = amount(draw.qty);
+  return parsed.terms.every((t) => !t.hi && !t.bound && termToBase(t)) ? base : undefined;
+}
+
+function drawKey(ref: string, to: string): string {
+  return `${ref} ${to}`;
+}
+
+/** Each labelled portion must go to the same step. One prediction cannot cover two merged destinations. */
+function dividedAmounts(gold: ScoredGraph, converted: ScoredGraph, mappedId: (id: string) => string): Count {
+  const mappedKey = ({ ref, to }: Draw) => {
+    const node = nodeOfRef(ref);
+    return drawKey(mappedId(node) + ref.slice(node.length), mappedId(to));
+  };
+  const labels: { key: string; base: string }[] = [];
+  for (const draws of Map.groupBy(gold.draws ?? [], (d) => d.ref).values()) {
+    const destinations = Map.groupBy(draws, (d) => d.to);
+    if (destinations.size < 2) continue;
+    for (const parts of destinations.values()) {
+      const [draw] = parts;
+      if (parts.length !== 1 || !draw) continue;
+      const base = drawAmount(draw);
+      if (base !== undefined) labels.push({ key: mappedKey(draw), base });
+    }
+  }
+  // Even an unlabelled draw (such as the remainder) can merge with a measured one.
+  const aligned = Map.groupBy(gold.draws ?? [], mappedKey);
+  const predictions = Map.groupBy(converted.draws ?? [], (d) => drawKey(d.ref, d.to));
+  return count(labels, ({ key, base }) => {
+    const parts = predictions.get(key);
+    return aligned.get(key)?.length === 1 && parts?.length === 1 && drawAmount(parts[0]) === base;
+  });
+}
+
 function plausibleTimes(bundle: Bundle): Count {
   const steps = bundle.implementations.flatMap((impl) => impl.nodes.flatMap((n) => (n.kind === "op" ? [n] : [])));
   return count(steps, ({ time }) => {
@@ -377,11 +455,12 @@ export function score(gold: ScoredGraph, bundle: Bundle): Score {
   const convertedIngredientIds = new Set(converted.ingredients.map((i) => i.id));
 
   // Gold edges in the conversion's ids; an end with no match keeps a "?" name, which nothing converted has.
+  const mappedId = (id: string) => to(id) ?? `?${id}`;
   const mapped = gold.edges.map((edge) => ({
     ...edge,
     fromGold: edge.from,
-    from: to(edge.from) ?? `?${edge.from}`,
-    to: to(edge.to) ?? `?${edge.to}`,
+    from: mappedId(edge.from),
+    to: mappedId(edge.to),
   }));
   const across = mapped.filter((edge) => edge.from !== edge.to);
   const hasEdge = (edges: readonly ScoredEdge[]) => {
@@ -408,6 +487,10 @@ export function score(gold: ScoredGraph, bundle: Bundle): Score {
     [node?.qty, node?.equivalent].flatMap((qty) => (qty === undefined ? [] : [amount(qty)]));
   const same = (p: (typeof withQty)[number], part: "base" | "unit"): boolean =>
     amounts(p.gold).some((a) => amounts(p.converted).some((b) => a[part] === b[part]));
+  const orders = pairs.flatMap((p) => [
+    { gold: p.gold.measured, converted: p.converted?.measured },
+    { gold: p.gold.equivalentMeasured, converted: p.converted?.equivalentMeasured },
+  ]);
 
   // One converted node may stand for several gold ones; it is right if any of them is optional.
   const goldNodes = handMade ? [...gold.ops.filter(isSaid), ...gold.ingredients] : [];
@@ -449,6 +532,11 @@ export function score(gold: ScoredGraph, bundle: Bundle): Score {
     merged: mapped.length - across.length,
     quantity: count(withQty, (p) => same(p, "base")),
     unit: count(withQty, (p) => same(p, "unit")),
+    measurementOrder: count(
+      orders.filter((p) => p.gold !== undefined),
+      (p) => p.gold === p.converted,
+    ),
+    dividedAmount: dividedAmounts(gold, converted, mappedId),
     product: count(
       pairs.filter((p) => p.gold.product !== undefined),
       (p) => p.converted?.product === p.gold.product,
@@ -485,6 +573,8 @@ export function total(scores: readonly Score[]): Score | undefined {
       merged: sum.merged + next.merged,
       quantity: add(sum.quantity, next.quantity),
       unit: add(sum.unit, next.unit),
+      measurementOrder: add(sum.measurementOrder, next.measurementOrder),
+      dividedAmount: add(sum.dividedAmount, next.dividedAmount),
       product: add(sum.product, next.product),
       optionalPrecision: add(sum.optionalPrecision, next.optionalPrecision),
       optionalRecall: add(sum.optionalRecall, next.optionalRecall),

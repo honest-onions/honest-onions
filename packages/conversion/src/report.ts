@@ -23,6 +23,10 @@ function percent({ hit, total: all }: Count): string {
   return all === 0 ? "n/a" : `${((100 * hit) / all).toFixed(1)}%`;
 }
 
+function labelled(c: Count): string {
+  return c.total === 0 ? "n/a" : `${percent(c)} (${c.hit}/${c.total})`;
+}
+
 /** F1 from a precision and a recall count. */
 export function f1(precision: Count, recall: Count): string {
   if (precision.total === 0 || recall.total === 0) return "n/a";
@@ -84,6 +88,8 @@ export function resultsTable(runs: readonly EvalRun[], expected?: number): strin
     ["Gold edges inside one step", (s) => String(s.merged)],
     ["Quantity accuracy", (s) => percent(s.quantity)],
     ["Unit accuracy", (s) => percent(s.unit)],
+    ["Measurement order accuracy", (s) => labelled(s.measurementOrder)],
+    ["Divided amount accuracy", (s) => labelled(s.dividedAmount)],
     ["Product resolution", (s) => percent(s.product)],
     ["Optional precision / recall", (s) => `${percent(s.optionalPrecision)} / ${percent(s.optionalRecall)}`],
     ["Plausible step times", (s) => percent(s.time)],
