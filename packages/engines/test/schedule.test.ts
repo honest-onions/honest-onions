@@ -172,12 +172,20 @@ describe("schedule v0 (#25): golden cases from whipped-cream.json", () => {
     const fool = expand(lib, "rhubarb-fool");
     const jit = schedule(fool, lib, { equipment });
     expect(task(jit, "assemble").end).toBe(0);
-    const shift = (by: number): Timeline => ({
+    const shift = (by: number, stored?: string): Timeline => ({
       ...jit,
-      tasks: jit.tasks.map((t) => ({ ...t, start: t.start - by, end: t.end - by })),
+      tasks: jit.tasks.map((t) => ({
+        ...t,
+        start: t.start - by,
+        end: t.end - by,
+        ...(t.node === "assemble" && stored ? { stored } : {}),
+      })),
     });
-    expect(validateTimeline(fool, lib, shift(6 * H), { equipment })).toEqual([]);
-    expect(validateTimeline(fool, lib, shift(6 * H + M), { equipment })).toEqual([
+    expect(validateTimeline(fool, lib, shift(6 * H), { equipment })).toEqual([
+      "assemble: waiting requires a listed storage condition",
+    ]);
+    expect(validateTimeline(fool, lib, shift(6 * H, "fridge"), { equipment })).toEqual([]);
+    expect(validateTimeline(fool, lib, shift(6 * H + M, "fridge"), { equipment })).toEqual([
       "assemble: ready 6 h 1 min before serving, but keeps 6 h",
     ]);
   });

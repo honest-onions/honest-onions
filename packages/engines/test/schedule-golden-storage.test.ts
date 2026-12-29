@@ -115,9 +115,11 @@ describe("schedule: whipped cream made within 2 h (#374, #30)", () => {
       ],
     });
 
-  it.each([60, 90])("whipped %i minutes ahead, it waits within its 2 h", (minutes) => {
+  it.each([60, 90])("whipped %i minutes ahead, it waits in the fridge within its 2 h", (minutes) => {
     const tl = plan(minutes * 60);
-    expect(tl.tasks.find((t) => t.node === "cream/high")?.end).toBeLessThanOrEqual(-minutes * 60);
+    const whipped = tl.tasks.find((t) => t.node === "cream/high");
+    expect(whipped?.end).toBeLessThanOrEqual(-minutes * 60);
+    expect(whipped?.stored).toBe("fridge");
     expect(keeps(tl.issues)).toEqual([]);
   });
 
