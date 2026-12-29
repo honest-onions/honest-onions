@@ -11,6 +11,7 @@ import {
 import { type Progress, replan, schedule, stationDataOf } from "@honestonions/engines/schedule";
 import { Bundle, EquipmentSnapshot, EquipmentTypes, versionId } from "@honestonions/recipe-schema";
 import { loadLexicon } from "@honestonions/techniques";
+import { eq } from "drizzle-orm";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createApp } from "../src/app.ts";
@@ -95,11 +96,44 @@ async function setup(file: string, recipe: string) {
   if (loaded === undefined) throw new Error("no recipe");
   const expansion = expand(loaded.library, loaded.root, {});
   const planned = schedule(expansion, loaded.library, opts);
-  const expected = (progress: Progress) => replan(expansion, loaded.library, planned, progress, opts);
-  return { id, get, planned, expected };
+  const expected = (progress: Progress, equipment = opts.equipment) =>
+    replan(expansion, loaded.library, planned, progress, { ...opts, equipment });
+  return { id, get, planned, expected, database, household };
 }
 
 describe("a stored Cook's timeline", () => {
+  test("binds resolved equipment at creation and keeps it private", async () => {
+    const { database, household, id, get } = await setup("baking", "devils-food-cake-bravetart");
+    const [row] = await withNamespace(database.db, household, (tx) =>
+      tx.select({ timeline: schema.cooks.timeline }).from(schema.cooks).where(eq(schema.cooks.id, id)),
+    );
+    expect(row?.timeline).toHaveProperty("equipment", kitchen);
+    expect((await get(`/api/v1/cooks/${id}`)) as object).not.toHaveProperty("timeline.equipment");
+  });
+
+  test("uses the stored inventory on replan and preserves the legacy default without a snapshot", async () => {
+    const { database, household, id, get, expected } = await setup("baking", "devils-food-cake-bravetart");
+    const path = `/api/v1/cooks/${id}/replan?at=${SERVE_BY}`;
+    const before = await get(path);
+    const [row] = await withNamespace(database.db, household, (tx) =>
+      tx.select({ timeline: schema.cooks.timeline }).from(schema.cooks).where(eq(schema.cooks.id, id)),
+    );
+    const { equipment: _bound, ...original } = row!.timeline as Record<string, unknown>;
+    const setTimeline = (timeline: unknown) =>
+      withNamespace(database.db, household, (tx) =>
+        tx.update(schema.cooks).set({ timeline }).where(eq(schema.cooks.id, id)),
+      );
+    // A previously bound kitchen without appliances differs from the server's current template.
+    const empty = { ...kitchen, items: [] };
+    await setTimeline({ ...original, equipment: empty });
+    const rebound = await get(path);
+    const want = expected({ now: 0, done: [], running: [] }, { kitchen: empty, registry });
+    expect(rebound).toMatchObject({ tasks: want.tasks, issues: want.issues });
+    expect(rebound).not.toEqual(before);
+    await setTimeline(original);
+    expect(await get(path)).toEqual(before);
+  });
+
   test("keeps the condition a step's output is stored in", async () => {
     const { id, get, planned } = await setup("plated", "rum-spheres-alinea");
     expect(planned.tasks.some((task) => task.stored === "fridge")).toBe(true);
