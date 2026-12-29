@@ -15,6 +15,7 @@ import {
   type Expansion,
   type Library,
   type XNode,
+  attentionIssues,
   canServe,
   nearestOps,
   nodeOfRef,
@@ -95,7 +96,7 @@ export function storageWork(
 
 /**
  * A step's share of the cook and any checks. An intermittent step uses its own polling details or its
- * Technique's defaults. With a lexicon but no polling details, reserve the whole cook and say so.
+ * Technique's defaults. With a lexicon but missing or invalid polling details, reserve the whole cook and say so.
  */
 function cookLoad(
   path: string,
@@ -107,6 +108,11 @@ function cookLoad(
 ): { readonly load: number; readonly poll?: Poll } {
   if (cls === "active") return { load: 100 };
   if (cls === "passive" || !lexicon || dur <= 0) return { load: 0 };
+  const problems = attentionIssues(node.time);
+  if (problems.length) {
+    for (const problem of problems) issues.push(`${path}: ${problem}; taking all of the cook`);
+    return { load: 100 };
+  }
   const attention = node.time?.attention;
   const said = typeof attention === "object" ? attention : undefined;
   const fallback = lexicon.techniques.get(node.technique)?.polling;
