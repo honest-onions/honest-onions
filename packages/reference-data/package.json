@@ -5,6 +5,13 @@
   "description": "Shared reference data for the recipe-graph format: equipment types and sample kitchens (CC0).",
   "license": "CC0-1.0",
   "type": "module",
+  "files": [
+    "THIRD_PARTY.md",
+    "equipment-types.json",
+    "kitchens/typical-us-apartment.json",
+    "stations.json",
+    "storage-conditions.json"
+  ],
   "exports": {
     "./equipment-types.json": "./equipment-types.json",
     "./stations.json": "./stations.json",

@@ -5,6 +5,23 @@
   "description": "Converters between other recipe formats and the recipe graph format.",
   "license": "MIT",
   "type": "module",
+  "files": [
+    "README.md",
+    "THIRD_PARTY.md",
+    "src/cooklang-export.ts",
+    "src/cooklang-import.ts",
+    "src/cooklang-units.ts",
+    "src/duration.ts",
+    "src/fdc-nutrients.ts",
+    "src/fdc.ts",
+    "src/index.ts",
+    "src/json-ld.ts",
+    "src/paprika.ts",
+    "src/recipesage.ts",
+    "src/record.ts",
+    "src/schema-org.ts",
+    "src/text.ts"
+  ],
   "exports": {
     ".": "./src/index.ts"
   },

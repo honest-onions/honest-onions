@@ -5,6 +5,21 @@
   "description": "Recipe graph format: Zod schemas, quantity grammar, canonical JSON and content hashing.",
   "license": "MIT",
   "type": "module",
+  "files": [
+    "THIRD_PARTY.md",
+    "context/recipe-graph-1.jsonld",
+    "schema/recipe-graph-1.schema.json",
+    "src/allergens.ts",
+    "src/canonical.ts",
+    "src/conformance.ts",
+    "src/index.ts",
+    "src/json-schema.ts",
+    "src/json.ts",
+    "src/quantity.ts",
+    "src/rational.ts",
+    "src/schema.ts",
+    "src/units.ts"
+  ],
   "exports": {
     ".": "./src/index.ts",
     "./context/recipe-graph-1.jsonld": "./context/recipe-graph-1.jsonld"
