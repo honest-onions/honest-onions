@@ -3,11 +3,12 @@
 import { localReferenceId, Version } from "@honestonions/recipe-schema";
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
-import { withAmount } from "../src/ui/draft.ts";
+import { withAmount, withNode } from "../src/ui/draft.ts";
 import { json, renderAt, type FakeApi } from "./render.tsx";
 
 const HEAD = `sha-256:${"a".repeat(64)}`;
 const CHILD = `sha-256:${"b".repeat(64)}`;
+const garlic = { id: localReferenceId("p", "garlic"), slug: "garlic", name: "garlic" };
 const version = Version.parse({
   format: "recipe-graph/1.0",
   implementation: {
@@ -76,7 +77,9 @@ function fake(options: { head?: Sent; check?: (draft: Sent) => Checked; saveStat
       return status === 201 ? json({ id: CHILD, seq: 2 }, 201) : json({ title: "No", status }, status);
     },
     "GET /api/v1/products": (request) => {
-      queries.push(new URL(request.url).searchParams.get("q") ?? "");
+      const query = new URL(request.url).searchParams.get("q") ?? "";
+      queries.push(query);
+      if (query === garlic.slug) return json({ products: [garlic] });
       return json({ products: [{ id: localReferenceId("p", "rye-bread"), slug: "rye-bread", name: "Rye bread" }] });
     },
   };
@@ -155,6 +158,46 @@ describe("the editor", () => {
     });
     expect(nodeOf(saved[0], "bread")).toMatchObject({ qty: "3/2 {slice}" });
     expect(nodeOf(saved[0], "butter")).toMatchObject({ qty: "33/100 [cup_m]" });
+  });
+
+  test("a second garlic input can reuse cloves in Simple without offering them for other Products", async () => {
+    const head = withNode(version, { id: "garlic", kind: "input", product: garlic.id, qty: "1 {clove}" });
+    const { user, edit, saved } = await open({ head });
+    await user.type(await box("New ingredient"), "garlic");
+    await user.click(await button("Add garlic"));
+    const unit = screen.getByRole<HTMLSelectElement>("combobox", { name: "Unit for garlic-2" });
+    expect(unit.value).toBe("");
+    expect(within(unit).queryByRole("option", { name: "slice (count)" })).toBeNull();
+    expect(within(await part("butter")).queryByRole("option", { name: "clove (count)" })).toBeNull();
+    await user.selectOptions(unit, within(unit).getByRole("option", { name: "clove (count)" }));
+    await edit("Amount of garlic-2", "1 1/2");
+    await user.click(await button("Save"));
+    await waitFor(() => {
+      expect(saved).toHaveLength(1);
+    });
+    expect(nodeOf(saved[0], "garlic")).toMatchObject({ qty: "1 {clove}" });
+    expect(nodeOf(saved[0], "garlic-2")).toMatchObject({ product: garlic.id, qty: "3/2 {clove}" });
+  });
+
+  test("other inputs offer a named count only while the draft uses it for that Product", async () => {
+    const head = withNode(version, { id: "extra", kind: "input", product: localReferenceId("p", "butter"), qty: "1" });
+    const { advanced, edit, user } = await open({ head });
+    const unit = () => screen.getByRole("combobox", { name: "Unit for extra" });
+    const pat = () => within(unit()).queryByRole("option", { name: "pat (count)" });
+    await user.selectOptions(unit(), "[cup_us]");
+    expect((await button("Save")).disabled).toBe(false);
+    await advanced("butter");
+    await edit("Amount of butter", "1/0 {pat}");
+    expect(pat()).toBeNull();
+    expect((await button("Save")).disabled).toBe(true);
+    await edit("Amount of butter", "1 {pat}");
+    expect((await button("Save")).disabled).toBe(false);
+    expect(pat()).not.toBeNull();
+    await user.selectOptions(unit(), "g");
+    await edit("Amount of butter", "10 g");
+    expect(pat()).toBeNull();
+    await user.click(await button("Undo"));
+    expect(pat()).not.toBeNull();
   });
 
   test("a named unit entered in Advanced can be selected again after editing in grams", async () => {

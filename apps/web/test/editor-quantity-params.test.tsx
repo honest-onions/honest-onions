@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { localReferenceId, Version } from "@honestonions/recipe-schema";
+import { isNamedUnit, localReferenceId, Version } from "@honestonions/recipe-schema";
 import { screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { withAmount } from "../src/ui/draft.ts";
@@ -98,6 +98,42 @@ test.each([
     expect(saved).toHaveLength(1);
   });
   expect(saved[0]?.implementation.nodes.at(-1)).toMatchObject({ qty, scaling: "fixed", per_batch: "box" });
+});
+
+test("a batch input can reuse counts from supported rate measures but keeps its fixed basis", async () => {
+  const draft = perBatchVersion();
+  const product = localReferenceId("p", "liner");
+  draft.implementation.nodes.push(
+    {
+      id: "extra",
+      kind: "use",
+      product,
+      qty: "1 g + 1 {sheet} + 1/2 {sheet} per {guest}",
+      measured: "after",
+      select: { buy: {} },
+    },
+    { id: "unsupported", kind: "input", product, qty: "1 {box} per {missing}" },
+    { id: "mixed", kind: "input", product, qty: "1 {roll} + 1 min" },
+    { id: "linked", kind: "input", product, qty: "$bowls" },
+  );
+  const saved: Version[] = [];
+  const { user } = open(draft, saved);
+  const unit = await screen.findByRole<HTMLSelectElement>("combobox", { name: "Unit for liner" });
+  const counts = () => [...unit.options].map((option) => option.value).filter(isNamedUnit);
+  expect(counts()).toEqual(["{sheet}"]);
+  await user.selectOptions(unit, "{sheet}");
+  expect(counts()).toEqual(["{sheet}"]);
+  expect(screen.queryByRole("combobox", { name: "Amount basis for liner" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Add measure for liner" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => {
+    expect(saved).toHaveLength(1);
+  });
+  expect(saved[0]?.implementation.nodes.find((node) => node.id === "liner")).toMatchObject({
+    qty: "1 {sheet}",
+    scaling: "fixed",
+    per_batch: "box",
+  });
 });
 
 test("a batch rate takes one measure and an unsupported compound in Advanced can be corrected", async () => {
