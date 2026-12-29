@@ -91,6 +91,71 @@ describe("schedule: storage steps are placed like any other step (#383)", () => 
   });
 });
 
+describe("storage for only the portion that waits (#141)", () => {
+  const impl = Implementation.parse({
+    id: "split",
+    produces: [
+      { port: "out", product: productId("water") },
+      { port: "portion", product: productId("water") },
+    ],
+    params: {},
+    equipment: {},
+    nodes: [
+      active("make", {
+        storage: [
+          {
+            condition: "fridge",
+            max: "3 d",
+            enter: step("chill", "passive", "1 h"),
+            exit: step("warm", "active", "30 min"),
+          },
+        ],
+      }),
+      active("take", {
+        in: ["make"],
+        time: { attention: "active", duration: "50 min" },
+        storage: [{ condition: "fridge", max: "3 d" }],
+      }),
+      active("finish", { in: ["make", "take"] }),
+    ],
+    outputs: { out: { from: "finish" }, portion: { from: "take" } },
+  });
+  const lib = buildLibrary([{ format: "recipe-graph/1.0", implementations: [impl] }]);
+  const exp = expand(lib, "split");
+
+  it.each([40, 10])("leaves the early draw in place with a %i minute final window", (late) => {
+    const opts = { available: windows((late === 40 ? 70 : 60) * 60, late * 60), serveBy: { portion: -20 * H } };
+
+    const tl = schedule(exp, lib, opts);
+    expect(tl.appendedStorage).toBe(late === 40 ? undefined : true);
+    expect(by(tl, "make:exit").end).toBe(by(tl, "finish").start);
+    expect(by(tl, "take").start).toBeLessThan(by(tl, "make:enter").end);
+    expect(tl.issues).toEqual(
+      late === 40
+        ? []
+        : [
+            "make:enter: ends while the cook is away, and can't stretch to a window",
+            "make:exit: needs the cook, but runs outside the availability windows",
+          ],
+    );
+    expect(validateTimeline(exp, lib, tl, opts)).toEqual(tl.issues);
+    const next = replan(exp, lib, tl, { now: -24 * H, done: [], running: [] }, opts);
+    expect(next.tasks).toEqual(tl.tasks);
+    expect(next.issues).toEqual(tl.issues);
+    expect(validateTimeline(exp, lib, next, opts)).toEqual(tl.issues);
+  });
+
+  it("appends the enter step after a delayed producer without holding the early draw", () => {
+    const opts = { available: windows(H), serveBy: { portion: -20 * H } };
+    const tl = schedule(exp, lib, opts);
+    const made = by(tl, "make");
+    const done = { ...made, end: made.end + 60 };
+    const next = replan(exp, lib, tl, { now: done.end, done: [done], running: [] }, opts);
+    expect(by(next, "make:enter").start).toBe(done.end);
+    expect(by(next, "take").start).toBe(done.end);
+  });
+});
+
 describe("intermittent storage steps (#141)", () => {
   const lexicon = loadLexicon();
   const enter = step("sear", "intermittent", "10 min");
@@ -149,6 +214,11 @@ describe("intermittent storage steps (#141)", () => {
     expect(validateTimeline(exp, lib, tl, opts)).toContain(
       "make:exit: needs the cook, but runs outside the availability windows",
     );
+    const next = replan(exp, lib, tl, { now: -24 * H, done: [], running: [] }, opts);
+    expect(next.tasks).toEqual(tl.tasks);
+    expect(next.goals).toEqual(tl.goals);
+    expect(new Set(next.issues)).toEqual(new Set(tl.issues));
+    expect(validateTimeline(exp, lib, next, opts)).toEqual(next.issues);
   });
 
   it("reports an unattended fallback exit consistently without a lexicon", () => {
