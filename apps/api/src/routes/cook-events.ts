@@ -3,6 +3,8 @@ import { schema, withNamespace } from "@honestonions/db";
 import { and, eq } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { AppEnv } from "../context.ts";
+import { StoredCookInstant } from "../cook-time.ts";
+import { containsInvalidJsonbText } from "../jsonb.ts";
 import { getVersion } from "../objects.ts";
 import { problem, problemResponses, toValidationErrors } from "../problems.ts";
 import { householdOf, invalidField, jsonOf, type RouteResult } from "../request.ts";
@@ -25,8 +27,12 @@ export const NewCookEventSchema = z
         "Omit `timing` to record progress only. Otherwise send both `binding` and `expected` (422 if either is missing). The `binding` from getTimingConsent must match the current session, account and household (409 on mismatch). Set `expected` to your enabled personal revision. A null or stale revision records progress only.",
     }),
     node: z.string().optional().openapi({ description: "The task, or an L0 recipe's op, the event names." }),
-    text: z.string().optional().openapi({ description: "A note's or a deviation's words." }),
-    at: z.iso.datetime().optional().openapi({ description: "When it happened; now when absent." }),
+    text: z
+      .string()
+      .refine((text) => !containsInvalidJsonbText(text))
+      .optional()
+      .openapi({ description: "A note's or a deviation's words." }),
+    at: StoredCookInstant.optional().openapi({ description: "When it happened; now when absent." }),
   })
   .openapi("NewCookEvent", { description: "A Cook event to record." });
 

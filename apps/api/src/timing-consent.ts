@@ -5,6 +5,7 @@ import { and, eq, gt, gte, inArray, isNotNull, lt, lte, notExists, or, sql } fro
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
+import { readCookInstant } from "./cook-time.ts";
 import { CookTimelineSchema, eventNodes } from "./routes/cooks.ts";
 import { TIMING_EVENT_TYPES, timingNodes } from "./timing-samples.ts";
 
@@ -170,7 +171,7 @@ export function recordCookEvent(db: NodePgDatabase, actor: Actor, event: NewEven
     const [saved] = await tx
       .insert(cookEvents)
       .values({ namespaceId, cookId, type, node, text, at: at ?? sql`now()` })
-      .returning({ id: cookEvents.id, at: cookEvents.at });
+      .returning({ id: cookEvents.id, at: readCookInstant(cookEvents.at) });
     if (!saved) throw new Error("cook event was not stored");
     // Unbound clients record ordinary progress only. A stale revision
     // must never pick up a subsequent opt-in, even in the same session.

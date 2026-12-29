@@ -181,6 +181,56 @@ test("event timing is optional but must include both binding and expected when s
   expect(await links()).toEqual([]);
 });
 
+test("invalid event dates and text leave Cook progress and timing attribution intact", async () => {
+  const { owner, set, event, events, links } = await setup();
+  await set(owner, "household", true);
+  const grant = timing(await set(owner, "personal", true));
+  expect((await event(owner, { node: "bake", timing: grant })).status).toBe(201);
+  const progress = await events();
+  const attribution = await links();
+  expect(attribution).toHaveLength(1);
+
+  const yearZero = { at: "0000-12-31T23:59:59.999Z" };
+  expect((await event("", yearZero)).status).toBe(401);
+  const invalid = [
+    ["at", yearZero],
+    ["text", { type: "note", node: undefined, text: "Use\u0000less salt" }],
+    ["text", { type: "deviation", text: "More\u0000pepper" }],
+    ["text", { type: "step-start", text: "Mix\u0000slowly" }],
+    ["text", { type: "note", text: "\ud800" }],
+    ["text", { type: "timer-start", text: "\udfff" }],
+  ] as const;
+  for (const [field, fields] of invalid) {
+    for (const supplied of [undefined, grant]) {
+      const res = await event(owner, { ...fields, timing: supplied });
+      const label = JSON.stringify(fields) + (supplied ? " with timing" : " without timing");
+      expect.soft(res.status, label).toBe(422);
+      expect.soft(await res.json()).toMatchObject({ errors: [{ pointer: "/body/" + field, code: "custom" }] });
+    }
+  }
+  expect(await events()).toEqual(progress);
+  expect(await links()).toEqual(attribution);
+});
+
+test("Cook events preserve Unicode text and millisecond timestamps from year 0001 through 9999", async () => {
+  const { owner, event, call, cookPath } = await setup();
+  const text = "  Cre\u0300me 🍐\n";
+  const times = [
+    "0001-01-01T00:00:00.000Z",
+    "0013-12-31T23:59:59.123Z",
+    "1969-12-31T23:59:59.999Z",
+    "9999-12-31T23:59:59.999Z",
+  ];
+  for (const at of times) {
+    const res = await event(owner, { type: "note", text, at });
+    expect.soft(res.status, at).toBe(201);
+    expect.soft(await res.json()).toMatchObject({ at });
+  }
+  const view = await call(owner, cookPath);
+  expect(view.status).toBe(200);
+  expect(await view.json()).toMatchObject({ events: times.map((at) => ({ text, at })) });
+});
+
 test("eligible events need a matching personal choice, and withdrawing it leaves Cook progress intact", async () => {
   const { owner, join, read, set, call, event, links, events, cookPath, serveBy } = await setup();
   const cook = await join("sam", "cook");

@@ -184,6 +184,37 @@ describe("starting a cook", () => {
     for (const issue of expected.issues) expect(cook.timeline.issues).toContain(issue);
   });
 
+  test("preserves first-century serve times when listing, rescheduling and replanning a Cook", async () => {
+    const { app, mine, call, start, cookOf } = await setup();
+    const expected = "0001-01-01T00:00:00.001Z";
+    const serveBy = "0099-12-31T23:59:59.999Z";
+    const id = await start({ serveBy: expected });
+    const path = "/api/v1/cooks/" + id;
+    const agenda = await call("/api/v1/cooks?from=" + expected + "&until=" + serveBy);
+    expect(agenda.status).toBe(200);
+    expect.soft(await agenda.json()).toMatchObject({ cooks: [{ id, serveBy: expected }] });
+    expect.soft((await cookOf(id)).serveBy).toBe(expected);
+
+    const move = await app.request(path + "/serve-time", {
+      method: "PUT",
+      headers: { Cookie: mine.session, Origin: ORIGIN, "Content-Type": "application/json" },
+      body: JSON.stringify({ expected, serveBy }),
+    });
+    expect(move.status).toBe(204);
+    const cook = await cookOf(id);
+    expect(cook.serveBy).toBe(serveBy);
+    const first = cook.timeline.tasks[0]!;
+    const startEarly = first.start - 60;
+    const at = new Date(Date.parse(serveBy) + startEarly * 1000).toISOString();
+    expect((await call(path + "/events", { type: "step-start", node: first.node, at })).status).toBe(201);
+    const next = await call(path + "/replan?at=" + at);
+    expect(next.status).toBe(200);
+    expect(await next.json()).toMatchObject({
+      serveBy,
+      tasks: expect.arrayContaining([expect.objectContaining({ node: first.node, start: startEarly })]),
+    });
+  });
+
   test("schedules at the params, the choice, and the mode asked for", async () => {
     const { database, mine, start, cookOf, pieId } = await setup();
     const loaded = await loadRecipe(database.db, mine.id, pieId);
