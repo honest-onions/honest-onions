@@ -13,6 +13,7 @@ import { createHousehold } from "../src/household.ts";
 import { importTasks } from "../src/imports.ts";
 import { LlmCapExceededError } from "../src/llm/llm.ts";
 import { getRef, getVersion } from "../src/objects.ts";
+import { failQueuedJob } from "./queued-job.ts";
 
 const ORIGIN = "http://localhost";
 const GOOD = JSON.stringify(EXAMPLE_BUNDLE);
@@ -81,7 +82,9 @@ async function setup() {
     const { id } = await queueConversion(db, home, { ref, model: MODEL });
     await runDueJobs(database.migratorUrl, conversionTasks(db, { complete: model.complete }));
     const rows = await withNamespace(db, home, (tx) => tx.select().from(schema.conversions));
-    return rows.find((row) => row.id === id);
+    const row = rows.find((item) => item.id === id);
+    if (row?.status === "queued") return failQueuedJob(database, id);
+    return row;
   };
   const library = async () => {
     const res = await app.request("/api/v1/library", { headers: { Cookie: session } });
