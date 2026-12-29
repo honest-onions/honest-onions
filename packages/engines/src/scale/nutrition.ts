@@ -182,6 +182,7 @@ export function estimateNutrition(
   lib: Library,
   facts: NutritionFacts,
   visitNode: (n: XNode, add1: (product: string, path: string, q: Quantity | undefined, text?: string) => void) => void,
+  requested: readonly string[],
 ): NutritionEstimate {
   const ingredients: Ingredient[] = [];
   for (const node of exp.nodes) {
@@ -190,8 +191,8 @@ export function estimateNutrition(
     });
   }
 
-  // Only selected Products establish which nutrients this estimate covers.
-  const ids = new Set<string>();
+  // Only selected Products can add nutrients beyond those explicitly requested.
+  const ids = new Set(requested);
   for (const { product } of ingredients) {
     const row = facts.get(product);
     if (row) {
@@ -205,7 +206,7 @@ export function estimateNutrition(
 
   for (const { product, path, qty } of ingredients) {
     const row = facts.get(product);
-    if (!row || row.size === 0) {
+    if (!row || (row.size === 0 && requested.length === 0)) {
       gaps.push({ path, product, reason: "unmapped-product" });
       continue;
     }

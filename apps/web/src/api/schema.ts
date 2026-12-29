@@ -768,6 +768,7 @@ export interface components {
             card: string;
             /** @description The expansion at the chosen params and choices; null for an L0 recipe. */
             expanded: string | null;
+            nutrition?: components["schemas"]["RecipeNutrition"];
             optionalShopping?: {
                 path: string;
                 name: string;
@@ -799,6 +800,32 @@ export interface components {
                     to: string;
                 }[];
             } | null;
+        };
+        /** @description Known contributions from the selected ingredients, using reviewed USDA FoodData Central links. */
+        RecipeNutrition: {
+            complete: boolean;
+            servings?: string;
+            totals: {
+                nutrientId: number;
+                unit: string;
+                name: string;
+                /** @description Exact quantity without the source unit, including any approximation or range, e.g. ~1/2-3/4. */
+                total: string;
+                /** @description Exact quantity without the source unit, including any approximation or range, e.g. ~1/2-3/4. */
+                perServing?: string;
+            }[];
+            gaps: {
+                product: string;
+                name: string;
+                path: string;
+                /** @enum {string} */
+                reason: "unmapped-product" | "unknown-portion" | "ambiguous-conversion" | "missing-nutrient";
+                nutrient?: {
+                    nutrientId: number;
+                    unit: string;
+                    name: string;
+                };
+            }[];
         };
         /** @description A recipe's Version chain from the head along `parents[0]`. */
         RecipeHistory: {

@@ -262,6 +262,23 @@ describe("nutrition quantity bounds", () => {
 });
 
 describe("nutrition coverage", () => {
+  it("reports requested nutrients absent from every selected Product, including mapped foods with no facts", () => {
+    const exp = expand(lib, "make-meal");
+    const table = new Map(facts);
+    for (const row of [protein(rat(8)), new Map<string, Rational>()]) {
+      table.set(productId("grain"), row);
+      const result = nutrition(exp, lib, table, ["sodium_mg"]);
+      expect(result.complete).toBe(false);
+      expect(result.totals.has("sodium_mg")).toBe(false);
+      expect(result.gaps).toContainEqual({
+        path: "base:",
+        product: productId("grain"),
+        reason: "missing-nutrient",
+        nutrient: "sodium_mg",
+      });
+    }
+  });
+
   it("distinguishes a measured zero from an unknown contribution", () => {
     const zero = single("water")(parseQuantity("100 g"));
     expect(zero.complete).toBe(true);
