@@ -203,7 +203,7 @@ export function validateTimeline(
   const stateful = statefulLanes(opts);
   const built = buildOps(exp, lib, opts, stateful, []);
   const kept = heldCleanings(addCleanings(keptAhead(built.ops, storedBy(timeline)), opts, stateful), timeline);
-  const ops = heldStorageSteps(kept, timeline, lib);
+  const ops = heldStorageSteps(kept, timeline, lib, opts.lexicon);
   const { pools } = built;
   const forced = new Map<string, number>();
   buildGroups(ops, forced, pools);
