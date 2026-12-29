@@ -162,6 +162,10 @@ pre {
   height: 1.75rem;
 }
 
+.pantry-purchase > span {
+  display: block;
+}
+
 .grocery-item.checked {
   color: GrayText;
   text-decoration: line-through;

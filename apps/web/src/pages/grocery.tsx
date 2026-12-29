@@ -4,7 +4,7 @@ import { useApi } from "../api/context.ts";
 import { useLoad } from "../api/useLoad.ts";
 import { Loaded } from "../ui/loaded.tsx";
 import { Page } from "../ui/page.tsx";
-import { PantryPreview } from "../ui/pantry-preview.tsx";
+import { PantryPreview, PantryPurchase } from "../ui/pantry-preview.tsx";
 import { useWrite } from "../ui/useWrite.ts";
 
 type Item = Schemas["GroceryItem"];
@@ -76,29 +76,40 @@ function Items({ items, refresh }: { items: readonly Item[]; refresh: () => Prom
 
   return (
     <>
-      <section aria-label="Items">
-        {sorted.length === 0 ? (
-          <p>Your list is empty.</p>
-        ) : (
-          <ul className="grocery">
-            {sorted.map((item) => (
-              <li key={item.id}>
-                <label className={item.checked ? "grocery-item checked" : "grocery-item"}>
-                  <input
-                    type="checkbox"
-                    checked={item.checked}
-                    disabled={saving}
-                    onChange={(event) => {
-                      void tick(item, event.target.checked);
-                    }}
-                  />
-                  {lineOf(item)}
-                </label>
-              </li>
-            ))}
-          </ul>
+      <PantryPreview items={sorted}>
+        {(purchases) => (
+          <section aria-label="Items">
+            {sorted.length === 0 ? (
+              <p>Your list is empty.</p>
+            ) : (
+              <ul className="grocery">
+                {sorted.map((item) => {
+                  const purchase = purchases?.get(item.id);
+                  return (
+                    <li key={item.id}>
+                      <label className={item.checked ? "grocery-item checked" : "grocery-item"}>
+                        <input
+                          type="checkbox"
+                          checked={item.checked}
+                          disabled={saving || purchase === null}
+                          onChange={(event) => {
+                            void tick(item, event.target.checked);
+                          }}
+                        />
+                        {purchase === undefined ? (
+                          lineOf(item)
+                        ) : (
+                          <PantryPurchase text={item.text} purchase={purchase} />
+                        )}
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
         )}
-      </section>
+      </PantryPreview>
       <form
         onSubmit={(event) => {
           void add(event);
@@ -130,7 +141,6 @@ function Items({ items, refresh }: { items: readonly Item[]; refresh: () => Prom
         </button>
       ) : null}
       {message === undefined ? null : <p role="alert">{message}</p>}
-      <PantryPreview items={sorted} />
     </>
   );
 }
