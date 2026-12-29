@@ -339,6 +339,47 @@ describe("replan() with stations (#429)", () => {
     expect(validateTimeline(exp, l, plan, opts)).toEqual([]);
   });
 
+  it("reserves an addition for the simmer's owner while another person fries", () => {
+    const time = { ...five, attention: "passive" };
+    const { l, exp } = recipe(
+      [
+        input("salt", "water"),
+        op("simmer", [{ from: "salt", interject: { at: "2 min" } }], ["pot"], { time }),
+        op("fry", [], ["skillet"]),
+        op("rest", [], ["board"], { time }),
+      ],
+      ["simmer", "fry", "rest"],
+    );
+    const data = stations();
+    const original = schedule(exp, l, { stations: data });
+    const simmer = original.tasks.find((t) => t.node === "simmer")!;
+    const plan = { ...original, tasks: original.tasks.map((t) => ({ ...t, start: simmer.start, end: simmer.end })) };
+    const progress = { now: simmer.start, done: [], running: [{ node: "simmer", start: simmer.start }] };
+    const options = (fry: string) => ({
+      stations: data,
+      people: {
+        assigned: new Map([
+          ["simmer", "Ada"],
+          ["rest", "Ben"],
+          ["fry", fry],
+        ]),
+        available: new Map([
+          ["Ada", []],
+          ["Ben", []],
+        ]),
+      },
+    });
+    expect(validateTimeline(exp, l, plan, options("Ben"))).toEqual([]);
+    const together = replan(exp, l, plan, progress, options("Ben"));
+    expect(together.issues).toEqual([]);
+    expect(together.tasks.find((t) => t.node === "fry")?.start).toBe(simmer.start);
+    expect(together.tasks.find((t) => t.node === "simmer")?.additions).toEqual([
+      { from: "salt", at: simmer.start + 120, cost: 15 },
+    ]);
+    const same = replan(exp, l, plan, progress, options("Ada"));
+    expect(same.tasks.find((t) => t.node === "fry")?.start).toBe(simmer.start + 135);
+  });
+
   it("retains an opaque event ID for the same move before the same step", () => {
     const { l, exp } = recipe(
       [input("onion", "water"), op("chop", ["onion"], ["board"]), op("fry", ["chop"], ["skillet"])],
@@ -577,6 +618,39 @@ describe("replan() with stations (#429)", () => {
     expect(back.issues).toEqual(["serve: ends 1 min after serving"]);
     expect(startPrerequisites(exp, l, back, opts("stove")).get("move@stove#2")).toEqual(["move@sink"]);
     expect(replan(exp, l, back, progress, opts("stove"))).toEqual(back);
+  });
+
+  it.each([
+    { inputProduct: "water", second: "skillet", transition: "move@stove" },
+    { inputProduct: "egg", second: "board", transition: "wash@sink" },
+  ])("keeps a shared lane when an overlap would skip $transition", ({ inputProduct, second, transition }) => {
+    const { l, exp } = recipe(
+      [input("food", inputProduct), op("a", ["food"], ["board"]), op("b", [], [second])],
+      ["a", "b"],
+    );
+    const data = stations();
+    const original = schedule(exp, l);
+    const plan = { ...original, tasks: original.tasks.map((t) => ({ ...t, start: -630, end: -330 })) };
+    const people = {
+      assigned: new Map([
+        ["a", "Ada"],
+        [transition, "Ada"],
+        ["b", "Ben"],
+      ]),
+      available: new Map([
+        ["Ada", []],
+        ["Ben", []],
+      ]),
+    };
+    const progress = { now: -630, done: [], running: [] };
+    const next = replan(exp, l, plan, progress, { stations: data, people });
+    expect(times(next)).toEqual([
+      ["a", -630, -330],
+      [transition, -330, -300],
+      ["b", -300, 0],
+    ]);
+    expect(next.issues).toEqual([]);
+    expect(startPrerequisites(exp, l, next, { stations: data }).get("b")).toEqual([transition]);
   });
 
   it("keeps a shared hand wash in progress ahead of the walk and the other person's cooking", () => {

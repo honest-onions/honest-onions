@@ -25,11 +25,12 @@
  * needs a named person who has that role. Missing bindings are issues.
  * Supply the same options when replanning or validating the result.
  *
- * Handoffs retain one cook lane and the usual station moves. A move reserves
- * walking time where the station rules allow it. It does not track who carries
- * a particular item. Choosing people, finding parallel work and tracking
- * equipment in transit remain follow-ups. A named person's availability
- * is checked against placement, without searching their individual calendar.
+ * With an explicit owner for every task, replan can keep work that already
+ * overlaps on the supplied timeline. Each person has their own attention
+ * limit and everyone shares the equipment. Incomplete bindings, planned
+ * transitions and potential walks or hand washes retain one cook lane.
+ * Choosing people, finding new overlaps, searching individual calendars
+ * and tracking equipment in transit remain follow-ups.
  *
  * Each run gives priority to short storage limits, long dependency chains or long equipment holds.
  * The node path breaks ties. Relaxed mode also looks for spare capacity.

@@ -211,6 +211,53 @@ function cook(shared = true, move = false) {
   };
 }
 
+test("starting one drink leaves the other participant's simultaneous work on time", () => {
+  const drinks = ["tea", "juice"];
+  const impl = Implementation.parse({
+    id: "drinks",
+    produces: drinks.map((port) => ({ port, product: localReferenceId("p", port) })),
+    params: {},
+    nodes: drinks.map((id) => ({
+      id,
+      kind: "op",
+      technique: localReferenceId("t", "mix"),
+      text: `Mix the ${id}.`,
+      time: { attention: "active", duration: "1 min" },
+    })),
+    outputs: { tea: { from: "tea" }, juice: { from: "juice" } },
+  });
+  const library = buildLibrary([{ format: FORMAT, implementations: [impl] }]);
+  const expansion = expand(library, impl.id);
+  const people = {
+    assigned: new Map([
+      ["tea", "prep"],
+      ["juice", "finish"],
+    ]),
+    available: new Map(timeline.people.map(({ id }) => [id, [[-60, 0]] as const])),
+  };
+  const original = schedule(expansion, library);
+  const plan = {
+    ...scope,
+    library,
+    expansion,
+    serveBy: at(60),
+    options: { service: { people } },
+    people: timeline.people,
+    timeline: { ...original, tasks: original.tasks.map((step) => ({ ...step, start: -60, end: 0 })) },
+  };
+  const view = previewSharedCook(plan, [{ ...timer, node: "tea" }], Date.parse(at(0)));
+  expect(view.timeline.issues).toEqual([]);
+  expect(view.timeline.tasks).toMatchObject([
+    { node: "juice", personId: "finish", start: -60, end: 0 },
+    { node: "tea", personId: "prep", start: -60, end: 0 },
+  ]);
+  const { rerender } = render(<SharedCookFocus {...view} viewer={prep} />);
+  expect(mine().getByText("In progress")).toBeDefined();
+  rerender(<SharedCookFocus {...view} viewer={finish} />);
+  expect(mine().getByText(/Mix the juice/)).toBeDefined();
+  expect(mine().getByText("Ready")).toBeDefined();
+});
+
 test("a late handoff replans both participants' steps and checks the server's availability", () => {
   const plan = cook();
   const start: SharedCookEvent = { ...prep, id: "s", type: "step-start", at: at(0), node: "mix" };
