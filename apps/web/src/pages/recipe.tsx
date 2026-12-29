@@ -5,6 +5,7 @@ import { useApi } from "../api/context.ts";
 import { useLoad } from "../api/useLoad.ts";
 import { recipePath } from "../recipe-path.ts";
 import { Convert } from "../ui/convert.tsx";
+import { HouseholdKitchen } from "../ui/household-kitchen.tsx";
 import { Loaded } from "../ui/loaded.tsx";
 import { Page } from "../ui/page.tsx";
 import { RecipeGraph } from "../ui/recipe-graph.tsx";
@@ -61,7 +62,7 @@ export function RecipePage() {
     [api, ref, query],
   );
   const view = useLoad(load);
-  const title = view.state === "ready" ? view.data.title : "Recipe";
+  const current = view.state === "ready" ? view.data : undefined;
 
   /** The address's `name=value` entries under one key, split at the first `=`, as the API reads them. */
   const entriesOf = (key: string): Record<string, string> =>
@@ -145,43 +146,55 @@ export function RecipePage() {
   };
 
   return (
-    <Page title={title}>
+    <Page title={current?.title ?? "Recipe"}>
       <p>
         <Link to={`${recipePath(ref)}/edit`}>Edit</Link>
       </p>
+      <section>
+        {current && (
+          <>
+            <p>
+              Recipe ID <code>{current.ref}</code>
+            </p>
+            {current.maturity !== "L0" && !current.ref.startsWith("draft/") && (
+              <RecipeFork key={current.ref + ":" + current.target} name={current.ref} target={current.target} />
+            )}
+            <h2>Cook</h2>
+          </>
+        )}
+        {/* Keep the draft mounted while changes to the recipe's scale or choices reload the view. */}
+        <HouseholdKitchen
+          key={ref}
+          requirements={current?.equipment ?? []}
+          starting={starting}
+          ready={current !== undefined}
+        >
+          <form
+            onSubmit={(event) => {
+              void start(event);
+            }}
+          >
+            <label>
+              Serve at
+              <input
+                type="datetime-local"
+                required
+                value={serveAt}
+                onChange={(event) => {
+                  setServeAt(event.target.value);
+                }}
+              />
+            </label>
+            <button type="submit" disabled={starting}>
+              Start cooking
+            </button>
+          </form>
+        </HouseholdKitchen>
+        {current && startMessage !== undefined && <p role="alert">{startMessage}</p>}
+      </section>
       <Loaded load={view} failure={failureOf}>
         {(data) => (
           <>
-            <section>
-              <p>
-                Recipe ID <code>{data.ref}</code>
-              </p>
-              {data.maturity !== "L0" && !data.ref.startsWith("draft/") && (
-                <RecipeFork key={data.ref + ":" + data.target} name={data.ref} target={data.target} />
-              )}
-              <h2>Cook</h2>
-              <form
-                onSubmit={(event) => {
-                  void start(event);
-                }}
-              >
-                <label>
-                  Serve at
-                  <input
-                    type="datetime-local"
-                    required
-                    value={serveAt}
-                    onChange={(event) => {
-                      setServeAt(event.target.value);
-                    }}
-                  />
-                </label>
-                <button type="submit" disabled={starting}>
-                  Start cooking
-                </button>
-              </form>
-              {startMessage === undefined ? null : <p role="alert">{startMessage}</p>}
-            </section>
             {data.maturity === "L0" ? (
               <>
                 <p>Imported, not yet converted.</p>
