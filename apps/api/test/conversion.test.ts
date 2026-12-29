@@ -66,6 +66,7 @@ async function setup() {
     headers: { "Content-Type": "application/json", Origin: ORIGIN },
     body: JSON.stringify({ name: "mine", email: "mine@example.com", password: "correct horse battery", invite }),
   });
+  expect(signUp.status).toBe(200);
   const session = signUp.headers
     .getSetCookie()
     .map((cookie) => cookie.split(";")[0])
@@ -74,8 +75,19 @@ async function setup() {
   const form = new FormData();
   const entry = gzipSync(strToU8(JSON.stringify(toast)));
   form.set("file", new File([new Uint8Array(zipSync({ "000.paprikarecipe": entry }))], "export.paprikarecipes"));
-  await app.request("/api/v1/imports", { method: "POST", headers: { Cookie: session, Origin: ORIGIN }, body: form });
+  const upload = await app.request("/api/v1/imports", {
+    method: "POST",
+    headers: { Cookie: session, Origin: ORIGIN },
+    body: form,
+  });
+  expect(upload.status).toBe(202);
+  const { id: importId } = (await upload.json()) as { id: string };
   await runDueJobs(database.migratorUrl, importTasks(db));
+  const progress = await app.request(`/api/v1/imports/${importId}`, { headers: { Cookie: session } });
+  expect(progress.status).toBe(200);
+  const { status, imported } = (await progress.json()) as { status: string; imported: number };
+  if (status === "queued") return failQueuedJob(database, importId);
+  expect({ status, imported }).toEqual({ status: "done", imported: 1 });
 
   /** Queues a conversion of `ref`, runs the jobs, and returns its row. */
   const converted = async (model: ReturnType<typeof scripted>, ref = "garlic-toast") => {
@@ -122,7 +134,9 @@ describe("a conversion job", () => {
         tx.select({ id: schema.products.id, body: schema.products.body }).from(schema.products),
       );
     const [imported] = await own();
-    await converted(scripted("{}", GOOD));
+    expect(imported?.id).toBe(privateProductId("garlic-toast"));
+    const row = await converted(scripted("{}", GOOD));
+    expect(row?.status).toBe("done");
     const after = await own();
     expect(after.map((product) => product.id).sort()).toEqual(
       ["bread", "butter-unsalted", "garlic", "garlic-toast"].map(privateProductId).sort(),
