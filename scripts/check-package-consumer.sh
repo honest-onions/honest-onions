@@ -3,6 +3,7 @@
 set -eu
 export COREPACK_ENABLE_NETWORK=0 PNPM_CONFIG_IGNORE_SCRIPTS=true PNPM_CONFIG_OFFLINE=true
 unset NODE_OPTIONS NODE_PATH
+tsc="$PWD/node_modules/typescript/bin/tsc"
 consumer=$(mktemp -d)
 trap 'rm -rf "$consumer"' EXIT
 node scripts/pack-consumer.ts "$consumer"
@@ -21,12 +22,45 @@ JS
   cd "$consumer"
   printf 'overrides:\n  "@honestonions/recipe-schema": file:recipe-schema.tgz\n  "@honestonions/reference-data": file:reference-data.tgz\n' > pnpm-workspace.yaml
   pnpm install --offline --ignore-scripts --prod --no-frozen-lockfile
+  cat > consumer.mts <<'TS'
+import { fromSchemaOrg } from '@honestonions/converters'
+import { buildLibrary, expand } from '@honestonions/engines/core'
+import { lintImplementation } from '@honestonions/engines/lint'
+import { renderShopping } from '@honestonions/engines/render'
+import { shoppingList } from '@honestonions/engines/scale'
+import { scheduleProblem } from '@honestonions/engines/schedule'
+import type { Bundle } from '@honestonions/recipe-schema'
+import { loadLexicon } from '@honestonions/techniques'
+
+declare const input: unknown
+const bundle: Bundle = fromSchemaOrg(input, { retrieved: '2026-12-24' })
+const library = buildLibrary([bundle])
+for (const impl of bundle.implementations) {
+  lintImplementation(impl, library)
+  const expansion = expand(library, impl.id)
+  const list: string = renderShopping(shoppingList(expansion, library), library)
+  const problem = scheduleProblem(expansion, library, { lexicon: loadLexicon() })
+  const deadline: number | undefined = problem.tasks[0]?.deadline?.at
+}
+TS
+  node "$tsc" --ignoreConfig --module NodeNext --target ES2024 --strict --noEmit \
+    --skipLibCheck false --listFiles consumer.mts > checked.txt || { cat checked.txt >&2; exit 1; }
   node --permission --allow-fs-read="$PWD" --no-global-search-paths --input-type=module <<'JS'
-import { readFileSync } from 'node:fs'
+import { ok } from 'node:assert'
+import { readFileSync, realpathSync } from 'node:fs'
+import { resolve } from 'node:path'
 import project from './package.json' with { type: 'json' }
+const checked = new Set(readFileSync('checked.txt', 'utf8').trimEnd().split(/\r?\n/))
 for (const name of Object.keys(project.dependencies)) {
-  const pkg = JSON.parse(readFileSync('node_modules/' + name + '/package.json'))
-  for (const path of Object.keys(pkg.exports)) {
+  const root = realpathSync('node_modules/' + name)
+  const pkg = JSON.parse(readFileSync(root + '/package.json'))
+  for (const file of pkg.files) {
+    if (file.endsWith('.ts') && !file.endsWith('.d.ts')) {
+      ok(!checked.has(resolve(root, file)), 'TypeScript read source ' + name + '/' + file)
+    }
+  }
+  for (const [path, target] of Object.entries(pkg.exports)) {
+    if (target.types) ok(checked.has(resolve(root, target.types)), 'Unchecked declaration ' + target.types)
     const spec = name + path.slice(1).replace('*', 'typical-us-apartment')
     try {
       if (spec.endsWith('.jsonld')) JSON.parse(readFileSync(new URL(import.meta.resolve(spec))))

@@ -1,10 +1,13 @@
-"""Check feasibility of a single hon schedule --export-problem JSON document."""
+"""Check feasibility or optimize a single hon schedule --export-problem JSON document."""
 
+import argparse
 import json
 import sys
 from collections import defaultdict
 
 from ortools.sat.python import cp_model
+
+from goals import GRID, WINDOW, objectives, optimize_passes
 
 
 def fixed(task):
@@ -88,7 +91,7 @@ def available(model, task, start, end, windows):
         model.add_linear_expression_in_domain(start, cp_model.Domain.from_intervals(fits))
 
 
-def full_model(model, problem, lanes):
+def full_model(model, problem, lanes, optimize):
     tasks = problem["tasks"]
     # Outside the fixed anchors, close any idle gap not crossed by a control
     # offset. At most the sum of durations and absolute offsets need remain.
@@ -96,6 +99,11 @@ def full_model(model, problem, lanes):
     anchors.extend(t["deadline"]["at"] for t in tasks if "deadline" in t)
     span = sum(t["duration"] for t in tasks)
     span += sum(abs(c["offset"]) for t in tasks for c in t["control"])
+    if optimize:
+        # Preserve grid phase and keep disconnected blocks at least one
+        # overload window apart. At most one such gap per task, including
+        # the gap to the earliest anchor.
+        span += len(tasks) * (WINDOW + GRID)
     starts = {
         t["node"]: model.new_int_var(min(anchors) - span, max(anchors) + span, t["node"])
         for t in tasks
@@ -143,10 +151,10 @@ def full_model(model, problem, lanes):
         if capacity != "unlimited":
             intervals, units = zip(*needs)
             model.add_cumulative(intervals, units, capacity)
-    return starts, ends
+    return starts, ends, min(anchors) - span
 
 
-def solve(problem, seconds=10):
+def solve(problem, seconds=10, *, optimize=False):
     lanes = {lane["lane"]: lane for lane in problem["resources"]}
     reasons = unsupported(problem, lanes)
     result = {
@@ -158,6 +166,9 @@ def solve(problem, seconds=10):
         "warnings": problem["warnings"],
     }
     model = cp_model.CpModel()
+    solver = cp_model.CpSolver()
+    solver.parameters.num_workers = 1
+    solver.parameters.max_time_in_seconds = seconds
     if reasons:
         loads = list(output_loads(problem))
         result["mandatoryOutputLoads"] = loads
@@ -169,11 +180,16 @@ def solve(problem, seconds=10):
         ]
         model.add_cumulative(intervals, [t["load"] for t in loads], problem["cook"])
     else:
-        starts, ends = full_model(model, problem, lanes)
+        starts, ends, earliest = full_model(model, problem, lanes, optimize)
+        if optimize:
+            try:
+                scores = objectives(model, problem["tasks"], starts, ends, earliest)
+            except OverflowError as error:
+                result["unsupported"].append(str(error))
+                return result
+            optimize_passes(model, solver, starts, ends, scores, result)
+            return result
 
-    solver = cp_model.CpSolver()
-    solver.parameters.num_workers = 1
-    solver.parameters.max_time_in_seconds = seconds
     status = solver.solve(model)
     if status == cp_model.INFEASIBLE:
         result["status"] = "infeasible"
@@ -191,4 +207,7 @@ def solve(problem, seconds=10):
 
 
 if __name__ == "__main__":
-    print(json.dumps(solve(json.load(sys.stdin)), indent=2))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--optimize", action="store_true", help="prove the goals in mode order")
+    args = parser.parse_args()
+    print(json.dumps(solve(json.load(sys.stdin), optimize=args.optimize), indent=2))

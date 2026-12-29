@@ -12,9 +12,9 @@ modules, reviewed data and notices, and checks that pnpm resolves workspace
 dependencies to the matching package versions.
 
 The test repeats those checks on a local consumer archive. It permits one
-additional JavaScript file per TypeScript module and compares the bytes with
-a fresh compile from the workspace. Only the file list and code export targets
-change in the packed manifest.
+JavaScript file and one declaration file per TypeScript module and compares
+both with a fresh compile from the workspace, byte for byte. Only the file
+list and code export targets change in the packed manifest.
 
 ## Install in a clean consumer
 
@@ -23,20 +23,22 @@ temporary directory outside the checkout. The script creates a fresh project,
 installs the five consumer archives with production dependencies and lifecycle
 scripts disabled, then checks all code and data exports. Local overrides supply
 the unpublished recipe-schema and reference-data archives to their dependents.
-The Node process can read only the consumer directory.
+The runtime import check can read only the consumer directory.
+
+The script uses the workspace TypeScript 7 compiler to check a strict NodeNext
+consumer targeting ES2024. It checks library declarations and leaves
+`allowImportingTsExtensions` disabled. The compiler's file list must include
+each code export's declaration and exclude the packaged TypeScript sources.
 
 Node 24 rejects TypeScript under `node_modules` with
 `ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING`. For these checks only,
 `scripts/pack-consumer.ts` stages the files listed in each packed manifest plus
-its license. The workspace TypeScript compiler emits ES modules alongside the
-sources and rewrites relative TypeScript imports to JavaScript. It follows no
-dependencies during emit. Run `pnpm typecheck` separately for type checking.
+its license. The compiler resolves installed dependencies for type inference
+and emits ES modules alongside the sources, rewriting relative imports to
+JavaScript. It emits declarations in a separate `types/` directory so their
+relative imports resolve to other declarations. Each staged code export points
+`types` to its declaration and `default` to its JavaScript file.
 
-The staged code exports use the original TypeScript source for `types` and
-JavaScript for `default`. There are no standalone declaration files yet.
-TypeScript consumers check those sources with their own settings. A strict
-TypeScript 7 consumer using NodeNext, ES2024 and `skipLibCheck` also needs
-`allowImportingTsExtensions` when checking with `noEmit`.
-
-Workspace exports and ordinary `pnpm pack` output remain unchanged. These checks exercise local archives only. Issue #79 stays
-open pending release approval and evidence for the actual release archives.
+Workspace exports and ordinary `pnpm pack` output remain unchanged. These
+checks exercise local archives only. Issue #79 stays open pending release
+approval and evidence for the actual release archives.
