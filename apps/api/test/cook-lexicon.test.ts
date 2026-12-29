@@ -9,7 +9,15 @@ import {
   wrapLibrary,
 } from "@honestonions/engines/core";
 import { replan, schedule, stationDataOf } from "@honestonions/engines/schedule";
-import { Bundle, EquipmentSnapshot, EquipmentTypes, type Version, versionId } from "@honestonions/recipe-schema";
+import {
+  Bundle,
+  EquipmentSnapshot,
+  EquipmentTypes,
+  FORMAT,
+  localReferenceId,
+  Version,
+  versionId,
+} from "@honestonions/recipe-schema";
 import { loadLexicon } from "@honestonions/techniques";
 import { eq } from "drizzle-orm";
 import { readFileSync } from "node:fs";
@@ -107,8 +115,8 @@ async function setup() {
       headers: { Cookie: session, Origin: ORIGIN, "Content-Type": "application/json" },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
-  const start = async () => {
-    const res = await call("/api/v1/cooks", { ref: "apple-pie", serveBy: SERVE_BY });
+  const start = async (ref = "apple-pie") => {
+    const res = await call("/api/v1/cooks", { ref, serveBy: SERVE_BY });
     expect(res.status).toBe(201);
     return ((await res.json()) as { id: string }).id;
   };
@@ -123,7 +131,7 @@ async function setup() {
     const expansion = expand(loaded.library, loaded.root, {});
     return { expansion, library: loaded.library, timeline: schedule(expansion, loaded.library, opts) };
   };
-  return { app, database, household, start, get, planned };
+  return { app, database, household, store, call, start, get, planned };
 }
 
 describe("a Cook is scheduled with the Technique lexicon", () => {
@@ -149,6 +157,61 @@ describe("a Cook is scheduled with the Technique lexicon", () => {
 
     const next = await get<{ tasks: TaskBody[] }>(`/api/v1/cooks/${id}/replan?at=${at(now)}`);
     expect(next.tasks).toEqual(expected.tasks);
+  });
+
+  test("replans overlapping steps with the lexicon's time for checking each apple as it fries", async () => {
+    const { store, call, start, get } = await setup();
+    const duration = { per: "1 {apple}", batch: "1 min" };
+    await store(
+      "fried-apples",
+      Version.parse({
+        format: FORMAT,
+        implementation: {
+          id: "fried-apples",
+          name: "Fried apples",
+          produces: [{ port: "out", product: localReferenceId("p", "fried-apples") }],
+          params: {},
+          nodes: [
+            { id: "apples", kind: "input", product: localReferenceId("p", "apples-baking"), qty: "2 {apple}" },
+            {
+              id: "peel",
+              kind: "op",
+              technique: localReferenceId("t", "peel"),
+              text: "Peel.",
+              in: ["apples"],
+              time: { attention: "active", duration },
+              out: { peeled: { qty: "2 {apple}" } },
+            },
+            {
+              id: "fry",
+              kind: "op",
+              technique: localReferenceId("t", "fry"),
+              text: "Fry.",
+              in: ["peel.peeled"],
+              time: { attention: "intermittent", duration },
+            },
+          ],
+          outputs: { out: { from: "fry" } },
+        },
+        parents: [],
+        lock: {},
+      }),
+    );
+
+    const path = `/api/v1/cooks/${await start("fried-apples")}`;
+    const { timeline } = await get<CookBody>(path);
+    for (const { node, start } of timeline.tasks) {
+      const event = await call(`${path}/events`, { type: "step-start", node, at: at(start) });
+      expect(event.status).toBe(201);
+    }
+    // Both steps started on time but peeling is still going at serve time. The last
+    // apple needs just its minute in the pan. The lexicon's check on the first
+    // apple already counts toward the overlap with peeling the second one.
+    const next = await get<{ tasks: TaskBody[] }>(`${path}/replan?at=${at(0)}`);
+    expect(next.tasks).toMatchObject([
+      { node: "peel", end: 0 },
+      { node: "fry", end: 60 },
+    ]);
   });
 
   test("the OpenAPI document has a task's polls and a timeline's lexicon", async () => {

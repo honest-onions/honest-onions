@@ -66,6 +66,22 @@ The default export has 89 tasks and one circulator with four places. The ten mis
 
 Neither has a longer storage option or an enter or exit step. The deadline and zero wait force both ends to coincide. Every schedule would need both intervals, yet the cook has capacity 100. This proof leaves open whether the heuristic's four-hour beef wait could be reduced. It gives no reason to blame the circulator or the placement heuristic for the menu's infeasibility.
 
+## Hot-pan freshness and storage
+
+The [hot-pan regression](../../research/scheduler-oracle/test_hot_pan.py)
+uses the engine export and two availability windows to force a 12-minute wait
+after sautéing. It checks the [#569 decision](https://github.com/honest-onions/honest-onions/issues/569)
+in the scheduler and the oracle. This synthetic case omits kitchen equipment and station constraints.
+
+| Recipe limit | Time allowed for freshness | Hard limit | Result |
+|---|---|---|---|
+| Omitted | 10 min | 2 h | Optimal, F = 1.2 |
+| Written as 2 h | 2 h | 2 h | Optimal, F = 0.1 |
+| Written as 10 min | 10 min | 10 min | Infeasible |
+
+The solver uses `freshnessMax` for the score and `allowedWait` for feasibility.
+Both feasible results match the engine on all three goals.
+
 ## Reproduce
 
 Start at the repository root after [Node and pnpm setup](../../CONTRIBUTING.md). Python and OR-Tools are optional and independent of builds and `pnpm test`. Tested on Linux x86-64 with uv 0.14.0, CPython 3.12.16 and OR-Tools 9.15.6755. The first setup may download Python and binary wheels. Keep the environment local under ignored `node_modules`.

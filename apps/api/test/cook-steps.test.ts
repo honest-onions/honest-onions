@@ -80,12 +80,12 @@ async function setup() {
   await store("pie-dough", versionOf(DOUGH).version);
   const pieId = await store("apple-pie", versionOf(PIE).version);
   /** Starts a Cook of `ref` and reads it back. */
-  const cook = async (ref: string) => {
+  const cook = async (ref: string, params?: Record<string, string>) => {
     const headers = { Cookie: session, Origin: ORIGIN, "Content-Type": "application/json" };
     const started = await app.request("/api/v1/cooks", {
       method: "POST",
       headers,
-      body: JSON.stringify({ ref, serveBy: SERVE_BY }),
+      body: JSON.stringify({ ref, params, serveBy: SERVE_BY }),
     });
     expect(started.status).toBe(201);
     const { id } = (await started.json()) as { id: string };
@@ -129,6 +129,14 @@ describe("a cook's steps", () => {
     }
     expect(stepAt(pie, "peel").text).toMatch(/^Peel 3½ lb /);
     expect(stepAt(pie, "slice").text).toBe("Core the apples and cut them into 1/4-inch slices.");
+  });
+
+  test("uses the Cook's stored scale for both step text and pantry amounts", async () => {
+    const { cook } = await setup();
+    const pie = await cook("apple-pie", { pies: "2 {pie}" });
+    const peel = stepAt(pie, "peel");
+    expect(peel.text).toMatch(/^Peel 7 lb /);
+    expect(peel.ingredients).toMatchObject([{ amount: "7 lb" }]);
   });
 
   test("lists what a step takes from the pantry, and nothing that an earlier step made", async () => {
