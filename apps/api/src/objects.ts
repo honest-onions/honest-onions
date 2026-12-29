@@ -2,7 +2,7 @@
 // compare-and-swap (ADR-003). The HTTP routes are in routes/; a conflict becomes a 409 there.
 import { schema, withNamespace } from "@honestonions/db";
 import { canonicalVersion, Ref, Version, versionId } from "@honestonions/recipe-schema";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, or, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 /** A Drizzle transaction opened by `withNamespace()`. */
@@ -121,8 +121,20 @@ export async function moveRef(
 /** One ref the namespace holds, the Version it points at, and when it last moved. */
 export type HeldRef = { ref: Ref; version: Version; updatedAt: Date };
 
-/** Every ref the namespace holds, by name in code-unit order, each with the Version it points at. */
-export async function listRefs(db: NodePgDatabase, namespaceId: string): Promise<HeldRef[]> {
+/**
+ * Refs and their Versions in one statement snapshot, ordered by ref name.
+ * When supplied, only return heads matching an expected name, target and (if given) sequence.
+ */
+export async function listRefs(db: NodePgDatabase, namespaceId: string, expected?: readonly Ref[]): Promise<HeldRef[]> {
+  if (expected?.length === 0) return [];
+  const matches = expected?.map(({ name, target, seq }) =>
+    and(
+      eq(schema.refs.name, name),
+      eq(schema.refs.target, target),
+      // Ref accepts safe integers beyond PostgreSQL integer range. Those counters never match.
+      seq === undefined ? undefined : sql`${schema.refs.seq} = ${seq}::bigint`,
+    ),
+  );
   const rows = await withNamespace(db, namespaceId, (tx) =>
     tx
       .select({
@@ -137,7 +149,7 @@ export async function listRefs(db: NodePgDatabase, namespaceId: string): Promise
         schema.objects,
         and(eq(schema.objects.namespaceId, schema.refs.namespaceId), eq(schema.objects.id, schema.refs.target)),
       )
-      .where(eq(schema.refs.namespaceId, namespaceId))
+      .where(and(eq(schema.refs.namespaceId, namespaceId), matches && or(...matches)))
       .orderBy(sql`${schema.refs.name} collate "C"`),
   );
   return rows.map((row) => ({
