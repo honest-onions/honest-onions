@@ -19,6 +19,30 @@ describe("personal step time (#657)", () => {
     expect(estimateStepTime(prior, history)).toStrictEqual({ seconds: 134, multiplier: 134 / 120 });
   });
 
+  it("accepts whole milliseconds without rounding each observed duration to seconds", () => {
+    expect(estimateStepTime(prior, [90_000], "milliseconds")).toStrictEqual(estimateStepTime(prior, [90]));
+    expect(estimateStepTime(prior, [90_500], "milliseconds").multiplier).toBeCloseTo(114.1 / prior, 8);
+    expect(() => estimateStepTime(prior, [90.5], "milliseconds")).toThrow(RangeError);
+    expect(() => estimateStepTime(120.5, [90_000], "milliseconds")).toThrow(RangeError);
+  });
+
+  it("rounds an exact half second up, including the median of two timings", () => {
+    // (4 × 120 + 62.5) / 5 = 108.5 s.
+    expect(estimateStepTime(prior, [62_499], "milliseconds").seconds).toBe(108);
+    expect(estimateStepTime(prior, [62_500], "milliseconds").seconds).toBe(109);
+    expect(estimateStepTime(prior, [62_501], "milliseconds").seconds).toBe(109);
+    // (4 × 120 + 60 + 63) / 6 = 100.5 s.
+    expect(estimateStepTime(prior, [60, 63]).seconds).toBe(101);
+  });
+
+  it("rounds precisely with large safe integer durations", () => {
+    const max = Number.MAX_SAFE_INTEGER;
+    expect(estimateStepTime(max, [max - 3]).seconds).toBe(max - 1);
+    expect(estimateStepTime(max, [max - 2]).seconds).toBe(max);
+    // Even a maximum millisecond interval is below half of this prior.
+    expect(estimateStepTime(max, [max], "milliseconds").seconds).toBe(8_106_479_329_266_892);
+  });
+
   it("bounds the effect of a lone interruption or implausibly short timing", () => {
     expect(estimateStepTime(prior, [3600]).seconds).toBe(144);
     expect(estimateStepTime(prior, [1]).seconds).toBe(108);
