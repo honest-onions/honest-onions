@@ -1,8 +1,14 @@
-import { equipmentId } from "./references.ts";
+import { equipmentId, productId, techniqueId } from "./references.ts";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { Bundle, EquipmentSnapshot, EquipmentTypes, parseStrictJson } from "@honestonions/recipe-schema";
+import {
+  Bundle,
+  Implementation,
+  EquipmentSnapshot,
+  EquipmentTypes,
+  parseStrictJson,
+} from "@honestonions/recipe-schema";
 import { buildEquipmentRegistry, buildLibrary, expand, resolveEquipment } from "../src/core/index.ts";
 import { schedule, validateTimeline } from "../src/schedule/index.ts";
 
@@ -40,6 +46,61 @@ describe("inferred cleaning steps (#348)", () => {
     expect(validateTimeline(exp, lib, tl, { equipment })).toEqual(
       tl.issues.filter((i) => !i.startsWith("doesn't fit")),
     );
+  });
+
+  it("reports a missing whisk cleaning when a timeline is edited by hand", () => {
+    const exp = expand(lib, "pancakes-dairy-free");
+    const tl = schedule(exp, lib, { equipment });
+    const node = `clean@${equipmentId("whisk")}`;
+    const edited = { ...tl, tasks: tl.tasks.filter((t) => t.node !== node) };
+    const missing = `${node}: missing cleaning step`;
+    expect(validateTimeline(exp, lib, edited, { equipment })).toEqual([missing]);
+
+    const late = edited.tasks.map((t) => (t.node === "cook" ? { ...t, end: 60 } : t));
+    expect(validateTimeline(exp, lib, { ...edited, tasks: late }, { equipment })).toEqual([
+      missing,
+      "cook: ends after serving",
+    ]);
+  });
+
+  it("checks a cleaning introduced by making a whole sub-recipe ahead", () => {
+    const whisk = { type: equipmentId("whisk") };
+    const mix = (id: string, duration: string, extra: object = {}) => ({
+      id,
+      kind: "op",
+      technique: techniqueId("mix"),
+      text: id,
+      time: { attention: "active", duration },
+      ...extra,
+    });
+    const impl = Implementation.parse({
+      id: "whisking",
+      produces: ["a", "b"].map((port) => ({ port, product: productId("water") })),
+      params: {},
+      equipment: { a: whisk, b: whisk },
+      nodes: [
+        mix("base", "60 s"),
+        mix("a", "60 s", { in: ["base"], uses: ["a"], storage: [{ condition: "fridge", max: "24 h" }] }),
+        mix("b", "90 s", { in: ["base"], uses: ["b"], storage: [{ max: "24 h" }] }),
+      ],
+      outputs: { a: { from: "a" }, b: { from: "b" } },
+    });
+    const library = buildLibrary([{ format: "recipe-graph/1.0", implementations: [impl] }]);
+    const exp = expand(library, impl.id);
+    // Only a fits in the last window. Making it early with base orders the two whisk uses.
+    const opts = {
+      equipment,
+      available: [
+        [-5 * 3600, -4 * 3600],
+        [-60, 0],
+      ] as const,
+    };
+    const tl = schedule(exp, library, opts);
+    const node = "clean@" + equipmentId("whisk");
+    expect(cleans(tl).map((t) => t.node)).toEqual([node]);
+    expect(validateTimeline(exp, library, tl, opts)).toEqual([]);
+    const edited = { ...tl, tasks: tl.tasks.filter((t) => t.node !== node) };
+    expect(validateTimeline(exp, library, edited, opts)).toEqual([node + ": missing cleaning step"]);
   });
 
   it("adds none without a kitchen: nothing says how many items there are", () => {

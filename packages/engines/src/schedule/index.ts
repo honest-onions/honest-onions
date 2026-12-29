@@ -51,6 +51,7 @@ import {
   tasksStored,
   storagePlan,
   withStorageSteps,
+  heldStorageSteps,
   keptAhead,
   wholeAhead,
   additionsByTask,
@@ -60,7 +61,9 @@ import {
 } from "./storage-plan.ts";
 import { pollTimes, addCleanings, storageFor } from "./operations.ts";
 import { buildGroups, place, preheats, movesFor, washesFor } from "./placement.ts";
-import { measure, validate, vesselProblems } from "./validation.ts";
+import { occupancyOf, type People } from "./people.ts";
+import { windowsOf } from "./availability.ts";
+import { heldCleanings, storedBy, placedOf, measure, validate, vesselProblems } from "./validation.ts";
 
 export { stationOf, type StationData } from "./stations.ts";
 export type { People } from "./people.ts";
@@ -83,13 +86,12 @@ export {
   compareGoals,
 } from "./model.ts";
 export { type CriticalPath, criticalPath } from "./operations.ts";
-export { validateTimeline } from "./validation.ts";
 export { scheduleProblem } from "./problem.ts";
 export { replan } from "./replan.ts";
 
-/** @experimental */
-export function schedule(exp: Expansion, lib: Library, opts: ScheduleOptions = {}): Timeline {
-  const { mode, windows, issues, stateful, pools, move, wash, ops: initial } = prepareSchedule(exp, lib, opts);
+/** Pick the variant with the fewest broken constraints, including its inferred cleanings. */
+function choosePlacement(prepared: ReturnType<typeof prepareSchedule>, lib: Library, opts: ScheduleOptions) {
+  const { mode, windows, stateful, pools, move, wash, ops: initial } = prepared;
   const search = (ops: Map<string, Op>) => searchPlacements(ops, pools, mode, windows, stateful, move, wash);
   // Each variant of the ops gets its cleaning steps (#348) before it is placed.
   const cleaned = (o: Map<string, Op>) => addCleanings(o, opts, stateful);
@@ -111,6 +113,14 @@ export function schedule(exp: Expansion, lib: Library, opts: ScheduleOptions = {
     const third = whole && search(whole);
     if (whole && third && third.broken < best.broken) [ops, best] = [whole, third];
   }
+  return { ops, best, search };
+}
+
+/** @experimental */
+export function schedule(exp: Expansion, lib: Library, opts: ScheduleOptions = {}): Timeline {
+  const prepared = prepareSchedule(exp, lib, opts);
+  const { mode, windows, issues, stateful, move, wash } = prepared;
+  const { ops, best, search } = choosePlacement(prepared, lib, opts);
   const withTransitions = (steps: readonly Placed[]) => {
     const moves = movesFor(steps, move, windows);
     const washes = washesFor([...steps, ...moves], wash, move, windows);
@@ -196,6 +206,44 @@ export function schedule(exp: Expansion, lib: Library, opts: ScheduleOptions = {
     issues: [...new Set(issues)],
     ...(opts.lexicon !== undefined ? { lexicon: opts.lexicon.contentId } : {}),
   };
+}
+
+/**
+ * Checks a timeline (e.g. one shifted or edited by hand) against the hard constraints.
+ * @experimental
+ */
+export function validateTimeline(
+  exp: Expansion,
+  lib: Library,
+  timeline: Timeline,
+  opts: ScheduleOptions & { readonly people?: People } = {},
+): string[] {
+  const occupancy = opts.people === undefined ? undefined : occupancyOf(timeline, opts.people, windowsOf);
+  if (Array.isArray(occupancy)) return occupancy;
+
+  const prepared = prepareSchedule(exp, lib, { ...opts, mode: timeline.mode });
+  const { stateful, pools, windows } = prepared;
+  const cleaned = addCleanings(keptAhead(prepared.ops, storedBy(timeline)), opts, stateful);
+  const kept = heldCleanings(cleaned, timeline);
+  const issues: string[] = [];
+  // Making a sub-recipe whole ahead can add or remove a cleaning (#388). Storage flags
+  // alone cannot reconstruct that grouping. Replay only to find the expected cleanings,
+  // checking every other constraint at the supplied times.
+  if (
+    opts.equipment &&
+    (kept.size !== cleaned.size ||
+      [...prepared.ops.values()].some(
+        (op) => op.ahead !== undefined || storageFor(op.x, lib)?.some((entry) => entry.condition),
+      ))
+  ) {
+    const held = new Set(timeline.tasks.map((t) => t.node));
+    for (const [node, op] of choosePlacement(prepared, lib, opts).ops)
+      if (op.cleaning && !held.has(node)) issues.push(`${node}: missing cleaning step`);
+  }
+  const ops = heldStorageSteps(kept, timeline, lib, opts.lexicon);
+  const forced = new Map<string, number>();
+  buildGroups(ops, forced, pools);
+  return [...issues, ...validate(ops, placedOf(ops, timeline, stateful, pools), forced, stateful, windows, occupancy)];
 }
 
 /** The best timeline every priority rule finds for these ops: the fewest broken constraints, then the mode's goals. */
