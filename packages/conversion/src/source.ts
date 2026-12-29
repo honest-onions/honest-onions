@@ -25,13 +25,18 @@ export function sourceRef(source: ConversionSource): string {
   return `src-${source.id}`;
 }
 
+/** The line behind each citation, for validation and local review. */
+export function sourceLines(source: ConversionSource): ReadonlyMap<string, string> {
+  const ref = sourceRef(source);
+  return new Map([
+    ...source.ingredients.map((text, i) => [`${ref} ingredient ${String(i + 1)}`, text] as const),
+    ...source.steps.map((text, i) => [`${ref} step ${String(i + 1)}`, text] as const),
+  ]);
+}
+
 /** Every span a node may cite: "src-x ingredient 2", "src-x step 1". */
 export function sourceSpans(source: ConversionSource): ReadonlySet<string> {
-  const ref = sourceRef(source);
-  return new Set([
-    ...source.ingredients.map((_, i) => `${ref} ingredient ${String(i + 1)}`),
-    ...source.steps.map((_, i) => `${ref} step ${String(i + 1)}`),
-  ]);
+  return new Set(sourceLines(source).keys());
 }
 
 /** The source as the prompts show it, with the numbers that spans cite. */
