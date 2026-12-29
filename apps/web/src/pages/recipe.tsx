@@ -77,7 +77,7 @@ export function RecipePage() {
   const selection = { ref, params: entriesOf("param"), choose: entriesOf("choose") };
   const [grocery, setGrocery] = useState<{
     readonly selection: typeof selection;
-    readonly status: "adding" | "added" | "failed";
+    readonly status: "adding" | "added" | "empty" | "failed";
   }>();
   // Only the submitted selection gets the result, but a pending add disables the button for all selections.
   const groceryStatus =
@@ -128,8 +128,9 @@ export function RecipePage() {
   const addToGrocery = async () => {
     setGrocery({ selection, status: "adding" });
     try {
-      const { response } = await api.POST("/api/v1/grocery/from-recipe", { body: selection });
-      setGrocery({ selection, status: response.ok ? "added" : "failed" });
+      const { data, response } = await api.POST("/api/v1/grocery/from-recipe", { body: selection });
+      if (response.ok && data !== undefined) setGrocery({ selection, status: data.ids.length ? "added" : "empty" });
+      else setGrocery({ selection, status: "failed" });
     } catch {
       setGrocery({ selection, status: "failed" });
     }
@@ -216,6 +217,7 @@ export function RecipePage() {
                   Add to grocery list
                 </button>
                 {groceryStatus === "failed" ? <p role="alert">Couldn't add to your grocery list. Try again.</p> : null}
+                {groceryStatus === "empty" ? <p role="status">No items were added to your grocery list.</p> : null}
                 {groceryStatus === "added" ? <p>Added to your grocery list.</p> : null}
               </section>
             )}
