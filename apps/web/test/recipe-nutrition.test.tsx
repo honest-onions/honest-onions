@@ -57,3 +57,21 @@ test("no estimate is shown for a household without mappings", async () => {
   await screen.findByRole("heading", { name: "As written" });
   expect(screen.queryByText("Nutrition estimate")).toBeNull();
 });
+
+test.each([
+  ["1/1000", "less than ⅛ mg"],
+  ["~1/1000-1/100", "less than ⅛ mg"],
+  ["0-1/1000", "0 to less than ⅛ mg"],
+  ["1/1000-1/2", "less than ⅛ mg to ½ mg"],
+  ["1/8", "⅛ mg"],
+])("small nutrient amounts respect the kitchen fraction limit for %s", async (total, display) => {
+  show({ complete: true, totals: [{ ...nutrient, total }], gaps: [] });
+  const region = await screen.findByRole("region", { name: "Nutrition estimate" });
+  expect(region.textContent).toContain(`Nutrient A ${display} for the recipe`);
+});
+
+test("labels prepared totals that include a sub-recipe's surplus", async () => {
+  show({ complete: true, prepared: "surplus", totals: [{ ...nutrient, total: "5" }], gaps: [] });
+  expect(await screen.findByText(/5 mg prepared, including surplus/)).toBeDefined();
+  expect(screen.queryByText(/per serving/)).toBeNull();
+});

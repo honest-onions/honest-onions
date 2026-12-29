@@ -1,4 +1,4 @@
-import { displayQuantity, parseQuantity } from "@honestonions/recipe-schema";
+import { cmp, displayQuantity, parseQuantity, rat, ZERO } from "@honestonions/recipe-schema";
 import type { Schemas } from "../api/client.ts";
 
 type Estimate = Schemas["RecipeNutrition"];
@@ -16,12 +16,32 @@ function missing({ reason, nutrient }: Estimate["gaps"][number]) {
   }
 }
 
-// FDC unit labels are separate from the recipe's quantity grammar.
-const amount = (value: string, unit: string) => `${displayQuantity(parseQuantity(value))} ${unit}`;
+const eighth = rat(1, 8);
+
+// Keep FDC units verbatim. The kitchen display rounds even trace amounts up to an eighth.
+function amount(value: string, unit: string) {
+  const quantity = parseQuantity(value);
+  const term = quantity.terms[0];
+  if (term && cmp(term.lo, eighth) < 0) {
+    const { lo, hi, approx } = term;
+    const small = `less than ⅛ ${unit}`;
+    if (hi && cmp(hi, eighth) < 0) return cmp(lo, ZERO) === 0 ? `0 to ${small}` : small;
+    if (cmp(lo, ZERO) > 0) {
+      return hi ? `${small} to ${displayQuantity({ terms: [{ lo: hi, approx }] })} ${unit}` : small;
+    }
+  }
+  return `${displayQuantity(quantity)} ${unit}`;
+}
+
+const preparedLabels = {
+  surplus: "prepared, including surplus",
+  discard: "prepared, including discarded portions",
+  "multiple-outputs": "prepared across all outputs",
+};
 
 /** Show coverage beside known totals. A missing contribution never appears as zero. */
 export function RecipeNutrition({ estimate, hasIssues }: { estimate: Estimate; hasIssues: boolean }) {
-  const { complete, totals, gaps } = estimate;
+  const { complete, totals, gaps, prepared } = estimate;
   return (
     <section aria-labelledby="nutrition-heading">
       <h2 id="nutrition-heading">Nutrition estimate</h2>
@@ -37,7 +57,7 @@ export function RecipeNutrition({ estimate, hasIssues }: { estimate: Estimate; h
           <ul>
             {totals.map(({ nutrientId, unit, name, total, perServing }) => (
               <li key={`${nutrientId}:${unit}`}>
-                <strong>{name}</strong> {amount(total, unit)} for the recipe
+                <strong>{name}</strong> {amount(total, unit)} {prepared ? preparedLabels[prepared] : "for the recipe"}
                 {perServing === undefined ? null : ` (${amount(perServing, unit)} per serving)`}
               </li>
             ))}

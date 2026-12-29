@@ -805,6 +805,11 @@ export interface components {
         RecipeNutrition: {
             complete: boolean;
             servings?: string;
+            /**
+             * @description When present, totals cover all ingredients prepared and cannot be divided among servings.
+             * @enum {string}
+             */
+            prepared?: "surplus" | "discard" | "multiple-outputs";
             totals: {
                 nutrientId: number;
                 unit: string;

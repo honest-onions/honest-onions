@@ -403,3 +403,60 @@ describe("nutrition from Product conversion facts", () => {
     expect(result.totals.get("protein_g")).toEqual(exact(rat(8)));
   });
 });
+
+describe("prepared amounts that cannot be allocated to servings", () => {
+  it.each([true, false])("keeps surplus out of per-serving estimates (shared batch: %s)", (shared) => {
+    const stepped = buildLibrary([
+      Bundle.parse({
+        ...bundle,
+        implementations: bundle.implementations.map((impl) =>
+          impl.id !== "make-paste"
+            ? impl
+            : {
+                ...impl,
+                params: { amount: { kind: "scale", default: "200 g", step: "200 g" } },
+              },
+        ),
+      }),
+    ]);
+    const exp = expand(stepped, "make-meal", shared ? {} : { choose: { "batch:make-paste": "separate" } });
+    expect(exp.issues).toEqual([]);
+    expect(exp.selections.filter((s) => s.surplus)).toHaveLength(shared ? 1 : 2);
+    const result = nutrition(exp, stepped, facts);
+    // 25 g directly, plus one or two 200 g batches. Only 100 g of paste goes into the meal.
+    expect(result.totals.get("protein_g")).toEqual(exact(rat(shared ? 18 : 34)));
+    expect(result.perServing).toBeUndefined();
+    expect(result.prepared).toBe("surplus");
+  });
+});
+
+it.each(["discard", "multiple-outputs"] as const)("avoids assigning a %s portion to the servings", (reason) => {
+  const discard = reason === "discard";
+  const library = buildLibrary([
+    Bundle.parse({
+      ...bundle,
+      implementations: [
+        {
+          id: "portion",
+          params: { servings: { kind: "scale", default: "2 {serving}" } },
+          produces: [
+            { port: "out", product: productId("meal") },
+            ...(discard ? [] : [{ port: "rest", product: productId("grain") }]),
+          ],
+          nodes: [
+            { id: "part", kind: "input", product: productId("grain"), qty: "100 g" },
+            { id: "mix", kind: "op", technique: techniqueId("mix"), text: "Mix.", in: [{ from: "part", qty: "50 %" }] },
+            ...(discard ? [{ id: "remove", kind: "discard", in: [{ from: "part", qty: "remainder" }] }] : []),
+          ],
+          outputs: { out: { from: "mix" }, ...(discard ? {} : { rest: { from: "part" } }) },
+        },
+      ],
+    }),
+  ]);
+  const exp = expand(library, "portion");
+  expect(exp.issues).toEqual([]);
+  const result = nutrition(exp, library, facts);
+  expect(result.prepared).toBe(reason);
+  expect(result.perServing).toBeUndefined();
+  expect(result.totals.get("protein_g")).toEqual(exact(rat(8)));
+});

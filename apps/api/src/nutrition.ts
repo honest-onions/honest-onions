@@ -4,10 +4,10 @@ import { type Expansion, type Library, productName } from "@honestonions/engines
 import { nutrition, type NutrientAmount } from "@honestonions/engines/scale";
 import { eq, formatQuantity, formatRational, ProductId, type Rational } from "@honestonions/recipe-schema";
 
-const Nutrient = z.object({
+export const Nutrient = z.object({
   nutrientId: z.number().int().positive(),
-  unit: z.string().min(1),
-  name: z.string().min(1),
+  unit: z.string().trim().min(1),
+  name: z.string().trim().min(1),
 });
 const Amount = z.string().openapi({
   description: "Exact quantity without the source unit, including any approximation or range, e.g. ~1/2-3/4.",
@@ -17,6 +17,9 @@ export const RecipeNutrition = z
   .object({
     complete: z.boolean(),
     servings: z.string().optional(),
+    prepared: z.enum(["surplus", "discard", "multiple-outputs"]).optional().openapi({
+      description: "When present, totals cover all ingredients prepared and cannot be divided among servings.",
+    }),
     totals: z.array(Nutrient.extend({ total: Amount, perServing: Amount.optional() })),
     gaps: z.array(
       z.object({
@@ -69,7 +72,7 @@ function amountOf({ lo, hi, approx }: NutrientAmount) {
 
 /** Prepare the household's lookup once when building the API. Only the expansion selects ingredients. */
 export function prepareNutrition({ products, foods, nutrients }: ReviewedNutrition) {
-  const labels = new Map(nutrients.map((n) => [keyOf(n), Nutrient.parse(n)]));
+  const labels = new Map(nutrients.map((n) => Nutrient.parse(n)).map((n) => [keyOf(n), n]));
   const requested = [...labels.keys()];
   const facts = new Map<string, ReadonlyMap<string, Rational>>();
   for (const [product, id] of products) facts.set(product, readFood(id, foods.get(id), labels));
@@ -78,6 +81,7 @@ export function prepareNutrition({ products, foods, nutrients }: ReviewedNutriti
     const estimate = nutrition(expansion, library, facts, requested);
     return {
       complete: estimate.complete && issues.length === 0,
+      ...(estimate.prepared && { prepared: estimate.prepared }),
       ...(estimate.servings && { servings: formatRational(estimate.servings) }),
       totals: [...labels].flatMap(([key, label]) => {
         const total = estimate.totals.get(key);

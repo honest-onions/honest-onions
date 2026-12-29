@@ -1,12 +1,16 @@
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
 import { buildLibrary, expand } from "@honestonions/engines/core";
 import { Bundle, FORMAT, localReferenceId, Version, versionId } from "@honestonions/recipe-schema";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { createApp } from "../src/app.ts";
 import { createAuth, createInvite } from "../src/auth.ts";
 import { commitVersions } from "../src/commit.ts";
 import { createHousehold } from "../src/household.ts";
 import { prepareNutrition } from "../src/nutrition.ts";
+import { nutritionFromEnv } from "../src/nutrition-setup.ts";
 import { RecipeViewSchema } from "../src/routes/library.ts";
 
 const product = (slug: string) => localReferenceId("p", slug);
@@ -62,6 +66,46 @@ const reviewed = {
   nutrients: [a, b],
 };
 
+const entry = {
+  householdId: "10000000-0000-4000-8000-000000000001",
+  products: [...reviewed.products].map(([product, fdcId]) => ({ product, fdcId })),
+  nutrients: reviewed.nutrients,
+  foods: [...reviewed.foods.values()],
+};
+
+async function load(text: string) {
+  const dir = await mkdtemp(join(tmpdir(), "hon-nutrition-"));
+  try {
+    const path = join(dir, "private.json");
+    await writeFile(path, text);
+    return await nutritionFromEnv({ FDC_NUTRITION_FILE: path });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+test("the server does not enable nutrition by default", async () => {
+  expect(await nutritionFromEnv({})).toBeUndefined();
+  expect(await nutritionFromEnv({ FDC_NUTRITION_FILE: "  " })).toBeUndefined();
+});
+
+test.each([
+  ["malformed JSON", "private.json"],
+  ["invalid household", JSON.stringify([{ ...entry, householdId: "other" }])],
+  ["invalid product", JSON.stringify([{ ...entry, products: [{ product: "first", fdcId: 11 }] }])],
+  ["blank unit", JSON.stringify([{ ...entry, nutrients: [{ ...a, unit: " " }] }])],
+  ["unavailable food", JSON.stringify([{ ...entry, foods: [first] }])],
+  ["unsupported data", JSON.stringify([{ ...entry, foods: [first, { ...second, dataType: "Branded" }] }])],
+  ["duplicate household", JSON.stringify([entry, entry])],
+  ["duplicate food", JSON.stringify([{ ...entry, foods: [first, first, second] }])],
+  ["duplicate product", JSON.stringify([{ ...entry, products: [...entry.products, ...entry.products] }])],
+  ["duplicate nutrient", JSON.stringify([{ ...entry, nutrients: [a, a] }])],
+])("startup refuses %s without exposing private settings", async (_, text) => {
+  await expect(load(text)).rejects.toThrow(
+    /^FDC_NUTRITION_FILE (must point to a readable local JSON file|contains (invalid household nutrition data|duplicate IDs|a link to a missing food))$/,
+  );
+});
+
 let server: TestServer;
 beforeAll(async () => {
   server = await startTestServer();
@@ -76,7 +120,9 @@ test("the same recipe uses only the signed-in household's reviewed links, at the
   const auth = createAuth({ db, secret: "test-secret-that-is-at-least-32-characters", baseURL });
   const mine = await createHousehold(db, "mine");
   const theirs = await createHousehold(db, "theirs");
-  const app = createApp({ db, auth, logger: { error: () => undefined }, nutrition: new Map([[mine, reviewed]]) });
+  const nutrition = await load(JSON.stringify([{ ...entry, householdId: mine }]));
+  if (!nutrition) throw new Error("Expected configured nutrition");
+  const app = createApp({ db, auth, logger: { error: () => undefined }, nutrition });
   async function setup(householdId: string) {
     const stored = await commitVersions(db, householdId, {
       products,
