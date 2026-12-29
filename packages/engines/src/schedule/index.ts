@@ -73,7 +73,7 @@ import {
 } from "./storage-plan.ts";
 import { pollTimes, addCleanings, storageFor } from "./operations.ts";
 import { buildGroups, place, preheats, movesFor, washesFor } from "./placement.ts";
-import { assignmentOf, occupancyOf, type People } from "./people.ts";
+import { assignmentOf, occupancyOf, sharedAssignment, serviceBindings, type People } from "./people.ts";
 import { heldCleanings, storedBy, placedOf, measure, validate, vesselProblems } from "./validation.ts";
 
 export { stationOf, type StationData } from "./stations.ts";
@@ -98,7 +98,8 @@ export {
 } from "./model.ts";
 export { type CriticalPath, criticalPath } from "./operations.ts";
 export { scheduleProblem } from "./problem.ts";
-export { replan } from "./replan.ts";
+export { progressOf } from "./progress.ts";
+export { replan, startPrerequisites } from "./replan.ts";
 
 /** Pick the variant with the fewest broken constraints, including its inferred cleanings. */
 function choosePlacement(prepared: ReturnType<typeof prepareSchedule>, lib: Library, opts: ScheduleOptions) {
@@ -250,15 +251,17 @@ export function validateTimeline(
   const occupancy = opts.people === undefined ? undefined : occupancyOf(timeline, opts.people);
   if (Array.isArray(occupancy)) return occupancy;
 
-  const bindings = opts.people ? { ...opts, service: { ...opts.service, people: opts.people } } : opts;
-  const prepared = prepareSchedule(exp, lib, { ...bindings, mode: timeline.mode });
+  const prepared = prepareSchedule(exp, lib, { ...serviceBindings(opts), mode: timeline.mode });
   const { stateful, pools, windows } = prepared;
   const cleaned = addCleanings(keptAhead(prepared.ops, storedBy(timeline.tasks)), opts, stateful);
   const kept = heldCleanings(cleaned, timeline);
+  const ops = heldStorageSteps(kept, timeline, lib, opts.lexicon);
   const issues = [...prepared.serviceIssues];
   for (const task of timeline.tasks) {
     const { node, assignment } = task;
-    const expected = assignmentOf(prepared.ops.get(node), task).assignment;
+    // Ordinary tasks on a proposed schedule may have only the external roster.
+    // When replan has projected a name, check it against that roster as well.
+    const expected = sharedAssignment(ops.get(node), task, assignment?.person ? opts.people : undefined).assignment;
     // A new conflict is reported by validate. A cleared conflict leaves a stale label.
     if (
       assignment?.person !== expected?.person ||
@@ -281,7 +284,6 @@ export function validateTimeline(
     for (const [node, op] of choosePlacement(prepared, lib, opts).ops)
       if (op.cleaning && !held.has(node)) issues.push(`${node}: missing cleaning step`);
   }
-  const ops = heldStorageSteps(kept, timeline, lib, opts.lexicon);
   const forced = new Map<string, number>();
   buildGroups(ops, forced, pools);
   return [

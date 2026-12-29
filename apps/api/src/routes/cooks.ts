@@ -21,7 +21,7 @@ import {
   isWholeDraw,
   stepText,
 } from "@honestonions/engines/render";
-import { type Progress, type Timeline, replan, schedule, setting } from "@honestonions/engines/schedule";
+import { type Timeline, progressOf, replan, schedule, setting } from "@honestonions/engines/schedule";
 import {
   EquipmentItem,
   EquipmentSnapshot,
@@ -572,49 +572,6 @@ function timelineOf(stored: z.infer<typeof ReplanTimeline>): Timeline {
   };
 }
 
-/**
- * A task runs from its first step or timer start until its first `step-done`. If no start occurred by
- * then, use its planned length. Ignore events after the cutoff or outside the stored timeline.
- */
-function progressOf(
-  timeline: Timeline,
-  serveBy: Date,
-  at: Date,
-  events: readonly { type: string; node: string | null; at: Date }[],
-): Progress {
-  const planned = new Map(timeline.tasks.map((task) => [task.node, task]));
-  const secondsFrom = (when: Date) => Math.round((when.getTime() - serveBy.getTime()) / 1000);
-  const starts = new Map<string, Date>();
-  const ends = new Map<string, Date>();
-  const earliest = (seen: Map<string, Date>, node: string, when: Date) => {
-    const first = seen.get(node);
-    if (first === undefined || when < first) seen.set(node, when);
-  };
-  for (const event of events) {
-    // Compare instants before rounding. A late event can share a timeline second with the cutoff or completion.
-    if (event.at > at) continue;
-    const node = event.node;
-    if (node === null || !planned.has(node)) continue;
-    if (event.type === "step-start" || event.type === "timer-start") earliest(starts, node, event.at);
-    if (event.type === "step-done") earliest(ends, node, event.at);
-  }
-  const done: { node: string; start: number; end: number }[] = [];
-  const running: { node: string; start: number }[] = [];
-  for (const task of timeline.tasks) {
-    const startedAt = starts.get(task.node);
-    const doneAt = ends.get(task.node);
-    if (doneAt !== undefined) {
-      const end = secondsFrom(doneAt);
-      const start =
-        startedAt !== undefined && startedAt <= doneAt ? secondsFrom(startedAt) : end - (task.end - task.start);
-      done.push({ node: task.node, start, end });
-    } else if (startedAt !== undefined) {
-      running.push({ node: task.node, start: secondsFrom(startedAt) });
-    }
-  }
-  return { now: secondsFrom(at), done, running };
-}
-
 /** Register the cooks routes. */
 export function registerCooks(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): void {
   app.openAPIRegistry.registerPath(listCooks);
@@ -869,7 +826,13 @@ export function registerCooks(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): voi
     );
 
     const expansion = expand(loaded.library, loaded.root, { params: cook.params, choose: cook.choose });
-    const next = replan(expansion, loaded.library, timeline, progressOf(timeline, cook.serveBy, at, events), {
+    const progress = progressOf(
+      timeline,
+      cook.serveBy.getTime(),
+      at.getTime(),
+      events.map((event) => ({ ...event, at: event.at.getTime() })),
+    );
+    const next = replan(expansion, loaded.library, timeline, progress, {
       mode: cook.mode,
       equipment: { kitchen: stored.equipment ?? templateKitchen, registry },
       lexicon,

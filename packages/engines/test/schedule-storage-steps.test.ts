@@ -9,6 +9,7 @@ import {
   replan,
   schedule,
   scheduleProblem,
+  startPrerequisites,
   validateTimeline,
 } from "../src/schedule/index.ts";
 
@@ -164,34 +165,42 @@ describe("the first draw that needs storage (#141)", () => {
     enter: step("chill", "passive", "1 h"),
     exit: step("warm", "passive", "30 min"),
   };
-  it("warms the portion for the third hourly addition when the first two keep as made", () => {
-    const impl = Implementation.parse({
-      id: "additions",
-      params: {},
-      equipment: {},
-      produces: [
-        { port: "out", product: productId("water") },
-        { port: "early", product: productId("water") },
-      ],
-      nodes: [
-        active("make", { storage: [{ max: "2 h" }, fridge] }),
-        active("finish", {
-          in: [{ from: "make", interject: { every: "1 h" } }],
-          time: { attention: "passive", duration: "3 h" },
-        }),
-      ],
-      outputs: { out: { from: "finish" }, early: { from: "make" } },
-    });
-    const lib = buildLibrary([{ format: "recipe-graph/1.0", implementations: [impl] }]);
-    const exp = expand(lib, "additions");
-    const opts = { serveBy: { early: -3 * H } };
-    const tl = schedule(exp, lib, opts);
-    expect(by(tl, "make").end).toBe(-3 * H);
-    expect(by(tl, "make:exit").end).toBe(0);
-    expect(tl.issues).toEqual([]);
-    expect(validateTimeline(exp, lib, tl, opts)).toEqual([]);
-    expect(replan(exp, lib, tl, { now: -6 * H, done: [], running: [] }, opts).tasks).toEqual(tl.tasks);
-  });
+  it.each([true, false])(
+    "warms the portion for the third hourly addition when the first two keep as made (enter: %s)",
+    (enter) => {
+      const impl = Implementation.parse({
+        id: "additions",
+        params: {},
+        equipment: {},
+        produces: [
+          { port: "out", product: productId("water") },
+          { port: "early", product: productId("water") },
+        ],
+        nodes: [
+          active("make", { storage: [{ max: "2 h" }, enter ? fridge : { ...fridge, enter: undefined }] }),
+          active("finish", {
+            in: [{ from: "make", interject: { every: "1 h" } }],
+            time: { attention: "passive", duration: "3 h" },
+          }),
+        ],
+        outputs: { out: { from: "finish" }, early: { from: "make" } },
+      });
+      const lib = buildLibrary([{ format: "recipe-graph/1.0", implementations: [impl] }]);
+      const exp = expand(lib, "additions");
+      const opts = { serveBy: { early: -3 * H } };
+      const tl = schedule(exp, lib, opts);
+      expect(tl.appendedStorage).toBe(true);
+      const required = startPrerequisites(exp, lib, tl, opts);
+      if (enter) expect(required.get("make:enter")).toEqual(["make"]);
+      expect(required.get("make:exit")).toEqual([enter ? "make:enter" : "make"]);
+      expect(required.get("finish")).toEqual([]);
+      expect(by(tl, "make").end).toBe(-3 * H);
+      expect(by(tl, "make:exit").end).toBe(0);
+      expect(tl.issues).toEqual([]);
+      expect(validateTimeline(exp, lib, tl, opts)).toEqual([]);
+      expect(replan(exp, lib, tl, { now: -6 * H, done: [], running: [] }, opts).tasks).toEqual(tl.tasks);
+    },
+  );
 
   const several = (...other: object[]) => {
     const impl = Implementation.parse({

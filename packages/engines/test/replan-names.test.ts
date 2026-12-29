@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Bundle, EquipmentSnapshot, EquipmentTypes, parseStrictJson } from "@honestonions/recipe-schema";
 import { buildEquipmentRegistry, buildLibrary, expand, resolveEquipment } from "../src/core/index.ts";
-import { replan, schedule } from "../src/schedule/index.ts";
+import { replan, schedule, startPrerequisites, validateTimeline } from "../src/schedule/index.ts";
 import type { StationData, Task, Timeline } from "../src/schedule/index.ts";
 
 const read = (path: string) => parseStrictJson(readFileSync(path, "utf8"));
@@ -105,4 +105,41 @@ describe("replan() names moves and washes as the plan did (#451)", () => {
     ]);
     expect(starts(after, "wash@")).toEqual([["wash@sink#2", -16075]]);
   });
+});
+
+it("requires the inferred preheat to finish before the beets can roast", () => {
+  const beets = expand(lib, "beets-roasted-whole");
+  const before = schedule(beets, lib, opts);
+  const heat = before.tasks.find((t) => t.node.startsWith("preheat@"));
+  if (!heat) throw new Error("Missing preheat");
+  expect(startPrerequisites(beets, lib, before, opts).get("roast")).toEqual([heat.node]);
+});
+
+it.each([
+  ["beets-roasted-whole", "preheat@"],
+  ["cornbread-brown-butter", "move@stove"],
+  ["lemon-chiffon-pie", "wash@sink"],
+])("checks %s's inferred %s against its owner's windows", (id, prefix) => {
+  const expanded = expand(lib, id);
+  const before = schedule(expanded, lib, opts);
+  const target = before.tasks.find((t) => t.node.startsWith(prefix));
+  if (!target) throw new Error("Missing " + prefix);
+  const people = {
+    assigned: new Map(before.tasks.map((t) => [t.node, t === target ? "Ada" : "Ben"])),
+    available: new Map([
+      ["Ada", [[target.end, 0]]],
+      ["Ben", []],
+    ] as const),
+  };
+  const issues = validateTimeline(expanded, lib, before, { ...opts, people });
+  const expected = target.load
+    ? "needs the cook, but runs outside the availability windows"
+    : "can't be left unattended, but runs while the cook is away";
+  expect(issues).toContain(`Ada: ${target.node}: ${expected}`);
+  const next = replan(expanded, lib, before, { now: -86400, done: [], running: [] }, { ...opts, people });
+  expect(next.tasks.find((t) => t.node === target.node)?.assignment).toEqual({ person: "Ada", unavailable: true });
+  expect(next.issues).toContain(`Ada: ${target.node}: ${expected}`);
+  expect(
+    validateTimeline(expanded, lib, next, { ...opts, people }).filter((issue) => issue.includes("differs")),
+  ).toEqual([]);
 });

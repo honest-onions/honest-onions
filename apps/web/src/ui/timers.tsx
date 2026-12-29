@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import type { Schemas } from "../api/client.ts";
 import { ring } from "./alarm.ts";
 
-type Task = Schemas["CookTask"];
-type Step = Schemas["CookStep"];
+type Task = Pick<Schemas["CookTask"], "node" | "range">;
+type Step = Pick<Schemas["CookStep"], "node" | "text">;
 
 /** The part of a recorded event a timer reads: its type, the step it names, and when it happened. */
 export type RecordedEvent = Pick<Schemas["CookEvent"], "type" | "node" | "at">;

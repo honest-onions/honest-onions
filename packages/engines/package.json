@@ -43,6 +43,7 @@
     "src/schedule/people.ts",
     "src/schedule/placement.ts",
     "src/schedule/problem.ts",
+    "src/schedule/progress.ts",
     "src/schedule/replan.ts",
     "src/schedule/stations.ts",
     "src/schedule/step-time.ts",

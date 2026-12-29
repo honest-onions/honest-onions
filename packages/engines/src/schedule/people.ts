@@ -1,6 +1,6 @@
 import type { OpNode } from "@honestonions/recipe-schema";
-import { opWindowProblems, windowsOf } from "./availability.ts";
-import type { Op, Task, Timeline, Window } from "./model.ts";
+import { inferredWindowProblems, opWindowProblems, windowsOf } from "./availability.ts";
+import type { Op, ScheduleOptions, Task, Timeline, Window } from "./model.ts";
 
 /** Explicit task ownership and each person's availability, in seconds relative to serving.
  * @experimental
@@ -11,6 +11,13 @@ export interface People {
   readonly roles?: ReadonlyMap<string, readonly NonNullable<OpNode["role"]>[]>;
   /** A missing entry means the person is unknown. An empty window list imposes no time restriction. */
   readonly available: ReadonlyMap<string, readonly Window[]>;
+}
+
+/** A complete roster also supplies the service bindings during validation and replay.
+ * @experimental
+ */
+export function serviceBindings(opts: ScheduleOptions & { readonly people?: People }): ScheduleOptions {
+  return opts.people ? { ...opts, service: { ...opts.service, people: opts.people } } : opts;
 }
 
 /** @experimental */
@@ -61,6 +68,27 @@ export function assignmentOf(op: Op | undefined, at?: Pick<Task, "start" | "end"
   };
 }
 
+/** Supplement service assignments with the Cook's explicit owners of ordinary and inferred tasks.
+ * A failed role check cannot be overridden by a task owner.
+ * @experimental
+ */
+export function sharedAssignment(op: Op | undefined, task: Task, people: People | undefined): Pick<Task, "assignment"> {
+  const service = assignmentOf(op, task);
+  if (!people || op?.person || (op?.x.node.kind === "op" && op.x.node.role)) return service;
+  const person = personFor(task.node, people, undefined, []);
+  if (!person) return service;
+  const problems = op
+    ? opWindowProblems(person.windows, op, task)
+    : inferredWindowProblems(person.windows, task.node, task);
+  return {
+    assignment: {
+      ...service.assignment,
+      person: person.name,
+      ...(problems.length ? { unavailable: true } : {}),
+    },
+  };
+}
+
 /** The owner of a step, including its additions.
  * @experimental
  */
@@ -75,7 +103,7 @@ export type Occupancy = (node: string | undefined) => Person | undefined;
  * attention through Task.load and does not validate individual poll timestamps.
  * @experimental
  */
-export function occupancyOf(timeline: Timeline, people: People): Occupancy | string[] {
+export function occupancyOf(timeline: Pick<Timeline, "tasks">, people: People): Occupancy | string[] {
   const owners = new Map<string, Person>();
   const persons = new Map<string, Person>();
   const issues: string[] = [];

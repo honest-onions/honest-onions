@@ -9,6 +9,7 @@ import {
   type Timeline,
   replan,
   schedule,
+  startPrerequisites,
   stationDataOf,
   validateTimeline,
 } from "../src/schedule/index.ts";
@@ -83,6 +84,7 @@ describe("schedule: two per-item steps pipeline", () => {
     const made = tortillas();
     const tl = plan(made);
     expect(times(tl)["roll"]?.start).toBe(-780);
+    expect(startPrerequisites(made.exp, made.lib, tl).get("cook")).toEqual([]);
     expect(validateTimeline(made.exp, made.lib, tl)).toEqual([]);
   });
 
@@ -164,6 +166,7 @@ describe("schedule: replanning a pipeline", () => {
     const made = tortillas();
     const tl = plan(made);
     expect(times(tl)["roll"]?.start).toBe(-780);
+    expect(startPrerequisites(made.exp, made.lib, tl).get("cook")).toEqual([]);
     const out = replan(made.exp, made.lib, tl, { now: -4000, done: [], running: [] });
     expect(out.tasks).toEqual(tl.tasks);
     expect(out.issues).toEqual([]);
