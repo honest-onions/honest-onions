@@ -193,7 +193,7 @@ function inlineSplit(
     // Inlining rewrites edges but leaves {id} placeholders in step text unchanged.
     // An old reference can disappear or silently start naming a different ingredient.
     // Parent state values take precedence over ingredient names in fillText.
-    for (const [key, param] of Object.entries(impl.params ?? {})) {
+    for (const [key, param] of Object.entries(impl.params)) {
       if (param.kind === "state" && mix.text.includes("{" + key + "}")) return hint;
     }
     for (const record of patch.lineage) {
