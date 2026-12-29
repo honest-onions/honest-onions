@@ -1,6 +1,6 @@
 // Local consistency check only. Never contact an archive, a store, or a signing service.
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -60,19 +60,87 @@ export function checkStoreManifest(input: unknown, permission: string): string[]
   return errors;
 }
 
+function readRecord(file: string): Record<string, unknown> | undefined {
+  try {
+    if (!statSync(file).isFile()) return;
+    const input: unknown = JSON.parse(readFileSync(file, "utf8"));
+    return isRecord(input) ? input : undefined;
+  } catch {
+    // Report the failing input by role without echoing its contents.
+    return;
+  }
+}
+
+// Bound memory even for large builds. Never unpack either file.
+function fileDigest(file: string): string | undefined {
+  const fd = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK);
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile() || !stat.size) return;
+    const hash = createHash("sha256");
+    const block = Buffer.alloc(64 * 1024);
+    let total = 0;
+    for (let n = readSync(fd, block); n; n = readSync(fd, block)) {
+      hash.update(block.subarray(0, n));
+      total += n;
+    }
+    return total === stat.size ? hash.digest("hex") : undefined;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** Only command-line arguments supply paths. A manifest or build record cannot select files to read. */
+export function checkStoreFiles(args: readonly string[]): string[] {
+  const [file, option, record, build, source] = args;
+  if (!file || (args.length !== 1 && (args.length !== 5 || option !== "--evidence" || !record || !build || !source))) {
+    return [
+      "Usage: node scripts/store-preflight.ts <manifest.json> [--evidence <record.json> <build> <source-archive>]",
+    ];
+  }
+
+  const manifest = readRecord(file);
+  if (!manifest) return ["Expected a readable JSON manifest."];
+  const errors = checkStoreManifest(manifest, readFileSync(new URL("../LICENSE.app-store", import.meta.url), "utf8"));
+  if (errors.length || !record || !build || !source) return errors;
+
+  const evidence = readRecord(record);
+  if (!evidence) return ["Expected a readable JSON build record."];
+  for (const key of ["buildId", "buildRevision", "sourceRevision", "sourceUrl"]) {
+    if (evidence[key] !== manifest[key]) errors.push(`Build record ${key} must match the manifest.`);
+  }
+  if (evidence.buildSha256 === evidence.sourceSha256)
+    errors.push("Record distinct buildSha256 and sourceSha256 digests.");
+
+  for (const [key, path] of [
+    ["buildSha256", build],
+    ["sourceSha256", source],
+  ] as const) {
+    const digest = evidence[key];
+    if (typeof digest !== "string" || !/^[a-f0-9]{64}$/.test(digest)) {
+      errors.push(`Expected a lowercase SHA-256 digest for ${key}.`);
+      continue;
+    }
+    try {
+      if (fileDigest(path) !== digest) errors.push(`Expected a nonempty file matching ${key}.`);
+    } catch {
+      errors.push(`Could not read the file for ${key}.`);
+    }
+  }
+  return errors;
+}
+
 if (import.meta.main) {
-  const file = process.argv[2];
-  if (!file) throw new Error("Usage: node scripts/store-preflight.ts <manifest.json>");
-  const errors = checkStoreManifest(
-    JSON.parse(readFileSync(file, "utf8")),
-    readFileSync(new URL("../LICENSE.app-store", import.meta.url), "utf8"),
-  );
+  const args = process.argv.slice(2);
+  const errors = checkStoreFiles(args);
   if (errors.length) {
     for (const error of errors) console.error(error);
     process.exitCode = 1;
   } else {
     console.log(
-      "Manifest checks passed. Live source, retention and store evidence still required. See research/store-preflight.md.",
+      "Manifest checks passed. " +
+        (args.length > 1 ? "Local files match the build record. " : "") +
+        "Live source, retention and store evidence still required. See research/store-preflight.md.",
     );
   }
 }
