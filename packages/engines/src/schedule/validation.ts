@@ -1,10 +1,8 @@
-import { type Expansion, type Library } from "../core/index.ts";
 import { fmt } from "./fmt.ts";
-import { occupancyOf, type Occupancy, type People } from "./people.ts";
+import { type Occupancy } from "./people.ts";
 import {
   type Edge,
   type Window,
-  type ScheduleOptions,
   type Goals,
   type Timeline,
   GRID,
@@ -21,19 +19,9 @@ import {
   cmpStr,
 } from "./model.ts";
 import { lagOf, additionsOf } from "./interjections.ts";
-import { heldStorageSteps, keptAhead } from "./storage-plan.ts";
-import { freshnessMax, buildOps, addCleanings, statefulLanes, overbooked } from "./operations.ts";
-import {
-  buildGroups,
-  stepOfTask,
-  breaksTether,
-  free,
-  blockingResource,
-  holdsOf,
-  slicesOf,
-  itemProblems,
-} from "./placement.ts";
-import { loadIn, windowProblem, windowsOf, heldIn } from "./availability.ts";
+import { freshnessMax, overbooked } from "./operations.ts";
+import { stepOfTask, breaksTether, free, blockingResource, holdsOf, slicesOf, itemProblems } from "./placement.ts";
+import { loadIn, windowProblem, heldIn } from "./availability.ts";
 
 /** @experimental */
 export function measure(ops: Map<string, Op>, placed: readonly Placed[]): Goals {
@@ -184,36 +172,6 @@ export function heldCleanings(ops: Map<string, Op>, timeline: Timeline): Map<str
         p,
         { ...o, preds: o.preds.filter((e) => !drop.has(e.op)), succs: o.succs.filter((e) => !drop.has(e.op)) },
       ]),
-  );
-}
-
-/**
- * Checks a timeline (e.g. one shifted or edited by hand) against the hard constraints.
- * @experimental
- */
-export function validateTimeline(
-  exp: Expansion,
-  lib: Library,
-  timeline: Timeline,
-  opts: ScheduleOptions & { readonly people?: People } = {},
-): string[] {
-  const occupancy = opts.people === undefined ? undefined : occupancyOf(timeline, opts.people, windowsOf);
-  if (Array.isArray(occupancy)) return occupancy;
-
-  const stateful = statefulLanes(opts);
-  const built = buildOps(exp, lib, opts, stateful, []);
-  const kept = heldCleanings(addCleanings(keptAhead(built.ops, storedBy(timeline)), opts, stateful), timeline);
-  const ops = heldStorageSteps(kept, timeline, lib);
-  const { pools } = built;
-  const forced = new Map<string, number>();
-  buildGroups(ops, forced, pools);
-  return validate(
-    ops,
-    placedOf(ops, timeline, stateful, pools),
-    forced,
-    stateful,
-    windowsOf(opts.available),
-    occupancy,
   );
 }
 

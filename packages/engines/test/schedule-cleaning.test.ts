@@ -42,6 +42,21 @@ describe("inferred cleaning steps (#348)", () => {
     );
   });
 
+  it("reports a missing whisk cleaning when a timeline is edited by hand", () => {
+    const exp = expand(lib, "pancakes-dairy-free");
+    const tl = schedule(exp, lib, { equipment });
+    const node = `clean@${equipmentId("whisk")}`;
+    const edited = { ...tl, tasks: tl.tasks.filter((t) => t.node !== node) };
+    const missing = `${node}: missing cleaning step`;
+    expect(validateTimeline(exp, lib, edited, { equipment })).toEqual([missing]);
+
+    const late = edited.tasks.map((t) => (t.node === "cook" ? { ...t, end: 60 } : t));
+    expect(validateTimeline(exp, lib, { ...edited, tasks: late }, { equipment })).toEqual([
+      missing,
+      "cook: ends after serving",
+    ]);
+  });
+
   it("adds none without a kitchen: nothing says how many items there are", () => {
     expect(cleans(schedule(expand(lib, "pancakes-dairy-free"), lib))).toEqual([]);
   });
