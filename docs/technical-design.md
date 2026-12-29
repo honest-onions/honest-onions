@@ -261,8 +261,8 @@ Recipes were settled by use on 2026-12-20. The household decision follows the [f
 | # | Surface | Hard to change because… | When |
 |---|---|---|---|
 | 1 | **Format spec**, versioned independently (semver) from the app: JSON Schema plus a **conformance suite** (golden fixtures and expected engine outputs) | Other tools and papers encode against it | R4 (schema v0) |
-| 2 | **Canonicalization and hashing** of Versions | Changing it breaks every content address, lock, and mirror | R4; frozen per format major version |
-| 3 | **Stable IDs for shared reference data:** Products, Techniques, EquipmentTypes.<br>*Settled* 2026-10-11:<ul><li>**opaque IDs** in the Wikidata style (e.g. `P-7Q3K…`)</li><li>mutable human slugs and aliases that redirect</li><li>resolvable IRIs (e.g. `https://honestonions.org/p/…`)</li><li>an ID is never reused</li></ul> | External datasets, the lexicon co-authors, and other apps will link to them | R7 and R10 |
+| 2 | **Canonicalization and hashing** of Versions | Changing it breaks every content address, lock, and mirror | R4; frozen per format major version from first public release |
+| 3 | **Stable IDs for shared reference data:** Products, Techniques, EquipmentTypes. [Never-reused opaque IDs](spec/reference-ids.md) have permanent IRIs. The ID and prior slugs redirect with HTTP 301 to the current canonical slug. | External datasets, the lexicon co-authors, and other apps will link to them | R7 and R10 |
 | 4 | **Converters** (import and export): schema.org, Cooklang, Paprika, RecipeSage JSON-LD, r-FG flow graphs | They are the on-ramp for other apps and for academic evaluation | R3 and R4 |
 | 5 | **Object sync protocol** (have/want of objects plus CAS on refs; ADR-005) as a documented API | CLIs, an Obsidian plugin, the GitHub mirror, and self-hosted instances all speak it; it also makes later federation cheap | M0 |
 | 6 | **Engine APIs** (`scale`, `schedule`, `lint`, `render`), published as subpath exports of `packages/engines` (ADR-004) | Third parties embed them. Mark them `@experimental` until v1.0 | R5 |
@@ -382,7 +382,7 @@ and pinned workflow actions through its checks.
 
 ## Hard rules (draft)
 - Recipe content is only mutated by creating new Versions; refs move by CAS.
-- Version canonicalization and hashing are frozen within a format major version (ADR-013 #2).
+- Version canonicalization and hashing are frozen within a format major version from first public release (ADR-013 #2).
 - Shared reference IDs (Products, Techniques, EquipmentTypes) are never reused or repurposed. Deprecate them and redirect instead.
 - Engines are pure; all I/O goes through adapters.
 - Every LLM call is behind the `Llm` adapter, has a schema-validated output, and is logged with token cost against a quota.
