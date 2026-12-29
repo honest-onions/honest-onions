@@ -72,7 +72,11 @@ The API reads these variables. It says so at startup when a required one is miss
 
 ## Review a locally captured cookbook page
 
-The [page importer](apps/api/src/page-import.ts) accepts a transcription from a server-side adapter. For local development, use the [synthetic photo](apps/api/test/imports.test.ts) or [synthetic PDF](apps/api/test/page-import.test.ts) examples with a throwaway household. Capture requires the household namespace, a stable import UUID, a retrieval date and the source kind. There is no media upload endpoint or live vision provider. Confirm access, quotas and cost before sending any material to a provider.
+The production server leaves cookbook capture disabled. To try it locally, pass a [`localPageExtractor`](apps/api/src/page-import.ts) to `createApp` with a throwaway household. The [API tests](apps/api/test/imports.test.ts) use synthetic bytes and a fake extractor. There is no live vision provider. Confirm access, quotas and cost before sending any material to one.
+
+As a signed-in member, send the raw file to `POST /api/v1/imports/{id}/capture` with `Content-Type` set to `image/jpeg`, `image/png` or `application/pdf`. Send one photo or a PDF of up to eight pages, at most 5 MiB per request. Choose a fresh UUID per import. Reuse it for retries, even after a lost response. A successful retry returns the same id without replacing the original transcription. The server supplies the household and UTC retrieval date. Without the extractor, the route returns 409 for requests within the ordinary 1 MiB limit.
+
+The API checks the file signature and stages only a validated transcription. The trusted local extractor must decode the whole file within resource limits, reject malformed or over-limit input, and keep the media in memory without logging or sending it. The [direct importer tests](apps/api/test/page-import.test.ts) also show how reviewed lines from multiple PDF pages reach conversion.
 
 On **Import**, members of that household can open a pending recipe under **Cookbook pages to review**. The illustration uses the transcribed lines. For an unreadable amount, enter the ingredient text and exact quantity separately. **Cancel** discards the browser edits and leaves the capture pending. **Accept** adds a private L0 recipe and links to it. Conversion is a separate action on the recipe and uses only the corrected lines.
 

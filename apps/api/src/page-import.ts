@@ -1,5 +1,5 @@
 // Server-side only. The caller supplies a trusted household scope, a stable import id and a local
-// extraction adapter. No media upload, network provider or automatic conversion is configured here.
+// extraction adapter. No network provider or automatic conversion is configured here.
 import { isDeepStrictEqual } from "node:util";
 import { schema, withNamespace } from "@honestonions/db";
 import { and, desc, eq, like, sql } from "drizzle-orm";
@@ -15,7 +15,47 @@ import {
   ReviewedLines,
   reviewPages,
   type PageDraftScope,
+  type PageTranscription,
 } from "./page-draft.ts";
+
+export const MAX_CAPTURE_BYTES = 5 * 1_048_576;
+export const MAX_PDF_PAGES = 8;
+
+const MediaType = z.enum(["image/jpeg", "image/png", "application/pdf"]);
+const signatures = {
+  "image/jpeg": [0xff, 0xd8, 0xff],
+  "image/png": [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+  "application/pdf": [0x25, 0x50, 0x44, 0x46, 0x2d],
+};
+
+/**
+ * Trusted, local only. Validate the full file, bound decoding and return every page in order.
+ * Return undefined for malformed or over-limit files. Never truncate, log, retain or send the media.
+ */
+export type LocalPageExtractor = (file: {
+  mediaType: z.infer<typeof MediaType>;
+  bytes: Uint8Array;
+  maxPages: number;
+}) => Promise<PageTranscription | undefined>;
+
+/** Check the declared type against the signature. Only the winner of the import claim runs extraction. */
+export function localPageProvider(type: string | undefined, bytes: Uint8Array, extract: LocalPageExtractor) {
+  const parsed = MediaType.safeParse(type);
+  if (!parsed.success) return;
+  const mediaType = parsed.data;
+  const signature = signatures[mediaType];
+  if (bytes.length <= signature.length || !signature.every((byte, i) => bytes[i] === byte)) return;
+  const kind = mediaType === "application/pdf" ? "pdf" : "photo";
+  const maxPages = kind === "pdf" ? MAX_PDF_PAGES : 1;
+  return {
+    kind,
+    provider: async () => {
+      const transcription = await extract({ mediaType, bytes, maxPages });
+      if (Array.isArray(transcription?.pages) && transcription.pages.length <= maxPages) return transcription;
+      return undefined;
+    },
+  };
+}
 
 // Private staging on the import row. The prefix cannot occur in a base64 Paprika archive.
 const PREFIX = "page:1:";
