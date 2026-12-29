@@ -15,7 +15,7 @@ import {
 } from "./model.ts";
 import { itemStateIssues } from "./item-states.ts";
 import { lagOf, additionsOf } from "./interjections.ts";
-import { heldStorageSteps, keptAhead, limitedBy, additionsByTask, storageTimingIssues } from "./storage-plan.ts";
+import { replayStorageSteps, keptAhead, limitedBy, additionsByTask, storageTimingIssues } from "./storage-plan.ts";
 import { occupancyOf, sharedAssignment, serviceBindings, type People } from "./people.ts";
 import { buildOps, addCleanings, statefulLanes } from "./operations.ts";
 import {
@@ -37,18 +37,25 @@ import {
 import { measure, validate, heldCleanings, storedBy, isTransition, taskStation, placedOf } from "./validation.ts";
 import { windowsOf } from "./availability.ts";
 
-function timelineOps(exp: Expansion, lib: Library, timeline: Timeline, opts: ScheduleOptions) {
+function timelineOps(
+  exp: Expansion,
+  lib: Library,
+  timeline: Timeline,
+  opts: ScheduleOptions,
+  mode: "placement" | "prerequisites" = "placement",
+) {
   const stateful = statefulLanes(opts);
   const built = buildOps(exp, lib, opts, stateful, []);
   const chosen = storedBy(timeline.tasks);
   const kept = heldCleanings(addCleanings(keptAhead(built.ops, chosen), opts, stateful), timeline);
-  const ops = heldStorageSteps(kept, timeline, lib, opts.lexicon);
-  return { stateful, built, kept, ops, chosen };
+  const { ops, missing } = replayStorageSteps(kept, timeline, lib, opts.lexicon, mode);
+  return { stateful, built, kept, ops, chosen, missing };
 }
 
 /**
- * The scheduled predecessors that must finish before each task starts. A later
- * addition or pipelined handoff need not hold up the start of the receiving task.
+ * The predecessors that must finish before each task starts. Keep the IDs of
+ * missing prerequisites so an incomplete timeline cannot mark their consumers ready.
+ * A later addition or pipelined handoff need not hold up the start of the receiving task.
  * @experimental
  */
 export function startPrerequisites(
@@ -57,7 +64,7 @@ export function startPrerequisites(
   timeline: Timeline,
   opts: ScheduleOptions = {},
 ): ReadonlyMap<string, readonly string[]> {
-  const { ops, built, stateful } = timelineOps(exp, lib, timeline, opts);
+  const { ops, built, stateful } = timelineOps(exp, lib, timeline, opts, "prerequisites");
   const placed = placedOf(ops, timeline, stateful, built.pools);
   const paths = new Map(placed.map((step) => [step.path, step]));
   const heat = heatWaits(placed, stateful);
@@ -72,26 +79,21 @@ export function startPrerequisites(
     }
     if (!previous || task.end >= previous.end) previous = task;
   }
-  // Appended storage work has no placement edges. Only the storage steps
-  // need these handoffs. A consumer may already be taking earlier additions.
-  const storage = new Map<string, string>();
-  if (timeline.appendedStorage) {
-    for (const { node, stored } of timeline.tasks) {
-      if (stored === undefined) continue;
-      const enter = `${node}:enter`;
-      storage.set(enter, node);
-      storage.set(`${node}:exit`, paths.has(enter) ? enter : node);
-    }
-  }
   return new Map(
-    timeline.tasks.map(({ node, start, end }) => {
+    timeline.tasks.map(({ node, start, end, inferred }) => {
       const op = ops.get(node);
-      const required = op?.preds.filter((edge) => paths.has(edge.op) && lagOf(edge, op, end - start).first === 0);
+      const required = op?.preds.filter((edge) => lagOf(edge, op, end - start).first === 0);
       const inputs = new Set(required?.map((edge) => edge.op));
+      // A deleted producer took the selected condition with it. Its surviving
+      // storage tasks still name the producer and must wait for that handoff.
+      if (!op && inferred && (node.endsWith(":enter") || node.endsWith(":exit"))) {
+        const producer = node.slice(0, node.lastIndexOf(":"));
+        const enter = `${producer}:enter`;
+        if (ops.has(producer) && !paths.has(producer))
+          inputs.add(node !== enter && paths.has(enter) ? enter : producer);
+      }
       const handoff = transitions.get(node);
       if (handoff !== undefined) inputs.add(handoff);
-      const source = storage.get(node);
-      if (source !== undefined) inputs.add(source);
       for (const wait of heat.get(node) ?? []) {
         const setter = earliestSetter(wait, paths);
         if (setter.at === "end") inputs.add(setter.op);
@@ -105,6 +107,7 @@ export function startPrerequisites(
  * The timeline re-placed from `progress.now`. Done and running steps keep their times. Other steps,
  * including inferred preheats, keep their durations and start no earlier than now or their planned start.
  * Each waits for its inputs, the required state on each item and a free cook and equipment.
+ * If required recipe or storage tasks are missing, report them and leave the timeline in place.
  * Replanning reports steps outside the kitchen's availability windows and broken control edges in
  * `issues` without re-solving those constraints. With a complete people map, check
  * the resulting work, including recorded moves and washes, against each person's
@@ -119,7 +122,8 @@ export function replan(
   options: ScheduleOptions & { readonly people?: People } = {},
 ): Timeline {
   const opts = serviceBindings(options);
-  const { stateful, built, kept, ops, chosen } = timelineOps(exp, lib, timeline, opts);
+  const { stateful, built, kept, ops, chosen, missing } = timelineOps(exp, lib, timeline, opts);
+  if (missing.length) return { ...timeline, issues: [...new Set([...timeline.issues, ...missing])] };
   const { pools } = built;
   const move = moveTime(opts.stations);
   const wash = washTime(opts.stations);
