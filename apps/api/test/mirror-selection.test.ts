@@ -1,8 +1,12 @@
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
+import { compareCodeUnits } from "@honestonions/engines/core";
 import { FORMAT, localReferenceId, parseStrictJson, Version, versionId } from "@honestonions/recipe-schema";
-import { afterAll, beforeAll, expect, test } from "vitest";
+import { link, mkdir, readFile, readdir, rename, rm, rmdir, stat, symlink, unlink, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { afterAll, beforeAll, expect, onTestFinished, test } from "vitest";
 import { commitVersions } from "../src/commit.ts";
 import { createHousehold } from "../src/household.ts";
+import { exportLocalMirror } from "../src/mirror-directory.ts";
 import { previewMirrorExport } from "../src/mirror-preview.ts";
 import { exportHouseholdMirror } from "../src/mirror-selection.ts";
 import { getRef, getVersion, listRefs } from "../src/objects.ts";
@@ -245,4 +249,157 @@ test("requires an explicit non-draft selection with one ref per Implementation",
   await expect(exportHouseholdMirror(db, home, [draft, water])).rejects.toThrow("draft");
   await expect(exportHouseholdMirror(db, home, [water, water])).rejects.toThrow("Duplicate mirror ref");
   await expect(exportHouseholdMirror(db, home, [water, old])).rejects.toThrow("Duplicate mirror Implementation");
+});
+
+async function localMirror({ db, home }: Awaited<ReturnType<typeof setup>>, selection = [water]) {
+  const result = await exportLocalMirror(db, home, selection);
+  onTestFinished(() => rm(result.directory, { recursive: true, force: true }));
+  return result;
+}
+
+const waterPath = "recipes/recipe-water.json";
+
+test("each local export verifies the exact private tree and leaves earlier edits alone", async () => {
+  const { db, home } = await setup();
+  const before = await listRefs(db, home);
+  const expected = await exportHouseholdMirror(db, home, [water, drink]);
+  const first = await localMirror({ db, home }, [drink, water]);
+  const { directory } = first;
+  expect(await readdir(directory)).toEqual(["recipes"]);
+  const names = await readdir(join(directory, "recipes"));
+  expect(names.sort(compareCodeUnits)).toEqual(["recipe-drink.json", "recipe-water.json"]);
+  for (const folder of [directory, join(directory, "recipes")]) {
+    expect((await stat(folder)).mode & 0o777).toBe(0o700);
+  }
+  for (const { path, contents } of expected.files) {
+    const file = join(directory, path);
+    expect((await stat(file)).mode & 0o777).toBe(0o600);
+    expect(await readFile(file)).toEqual(Buffer.from(contents));
+  }
+  await first.verify(home);
+  const unchanged = await expected.preview(db, home, expected.files);
+  expect(await first.preview(db, home)).toEqual(unchanged);
+
+  // A whitespace-only edit changes the bytes even though the Version is unchanged.
+  const path = join(directory, waterPath);
+  const edited = (await readFile(path, "utf8")).trimEnd();
+  await writeFile(path, edited);
+  await expect(first.verify(home)).rejects.toThrow("differ");
+  expect(await first.preview(db, home)).toEqual(unchanged);
+  const next = await localMirror({ db, home }, [water, drink]);
+  expect(next.directory).not.toBe(directory);
+  await next.verify(home);
+  expect(await readFile(path, "utf8")).toBe(edited);
+  expect(await listRefs(db, home)).toEqual(before);
+});
+
+test("an edited file previews against the retained selection before and after a conflicting head move", async () => {
+  const { db, home } = await setup();
+  const before = await listRefs(db, home);
+  const result = await localMirror({ db, home });
+  const file = join(result.directory, waterPath);
+  const edit = (await readFile(file, "utf8")).replace('"2 g"', '"4 g"');
+  await writeFile(file, edit);
+  const proposedId = versionId(recipe("water", "4 g", [water.target]));
+  expect(await result.preview(db, home)).toMatchObject([
+    { name: water.name, status: "proposed", baseId: water.target, proposedId },
+  ]);
+  expect(await listRefs(db, home)).toEqual(before);
+  expect(await getVersion(db, home, proposedId)).toBeUndefined();
+
+  const body = recipe("water", "3 g", [water.target]);
+  const target = versionId(body);
+  const moved = await commitVersions(db, home, {
+    versions: [{ body }],
+    moves: [{ name: water.name, target, expected: water.target }],
+  });
+  expect(moved.ok).toBe(true);
+  const current = await listRefs(db, home);
+  expect(await result.preview(db, home)).toMatchObject([
+    {
+      status: "stale",
+      baseId: water.target,
+      currentId: target,
+      proposedId,
+      conflicts: [{ class: "edit-edit", field: "qty", base: "2 g", ours: "3 g", theirs: "4 g" }],
+    },
+  ]);
+  expect(await listRefs(db, home)).toEqual(current);
+  expect(await getVersion(db, home, proposedId)).toBeUndefined();
+  expect(await readFile(file, "utf8")).toBe(edit);
+});
+
+test("directory review checks the household before reading files and preserves invalid edits", async () => {
+  const { db, home } = await setup();
+  const before = await listRefs(db, home);
+  const other = await createHousehold(db, "Other");
+  const result = await localMirror({ db, home });
+  const file = join(result.directory, waterPath);
+  const original = await readFile(file, "utf8");
+  const tampered = original.replace(water.target, old.target);
+  await writeFile(file, tampered);
+  await expect(result.preview(db, home)).rejects.toThrow("Version id");
+  expect(await readFile(file, "utf8")).toBe(tampered);
+  const invalid = Buffer.from(original);
+  invalid[invalid.indexOf("water")] = 0xff;
+  await writeFile(file, invalid);
+  await expect(result.preview(db, other)).rejects.toThrow("household");
+  await expect(result.verify(other)).rejects.toThrow("household");
+  await expect(result.preview(db, home)).rejects.toThrow(/utf-8/i);
+  expect(await readFile(file)).toEqual(invalid);
+  expect(await listRefs(db, home)).toEqual(before);
+});
+
+test("directory review rejects unselected, missing or linked files without following them", async () => {
+  const { db, home } = await setup();
+  const result = await localMirror({ db, home });
+  const other = await localMirror({ db, home });
+  const recipe = join(result.directory, waterPath);
+  const source = join(other.directory, waterPath);
+  const reject = async (reason: string) => {
+    await expect(result.verify(home)).rejects.toThrow(reason);
+    await expect(result.preview(db, home)).rejects.toThrow(reason);
+  };
+  for (const [extra, reason] of [
+    [".hidden", "Unexpected mirror directory"],
+    ["recipes/recipe-other.json", "unexpected mirror file"],
+  ] as const) {
+    const path = join(result.directory, extra);
+    await writeFile(path, "unexpected", { flag: "wx" });
+    await reject(reason);
+    await unlink(path);
+  }
+  const wrongCase = join(result.directory, "recipes/Recipe-water.json");
+  await rename(recipe, wrongCase);
+  await reject("unexpected mirror file");
+  await unlink(wrongCase);
+  await reject("Missing");
+  await mkdir(recipe);
+  await reject("unexpected mirror file");
+  await rmdir(recipe);
+  await symlink(source, recipe);
+  await reject("unexpected mirror file");
+  await unlink(recipe);
+  await link(source, recipe);
+  await reject("without links");
+  await unlink(recipe);
+  const recipes = join(result.directory, "recipes");
+  await rmdir(recipes);
+  await symlink(join(other.directory, "recipes"), recipes);
+  await reject("Unexpected mirror directory");
+  await unlink(recipes);
+  await rmdir(result.directory);
+  await symlink(other.directory, result.directory);
+  await reject("private mirror directory");
+});
+
+test("a replacement recipe directory is rejected even if all the bytes match", async () => {
+  const { db, home } = await setup();
+  const result = await localMirror({ db, home });
+  const other = await localMirror({ db, home });
+  const recipes = join(result.directory, "recipes");
+  await rename(recipes, join(other.directory, "original"));
+  await rename(join(other.directory, "recipes"), recipes);
+  await expect(result.verify(home)).rejects.toThrow("replaced");
+  await expect(result.preview(db, home)).rejects.toThrow("replaced");
 });
