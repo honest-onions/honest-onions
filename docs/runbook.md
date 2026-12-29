@@ -41,9 +41,22 @@ If deployment fails, pause Deploy and check the column after the migration job s
 - `cooks.timeline` means the conversion didn't commit. Keep the old revision serving, fix the cause and resume Deploy to retry.
 - `cooks.typed_timeline` means it committed. **Roll forward** to a compatible revision and repeat the checks. As a last resort, [restore](#restore) a pre-migration database and deploy the matching old image against it. Keep Deploy paused and skip the forced deploy from `main` below to avoid reapplying `0018`. Restoring risks losing all writes since the restore point.
 
+## Grocery maintenance for #104
+
+[Migration 0021](../packages/db/migrations/0021_sync_groceries.sql) is a one-time pre-Beta exception to the rollback rule. Deploy runs the migration before switching traffic. The web client keeps the same HTTP contract. Grocery requests may wait, time out or fail during the switch.
+
+The migration waits for earlier grocery transactions under an `ACCESS EXCLUSIVE` lock on `grocery_items`. It reads each namespace under row-level security, locks that household's sync clock and copies the list into `household_sync_rows` in creation order. It drops `grocery_items` in the same transaction. After commit, the old API cannot read stale groceries or save a change to the retired table. Only serve the new revision against a database upgraded through `0021`.
+
+Check that the new revision serves all traffic. The smoke test skips groceries. In a private test household, check a pre-upgrade list's order, ticks and recipe totals. Check a pantry preview, add the same recipe again, tick an item and reload. Check what saved before retrying a failed write. Keep list contents and IDs out of logs and reports.
+
+If the rollout fails, pause Deploy and wait for the migration job to stop. Check `SELECT to_regclass('public.grocery_items')` on the target database.
+
+- If the table exists, the cutover did not commit. Keep the previous revision serving. Let blocked transactions drain or resolve the data error before retrying Deploy. The migration aborts on malformed sources, conflicting row IDs or cursor overflow.
+- If the result is null, **roll forward** to a compatible revision. Switching back to the old API would leave grocery requests failing. As a last resort, [restore](#restore) a pre-upgrade database and deploy its matching old image. Restoring risks losing subsequent writes. Keep Deploy paused and skip the forced deploy from `main` below until ready to repeat the cutover.
+
 ## Roll back
 
-**Do not switch traffic back across [migration 0018](#cook-maintenance-for-834).**
+**Do not switch traffic back across [migration 0018](#cook-maintenance-for-834) or [migration 0021](#grocery-maintenance-for-104).**
 
 ```bash
 gcloud run revisions list --service hon-app --region us-east1 --project honest-onions

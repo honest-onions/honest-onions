@@ -4,7 +4,6 @@
 export * from "./auth.ts";
 export * from "./conversions.ts";
 export * from "./cooks.ts";
-export * from "./grocery.ts";
 export * from "./household.ts";
 export * from "./household-sync.ts";
 export * from "./imports.ts";

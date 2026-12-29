@@ -40,6 +40,7 @@ import {
 import { and, eq, gte, lt } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { AppEnv } from "../context.ts";
+import { invalidRecipeMap } from "../jsonb.ts";
 import { loadKitchenProfile, withinKitchenLimit } from "../kitchen.ts";
 import { getRef, getVersion } from "../objects.ts";
 import { problem, problemResponses, toValidationErrors } from "../problems.ts";
@@ -608,6 +609,8 @@ export function registerCooks(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): voi
     const json = await jsonOf(c);
     if (json instanceof Response) return json;
     const { body } = json;
+    const invalidMap = invalidRecipeMap(body);
+    if (invalidMap) return invalidField(c, invalidMap);
     const parsed = NewCookSchema.safeParse(body);
     if (!parsed.success) return problem(c, "validation-failed", { errors: toValidationErrors("json", parsed.error) });
 

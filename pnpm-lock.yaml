@@ -202,6 +202,9 @@ importers:
       '@honestonions/engines':
         specifier: workspace:*
         version: link:../../packages/engines
+      '@honestonions/household-sync':
+        specifier: workspace:*
+        version: link:../../packages/household-sync
       '@honestonions/recipe-schema':
         specifier: workspace:*
         version: link:../../packages/recipe-schema

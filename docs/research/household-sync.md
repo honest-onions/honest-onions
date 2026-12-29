@@ -110,7 +110,11 @@ The [mobile adapter](../../apps/mobile/README.md#offline-grocery-tests) saves pe
 
 The [server](../../packages/household-sync/src/server.ts) locks the clock before reading state for a write. All kinds in a household share one integer cursor. An edit preserves the row’s original creation time. A retry or a change to a deleted row consumes no sequence number. A failed batch rolls back its operation IDs, rows and cursor together.
 
-**Still pending.** The grocery routes still read and write `grocery_items`. The switch needs to preserve existing IDs, creation order, checked state and recipe sources, including repeated additions of the same recipe. Coordinate the backfill and the switch of all readers and writers so a concurrent edit cannot be lost. No authenticated route accepts device operations yet.
+[Migration 0021](../../packages/db/migrations/0021_sync_groceries.sql) copies the existing lists into `household_sync_rows` and retires `grocery_items` in one transaction. It preserves IDs, creation times, checked state, Product IDs and item text. The [runbook](../runbook.md#grocery-maintenance-for-104) covers the maintenance window and recovery.
+
+The [online grocery routes](../../apps/api/src/routes/grocery.ts) use live `grocery` rows ordered by creation time and then row ID. Only the server appends [recipe sources](../../apps/api/src/groceries.ts). Each addition gets its own numbered field (`source:1`, `source:2`, …) containing the ref, pinned Version, params and choices as a JSON string. Reading the fields by number preserves order and repeated additions. An untick folds other unchecked items for that Product into the selected item and leaves a delete marker for each absorbed row.
+
+**Still pending.** No authenticated route accepts device operations. Keep Product IDs and recipe sources under server control when adding one.
 
 ## Before shipping offline support
 
