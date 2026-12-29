@@ -1,6 +1,6 @@
 import { type Expansion, type Library } from "../core/index.ts";
 import { fmt } from "./fmt.ts";
-import { occupancyOf, type Occupancy, type People } from "./people.ts";
+import { assignmentOf, occupancyOf, type Occupancy, type People } from "./people.ts";
 import {
   type Edge,
   type Window,
@@ -82,7 +82,7 @@ export function validate(
   const out: string[] = [];
   for (const op of ops.values()) {
     const me = at.get(op.x.path)!;
-    const person = occupancy?.(op.x.path);
+    const person = occupancy?.(op.x.path) ?? op.person;
     const subject = { node: op.x.path, load: op.load, safe: op.safe };
     const problems = windowProblem(windows, subject, me);
 
@@ -189,6 +189,7 @@ export function heldCleanings(ops: Map<string, Op>, timeline: Timeline): Map<str
 
 /**
  * Checks a timeline (e.g. one shifted or edited by hand) against the hard constraints.
+ * A complete people map, when provided, supersedes the service-only roster.
  * @experimental
  */
 export function validateTimeline(
@@ -197,24 +198,31 @@ export function validateTimeline(
   timeline: Timeline,
   opts: ScheduleOptions & { readonly people?: People } = {},
 ): string[] {
-  const occupancy = opts.people === undefined ? undefined : occupancyOf(timeline, opts.people, windowsOf);
+  const occupancy = opts.people === undefined ? undefined : occupancyOf(timeline, opts.people);
   if (Array.isArray(occupancy)) return occupancy;
 
   const stateful = statefulLanes(opts);
-  const built = buildOps(exp, lib, opts, stateful, []);
+  const bindings = opts.people ? { ...opts, service: { ...opts.service, people: opts.people } } : opts;
+  const built = buildOps(exp, lib, bindings, stateful, []);
+  const serviceIssues = [...built.serviceIssues];
+  for (const { node, assignment } of timeline.tasks) {
+    if (!assignment) continue;
+    const expected = assignmentOf(built.ops.get(node)).assignment;
+    if (
+      (assignment.person !== undefined && assignment.person !== expected?.person) ||
+      (assignment.station !== undefined && assignment.station !== expected?.station)
+    )
+      serviceIssues.push(`${node}: service assignment differs from this Cook's bindings`);
+  }
   const kept = heldCleanings(addCleanings(keptAhead(built.ops, storedBy(timeline)), opts, stateful), timeline);
   const ops = heldStorageSteps(kept, timeline, lib, opts.lexicon);
   const { pools } = built;
   const forced = new Map<string, number>();
   buildGroups(ops, forced, pools);
-  return validate(
-    ops,
-    placedOf(ops, timeline, stateful, pools),
-    forced,
-    stateful,
-    windowsOf(opts.available),
-    occupancy,
-  );
+  return [
+    ...serviceIssues,
+    ...validate(ops, placedOf(ops, timeline, stateful, pools), forced, stateful, windowsOf(opts.available), occupancy),
+  ];
 }
 
 /** The steps whose output the timeline stores.

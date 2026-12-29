@@ -15,6 +15,7 @@ import {
 } from "./model.ts";
 import { lagOf, additionsOf } from "./interjections.ts";
 import { heldStorageSteps, keptAhead, additionsByTask } from "./storage-plan.ts";
+import { assignmentOf } from "./people.ts";
 import { buildOps, addCleanings, statefulLanes } from "./operations.ts";
 import {
   buildGroups,
@@ -357,12 +358,14 @@ export function replan(
       const t = planned.get(p.path);
       if (t === undefined) return [];
       // A check stays the same distance from the step's start.
+      const { assignment: _previous, ...original } = t;
       const moved = p.start - t.start;
       const polls = t.polls === undefined ? undefined : t.polls.map((at) => at + moved);
       const additions = added.get(p.path);
       return [
         {
-          ...t,
+          ...original,
+          ...assignmentOf(ops.get(t.node), p),
           start: p.start,
           end: p.end,
           ...(polls !== undefined ? { polls } : {}),
@@ -375,7 +378,7 @@ export function replan(
     mode: timeline.mode,
     tasks,
     goals: measure(ops, all),
-    issues: [...new Set(issues)],
+    issues: [...new Set([...built.serviceIssues, ...issues])],
     ...(timeline.lexicon !== undefined ? { lexicon: timeline.lexicon } : {}),
   };
 }

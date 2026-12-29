@@ -12,6 +12,7 @@ import {
   storageWork,
   summaryIssues,
 } from "./operations.ts";
+import { assignmentOf } from "./people.ts";
 import { tryBuildGroups } from "./placement.ts";
 import { moveTime, washTime } from "./stations.ts";
 import { limitOfEntry } from "./storage.ts";
@@ -24,7 +25,7 @@ export function prepareSchedule(exp: Expansion, lib: Library, opts: ScheduleOpti
   const issues: string[] = [];
   const stateful = statefulLanes(opts);
   const built = buildOps(exp, lib, opts, stateful, issues);
-  issues.push(...summaryIssues(built));
+  issues.push(...built.serviceIssues, ...summaryIssues(built));
   return {
     mode: opts.mode ?? "jit",
     windows: windowsOf(opts.available),
@@ -75,6 +76,8 @@ export function scheduleProblem(exp: Expansion, lib: Library, opts: ScheduleOpti
       needs: op.needs,
       heat: op.heat,
       station: op.station,
+      ...assignmentOf(op),
+      ...(op.person ? { personWindows: op.person.windows } : {}),
       tethered: op.tethered,
       raw: op.raw,
       cleaning: op.cleaning,

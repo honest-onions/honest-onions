@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Bundle, Implementation, localReferenceId, parseStrictJson } from "@honestonions/recipe-schema";
 import { buildLibrary, expand } from "../src/core/index.ts";
+import { schedule, stationDataOf } from "../src/schedule/index.ts";
 import { renderExpansion, renderImplementation, stepText } from "../src/render/index.ts";
 
 const dir = join(import.meta.dirname, "../../../fixtures/recipes");
@@ -36,6 +37,29 @@ describe("service requirements", () => {
     const line = steps.findIndex((step) => step.includes("At the table, dispense"));
     expect(steps[line]?.replace(/^\s*\d+\. /, "")).toBe(`${instruction} Place — table. [about 5 min; active]`);
     expect(steps[line + 1]?.trim()).toBe("← spoon_on, soda/charge (20 tbsp)");
+  });
+
+  it("leaves the table performer open and lets the Cook change servers without editing the guava recipe", () => {
+    const exp = expand(lib, "guava-alinea");
+    const data = stationDataOf(
+      parseStrictJson(readFileSync(join(import.meta.dirname, "../../reference-data/stations.json"), "utf8")),
+    );
+    const stations = { ...data, stations: [...data.stations, { id: "terrace", equipment: [] }] };
+    const places = new Map([["table", "terrace"]]);
+    const open = schedule(exp, lib, { stations, service: { places } });
+    expect(open.issues.filter((i) => i.startsWith("pour:"))).toEqual([]);
+    expect(open.tasks.find((t) => t.node === "pour")?.assignment).toEqual({ station: "terrace" });
+    for (const name of ["Ada", "Ben"]) {
+      const people = { assigned: new Map([["pour", name]]), available: new Map([[name, [[-300, 0]]]] as const) };
+      const tl = schedule(exp, lib, { stations, service: { places, people } });
+      expect(tl.issues.filter((i) => i.includes("pour:"))).toEqual([]);
+      expect(tl.tasks.find((t) => t.node === "pour")).toMatchObject({
+        assignment: { person: name, station: "terrace" },
+        start: -300,
+        end: 0,
+        load: 100,
+      });
+    }
   });
 
   it.each([true, false])("keeps qualifiers on a per-serving draw (as needed %s)", (needed) => {

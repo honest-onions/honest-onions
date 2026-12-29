@@ -1,0 +1,203 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { Bundle, Implementation, parseStrictJson } from "@honestonions/recipe-schema";
+import { buildLibrary, expand } from "../src/core/index.ts";
+import { focusSteps } from "../src/render/index.ts";
+import {
+  renderTimeline,
+  replan,
+  schedule,
+  scheduleProblem,
+  stationDataOf,
+  validateTimeline,
+  type ScheduleOptions,
+} from "../src/schedule/index.ts";
+import { equipmentId, productId, techniqueId } from "./references.ts";
+
+const ref = join(import.meta.dirname, "../../reference-data/stations.json");
+const data = stationDataOf(parseStrictJson(readFileSync(ref, "utf8")));
+const stations = { ...data, stations: [...data.stations, { id: "patio", equipment: [] }] };
+const places = new Map([["outdoor-grill", "patio"]]);
+const people = {
+  assigned: new Map([
+    ["grill", "Ada"],
+    ["finish", "Ben"],
+  ]),
+  roles: new Map([
+    ["Ada", ["cook"]],
+    ["Ben", ["guest"]],
+  ] as const),
+  available: new Map([
+    ["Ada", [[-600, 0]]],
+    ["Ben", [[-60, 0]]],
+  ] as const),
+};
+const opts: ScheduleOptions = { stations, service: { places, people } };
+
+const water = productId("water");
+const impl = Implementation.parse({
+  id: "outside",
+  produces: [{ port: "out", product: water }],
+  params: {},
+  equipment: { bowl: { type: equipmentId("bowl") } },
+  nodes: [
+    { id: "water", kind: "input", product: water, qty: "1 L" },
+    {
+      id: "grill",
+      kind: "op",
+      text: "Grill.",
+      technique: techniqueId("grill"),
+      in: ["water"],
+      uses: ["bowl"],
+      place: "outdoor-grill",
+      role: "cook",
+      time: { attention: "active", duration: "2 min" },
+    },
+    {
+      id: "finish",
+      kind: "op",
+      text: "Finish your portion.",
+      technique: techniqueId("serve"),
+      in: ["grill"],
+      uses: ["bowl"],
+      actor: "cook",
+      role: "guest",
+      time: { attention: "active", duration: "1 min" },
+    },
+  ],
+  outputs: { out: { from: "finish" } },
+});
+const lib = buildLibrary([
+  Bundle.parse({
+    format: "recipe-graph/1.0",
+    products: [{ id: water, slug: "water", name: "Water" }],
+    implementations: [impl],
+  }),
+]);
+const exp = expand(lib, impl.id);
+
+describe("service assignments for one Cook", () => {
+  it("uses the bound station ahead of the equipment station, keeping one lane across a handoff", () => {
+    expect(exp.issues).toEqual([]);
+    const tl = schedule(exp, lib, opts);
+    expect(tl.issues).toEqual([]);
+    expect(tl.tasks).toMatchObject([
+      { node: "grill", start: -210, end: -90, assignment: { person: "Ada", station: "patio" } },
+      { node: "move@counter", start: -90, end: -60, inferred: true },
+      { node: "finish", start: -60, end: 0, assignment: { person: "Ben" } },
+    ]);
+    expect(validateTimeline(exp, lib, tl, opts)).toEqual([]);
+    const problem = scheduleProblem(exp, lib, opts);
+    expect(problem.tasks.find((t) => t.node === "grill")).toMatchObject({
+      station: "patio",
+      assignment: { person: "Ada" },
+    });
+    expect(renderTimeline(tl, exp, 1080)).toContain("Ada      grill (Grill.) at patio");
+    expect(focusSteps(tl, exp, lib).at(-1)?.text).toContain("Assigned to Ben.");
+  });
+
+  it("reports missing and unknown bindings without using another person or station", () => {
+    const tl = schedule(exp, lib);
+    expect(tl.issues).toEqual([
+      "grill: no station assigned for place outdoor-grill",
+      "grill: no person assigned for role cook",
+      "finish: no person assigned for role guest",
+    ]);
+    expect(validateTimeline(exp, lib, tl)).toEqual(tl.issues);
+    expect(renderTimeline(tl, exp, 1080)).toContain("unassigned finish");
+    const service = {
+      places,
+      people: {
+        ...people,
+        assigned: new Map([
+          ["grill", "Ben"],
+          ["finish", "Eve"],
+        ]),
+      },
+    };
+    const invalid = schedule(exp, lib, { stations: data, service });
+    expect(invalid.issues).toEqual([
+      "grill: unknown station patio for place outdoor-grill",
+      "grill: Ben does not have role cook",
+      "finish: unknown person Eve",
+    ]);
+    expect(invalid.tasks.every((t) => t.assignment === undefined)).toBe(true);
+  });
+
+  it("checks only selected ops, including place-only steps performed by an appliance", () => {
+    const variant = Implementation.parse({
+      ...impl,
+      nodes: impl.nodes.map((n) =>
+        n.id === "grill"
+          ? { ...n, role: undefined, actor: "appliance" }
+          : n.id === "finish"
+            ? { ...n, optional: true }
+            : n,
+      ),
+    });
+    const custom = { ...lib, implementations: new Map([[variant.id, variant]]) };
+    const selected = expand(custom, variant.id);
+    const tl = schedule(selected, custom, { stations, service: { places, people: { ...people, roles: new Map() } } });
+    expect(tl.issues).toEqual([]);
+    expect(tl.tasks).toHaveLength(1);
+    expect(tl.tasks[0]?.assignment).toEqual({ station: "patio" });
+    const all = expand(custom, variant.id, { includeOptional: true });
+    expect(schedule(all, custom, { stations, service: { places } }).issues).toEqual([
+      "finish: no person assigned for role guest",
+    ]);
+  });
+
+  it("rejects stale assignment text when the Cook changes the chosen performer", () => {
+    const tl = schedule(exp, lib, opts);
+    const changed = {
+      stations,
+      service: {
+        places,
+        people: {
+          ...people,
+          assigned: new Map([
+            ["grill", "Ada"],
+            ["finish", "Ada"],
+          ]),
+          roles: new Map([["Ada", ["cook", "guest"]]] as const),
+        },
+      },
+    };
+    expect(validateTimeline(exp, lib, tl, changed)).toEqual([
+      "finish: service assignment differs from this Cook's bindings",
+    ]);
+    const fresh = replan(exp, lib, tl, { now: -600, done: [], running: [] }, changed);
+    expect(fresh.tasks.at(-1)?.assignment).toEqual({ person: "Ada" });
+    expect(validateTimeline(exp, lib, fresh, changed)).toEqual([]);
+  });
+
+  it("checks the chosen guest's own windows and checks them again after replanning", () => {
+    const tl = schedule(exp, lib, opts);
+    const changed = {
+      stations,
+      service: {
+        places,
+        people: {
+          ...people,
+          available: new Map([
+            ["Ada", [[-600, 0]]],
+            ["Ben", [[-120, -1]]],
+          ] as const),
+        },
+      },
+    };
+    const issues = ["Ben: finish: needs the cook, but runs outside the availability windows"];
+    const conflict = schedule(exp, lib, changed);
+    expect(conflict.issues).toEqual(issues);
+    expect(renderTimeline(conflict, exp, 1080)).toContain("Ben (unavailable)");
+    expect(focusSteps(conflict, exp, lib).at(-1)?.text).toContain("Ben is unavailable.");
+    expect(validateTimeline(exp, lib, tl, changed)).toEqual(issues);
+    const replanned = replan(exp, lib, tl, { now: -600, done: [], running: [] }, changed);
+    expect(replanned.issues).toEqual(issues);
+    expect(replanned.tasks.at(-1)?.assignment).toEqual({ person: "Ben", unavailable: true });
+    const unbound = replan(exp, lib, tl, { now: -600, done: [], running: [] });
+    expect(unbound.issues).toContain("finish: no person assigned for role guest");
+    expect(unbound.tasks.at(-1)).not.toHaveProperty("assignment");
+  });
+});

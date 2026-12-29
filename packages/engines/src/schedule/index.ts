@@ -20,6 +20,17 @@
  * Active work must fit inside a window when the cook is present.
  * Only work safe to leave unattended can span a gap between windows.
  *
+ * Service bindings apply to selected operations only. The Cook maps a place
+ * to a station and may name a performer by expanded path. A required role
+ * needs a named person who has that role. Missing bindings are issues.
+ * Supply the same options when replanning or validating the result.
+ *
+ * Handoffs retain one cook lane and the usual station moves. A move reserves
+ * walking time where the station rules allow it. It does not track who carries
+ * a particular item. Choosing people, finding parallel work and tracking
+ * equipment in transit remain follow-ups. A named person's availability
+ * is checked against placement, without searching their individual calendar.
+ *
  * Each run gives priority to short storage limits, long dependency chains or long equipment holds.
  * The node path breaks ties. Relaxed mode also looks for spare capacity.
  * The fewest hard violations win. The mode's goals break remaining ties.
@@ -28,6 +39,7 @@
  */
 import { type Expansion, type Library } from "../core/index.ts";
 import { fmt } from "./fmt.ts";
+import { assignmentOf } from "./people.ts";
 import { prepareSchedule } from "./problem.ts";
 import { limitOfEntry } from "./storage.ts";
 import {
@@ -172,6 +184,7 @@ export function schedule(exp: Expansion, lib: Library, opts: ScheduleOptions = {
       const checks = polls.get(p.path);
       return {
         node: p.path,
+        ...assignmentOf(own, p),
         start: p.start,
         end: p.end,
         load: p.load,
