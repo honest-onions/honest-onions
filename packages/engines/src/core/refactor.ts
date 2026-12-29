@@ -256,6 +256,7 @@ export function extractSubRecipe(
   product: string,
   childId: string = product,
 ): { parent: Implementation; child: Implementation; lineage: LineageRecord[] } {
+  if (impl.maturity === "L0") throw new Error("extract: structure the ingredients of an L0 import first");
   if (!ProductId.safeParse(product).success) throw new Error("extract: invalid Product ID");
   const nodes = impl.nodes;
   const byId = new Map(nodes.map((n) => [n.id, n]));

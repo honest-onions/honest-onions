@@ -242,6 +242,24 @@ describe("extracting a sub-recipe", () => {
     expect(await getRef(database.db, mine.id, "shaped-loaf")).toBeUndefined();
   });
 
+  test("refuses L0 extraction before writing a Product or moving either ref", async () => {
+    const { post, store, headOf, products, database, mine } = await setup();
+    const base = recipe("outer", [op("shape"), { ...op("bake"), after: ["shape"] }], "bake");
+    const raw = Version.parse({
+      ...base,
+      implementation: { ...base.implementation, maturity: "L0", raw_ingredients: ["1 ball of dough"] },
+    });
+    await store("outer", raw);
+    const expected = versionId(raw);
+    const res = await post("extract", { ...extractShape, expected }, mine.session, "outer");
+
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ errors: [{ pointer: "/body/nodes" }] });
+    expect((await headOf("outer")).id).toBe(expected);
+    expect(await getRef(database.db, mine.id, "shaped-loaf")).toBeUndefined();
+    expect((await products()).map((p) => p.slug)).not.toContain("shaped-loaf");
+  });
+
   test("refuses a stale head, saving nothing", async () => {
     const { post, headOf, database, mine } = await setup();
     const res = await post("extract", { ...extractShape, expected: doughId });

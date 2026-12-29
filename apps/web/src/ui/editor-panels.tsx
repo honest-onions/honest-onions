@@ -3,19 +3,37 @@ import type { Finding } from "./draft.ts";
 
 type Match = Schemas["ProductMatch"];
 
-/** The controls for adding a step, or searching Products for a new ingredient. */
+/** A raw import keeps its ingredient lines and ordered steps until conversion. */
 export function EditorAdd(props: {
+  readonly rawIngredients: readonly string[] | undefined;
   readonly matches: readonly Match[];
   readonly onAddStep: () => void;
   readonly onSearch: (q: string) => void;
   readonly onAddIngredient: (match: Match) => void;
 }) {
-  const { matches, onAddStep, onSearch, onAddIngredient } = props;
+  const { rawIngredients, matches, onAddStep, onSearch, onAddIngredient } = props;
+  const step = (
+    <button type="button" onClick={onAddStep}>
+      Add a step
+    </button>
+  );
+  if (rawIngredients) {
+    return (
+      <>
+        <h2>Imported ingredients</h2>
+        <ul>
+          {rawIngredients.map((line, index) => (
+            <li key={index}>{line}</li>
+          ))}
+        </ul>
+        <p>Convert this recipe to edit ingredients, change connections or extract a sub-recipe.</p>
+        {step}
+      </>
+    );
+  }
   return (
     <div className="editor-add">
-      <button type="button" onClick={onAddStep}>
-        Add a step
-      </button>
+      {step}
       <label>
         {"New ingredient"}
         <input

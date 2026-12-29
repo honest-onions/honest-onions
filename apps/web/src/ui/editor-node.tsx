@@ -44,9 +44,10 @@ export function EditorNode(props: {
   const name = nameOf(node.id);
   const amount = props.amount;
   const product = productOf(node);
+  const sources = props.steps.raw ? [] : [...new Set(dependencies(node))];
   return (
     <section aria-label={name} className="editor-node">
-      {review === undefined ? (
+      {review === undefined && !props.steps.raw ? (
         <label className="editor-select">
           <input
             type="checkbox"
@@ -57,7 +58,8 @@ export function EditorNode(props: {
           />
           {`Select ${name}`}
         </label>
-      ) : (
+      ) : null}
+      {review !== undefined ? (
         <button
           type="button"
           aria-pressed={review.selected === node.id}
@@ -67,7 +69,7 @@ export function EditorNode(props: {
         >
           {`Show source for ${name}`}
         </button>
-      )}
+      ) : null}
       {review !== undefined && node.provenance?.inferred === true ? (
         <p className="review-inferred">Added by the conversion</p>
       ) : null}
@@ -126,13 +128,14 @@ export function EditorNode(props: {
       <div className="editor-node-actions">
         <button
           type="button"
+          disabled={props.steps.raw && nodes.length === 1}
           onClick={() => {
             props.onDrop(node.id);
           }}
         >
           {`Delete ${name}`}
         </button>
-        {[...new Set(dependencies(node))].map((from) => (
+        {sources.map((from) => (
           <button
             key={from}
             type="button"
@@ -144,7 +147,7 @@ export function EditorNode(props: {
           </button>
         ))}
       </div>
-      {node.kind === "op" || node.kind === "discard" ? (
+      {!props.steps.raw && (node.kind === "op" || node.kind === "discard") ? (
         <label>
           {`Add an input to ${name}`}
           <select
@@ -155,7 +158,7 @@ export function EditorNode(props: {
           >
             <option value="">Choose a node</option>
             {nodes
-              .filter((other) => other.id !== node.id && !dependencies(node).includes(other.id))
+              .filter((other) => other.id !== node.id && !sources.includes(other.id))
               .map((other) => (
                 <option key={other.id} value={other.id}>
                   {labelOf(other, props.names, props.steps.label)}

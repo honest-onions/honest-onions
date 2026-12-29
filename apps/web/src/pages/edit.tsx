@@ -337,6 +337,7 @@ export function Editor(props: {
       </div>
       {message === undefined ? null : <p role="alert">{message}</p>}
       <EditorAdd
+        rawIngredients={steps.raw ? impl.raw_ingredients : undefined}
         matches={matches[NEW_INGREDIENT] ?? []}
         onAddStep={addStep}
         onSearch={(q) => {
@@ -344,7 +345,7 @@ export function Editor(props: {
         }}
         onAddIngredient={addIngredient}
       />
-      {review === undefined ? (
+      {review === undefined && !steps.raw ? (
         <EditorExtract
           name={newName}
           disabled={extractDisabled}
