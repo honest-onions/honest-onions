@@ -53,10 +53,11 @@ function task(
   start: number,
   end: number,
   load: number,
-  details: Pick<Task, "polls" | "additions" | "inferred" | "settings"> = {},
+  details: Pick<Task, "polls" | "additions" | "settings"> = {},
 ): Task {
   return {
     node,
+    kind: "step",
     start,
     end,
     load,
@@ -94,7 +95,7 @@ describe("focusSteps (#36)", () => {
     const nodes = new Map(exp.nodes.map((n) => [n.path, n]));
     for (const step of steps) {
       const n = nodes.get(step.node);
-      if (n?.node.kind === "op" && !step.inferred) expect(step.text).toBe(stepText(n, exp, lib));
+      if (n?.node.kind === "op" && step.kind === "step") expect(step.text).toBe(stepText(n, exp, lib));
     }
 
     expect(renderFocus(steps, format)).toMatchSnapshot();
@@ -220,15 +221,16 @@ describe("focusSteps (#36)", () => {
     const [step] = focusSteps(tl, pasta, lib, labels);
 
     expect(step?.text).toBe(stepText(op, pasta, lib));
-    expect(step?.inferred).toBe(false);
+    expect(step?.kind).toBe("step");
   });
 
   it("keeps scheduler-added work and its equipment settings without requiring a recipe node", () => {
     const preheat: Task = {
       ...task(`preheat@${equipmentId("oven")}`, -900, -300, 0, {
-        inferred: true,
         settings: { [equipmentId("oven")]: "375 [degF]" },
       }),
+      kind: "preheat",
+      target: equipmentId("oven"),
       resources: [equipmentId("oven")],
     };
 
@@ -237,11 +239,25 @@ describe("focusSteps (#36)", () => {
     expect(steps).toMatchObject([
       {
         node: `preheat@${equipmentId("oven")}`,
-        inferred: true,
+        kind: "preheat",
         resources: [equipmentId("oven")],
         settings: { [equipmentId("oven")]: "375 [degF]" },
         timers: [{ duration: 600 }],
       },
+    ]);
+  });
+
+  it("describes scheduled work from its action even with opaque event IDs", () => {
+    const move: Task = { ...task("walk-17", -60, -30, 100), kind: "move", target: "stove" };
+    const storage: Task = {
+      ...task("keep-9", -30, 0, 100),
+      kind: "storage",
+      phase: "enter",
+      source: "reserve_marinade",
+    };
+    expect(focusSteps(timeline([move, storage]), pasta, lib).map((step) => step.text)).toEqual([
+      "move stove",
+      "Put the food from reserve marinade into storage.",
     ]);
   });
 
@@ -311,9 +327,10 @@ describe("renderFocus (#36)", () => {
   it("uses the scheduler's equipment-setting formatter", () => {
     const preheat: Task = {
       ...task(`preheat@${equipmentId("oven")}`, -600, 0, 0, {
-        inferred: true,
         settings: { [equipmentId("oven")]: "375 [degF]" },
       }),
+      kind: "preheat",
+      target: equipmentId("oven"),
       resources: [equipmentId("oven")],
     };
 
@@ -331,7 +348,7 @@ it("places the carbonara mixing bowls at the counter between the stove and the s
   const slots = lib.implementations.get(pasta.root)?.equipment;
   expect(slots).toMatchObject({ fat_bowl: { type: bowl.id }, sauce_bowl: { type: bowl.id } });
   const tl = schedule(pasta, lib, { equipment: { kitchen, registry }, lexicon, stations });
-  const moves = tl.tasks.filter((t) => t.node.startsWith("move@"));
+  const moves = tl.tasks.filter((t) => t.kind === "move");
   expect(moves.map((t) => [t.node, t.end - t.start])).toEqual([
     ["move@stove", 30],
     ["move@counter", 30],

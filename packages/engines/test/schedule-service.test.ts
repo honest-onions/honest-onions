@@ -84,7 +84,7 @@ describe("service assignments for one Cook", () => {
     expect(tl.issues).toEqual([]);
     expect(tl.tasks).toMatchObject([
       { node: "grill", start: -210, end: -90, assignment: { person: "Ada", station: "patio" } },
-      { node: "move@counter", start: -90, end: -60, inferred: true },
+      { node: "move@counter", start: -90, end: -60, kind: "move", target: "counter" },
       { node: "finish", start: -60, end: 0, assignment: { person: "Ben" } },
     ]);
     expect(validateTimeline(exp, lib, tl, opts)).toEqual([]);

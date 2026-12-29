@@ -59,7 +59,7 @@ describe("schedule: storage steps are placed like any other step (#383)", () => 
     const tl = schedule(exp, lib, { available });
     expect(tl.issues).toEqual([]);
     expect(by(tl, "make").stored).toBe("fridge");
-    expect(by(tl, "make:enter")).toMatchObject({ start: by(tl, "make").end, load: 0, inferred: true });
+    expect(by(tl, "make:enter")).toMatchObject({ start: by(tl, "make").end, load: 0, kind: "storage" });
     expect(by(tl, "make:enter").end).toBeLessThanOrEqual(-20 * H);
     expect(validateTimeline(exp, lib, tl, { available })).toEqual([]);
   });
@@ -102,6 +102,23 @@ describe("schedule: storage steps are placed like any other step (#383)", () => 
     const tl = schedule(exp, lib);
     const edited = { ...tl, tasks: tl.tasks.filter((t) => t.node !== "make") };
     expect(startPrerequisites(exp, lib, edited).get("finish")).toEqual(["make"]);
+  });
+
+  it("counts a lone exit with an opaque event ID in the full storage wait", () => {
+    const { exp, lib } = build({ exit: step("warm", "active", "5 min") });
+    const plan = schedule(exp, lib, { available: windows(H, 900) });
+    const tasks = plan.tasks.map((t) => (t.kind === "storage" ? { ...t, node: "event-17" } : t));
+    const tl = { ...plan, tasks };
+    const required = startPrerequisites(exp, lib, tl);
+    expect(required.get("event-17")).toEqual(["make"]);
+    expect(required.get("finish")).toEqual(["event-17"]);
+    // The wait to the exit fits in three days, but the wait through the exit to finish does not.
+    const end = -72 * H - 720;
+    const done = [{ node: "make", start: end - 600, end }];
+    const next = replan(exp, lib, tl, { now: end, done, running: [] });
+    expect(by(next, "event-17").end).toBe(by(next, "finish").start);
+    expect(next.issues).toEqual(["make: fridge cannot cover this wait"]);
+    expect(validateTimeline(exp, lib, next)).toEqual(next.issues);
   });
 
   it("replans with the consumer still after the exit step", () => {
@@ -152,6 +169,8 @@ describe("storage for only the portion that waits (#141)", () => {
 
     const tl = schedule(exp, lib, opts);
     expect(tl.appendedStorage).toBe(late === 40 ? undefined : true);
+    expect(by(tl, "make:enter")).toMatchObject({ kind: "storage", phase: "enter", source: "make" });
+    expect(by(tl, "make:exit")).toMatchObject({ kind: "storage", phase: "exit", source: "make" });
     expect(by(tl, "make:exit").end).toBe(by(tl, "finish").start);
     expect(by(tl, "take").start).toBeLessThan(by(tl, "make:enter").end);
     expect(tl.issues).toEqual(
@@ -245,6 +264,58 @@ describe("storage for only the portion that waits (#141)", () => {
     expect(required.get("finish")).toContain("make:exit");
   });
 
+  it.each([40, 10])("replays opaque storage event IDs with a %i minute final window", (late) => {
+    const opts = { available: windows((late === 40 ? 70 : 60) * 60, late * 60), serveBy: { portion: -20 * H } };
+    const plan = schedule(exp, lib, opts);
+    const enter = late === 40 ? "make:enter" : "event-16";
+    const tasks = plan.tasks.map((t) =>
+      t.kind === "storage" ? { ...t, node: t.phase === "enter" ? enter : "event-17" } : t,
+    );
+    const tl = { ...plan, tasks };
+    const issues = plan.issues.map((i) => i.replace("make:enter", enter).replace("make:exit", "event-17"));
+    expect.soft(validateTimeline(exp, lib, tl, opts)).toEqual(issues);
+    const next = replan(exp, lib, tl, { now: -24 * H, done: [], running: [] }, opts);
+    expect(next.tasks).toEqual(tasks);
+    expect(next.issues).toEqual(issues);
+    const required = startPrerequisites(exp, lib, next, opts);
+    expect(required.get(enter)).toEqual(["make"]);
+    expect(required.get("event-17")).toEqual([enter]);
+    expect(required.get("take")).toEqual(["make"]);
+    expect(required.get("finish")).toContain("event-17");
+  });
+
+  it.each([
+    { enter: "event-16", producer: "make" },
+    { enter: "make", producer: "make#2" },
+  ])("keeps $enter waiting for the missing producer $producer", ({ enter, producer }) => {
+    const opts = { available: windows(H), serveBy: { portion: -20 * H } };
+    const tl = schedule(exp, lib, opts);
+    const tasks = tl.tasks
+      .filter((t) => t.node !== "make")
+      .map((t) => (t.kind === "storage" ? { ...t, node: t.phase === "enter" ? enter : "event-17" } : t));
+    const edited = { ...tl, tasks };
+    expect(validateTimeline(exp, lib, edited, opts)).toEqual([`${producer}: missing task`]);
+    const required = startPrerequisites(exp, lib, edited, opts);
+    expect(required.get(enter)).toEqual([producer]);
+    expect(required.get("event-17")).toEqual([enter]);
+    expect(required.get("take")).toEqual([producer]);
+  });
+
+  it("keeps a missing exit distinct from an enter that has taken its usual ID", () => {
+    const opts = { available: windows(H), serveBy: { portion: -20 * H } };
+    const tl = schedule(exp, lib, opts);
+    const tasks = tl.tasks
+      .filter((t) => t.kind !== "storage" || t.phase === "enter")
+      .map((t) => (t.kind === "storage" ? { ...t, node: "make:exit" } : t));
+    const edited = { ...tl, tasks };
+    const missing = "make:exit#2: missing task";
+    expect(validateTimeline(exp, lib, edited, opts)).toEqual([missing]);
+    expect(replan(exp, lib, edited, { now: 0, done: [], running: [] }, opts).issues).toContain(missing);
+    const required = startPrerequisites(exp, lib, edited, opts);
+    expect(required.get("make:exit")).toEqual(["make"]);
+    expect(required.get("finish")).toContain("make:exit#2");
+  });
+
   it("appends the enter step after a delayed producer without holding the early draw", () => {
     const opts = { available: windows(H), serveBy: { portion: -20 * H } };
     const tl = schedule(exp, lib, opts);
@@ -292,6 +363,23 @@ describe("the first draw that needs storage (#141)", () => {
       if (enter) expect(required.get("make:enter")).toEqual(["make"]);
       expect(required.get("make:exit")).toEqual([enter ? "make:enter" : "make"]);
       expect(required.get("finish")).toEqual([]);
+      if (!enter) {
+        // An unrelated event can have the name normally generated for this output's enter step.
+        const unrelated = {
+          kind: "preheat" as const,
+          target: "oven",
+          node: "make:enter",
+          start: -H,
+          end: 0,
+          load: 0,
+          resources: [],
+          range: { min: H },
+        };
+        const tasks = [...tl.tasks, unrelated];
+        const handoffs = startPrerequisites(exp, lib, { ...tl, tasks }, opts);
+        expect(handoffs.get("make:enter")).toEqual([]);
+        expect(handoffs.get("make:exit")).toEqual(["make"]);
+      }
       expect(by(tl, "make").end).toBe(-3 * H);
       expect(by(tl, "make:exit").end).toBe(0);
       expect(tl.issues).toEqual([]);

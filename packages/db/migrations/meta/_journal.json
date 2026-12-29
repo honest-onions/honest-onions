@@ -127,6 +127,13 @@
       "when": 1798520451862,
       "tag": "0017_force_kitchen_profiles_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798530698198,
+      "tag": "0018_task_kinds",
+      "breakpoints": true
     }
   ]
 }

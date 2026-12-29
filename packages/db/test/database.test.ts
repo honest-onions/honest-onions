@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { checkConventions, enqueueJob, runDueJobs, tasks, withNamespace } from "../src/index.ts";
@@ -75,6 +76,111 @@ describe("withNamespace", () => {
     await expect(
       withNamespace(database.db, TWO, (tx) => tx.execute(sql`insert into note values (${ONE}, 'theirs')`)),
     ).rejects.toMatchObject({ cause: { code: "42501" } });
+  });
+});
+
+describe("0018 upgrades saved Cook timelines", () => {
+  const upgrade = readFileSync(new URL("../migrations/0018_task_kinds.sql", import.meta.url), "utf8");
+
+  async function save(database: TestDatabase, namespace: string, tasks: unknown[], cookId = ONE) {
+    await database.migrator.query("insert into namespace (id, kind) values ($1, 'household') on conflict do nothing", [
+      namespace,
+    ]);
+    await withNamespace(database.db, namespace, async (tx) => {
+      const timeline = { tasks, appendedStorage: true, equipment: { id: "saved" } };
+      await tx.execute(sql`insert into cooks (namespace_id, id, ref, version, params, choose, serve_by, mode, kitchen, timeline)
+        values (${namespace}, ${cookId}, 'recipe', 'v1', '{}', '{}', now(), 'jit', 'k', ${JSON.stringify(timeline)})`);
+      await tx.execute(sql`insert into cook_events (namespace_id, cook_id, type, node, at)
+        values (${namespace}, ${cookId}, 'step-done', 'move@stove#2', now())`);
+    });
+  }
+
+  async function read(database: TestDatabase, namespace: string, cookId = ONE) {
+    return withNamespace(
+      database.db,
+      namespace,
+      async (tx) =>
+        (
+          await tx.execute(
+            sql`select timeline, node from cooks join cook_events on cook_id = cooks.id where cooks.id = ${cookId}`,
+          )
+        ).rows,
+    );
+  }
+
+  test("keeps each namespace's order, event IDs and private metadata across repeated upgrades", async () => {
+    const database = await server.freshDatabase();
+    const typed = { node: "walk-17", kind: "move", target: "counter" };
+    await save(database, ONE, [
+      { node: "batch/mix@soft", polls: [30] },
+      { node: "preheat@e-442kf796n5q 2#3", inferred: true },
+      { node: "clean@board#2", inferred: true },
+      { node: "move@stove#2", inferred: true },
+      { node: "wash@sink", inferred: true },
+      { node: "batch/mix@soft:enter", inferred: true },
+      { node: "batch/mix@soft:exit", inferred: true },
+      { node: "batch:demi-glace-beef/season:exit", kind: "storage", phase: "exit" },
+      { node: "event-17", kind: "storage", phase: "enter", source: "dough" },
+      typed,
+    ]);
+    await save(database, TWO, [{ node: "mix" }]);
+    await save(database, TWO, [], TWO);
+    const empty = await read(database, TWO, TWO);
+    const client = await database.migrator.connect();
+    try {
+      await client.query("begin");
+      await client.query("select set_config('hon.namespace_id', $1, true)", [TWO]);
+      await client.query(upgrade);
+      expect((await client.query("select hon_namespace_id() as tenant")).rows).toEqual([{ tenant: TWO }]);
+      await client.query(upgrade);
+      await client.query("commit");
+    } finally {
+      client.release();
+    }
+    expect(await read(database, TWO, TWO)).toEqual(empty);
+    expect(await read(database, TWO)).toMatchObject([{ timeline: { tasks: [{ node: "mix", kind: "step" }] } }]);
+    expect(await read(database, ONE)).toEqual([
+      {
+        node: "move@stove#2",
+        timeline: {
+          appendedStorage: true,
+          equipment: { id: "saved" },
+          tasks: [
+            { node: "batch/mix@soft", polls: [30], kind: "step" },
+            { node: "preheat@e-442kf796n5q 2#3", kind: "preheat", target: "e-442kf796n5q 2" },
+            { node: "clean@board#2", kind: "clean", target: "board" },
+            { node: "move@stove#2", kind: "move", target: "stove" },
+            { node: "wash@sink", kind: "wash", target: "sink" },
+            { node: "batch/mix@soft:enter", kind: "storage", phase: "enter", source: "batch/mix@soft" },
+            { node: "batch/mix@soft:exit", kind: "storage", phase: "exit", source: "batch/mix@soft" },
+            {
+              node: "batch:demi-glace-beef/season:exit",
+              kind: "storage",
+              phase: "exit",
+              source: "batch:demi-glace-beef/season",
+            },
+            { node: "event-17", kind: "storage", phase: "enter", source: "dough" },
+            typed,
+          ],
+        },
+      },
+    ]);
+  });
+
+  test.each([
+    { node: "unknown@sink", inferred: true },
+    { node: "move@#2", inferred: true },
+    { node: "opaque", kind: "unknown" },
+    { node: "unknown-source", kind: "storage", phase: "exit" },
+  ])("rolls back the upgrade on an unrecognized action at $node", async (invalid) => {
+    const database = await server.freshDatabase();
+    await save(database, ONE, [{ node: "mix" }]);
+    await save(database, TWO, [invalid]);
+    const one = await read(database, ONE);
+    const two = await read(database, TWO);
+    await expect(database.migrator.query(upgrade)).rejects.toThrow("Unrecognized Cook task");
+    expect(await read(database, ONE)).toEqual(one);
+    expect(await read(database, TWO)).toEqual(two);
   });
 });
 

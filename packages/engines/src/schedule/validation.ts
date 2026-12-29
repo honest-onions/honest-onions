@@ -191,7 +191,7 @@ export function validate(
  */
 export function heldCleanings(ops: Map<string, Op>, timeline: Timeline): Map<string, Op> {
   const held = new Set(timeline.tasks.map((t) => t.node));
-  const drop = new Set([...ops].flatMap(([p, o]) => (o.cleaning && !held.has(p) ? [p] : [])));
+  const drop = new Set([...ops].flatMap(([p, o]) => (o.action?.kind === "clean" && !held.has(p) ? [p] : [])));
   if (!drop.size) return ops;
   return new Map(
     [...ops]
@@ -231,15 +231,14 @@ export function vesselProblems(
 }
 
 /** @experimental */
-export const isTransition = (node: string) => node.startsWith("move@") || node.startsWith("wash@");
+export const isTransition = <T extends Pick<Task, "kind">>(
+  task: T | undefined,
+): task is T & { kind: "move" | "wash" } => task?.kind === "move" || task?.kind === "wash";
 
-/** The station a move or wash task works at, from its node name (`move@stove`, `wash@sink#2`).
+/** The station assigned when a transition was created.
  * @experimental
  */
-export const taskStation = (node: string): string | undefined => {
-  const prefix = node.startsWith("move@") ? "move@" : node.startsWith("wash@") ? "wash@" : undefined;
-  return prefix === undefined ? undefined : node.slice(prefix.length).split("#")[0];
-};
+export const taskStation = (task: Task): string | undefined => (isTransition(task) ? task.target : undefined);
 
 /** A timeline's tasks as the scheduler's `Placed`, with each stateful need bound as the task's resources say.
  * @experimental
@@ -248,10 +247,9 @@ export function placedOf(ops: Map<string, Op>, timeline: Timeline, stateful: Sta
   const bound: Placed[] = [];
   return timeline.tasks.flatMap((t): Placed[] => {
     const op = ops.get(t.node);
-    // An inferred preheat sets each stateful resource it names, with the item to itself; a move or wash sets no heat.
-    const heat: Heat[] = isTransition(t.node)
-      ? []
-      : t.inferred
+    // A preheat sets each stateful resource it names, with the item to itself.
+    const heat: Heat[] =
+      t.kind === "preheat"
         ? Object.entries(t.settings ?? {}).flatMap(([r, state]): Heat[] => {
             const lane = [...stateful.keys()].find((l) => r === l || r.startsWith(`${l} `));
             if (!lane) return [];
@@ -291,7 +289,7 @@ export function placedOf(ops: Map<string, Op>, timeline: Timeline, stateful: Sta
       load: t.load,
       needs,
       heat,
-      station: taskStation(t.node) ?? op?.station,
+      station: taskStation(t) ?? op?.station,
       tethered: op?.tethered,
       raw: op?.raw,
     };

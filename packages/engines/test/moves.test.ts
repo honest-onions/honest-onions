@@ -74,7 +74,7 @@ const op = (id: string, from: string, uses: readonly string[], time: object = ha
 });
 
 const times = (tl: Timeline) => tl.tasks.map((t) => [t.node, t.start, t.end]);
-const moves = (tl: Timeline) => tl.tasks.filter((t) => t.node.startsWith("move@"));
+const moves = (tl: Timeline) => tl.tasks.filter((t) => t.kind === "move");
 
 describe("moving between stations (#395)", () => {
   const counterThenStove = recipe([chop, op("fry", "chop", ["skillet"])]);
@@ -89,7 +89,7 @@ describe("moving between stations (#395)", () => {
     ]);
     expect(moves(tl)[0]).toMatchObject({
       load: 100,
-      inferred: true,
+      kind: "move",
       resources: ["cook"],
       range: { min: 30, max: 30 },
     });

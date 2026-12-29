@@ -26,7 +26,7 @@ const kitchen = resolveEquipment(
 );
 const equipment = { kitchen, registry };
 
-const cleans = (tl: ReturnType<typeof schedule>) => tl.tasks.filter((t) => t.node.startsWith("clean@"));
+const cleans = (tl: ReturnType<typeof schedule>) => tl.tasks.filter((t) => t.kind === "clean");
 
 describe("inferred cleaning steps (#348)", () => {
   it("washes the whisk between the buttermilk's whisking and the dry mix's (pancakes, one whisk)", () => {
@@ -35,7 +35,12 @@ describe("inferred cleaning steps (#348)", () => {
     const wash = cleans(tl);
     expect(wash.map((t) => t.node)).toEqual([`clean@${equipmentId("whisk")}`]);
     const [w] = wash;
-    expect(w).toMatchObject({ inferred: true, load: 100, resources: ["cook", equipmentId("whisk")] });
+    expect(w).toMatchObject({
+      kind: "clean",
+      target: equipmentId("whisk"),
+      load: 100,
+      resources: ["cook", equipmentId("whisk")],
+    });
     // The type's `clean` time, "~30 s".
     expect(w!.end - w!.start).toBe(30);
     // It sits between the two uses: the step before it ends by its start, and a step after it starts at or after its end.

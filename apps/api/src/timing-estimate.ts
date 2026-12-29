@@ -13,7 +13,7 @@ interface StepBinding {
 
 interface BoundCook extends TimingCook {
   readonly steps: readonly StepBinding[];
-  readonly timeline: { readonly tasks: readonly Pick<Task, "node" | "inferred" | "resources">[] };
+  readonly timeline: { readonly tasks: readonly Pick<Task, "node" | "kind" | "resources">[] };
 }
 
 interface Target extends StepBinding {
@@ -29,7 +29,7 @@ function matches(cook: BoundCook, target: Target, equipment: readonly string[]):
   if (anotherStep || step?.implementationId !== target.implementationId || step.quantity !== target.quantity)
     return false;
   const [task, anotherTask] = cook.timeline.tasks.filter(({ node }) => node === target.node);
-  if (!task || anotherTask || task.inferred) return false;
+  if (!task || anotherTask || task.kind !== "step") return false;
   const used = task.resources.filter((resource) => resource !== "cook").sort(compareCodeUnits);
   return used.length === equipment.length && used.every((resource, i) => resource === equipment[i]);
 }

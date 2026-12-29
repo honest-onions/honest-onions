@@ -20,8 +20,7 @@ import {
   nodeOfRef,
   slotTypes,
   sourcesOf,
-  storageOf,
-  madeStorage,
+  storedOutput,
 } from "../core/index.ts";
 import { span, seconds, num } from "./duration.ts";
 import { personFor } from "./people.ts";
@@ -615,7 +614,7 @@ export function addCleanings(
         preds: last.map((p) => ({ op: p, max: undefined })),
         succs: first.map((p) => ({ op: p, max: undefined })),
         control: [],
-        cleaning: true,
+        action: { kind: "clean", target: lane },
       };
       ops.set(path, clean);
       for (const p of last) must(ops, p).succs.push({ op: path, max: undefined });
@@ -1059,13 +1058,7 @@ function slotCount(count: unknown, impl: Implementation, x: XNode): number {
  * @experimental
  */
 export function storageFor(p: XNode, lib: Library): readonly StorageEntry[] | undefined {
-  if (p.node.kind === "op" && p.node.storage) return p.node.storage;
-  const impl = lib.implementations.get(p.impl);
-  const local = p.path.slice(p.path.lastIndexOf("/") + 1);
-  const port = impl && Object.entries(impl.outputs).find(([, o]) => nodeOfRef(o.from) === local)?.[0];
-  if (!impl || !port) return undefined;
-  const product = impl.produces.find((x) => x.port === port)?.product;
-  return impl.outputs[port]!.storage ?? (product ? madeStorage(storageOf(lib, product)) : undefined);
+  return storedOutput(p, lib).storage;
 }
 
 /** Longest chain of typical durations before each op starts.

@@ -18,6 +18,7 @@ const task = (node: string, start: number) => ({
   end: start + 600,
   load: 100,
   resources: ["cook"],
+  kind: "step" as const,
   range: { min: 600 },
 });
 const step = (node: string, text: string) => ({ node, text, ingredients: [], recipe: null });

@@ -110,7 +110,7 @@ describe("mise en place (#37)", () => {
   it("shares a bowl for inputs entering the same operation together", () => {
     const result = plan(
       [input("flour", "80 g"), input("sugar", "20 g"), op("mix", [{ from: "flour" }, { from: "sugar" }])],
-      [{ node: "mix", start: -120, end: -60 }],
+      [{ kind: "step", node: "mix", start: -120, end: -60 }],
     );
 
     expect(result.bowls).toHaveLength(1);
@@ -143,6 +143,7 @@ describe("mise en place (#37)", () => {
       ],
       [
         {
+          kind: "step",
           node: "cook",
           start: -600,
           end: -60,
@@ -172,6 +173,7 @@ describe("mise en place (#37)", () => {
       [input("a", "10 g"), input("b", "10 g"), op("mix", [{ from: "a" }, { from: "b" }])],
       [
         {
+          kind: "step",
           node: "mix",
           start: -300,
           end: -30,
@@ -194,7 +196,7 @@ describe("mise en place (#37)", () => {
         input("sugar", "25 g"),
         op("mix", [{ from: "milk" }, { from: "flour" }, { from: "sugar" }]),
       ],
-      [{ node: "mix", start: -180, end: -120 }],
+      [{ kind: "step", node: "mix", start: -180, end: -120 }],
     );
 
     expect(result.bowls[0]?.inputs.map(({ from, tare }) => ({ from, tare }))).toEqual([
@@ -218,8 +220,8 @@ describe("mise en place (#37)", () => {
         op("second", [{ from: "pool", qty: "remainder" }]),
       ],
       [
-        { node: "first", start: -120, end: -60 },
-        { node: "second", start: -60, end: 0 },
+        { kind: "step", node: "first", start: -120, end: -60 },
+        { kind: "step", node: "second", start: -60, end: 0 },
       ],
     );
 
@@ -239,8 +241,8 @@ describe("mise en place (#37)", () => {
     const result = plan(
       [pool, op("first", [{ from: "pool" }]), op("second", [{ from: "pool" }])],
       [
-        { node: "first", start: -120, end: -60 },
-        { node: "second", start: -60, end: 0 },
+        { kind: "step", node: "first", start: -120, end: -60 },
+        { kind: "step", node: "second", start: -60, end: 0 },
       ],
     );
 
@@ -252,7 +254,7 @@ describe("mise en place (#37)", () => {
   it("keeps as-needed quantities as limits instead of fixed weighing instructions", () => {
     const result = plan(
       [input("salt", "10 g"), op("season", [{ from: "salt", asNeeded: true }])],
-      [{ node: "season", start: -60, end: 0 }],
+      [{ kind: "step", node: "season", start: -60, end: 0 }],
     );
 
     const draw = result.bowls[0]?.inputs[0];
@@ -270,7 +272,7 @@ describe("mise en place (#37)", () => {
 
     const result = plan(
       [input("parent", "300 g"), bound, op("child/mix", [{ from: "child/open" }])],
-      [{ node: "child/mix", start: -120, end: 0 }],
+      [{ kind: "step", node: "child/mix", start: -120, end: 0 }],
     );
 
     expect(result.bowls[0]).toMatchObject({
@@ -290,8 +292,8 @@ describe("mise en place (#37)", () => {
         op("medium", [{ from: "a" }, { from: "b" }, { from: "c" }]),
       ],
       [
-        { node: "small", start: -120, end: -60 },
-        { node: "medium", start: -60, end: 0 },
+        { kind: "step", node: "small", start: -120, end: -60 },
+        { kind: "step", node: "medium", start: -60, end: 0 },
       ],
     );
 
@@ -313,10 +315,10 @@ describe("mise en place (#37)", () => {
         op("d", [{ from: "unknown" }]),
       ],
       [
-        { node: "a", start: -240, end: -180 },
-        { node: "b", start: -180, end: -120 },
-        { node: "c", start: -120, end: -60 },
-        { node: "d", start: -60, end: 0 },
+        { kind: "step", node: "a", start: -240, end: -180 },
+        { kind: "step", node: "b", start: -180, end: -120 },
+        { kind: "step", node: "c", start: -120, end: -60 },
+        { kind: "step", node: "d", start: -60, end: 0 },
       ],
     );
 
@@ -340,9 +342,9 @@ describe("mise en place (#37)", () => {
         op("third", [{ from: "c" }]),
       ],
       [
-        { node: "third", start: -120, end: 0 },
-        { node: "second", start: -240, end: -60 },
-        { node: "first", start: -300, end: -120 },
+        { kind: "step", node: "third", start: -120, end: 0 },
+        { kind: "step", node: "second", start: -240, end: -60 },
+        { kind: "step", node: "first", start: -300, end: -120 },
       ],
     );
 
@@ -356,9 +358,9 @@ describe("mise en place (#37)", () => {
 
   it("keeps simultaneous operations separate and orders equal times by node path", () => {
     const nodes = [input("a", "20 g"), input("b", "40 g"), op("z-mix", [{ from: "a" }]), op("a-mix", [{ from: "b" }])];
-    const tasks = [
-      { node: "z-mix", start: -120, end: -60 },
-      { node: "a-mix", start: -120, end: -60 },
+    const tasks: FixtureTask[] = [
+      { kind: "step", node: "z-mix", start: -120, end: -60 },
+      { kind: "step", node: "a-mix", start: -120, end: -60 },
     ];
 
     const result = plan(nodes, tasks);
@@ -372,8 +374,8 @@ describe("mise en place (#37)", () => {
     const result = plan(
       [input("a", "20 g"), op("clean", [{ from: "a" }]), op("empty", [])],
       [
-        { node: "clean", start: -120, end: -60, inferred: true },
-        { node: "empty", start: -60, end: 0 },
+        { kind: "clean", node: "clean", start: -120, end: -60 },
+        { kind: "step", node: "empty", start: -60, end: 0 },
       ],
     );
 

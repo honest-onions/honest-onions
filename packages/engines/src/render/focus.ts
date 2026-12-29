@@ -1,11 +1,11 @@
-import type { Expansion, Library, XNode } from "../core/index.ts";
-import { equipmentLabel, nodeOfRef, productName, roundInstructions } from "../core/index.ts";
+import type { Expansion, Library, TaskAction, XNode } from "../core/index.ts";
+import { equipmentLabel, nodeOfRef, productName, roundInstructions, storedOutput } from "../core/index.ts";
 
 /**
  * The scheduled task fields focus mode consumes, with times in seconds relative to serving.
  * @experimental
  */
-export interface FocusTask {
+export type FocusTask = TaskAction & {
   readonly node: string;
   readonly assignment?: { readonly station?: string; readonly person?: string; readonly unavailable?: true };
   readonly start: number;
@@ -13,14 +13,14 @@ export interface FocusTask {
   readonly load: number;
   readonly resources: readonly string[];
   readonly settings?: Readonly<Record<string, string>>;
-  readonly inferred?: true;
+  readonly stored?: string;
   readonly polls?: readonly number[];
   readonly additions?: readonly {
     readonly from: string;
     readonly at: number;
     readonly cost: number;
   }[];
-}
+};
 
 /**
  * A timer to start now, with its duration in seconds.
@@ -70,13 +70,33 @@ export interface FocusStep {
   readonly start: number;
   readonly end: number;
   readonly text: string;
-  readonly inferred: boolean;
+  readonly kind: TaskAction["kind"];
   readonly resources: readonly string[];
   readonly settings: Readonly<Record<string, string>>;
   readonly timers: readonly FocusTimer[];
   readonly meanwhile: readonly FocusRunning[];
   readonly reminders: readonly FocusReminder[];
   readonly interjections: readonly FocusInterjection[];
+}
+
+/** Name the food a storage task moves, using the chosen condition's instructions when available.
+ * @experimental
+ */
+export function storageInstruction(
+  task: Extract<TaskAction, { kind: "storage" }>,
+  exp: Expansion,
+  lib: Library,
+  timeline: { readonly tasks: readonly { readonly node: string; readonly stored?: string | undefined }[] },
+): string {
+  const producer = exp.nodes.find((n) => n.path === task.source);
+  const output = producer && storedOutput(producer, lib);
+  const condition = timeline.tasks.find((t) => t.node === task.source)?.stored;
+  const written = output?.storage?.find((s) => s.condition === condition)?.[task.phase]?.text;
+  // An intermediate step can have instructions such as "Refrigerate the marinade" without a named Product.
+  if (!output?.product && written) return written;
+  const food = output?.product ? productName(lib, output.product) : `food from ${task.source.replace(/[-_@/]+/g, " ")}`;
+  const action = task.phase === "enter" ? `Put the ${food} into storage.` : `Take the ${food} out of storage.`;
+  return written ? `${action} ${written}` : action;
 }
 
 type StepText = (node: XNode, exp: Expansion, lib: Library) => string;
@@ -96,11 +116,21 @@ export function buildFocusSteps(
   const rounds = roundInstructions(exp, timeline.tasks);
 
   // schedule() already defines the order, including ties at the same start time.
+  const occurrences = new Map<string, number>();
+  const describe = (task: FocusTask) => {
+    if (task.kind === "step") return task.node.replace(/[-_@/]+/g, " ");
+    if (task.kind === "storage") return storageInstruction(task, exp, lib, timeline);
+    const target = task.kind === "clean" || task.kind === "preheat" ? equipmentLabel(task.target, labels) : task.target;
+    const action = `${task.kind} ${target}`.replace(/[-_@/]+/g, " ");
+    // Repeated actions are numbered in timeline order, independently of event IDs.
+    const count = (occurrences.get(action) ?? 0) + 1;
+    occurrences.set(action, count);
+    return count === 1 ? action : `${action}#${count}`;
+  };
   const entries = timeline.tasks.map((task) => {
-    const round = rounds.get(task.node);
-    const n = task.inferred ? undefined : (round?.source ?? nodes.get(task.node));
-    const path = task.inferred ? equipmentLabel(task.node, labels) : task.node;
-    const action = path.replace(/[-_@/]+/g, " ");
+    const round = task.kind === "step" ? rounds.get(task.node) : undefined;
+    const n = task.kind === "step" ? (round?.source ?? nodes.get(task.node)) : undefined;
+    const action = describe(task);
     const label =
       n?.node.kind === "op"
         ? `${labels?.get(n.node.technique)?.replaceAll("_", " ") ?? n.node.text} (${action})`
@@ -162,7 +192,7 @@ export function buildFocusSteps(
       start: task.start,
       end: task.end,
       text,
-      inferred: task.inferred === true,
+      kind: task.kind,
       resources: task.resources,
       settings: task.settings ?? {},
       timers,
@@ -197,7 +227,7 @@ export function renderFocus(
         return state === undefined ? name : `${name} @ ${format.setting(state)}`;
       });
 
-    const inferred = step.inferred ? " (inferred)" : "";
+    const inferred = step.kind !== "step" ? " (inferred)" : "";
     const lanes = equipment.length ? ` [${equipment.join(", ")}]` : "";
 
     lines.push("", `${i + 1}. ${format.clock(step.start)}  ${step.text}${inferred}${lanes}`);

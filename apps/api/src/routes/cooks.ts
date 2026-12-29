@@ -21,6 +21,7 @@ import {
   fillText,
   isWholeDraw,
   stepText,
+  storageInstruction,
 } from "@honestonions/engines/render";
 import { type Timeline, progressOf, replan, schedule, setting } from "@honestonions/engines/schedule";
 import {
@@ -58,39 +59,50 @@ const equipmentResource = z
   .string()
   .refine((resource) => EquipmentTypeId.safeParse(resource.replace(/ [1-9][0-9]*$/u, "")).success);
 
+const taskFields = {
+  node: z.string().openapi({ description: "The expanded node path." }),
+  start: z.number().int().openapi({ description: "Seconds relative to serving; before it is negative." }),
+  end: z.number().int(),
+  load: z.number().openapi({ description: "Share of the cook's attention, 0–100." }),
+  resources: z
+    .array(z.union([z.literal("cook"), equipmentResource]))
+    .openapi({ description: "`cook`, and each equipment type the task uses." }),
+  range: z.object({ min: z.number().int(), max: z.number().int().optional() }),
+  settings: z.record(equipmentResource, z.string()).optional(),
+  defaulted: z.literal(true).optional().openapi({
+    description: "The step says nothing about time, and its attention is the Technique's default from the lexicon.",
+  }),
+  imputedKeep: z.number().int().optional(),
+  stored: z.string().optional().openapi({
+    description: "The listed storage condition the output waits in, when it waits longer than it keeps as made.",
+  }),
+  polls: z.array(z.number().int()).optional().openapi({
+    description: "When the cook checks an intermittent step, in seconds relative to serving, ascending.",
+  }),
+  additions: z
+    .array(z.object({ from: z.string(), at: z.number().int(), cost: z.number().int() }))
+    .optional()
+    .openapi({
+      description:
+        "When food is added while the step runs: from which node, when (seconds relative to serving), and the cook's seconds.",
+    }),
+};
+
 export const CookTaskSchema = z
-  .object({
-    node: z.string().openapi({ description: "The expanded node path." }),
-    start: z.number().int().openapi({ description: "Seconds relative to serving; before it is negative." }),
-    end: z.number().int(),
-    load: z.number().openapi({ description: "Share of the cook's attention, 0–100." }),
-    resources: z
-      .array(z.union([z.literal("cook"), equipmentResource]))
-      .openapi({ description: "`cook`, and each equipment type the task uses." }),
-    range: z.object({ min: z.number().int(), max: z.number().int().optional() }),
-    settings: z.record(equipmentResource, z.string()).optional(),
-    inferred: z
-      .literal(true)
-      .optional()
-      .openapi({ description: "A preheat, temperature change, cleaning, move, or hand-wash the scheduler added." }),
-    defaulted: z.literal(true).optional().openapi({
-      description: "The step says nothing about time, and its attention is the Technique's default from the lexicon.",
+  .discriminatedUnion("kind", [
+    z.strictObject({ ...taskFields, kind: z.literal("step") }),
+    z.strictObject({
+      ...taskFields,
+      kind: z.enum(["preheat", "clean", "move", "wash"]),
+      target: z.string().regex(/\S/).openapi({ description: "Equipment resource or station for this action." }),
     }),
-    imputedKeep: z.number().int().optional(),
-    stored: z.string().optional().openapi({
-      description: "The listed storage condition the output waits in, when it waits longer than it keeps as made.",
+    z.strictObject({
+      ...taskFields,
+      kind: z.literal("storage"),
+      phase: z.enum(["enter", "exit"]),
+      source: z.string().regex(/\S/).openapi({ description: "The expanded step whose output goes into storage." }),
     }),
-    polls: z.array(z.number().int()).optional().openapi({
-      description: "When the cook checks an intermittent step, in seconds relative to serving, ascending.",
-    }),
-    additions: z
-      .array(z.object({ from: z.string(), at: z.number().int(), cost: z.number().int() }))
-      .optional()
-      .openapi({
-        description:
-          "When food is added while the step runs: from which node, when (seconds relative to serving), and the cook's seconds.",
-      }),
-  })
+  ])
   .openapi("CookTask", { description: "One step of a Cook, when it starts and ends, and what it occupies." });
 
 /** `schedule()`'s timeline as stored at creation: its mode, tasks, goals, and every issue the cook should know. */
@@ -389,15 +401,17 @@ function eventNodes(timeline: z.infer<typeof CookTimelineSchema>, impl: Implemen
   return nodes;
 }
 
-/** What an inferred task the scheduler added says: a preheat's equipment type and state, a cleaning, a move, or a hand-wash. */
-function inferredStep(task: z.infer<typeof CookTaskSchema>): z.infer<typeof CookStepSchema> {
-  const resource = task.node.replace(/^(preheat|clean|move|wash)@/, "").replace(/#\d+$/, "");
-  const name = equipmentLabel(resource, labels);
-  if (task.node.startsWith("clean@"))
+/** Display the scheduler's action independently of the Cook event ID. */
+function scheduledStep(
+  task: Extract<z.infer<typeof CookTaskSchema>, { target: string }>,
+): z.infer<typeof CookStepSchema> {
+  const resource = task.target;
+  const name = task.kind === "clean" || task.kind === "preheat" ? equipmentLabel(resource, labels) : resource;
+  if (task.kind === "clean")
     return { node: task.node, text: `Clean the ${name.replace(/-/g, " ")}.`, ingredients: [], recipe: null };
-  if (task.node.startsWith("move@"))
+  if (task.kind === "move")
     return { node: task.node, text: `Go to the ${name.replace(/-/g, " ")}.`, ingredients: [], recipe: null };
-  if (task.node.startsWith("wash@"))
+  if (task.kind === "wash")
     return {
       node: task.node,
       text: `Wash your hands at the ${name.replace(/-/g, " ")}.`,
@@ -488,7 +502,14 @@ export function cookSteps(
   const rounds = roundInstructions(expansion, timeline.tasks);
   const visitedSources = new Set<string>();
   return timeline.tasks.map((task): z.infer<typeof CookStepSchema> => {
-    if (task.inferred) return inferredStep(task);
+    if (task.kind === "storage")
+      return {
+        node: task.node,
+        text: storageInstruction(task, expansion, loaded.library, timeline),
+        ingredients: [],
+        recipe: null,
+      };
+    if (task.kind !== "step") return scheduledStep(task);
     const round = rounds.get(task.node);
     const node = round?.source ?? at.get(task.node);
     if (node === undefined) return { node: task.node, text: "", ingredients: [], recipe: null };
@@ -536,7 +557,7 @@ export function cookSteps(
 }
 
 /** A stored timeline as the engines read it: a task's `range.max` and other optional fields are absent, not undefined. */
-// Every stored Cook uses both resources. Keep the public response contract unchanged.
+// Every stored Cook uses both resources. They remain optional in public responses.
 const StoredTimeline = CookTimelineSchema.required({ lexicon: true, stations: true });
 // Only replay reads the private snapshot. Cooks created before snapshots use the original template.
 const ReplanTimeline = StoredTimeline.extend({
@@ -556,20 +577,15 @@ function timelineOf(stored: z.infer<typeof ReplanTimeline>): Timeline {
     ...(stored.appendedStorage ? { appendedStorage: true } : {}),
     goals: stored.goals,
     issues: stored.issues,
-    tasks: stored.tasks.map((task) => ({
-      node: task.node,
-      start: task.start,
-      end: task.end,
-      load: task.load,
-      resources: task.resources,
-      range: task.range.max === undefined ? { min: task.range.min } : { min: task.range.min, max: task.range.max },
-      ...(task.settings === undefined ? {} : { settings: task.settings }),
-      ...(task.inferred === undefined ? {} : { inferred: task.inferred }),
-      ...(task.defaulted === undefined ? {} : { defaulted: task.defaulted }),
-      ...(task.imputedKeep === undefined ? {} : { imputedKeep: task.imputedKeep }),
-      ...(task.stored === undefined ? {} : { stored: task.stored }),
-      ...(task.polls === undefined ? {} : { polls: task.polls }),
-      ...(task.additions === undefined ? {} : { additions: task.additions }),
+    tasks: stored.tasks.map(({ range, settings, defaulted, imputedKeep, stored, polls, additions, ...task }) => ({
+      ...task,
+      range: range.max === undefined ? { min: range.min } : { min: range.min, max: range.max },
+      ...(settings === undefined ? {} : { settings }),
+      ...(defaulted === undefined ? {} : { defaulted }),
+      ...(imputedKeep === undefined ? {} : { imputedKeep }),
+      ...(stored === undefined ? {} : { stored }),
+      ...(polls === undefined ? {} : { polls }),
+      ...(additions === undefined ? {} : { additions }),
     })),
     lexicon: stored.lexicon,
   };

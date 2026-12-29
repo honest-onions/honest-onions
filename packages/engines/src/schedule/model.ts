@@ -1,6 +1,6 @@
 import type { ItemBindings } from "./item-states.ts";
 import { type Interjection } from "@honestonions/recipe-schema";
-import { type EquipmentRegistry, type ResolvedEquipment, type XNode } from "../core/index.ts";
+import { type TaskAction, type EquipmentRegistry, type ResolvedEquipment, type XNode } from "../core/index.ts";
 import type { People, Person } from "./people.ts";
 import { type StationData } from "./stations.ts";
 import { type Limit, limitOfEntry } from "./storage.ts";
@@ -71,7 +71,9 @@ export interface ScheduleOptions {
 }
 
 /** @experimental */
-export interface Task {
+export type Task = TaskFields & TaskAction;
+
+interface TaskFields {
   /** Expanded node path. */
   readonly node: string;
   /** The Cook's explicit service bindings. Check timeline issues for availability conflicts. */
@@ -86,8 +88,6 @@ export interface Task {
   readonly range: { readonly min: number; readonly max?: number };
   /** The state each stateful resource is in for this task, by resource: `{ oven: "375 [degF]" }`. */
   readonly settings?: Readonly<Record<string, string>>;
-  /** The scheduler adds this task, for example to preheat an oven, change its temperature or clean equipment. */
-  readonly inferred?: true;
   /** The step says nothing about time, and its attention is the Technique's default from the lexicon. */
   readonly defaulted?: true;
   /** How long the output may wait, in seconds, when that limit is imputed (no storage max written) and the output does wait. */
@@ -318,8 +318,8 @@ export interface Op {
   ahead?: Limit;
   /** The output's edges and deadline use the longer limit in `ahead`. */
   stored?: true;
-  /** The scheduler adds this step to clean equipment before reuse. */
-  readonly cleaning?: true;
+  /** A cleaning or storage step that participates in placement like a recipe op. */
+  readonly action?: TaskAction & { readonly kind: "clean" | "storage" };
   /** Task an appended storage step follows when moved, or null for serving. */
   readonly appendedTo?: string | null;
   /** The station where this step takes place, when one can be determined. */
@@ -341,7 +341,11 @@ export interface Placed {
   readonly load: number;
   readonly needs: readonly Need[];
   readonly heat: readonly Heat[];
-  readonly inferred?: { readonly range: Task["range"] };
+  /** Work added after placement has no op to supply its action and range. */
+  readonly inferred?: TaskAction & {
+    readonly kind: "preheat" | "move" | "wash" | "storage";
+    readonly range: Task["range"];
+  };
   /** A vessel kept for a waiting output, while placing: not a task. */
   readonly hold?: true;
   /** An addition to another task: a slice of the cook inside it. */
@@ -391,6 +395,15 @@ export function compareGoals(mode: Mode, a: Goals, b: Goals): number {
     if (Math.abs(x - y) > tol) return x - y;
   }
   return 0;
+}
+
+/** The first unused event ID, numbering repeated tasks from two.
+ * @experimental
+ */
+export function unusedTaskId(base: string, used: Pick<ReadonlySet<string>, "has">): string {
+  let path = base;
+  for (let n = 2; used.has(path); n++) path = `${base}#${n}`;
+  return path;
 }
 
 /** The entry at `key`, which the caller knows is there: a missing one is a bug.

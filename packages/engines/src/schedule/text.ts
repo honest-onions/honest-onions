@@ -15,13 +15,8 @@ export function clock(t: number, serveBy: number): string {
   return day < 0 ? `${hhmm} (${-day} day${day < -1 ? "s" : ""} before)` : hhmm;
 }
 
-function inferredAction(node: string): string {
-  if (node.startsWith("clean@")) return "clean";
-  if (node.startsWith("move@")) return "move";
-  if (node.startsWith("wash@")) return "wash";
-  if (node.endsWith(":enter")) return "enter storage";
-  if (node.endsWith(":exit")) return "exit storage";
-  return "preheat";
+function inferredAction(task: Task): string {
+  return task.kind === "storage" ? `${task.phase} storage` : task.kind;
 }
 
 /**
@@ -38,7 +33,7 @@ export function renderTimeline(
   const nodes = new Map(exp.nodes.map((n) => [n.path, n]));
   const rounds = roundInstructions(exp, tl.tasks);
   const label = (t: Task) => {
-    if (t.inferred) return `${show(t.node)} (${inferredAction(t.node)}; inferred)`;
+    if (t.kind !== "step") return `${show(t.node)} (${inferredAction(t)}; inferred)`;
     const round = rounds.get(t.node);
     const n = (round?.source ?? nodes.get(t.node))?.node;
     const step = n?.kind === "op" ? `${t.node} (${labels?.get(n.technique) ?? n.text})` : t.node;
@@ -80,7 +75,9 @@ export function renderTimeline(
     L.push(
       `  ${show(lane)}: ` +
         busy
-          .map((t) => `${clock(t.start, serveBy)}–${clock(t.end, serveBy)} ${t.inferred ? show(t.node) : t.node}`)
+          .map(
+            (t) => `${clock(t.start, serveBy)}–${clock(t.end, serveBy)} ${t.kind !== "step" ? show(t.node) : t.node}`,
+          )
           .join(" · "),
     );
   }

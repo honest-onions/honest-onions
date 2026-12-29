@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Bundle, EquipmentSnapshot, EquipmentTypes, parseStrictJson } from "@honestonions/recipe-schema";
 import { buildEquipmentRegistry, buildLibrary, expand, resolveEquipment } from "../src/core/index.ts";
-import { replan, schedule, validateTimeline } from "../src/schedule/index.ts";
+import { replan, schedule, startPrerequisites, validateTimeline } from "../src/schedule/index.ts";
 import type { StationData, Timeline } from "../src/schedule/index.ts";
 
 const read = (path: string) => parseStrictJson(readFileSync(path, "utf8"));
@@ -116,9 +116,44 @@ describe("replan() with stations (#429)", () => {
     const opts = { stations: stations() };
     const plan = schedule(exp, l, opts);
     expect(plan.tasks.find((t) => t.node === "simmer")?.additions?.map((a) => a.at)).toEqual([-330]);
-    expect(plan.tasks.filter((t) => t.node.startsWith("move@"))).toEqual([]);
+    expect(plan.tasks.filter((t) => t.kind === "move")).toEqual([]);
     expect(plan.issues).toEqual([]);
     expect(validateTimeline(exp, l, plan, opts)).toEqual([]);
+  });
+
+  it("retains an opaque event ID for the same move before the same step", () => {
+    const { l, exp } = recipe(
+      [input("onion", "water"), op("chop", ["onion"], ["board"]), op("fry", ["chop"], ["skillet"])],
+      ["fry"],
+    );
+    const opts = { stations: stations() };
+    const plan = schedule(exp, l, opts);
+    const saved = { ...plan, tasks: plan.tasks.map((t) => (t.kind === "move" ? { ...t, node: "walk-17" } : t)) };
+    const again = replan(exp, l, saved, { now: 0, done: [], running: [{ node: "chop", start: -630 }] }, opts);
+    expect(again.tasks.filter((t) => t.kind === "move")).toMatchObject([
+      { node: "walk-17", kind: "move", target: "stove", start: 0, end: 30 },
+    ]);
+  });
+
+  it("keeps a missing chop separate from the move that occupies its ID", () => {
+    const { l, exp } = recipe(
+      [input("onion", "water"), op("chop", ["onion"], ["board"]), op("fry", ["chop"], ["skillet"])],
+      ["fry"],
+    );
+    const opts = { stations: stations() };
+    const plan = schedule(exp, l, opts);
+    const tasks = plan.tasks
+      .filter((t) => t.node !== "chop")
+      .map((t) => (t.kind === "move" ? { ...t, node: "chop" } : t));
+    const edited = { ...plan, tasks };
+    const missing = "chop#2: missing task";
+    expect.soft(validateTimeline(exp, l, edited, opts)).toEqual([missing]);
+    const required = startPrerequisites(exp, l, edited, opts);
+    expect.soft(required.get("fry")).toEqual(["chop#2", "chop"]);
+    expect(required.has("chop#2")).toBe(false);
+    const next = replan(exp, l, edited, { now: 0, done: [], running: [] }, opts);
+    expect(next.issues).toEqual([...plan.issues, missing]);
+    expect(next.tasks).toEqual(tasks);
   });
 
   it("still walks between stations when a running step is late", () => {

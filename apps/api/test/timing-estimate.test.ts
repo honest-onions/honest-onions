@@ -22,7 +22,7 @@ function cook(id: string) {
     id,
     version,
     steps: [{ node, implementationId, quantity }],
-    timeline: { tasks: [{ node, resources: ["cook", "whisk", "bowl"] }] },
+    timeline: { tasks: [{ node, kind: "step" as const, resources: ["cook", "whisk", "bowl"] }] },
   };
 }
 
@@ -104,7 +104,7 @@ describe("private step estimates from synthetic Cook histories", () => {
         prior,
       );
     }
-    const inferred = { ...a, timeline: { tasks: [{ ...a.timeline.tasks[0]!, inferred: true as const }] } };
+    const inferred = { ...a, timeline: { tasks: [{ ...a.timeline.tasks[0]!, kind: "clean" as const }] } };
     expect(estimatePrivateStepTime(target, 120, [inferred], history, cutoff, granted)).toStrictEqual(prior);
     expect(
       estimatePrivateStepTime(target, 120, [{ ...a, timeline: { tasks: [] } }], history, cutoff, granted),
@@ -112,7 +112,7 @@ describe("private step estimates from synthetic Cook histories", () => {
   });
 
   it("ignores ambiguous bindings for the same Cook independent of input order", () => {
-    const conflict = { ...a, timeline: { tasks: [{ ...a.timeline.tasks[0]!, inferred: true as const }] } };
+    const conflict = { ...a, timeline: { tasks: [{ ...a.timeline.tasks[0]!, kind: "clean" as const }] } };
     for (const cooks of [
       [a, conflict],
       [conflict, a],

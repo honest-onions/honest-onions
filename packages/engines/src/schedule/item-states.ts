@@ -1,3 +1,4 @@
+import type { TaskAction } from "../core/index.ts";
 import { cmpStr, type Placed, type ScheduleOptions, type Task } from "./model.ts";
 
 /** A fact established at the end of an operation on a physical item.
@@ -38,7 +39,7 @@ export type ItemBindings = ReadonlyMap<
  * @experimental
  */
 export function itemStateIssues(
-  tasks: readonly (Pick<Task, "node" | "start" | "end"> & Partial<Pick<Task, "resources">>)[],
+  tasks: readonly (Pick<Task, "node" | "start" | "end"> & TaskAction & Partial<Pick<Task, "resources">>)[],
   bindings?: ItemBindings,
   equipment?: ScheduleOptions["equipment"],
   placement?: readonly Placed[],
@@ -76,7 +77,7 @@ export function itemStateIssues(
         if (
           task.resources?.includes(type) ||
           lanes.get(task.node)?.includes(type) ||
-          task.node.split("#", 1)[0] === "clean@" + type
+          (task.kind === "clean" && task.target === type)
         )
           assigned.set(task.node, {});
       }

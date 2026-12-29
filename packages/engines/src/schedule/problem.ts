@@ -82,7 +82,7 @@ export function scheduleProblem(exp: Expansion, lib: Library, opts: ScheduleOpti
       ...(op.person ? { personWindows: op.person.windows } : {}),
       tethered: op.tethered,
       raw: op.raw,
-      cleaning: op.cleaning,
+      cleaning: op.action?.kind === "clean" ? true : undefined,
       additions: additionsOf(op, 0, op.dur).map((p) => ({ ...p.addition, load: p.load })),
       successors: op.succs.map((edge) => {
         const consumer = must(ops, edge.op);

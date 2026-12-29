@@ -15,10 +15,19 @@ const simmer = (start = -1200) => ({
   end: start + 1200,
   load: 0,
   resources: [localReferenceId("e", "burner")],
+  kind: "step" as const,
   range: { min: 1200 },
   additions: [added("stock", start + 300), added("chop", start + 480), added("stock", start + 600)],
 });
-const serve = { node: "serve", start: 0, end: 60, load: 100, resources: ["cook"], range: { min: 60 } };
+const serve = {
+  node: "serve",
+  start: 0,
+  end: 60,
+  load: 100,
+  resources: ["cook"],
+  kind: "step" as const,
+  range: { min: 60 },
+};
 
 const steps = [
   {

@@ -42,17 +42,15 @@ const opts = { equipment: { kitchen, registry }, stations: stations() };
 
 const exp = expand(lib, "cornbread-brown-butter");
 const plan = schedule(exp, lib, opts);
-const starts = (tl: Timeline, prefix: string) =>
-  tl.tasks.filter((t) => t.node.startsWith(prefix)).map((t) => [t.node, t.start]);
+const starts = (tl: Timeline, kind: "move" | "wash", target: string) =>
+  tl.tasks.filter((t) => t.kind === kind && t.target === target).map((t) => [t.node, t.start]);
 const asDone = (t: Task) => ({ node: t.node, start: t.start, end: t.end });
 
 /** Everything goes to plan until `move@stove`, walked in 5 s; the next step starts at once; replan 10 s later. */
 function early() {
   const move = plan.tasks.find((t) => t.node === "move@stove");
   if (move === undefined) throw new Error("the plan has no move@stove");
-  const next = plan.tasks
-    .filter((t) => !t.node.includes("@") && t.start >= move.end)
-    .sort((a, b) => a.start - b.start)[0];
+  const next = plan.tasks.filter((t) => t.kind === "step" && t.start >= move.end).sort((a, b) => a.start - b.start)[0];
   if (next === undefined) throw new Error("no step follows the move");
   const walked = move.start + 5;
   const now = walked + 10;
@@ -65,7 +63,7 @@ function early() {
 
 describe("replan() names moves and washes as the plan did (#451)", () => {
   it("starts from the planned moves these tests assume", () => {
-    expect(starts(plan, "move@stove")).toEqual([
+    expect(starts(plan, "move", "stove")).toEqual([
       ["move@stove", -2355],
       ["move@stove#2", -2220],
       ["move@stove#3", -2100],
@@ -73,7 +71,7 @@ describe("replan() names moves and washes as the plan did (#451)", () => {
   });
 
   it("keeps the later moves' names when an early one is already done", () => {
-    expect(starts(early(), "move@stove")).toEqual([
+    expect(starts(early(), "move", "stove")).toEqual([
       ["move@stove#2", -2220],
       ["move@stove#3", -2100],
     ]);
@@ -89,7 +87,7 @@ describe("replan() names moves and washes as the plan did (#451)", () => {
     const first = before.tasks.find((t) => t.node === "wash@sink");
     if (first === undefined) throw new Error("the plan has no wash@sink");
     const next = before.tasks
-      .filter((t) => !t.node.includes("@") && t.start >= first.end)
+      .filter((t) => t.kind === "step" && t.start >= first.end)
       .sort((a, b) => a.start - b.start)[0];
     if (next === undefined) throw new Error("no step follows the wash");
     const washed = first.start + 5;
@@ -99,31 +97,31 @@ describe("replan() names moves and washes as the plan did (#451)", () => {
     ];
     const running = [{ node: next.node, start: washed }];
     const after = replan(pie, lib, before, { now: washed + 10, done, running }, opts);
-    expect(starts(before, "wash@")).toEqual([
+    expect(starts(before, "wash", "sink")).toEqual([
       ["wash@sink", -16125],
       ["wash@sink#2", -16050],
     ]);
-    expect(starts(after, "wash@")).toEqual([["wash@sink#2", -16075]]);
+    expect(starts(after, "wash", "sink")).toEqual([["wash@sink#2", -16075]]);
   });
 });
 
 it("requires the inferred preheat to finish before the beets can roast", () => {
   const beets = expand(lib, "beets-roasted-whole");
   const before = schedule(beets, lib, opts);
-  const heat = before.tasks.find((t) => t.node.startsWith("preheat@"));
+  const heat = before.tasks.find((t) => t.kind === "preheat");
   if (!heat) throw new Error("Missing preheat");
   expect(startPrerequisites(beets, lib, before, opts).get("roast")).toEqual([heat.node]);
 });
 
 it.each([
-  ["beets-roasted-whole", "preheat@"],
-  ["cornbread-brown-butter", "move@stove"],
-  ["lemon-chiffon-pie", "wash@sink"],
-])("checks %s's inferred %s against its owner's windows", (id, prefix) => {
+  ["beets-roasted-whole", "preheat", undefined],
+  ["cornbread-brown-butter", "move", "stove"],
+  ["lemon-chiffon-pie", "wash", "sink"],
+] as const)("checks %s's inferred %s against its owner's windows", (id, kind, destination) => {
   const expanded = expand(lib, id);
   const before = schedule(expanded, lib, opts);
-  const target = before.tasks.find((t) => t.node.startsWith(prefix));
-  if (!target) throw new Error("Missing " + prefix);
+  const target = before.tasks.find((t) => t.kind === kind && (destination === undefined || t.target === destination));
+  if (!target) throw new Error("Missing " + kind);
   const people = {
     assigned: new Map(before.tasks.map((t) => [t.node, t === target ? "Ada" : "Ben"])),
     available: new Map([

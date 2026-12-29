@@ -195,10 +195,14 @@ export function schedule(exp: Expansion, lib: Library, opts: ScheduleOptions = {
     all.push(...fallback.steps);
   }
   const polls = pollTimes(all);
+  const actionOf = (p: Placed) => {
+    if (p.inferred) return p.inferred;
+    const op = must(placedOps, p.path);
+    return { range: rangeOf(op.range), ...(op.action ?? { kind: "step" as const }) };
+  };
   const tasks = all
     .filter((p) => !p.addition)
     .map((p): Task => {
-      const range = p.inferred?.range ?? rangeOf(placedOps.get(p.path)!.range);
       // A placed storage step isn't a step of the recipe: it has no op of its own in `ops`.
       const own = p.inferred ? undefined : ops.get(p.path);
       const heat = p.heat.map((h) => [resourceOf(h, stateful), h.state] as const);
@@ -216,9 +220,8 @@ export function schedule(exp: Expansion, lib: Library, opts: ScheduleOptions = {
         end: p.end,
         load: p.load,
         resources: lanes,
-        range,
+        ...actionOf(p),
         ...(heat.length ? { settings: Object.fromEntries(heat) } : {}),
-        ...(!own || own.cleaning ? { inferred: true as const } : {}),
         ...(own?.defaulted ? { defaulted: true as const } : {}),
         ...(keep !== undefined ? { imputedKeep: keep } : {}),
         ...(stored !== undefined ? { stored } : {}),
@@ -284,7 +287,7 @@ export function validateTimeline(
   ) {
     const held = new Set(timeline.tasks.map((t) => t.node));
     for (const [node, op] of choosePlacement(prepared, lib, opts).ops)
-      if (op.cleaning && !held.has(node)) issues.push(`${node}: missing cleaning step`);
+      if (op.action?.kind === "clean" && !held.has(node)) issues.push(`${node}: missing cleaning step`);
   }
   const forced = new Map<string, number>();
   const placed = placedOf(ops, timeline, stateful, pools);
