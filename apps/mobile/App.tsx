@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Button, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import type { Op } from "@honestonions/household-sync/client";
+import type { Op, Row } from "@honestonions/household-sync/client";
 import { Library } from "./src/library.ts";
 import type { Device, Scope } from "./src/library.ts";
 import { disposableDevice, FakeServer, fixture } from "./src/fakes.ts";
@@ -40,6 +40,31 @@ export default function App() {
   return renderDemo(demo, (changes) => {
     setDemo((previous) => ({ ...previous, ...changes }));
   });
+}
+
+// Use the numbers on screen, even if a deletion or a new item changed them.
+function groceryNotices(items: readonly Row[], { deleted, overwritten }: Library["groceries"]["conflicts"]) {
+  const messages: string[] = [];
+  if (deleted === 1) messages.push("An item you edited was deleted. Add it again if you still need it.");
+  if (deleted > 1) messages.push(`${deleted} items you edited were deleted. Add back any you still need.`);
+
+  const unchecked = new Map<string, number[]>();
+  for (const [index, { rowId, fields }] of items.entries()) {
+    if (overwritten.has(rowId)) {
+      messages.push(`Item ${index + 1} differs from your edit. Review it and change it again if needed.`);
+    }
+    const { text, checked } = fields;
+    if (checked === true || typeof text !== "string" || text.trim() === "") continue;
+    const numbers = unchecked.get(text) ?? [];
+    numbers.push(index + 1);
+    unchecked.set(text, numbers);
+  }
+  for (const numbers of unchecked.values()) {
+    if (numbers.length < 2) continue;
+    const last = numbers.pop();
+    messages.push(`Items ${numbers.join(", ")} and ${last} have the same text. Check for duplicates before shopping.`);
+  }
+  return messages;
 }
 
 export function renderDemo(demo: Demo, redraw: (changes?: Partial<Demo>) => void) {
@@ -102,6 +127,7 @@ export function renderDemo(demo: Demo, redraw: (changes?: Partial<Demo>) => void
 
   const id = path.at(-1);
   const recipe = id === undefined ? undefined : library?.open(id);
+  const items = library?.groceries.items ?? [];
 
   return (
     <ScrollView contentContainerStyle={styles.page}>
@@ -173,6 +199,11 @@ export function renderDemo(demo: Demo, redraw: (changes?: Partial<Demo>) => void
                 {notice}
               </Text>
             )}
+            {groceryNotices(items, library.groceries.conflicts).map((message) => (
+              <Text key={message} accessibilityLiveRegion="polite" style={styles.message}>
+                {message}
+              </Text>
+            ))}
             <View style={styles.controls}>
               {["Milk", "Rice"].map((text) => (
                 <Button
@@ -197,7 +228,7 @@ export function renderDemo(demo: Demo, redraw: (changes?: Partial<Demo>) => void
                 }}
               />
             </View>
-            {library.groceries.items.map(({ rowId, fields }, index) => {
+            {items.map(({ rowId, fields }, index) => {
               const checked = fields.checked === true;
               const label = `${index + 1}. ${String(fields.text)}`;
               return (
