@@ -1,11 +1,15 @@
 // Prompt version 2 (#470): the pipeline stamps params, every op needs a time, and what the prompts ask for.
-import { Bundle } from "@honestonions/recipe-schema";
+import { buildLibrary, expand, resolveEquipment } from "@honestonions/engines/core";
+import { schedule } from "@honestonions/engines/schedule";
+import { Bundle, EquipmentSnapshot } from "@honestonions/recipe-schema";
+import apartment from "@honestonions/reference-data/kitchens/typical-us-apartment.json" with { type: "json" };
 import { describe, expect, test } from "vitest";
 import { bundleGraph, score } from "../src/eval.ts";
 import { EXAMPLE_BUNDLE, EXAMPLE_SOURCE } from "../src/example.ts";
 import { convert, PROMPT_VERSION, validateDraft, type Complete } from "../src/index.ts";
 import { conversionsDirectory } from "../src/intermediates.ts";
 import { buildPrompt, inferPrompt } from "../src/prompts.ts";
+import { registry } from "../src/references.ts";
 
 type Json = Record<string, unknown>;
 
@@ -119,6 +123,9 @@ describe("prompts", () => {
     for (const prompt of [build, infer]) {
       expect(prompt).toContain('Every op has "time"');
       expect(prompt).toContain('Every op that applies heat has "settings"');
+      expect(prompt).toContain('"effects"?: {"<slot>": "..."}');
+      expect(prompt).toContain("For a preheat (including an inferred one) or a change of oven temperature");
+      expect(prompt).toContain('"effects": {"oven": "400 [degF]"}');
       expect(prompt).toContain('A drain or strain has an "out" port for each part');
       expect(prompt).toContain('"kind": "discard"');
       expect(prompt).not.toContain('"params"');
@@ -167,6 +174,19 @@ describe("prompts", () => {
     expect(EXAMPLE_BUNDLE.implementations[0]).not.toHaveProperty("params");
     const heat = EXAMPLE_BUNDLE.implementations[0]?.nodes.filter((n) => ["preheat", "bake"].includes(n.id));
     expect(heat?.map((n) => "settings" in n && n.settings)).toEqual([{ oven: "400 [degF]" }, { oven: "400 [degF]" }]);
+    expect(heat?.[0]).toHaveProperty("effects", { oven: "400 [degF]" });
+    expect(heat?.[1]).not.toHaveProperty("effects");
+  });
+
+  test("garlic toast schedules just the recipe's own preheat before baking", () => {
+    const result = validateDraft(JSON.stringify(EXAMPLE_BUNDLE), EXAMPLE_SOURCE);
+    if (!result.ok) throw new Error(result.problems.join("\n"));
+    const lib = buildLibrary([result.bundle]);
+    const kitchen = resolveEquipment(EquipmentSnapshot.parse(apartment), registry);
+    const timeline = schedule(expand(lib, EXAMPLE_SOURCE.id), lib, { equipment: { kitchen, registry } });
+    expect(timeline.issues).toEqual([]);
+    const oven = registry.byName.get("oven")!.id;
+    expect(timeline.tasks.filter((t) => t.settings?.[oven]).map((t) => t.node)).toEqual(["preheat", "bake"]);
   });
 
   test("a drain written as the prompt asks passes the checks", () => {
@@ -191,7 +211,8 @@ describe("prompts", () => {
 });
 
 test("a prompt version caches apart, and another version's directory can still be read", () => {
-  expect(PROMPT_VERSION).toBe("6");
-  expect(conversionsDirectory("data/", "some-model")).toBe("data/conversions/some-model/prompt-6");
+  expect(PROMPT_VERSION).toBe("7");
+  expect(conversionsDirectory("data/", "some-model")).toBe("data/conversions/some-model/prompt-7");
+  expect(conversionsDirectory("data/", "some-model", "6")).toBe("data/conversions/some-model/prompt-6");
   expect(conversionsDirectory("data/", "some-model", "1")).toBe("data/conversions/some-model/prompt-1");
 });
