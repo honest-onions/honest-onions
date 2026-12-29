@@ -29,3 +29,58 @@ test("every pnpm script is in README.md's command list", () => {
   });
   expect(missing).toEqual([]);
 });
+
+function table(file: string, firstColumn: string) {
+  const lines = readFileSync(file, "utf8").split(/\r?\n/);
+  const header = lines.findIndex((line) => line.split("|")[1]?.trim() === firstColumn);
+  expect(header, file).toBeGreaterThanOrEqual(0);
+  const rows: string[][] = [];
+  for (const line of lines.slice(header + 2)) {
+    if (!line.trimStart().startsWith("|")) break;
+    rows.push(
+      line
+        .split("|")
+        .slice(1, -1)
+        .map((cell) => cell.trim().replaceAll("`", "")),
+    );
+  }
+  return rows;
+}
+
+test("R3's top 100 intermediate names have a verdict and only states carry dimensions", () => {
+  const rows = table("docs/research/product-states.md", "Rank");
+  const ranked = readFileSync("research/products/candidates.csv", "utf8")
+    .split(/\r?\n/)
+    .slice(1, 101)
+    .map((line) => line.split(",", 3));
+  expect(rows).toHaveLength(100);
+  expect(rows.map(([rank, base, state]) => [rank, base, state === "—" ? "" : state])).toEqual(ranked);
+
+  // Yellow and white are distinct bases in R3. Their preparation is the same state.
+  const chopped = rows.filter(
+    ([, base, state]) => (base === "onion-yellow" || base === "onion-white") && state === "chopped",
+  );
+  expect(chopped.map((row) => row[4])).toEqual(["cut=chopped", "cut=chopped"]);
+
+  const vocabulary = new Map(
+    table("docs/domain-model.md", "Dimension").map(([key, values = ""]) => [key, values.split(/\s*[,;:]\s*| \(/)]),
+  );
+  const counts = new Map<string, number>();
+  for (const [rank = "", base = "", , verdict = "", dimensions = ""] of rows) {
+    const label = `#${rank} ${base}`;
+    counts.set(verdict, (counts.get(verdict) ?? 0) + 1);
+    if (verdict !== "state") {
+      expect(dimensions, label).toBe("");
+      continue;
+    }
+    const seen = new Set<string>();
+    for (const pair of dimensions.split(/,\s*/)) {
+      const [key = "", value, ...extra] = pair.split("=");
+      expect(extra, label).toEqual([]);
+      expect(seen, label).not.toContain(key);
+      seen.add(key);
+      expect(vocabulary.get(key), `${label} ${pair}`).toContain(value);
+    }
+  }
+  expect(Object.fromEntries(counts)).toEqual({ state: 48, Product: 16, local: 33, "as bought": 3 });
+});

@@ -16,6 +16,12 @@
 - Some names are naming noise: "oil, cooked" is hot oil, and "beef-ground, minced" is ground beef as bought.
 - A dish's name (`soup`, `salad`, `cocktail`) recurs without naming anything a parent could ask for, which matches the *Settled* rule that identity is a role and a sensory spec.
 
+## Applying the settled rules
+
+The verdict describes what the intermediate adds to its base. For example, an author can model yellow and white onion as subtypes of onion. Both chopped onions (ranks 51 and 96) still have the same state, `cut=chopped`. Fried yellow onion (97) combines `method=fried` and `doneness=browned`. A parent asking for browned onion can leave the method open. A parent asking for chopped onion must [explicitly accept](../domain-model.md#state-algebra) diced onion for that cut to qualify.
+
+The [documentation test](../../scripts/documentation.test.ts) checks the ranked names, verdict totals and state assignments against the shared vocabulary. The [expansion test](../../packages/engines/test/state-conversions.test.ts) checks how a parent accepts cuts of a subtype.
+
 ## The table
 
 | Rank | Base (as named) | State (as named) | Verdict | Dimensions |
