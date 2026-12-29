@@ -3,31 +3,43 @@ import { createContext, useContext, useLayoutEffect, useMemo, useState } from "r
 export type Transcript = {
   readonly id: number;
   readonly screen: symbol | undefined;
+  readonly prompt: number | undefined;
   readonly text: string;
 };
 
 type Receiver = {
   screen: symbol;
-  receive: (event: Transcript) => void;
+  prompt: number | undefined;
+  receive: (event: Transcript, command: Command | undefined) => void;
 };
 
 /** A local recognition source. Capture identifies the screen before delivery can be delayed. */
 export function createFocusInput() {
   let issued = 0;
-  let handled = 0;
+  let delivered = 0;
+  let handled: number | undefined;
   let active: Receiver | undefined;
 
   const capture = (text: string): Transcript => ({
     id: ++issued,
     screen: active?.screen,
+    prompt: active?.prompt,
     text,
   });
 
   const send = (event: Transcript) => {
     if (active === undefined || event.screen !== active.screen) return;
-    if (event.id <= handled || event.id > issued) return;
+    if (event.id <= delivered || event.id > issued) return;
+    // Even an ignored answer supersedes older deliveries without taking over the prompt.
+    delivered = event.id;
+    // Only answer the prompt visible at capture, even if a replacement was
+    // received but React has yet to commit it to the screen.
+    if (event.prompt !== active.prompt) return;
+    if (event.prompt !== undefined && event.prompt !== handled) return;
+    const command = commandOf(event.text);
+    if (typeof command === "number" && event.prompt === undefined) return;
     handled = event.id;
-    active.receive(event);
+    active.receive(event, command);
   };
 
   return {
@@ -44,7 +56,8 @@ export function createFocusInput() {
         return false;
       }
       // Also discard recognitions already captured before the action or cancellation.
-      handled = issued;
+      delivered = issued;
+      handled = undefined;
       active = undefined;
       return true;
     },
@@ -70,16 +83,17 @@ type Props = {
   stops: readonly Target[];
 };
 
-type Command = "next" | "start" | "stop" | "start-current" | "stop-current" | "cancel";
+type Command = "next" | "start" | "stop" | "start-current" | "stop-current" | "cancel" | number;
+
+const numbers = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
 
 function commandOf(text: string): Command | undefined {
-  switch (
-    text
-      .trim()
-      .toLowerCase()
-      .replace(/\s+/gu, " ")
-      .replace(/[.!?]$/u, "")
-  ) {
+  const normalized = text
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/gu, " ")
+    .replace(/[.!?]$/u, "");
+  switch (normalized) {
     case "next":
     case "next step":
       return "next";
@@ -95,8 +109,13 @@ function commandOf(text: string): Command | undefined {
       return "stop-current";
     case "cancel":
       return "cancel";
-    default:
-      return undefined;
+    default: {
+      if (!normalized.startsWith("timer ")) return undefined;
+      const choice = normalized.slice("timer ".length);
+      if (/^[1-9][0-9]*$/u.test(choice)) return Number(choice);
+      const index = numbers.indexOf(choice);
+      return index === -1 ? undefined : index + 1;
+    }
   }
 }
 
@@ -113,8 +132,12 @@ type Feedback = {
 /** Resolve recognition against the controls available on the committed Cook screen. */
 export function FocusTranscript({ scope, saving, current, starts, stops }: Props) {
   const input = useContext(FocusInput);
-  const session = useMemo(() => ({ input, screen: Symbol(scope), saving }), [input, scope, saving]);
+  const order = JSON.stringify([starts.map((target) => target.node), stops.map((target) => target.node)]);
+  const session = useMemo(() => ({ input, screen: Symbol(scope), saving }), [input, scope, saving, order]);
   const [feedback, setFeedback] = useState<Feedback>();
+  const prompt = feedback?.prompt?.event.screen === session.screen ? feedback.prompt : undefined;
+  const choices = prompt?.kind === "start" ? starts : stops;
+  const action = prompt?.kind === "start" ? "Start timer" : "Stop timer";
 
   const perform = (event: Transcript, target: Target, action: string) => {
     if (saving || input === null || !input.claim(event)) return;
@@ -133,8 +156,8 @@ export function FocusTranscript({ scope, saving, current, starts, stops }: Props
 
     return session.input.connect({
       screen: session.screen,
-      receive(event) {
-        const command = commandOf(event.text);
+      prompt: prompt?.event.id,
+      receive(event, command) {
         const heard = `Heard “${event.text}”.`;
 
         if (command === "cancel") {
@@ -142,8 +165,20 @@ export function FocusTranscript({ scope, saving, current, starts, stops }: Props
           return;
         }
 
-        if (command === undefined) {
-          setFeedback({ message: `${heard} Say next step, start timer, or stop timer.` });
+        if (typeof command === "number" || command === undefined) {
+          if (prompt === undefined) {
+            setFeedback({ message: `${heard} Say next step, start timer, or stop timer.` });
+            return;
+          }
+          const target = command === undefined ? undefined : choices[command - 1];
+          if (target === undefined) {
+            setFeedback({
+              message: `${heard} Choose a timer from 1 to ${choices.length}.`,
+              prompt: { event, kind: prompt.kind },
+            });
+          } else {
+            perform(event, target, action);
+          }
           return;
         }
 
@@ -176,11 +211,7 @@ export function FocusTranscript({ scope, saving, current, starts, stops }: Props
   });
 
   if (input === null || feedback === undefined) return null;
-  const prompt = feedback.prompt;
-  if (prompt !== undefined && prompt.event.screen !== session.screen) return null;
-
-  const choices = prompt?.kind === "start" ? starts : stops;
-  const action = prompt?.kind === "start" ? "Start timer" : "Stop timer";
+  if (feedback.prompt !== undefined && prompt === undefined) return null;
 
   return (
     <section aria-label="Voice commands">
@@ -188,7 +219,8 @@ export function FocusTranscript({ scope, saving, current, starts, stops }: Props
       {prompt === undefined ? null : (
         <fieldset disabled={saving}>
           <legend>Which timer?</legend>
-          {choices.map((target) => (
+          <p>Say “timer one” for the first timer, “timer two” for the second, or “cancel”.</p>
+          {choices.map((target, index) => (
             <button
               type="button"
               key={target.node}
@@ -196,7 +228,7 @@ export function FocusTranscript({ scope, saving, current, starts, stops }: Props
                 perform(prompt.event, target, action);
               }}
             >
-              {action} — {target.text} ({target.node})
+              {index + 1}. {action} — {target.text} ({target.node})
             </button>
           ))}
           <button

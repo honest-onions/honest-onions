@@ -17,18 +17,24 @@ function harness() {
   const input = createFocusInput();
   const next = vi.fn();
   const start = vi.fn();
-  const stop = vi.fn();
-  const view = (scope: string, saving = false) => (
+  const stop = vi.fn<(node: string) => void>();
+  const stops = [
+    { node: "bake", text: "Bake." },
+    { node: "cool", text: "Cool." },
+  ].map((step) => ({
+    ...step,
+    run: () => {
+      stop(step.node);
+    },
+  }));
+  const view = (scope: string, saving = false, reversed = false) => (
     <FocusInput.Provider value={input}>
       <FocusTranscript
         scope={scope}
         saving={saving}
         current={{ node: "mix", text: "Mix.", run: next }}
         starts={[{ node: "mix", text: "Mix.", run: start }]}
-        stops={[
-          { node: "bake", text: "Bake.", run: stop },
-          { node: "cool", text: "Cool.", run: stop },
-        ]}
+        stops={reversed ? stops.toReversed() : stops}
       />
     </FocusInput.Provider>
   );
@@ -96,6 +102,96 @@ test("touch and spoken cancellation consume the choice without replay", () => {
   expect(status()).toContain("cancelled");
   expect(screen.queryByText("Which timer?")).toBeNull();
   expect(h.stop).not.toHaveBeenCalled();
+});
+
+test("an unprompted timer number prevents an older command from advancing the Cook", () => {
+  const h = harness();
+  render(h.view("one"));
+  const delayed = h.input.capture("next");
+  h.send(h.input.capture("timer two"));
+  h.send(delayed);
+  expect(h.next).not.toHaveBeenCalled();
+  expect(h.stop).not.toHaveBeenCalled();
+});
+
+test("a timer number delivered before the first prompt commits leaves it open for a fresh answer", () => {
+  const h = harness();
+  render(h.view("one"));
+  act(() => {
+    h.input.send(h.input.capture("stop timer"));
+    h.input.send(h.input.capture("timer two"));
+  });
+  expect(h.stop).not.toHaveBeenCalled();
+  expect(screen.getByText("Which timer?")).toBeDefined();
+  h.send(h.input.capture("timer one"));
+  expect(h.stop).toHaveBeenCalledExactlyOnceWith("bake");
+});
+
+test("only choices captured while this question is visible can answer it", () => {
+  const h = harness();
+  const page = render(h.view("one"));
+  const ask = h.input.capture("stop timer");
+  const early = h.input.capture("timer two");
+  h.send(ask);
+  h.send(early);
+  expect(screen.getByText("Which timer?")).toBeDefined();
+
+  const repeat = h.input.capture("stop timer");
+  const old = h.input.capture("timer two");
+  h.send(repeat);
+  h.send(old);
+  expect(h.stop).not.toHaveBeenCalled();
+  page.rerender(h.view("one"));
+  const choice = h.input.capture("timer one");
+  const queued = h.input.capture("timer two");
+  h.send(choice);
+  h.send({ ...choice });
+  h.send(queued);
+  expect(h.stop).toHaveBeenCalledExactlyOnceWith("bake");
+});
+
+test("a replacement question invalidates the previous answer even before React commits", () => {
+  const h = harness();
+  render(h.view("one"));
+  h.send(h.input.capture("stop timer"));
+  act(() => {
+    h.input.send(h.input.capture("stop timer"));
+    h.input.send(h.input.capture("timer two"));
+  });
+  expect(h.stop).not.toHaveBeenCalled();
+  fireEvent.click(button(/Stop timer — Cool/));
+  expect(h.stop).toHaveBeenCalledExactlyOnceWith("cool");
+});
+
+test("cancelled and reordered timer choices cannot be applied later", () => {
+  const h = harness();
+  const page = render(h.view("one"));
+  h.send(h.input.capture("stop timer"));
+  const cancelled = h.input.capture("timer two");
+  fireEvent.click(button("Cancel"));
+  h.send(cancelled);
+  h.send(h.input.capture("stop timer"));
+  const delayed = h.input.capture("timer two");
+  page.rerender(h.view("one", false, true));
+  expect(screen.queryByText("Which timer?")).toBeNull();
+  page.rerender(h.view("one"));
+  h.send(delayed);
+  expect(h.stop).not.toHaveBeenCalled();
+});
+
+test("invalid answers leave the numbered choices available for touch or voice", () => {
+  const h = harness();
+  render(h.view("one"));
+  h.send(h.input.capture("timer one"));
+  h.send(h.input.capture("stop timer"));
+  for (const text of ["timer 0", "timer 3", "timer 1.5", "timer two or one"]) {
+    h.send(h.input.capture(text));
+    expect(screen.getByText("Which timer?")).toBeDefined();
+    expect(status()).toContain("Choose a timer from 1 to 2");
+  }
+  expect(h.stop).not.toHaveBeenCalled();
+  fireEvent.click(button(/Stop timer — Bake/));
+  expect(h.stop).toHaveBeenCalledTimes(1);
 });
 
 test("a rerender preserves deduplication and rejects out-of-order events", () => {
@@ -263,6 +359,34 @@ test("multiple eligible starts require a choice unless the current timer is name
   cook.say("start current timer");
   await region("Timers");
   expect(cook.posted).toEqual([{ type: "timer-start", node: "mix" }]);
+});
+
+test("spoken timer numbers follow the displayed start and stop choices", async () => {
+  const cook = await openCook([recorded("step-start", "bake")]);
+  cook.say("start timer");
+  expect(button("1. Start timer — Mix. (mix)")).toBeDefined();
+  expect(button("2. Start timer — Bake. (bake)")).toBeDefined();
+  expect(screen.getByText(/Say “timer one”/)).toBeDefined();
+  cook.say("  TIMER   TWO! ");
+  await region("Timers");
+  expect(cook.posted).toEqual([{ type: "timer-start", node: "bake" }]);
+  cook.say("start timer");
+  await waitFor(() => {
+    expect(screen.getAllByRole("button", { name: "Stop" })).toHaveLength(2);
+  });
+  cook.say("stop timer");
+  // Running timers follow start order, even when the current step came first in the start choices.
+  expect(button("1. Stop timer — Bake. (bake)")).toBeDefined();
+  expect(button("2. Stop timer — Mix. (mix)")).toBeDefined();
+  cook.say("timer 1");
+  await waitFor(() => {
+    expect(screen.getAllByRole("button", { name: "Stop" })).toHaveLength(1);
+  });
+  expect(cook.posted).toEqual([
+    { type: "timer-start", node: "bake" },
+    { type: "timer-start", node: "mix" },
+    { type: "timer-stop", node: "bake" },
+  ]);
 });
 
 test("multiple running timers stay unchanged until one is selected", async () => {
