@@ -80,7 +80,23 @@ describe("fixtures", () => {
   });
 
   it("matches independently computed SHA-256 hashes before and after moving purchase specs out of state", () => {
-    const current = lib.implementations.get("chocolate-pots-de-creme")!;
+    const prepared = lib.implementations.get("chocolate-pots-de-creme")!;
+    expect(implementationId("recipe-graph/1.0", prepared)).toBe(
+      "sha-256:8699a68135d54a007e859db78574e5d9dbd01d4e6d589594aa106f1f8f16ac39",
+    );
+
+    // Undo the explicit chopping step to verify both earlier fixture hashes too.
+    const current = structuredClone(prepared);
+    delete current.equipment!.board;
+    delete current.equipment!.knife;
+    current.nodes = current.nodes.filter((n) => n.id !== "chop_chocolate");
+    for (const n of current.nodes) {
+      if (n.kind === "choice" && n.id === "chocolate") n.prep = "chopped fine";
+      if (n.kind === "op" && n.id === "stage") {
+        n.in = ["chocolate"];
+        n.text = "Put {chocolate} in the heatproof bowl and set the strainer over it.";
+      }
+    }
     expect(implementationId("recipe-graph/1.0", current)).toBe(
       "sha-256:6a536b01cf198df38f2418449b056e4685f0f0723da62c3da5e4c77cfeb35f9d",
     );
@@ -114,9 +130,10 @@ describe("pasta: data edges, no-wait storage, and interjections", () => {
     const exp = expand(lib, impl.id);
     expect(exp.issues).toEqual([]);
     expect(exp.nodes.find((n) => n.path === "cook_pasta")?.inputs.map((e) => e.from)).toContain("heat_water");
-    expect(exp.nodes.find((n) => n.path === "brown_bacon")?.inputs.find((e) => e.from === "garlic")?.interject).toEqual(
-      { before: "end", for: "~30 s" },
-    );
+    expect(exp.nodes.find((n) => n.path === "mince_garlic")?.inputs.map((e) => e.from)).toEqual(["garlic"]);
+    expect(
+      exp.nodes.find((n) => n.path === "brown_bacon")?.inputs.find((e) => e.from === "mince_garlic")?.interject,
+    ).toEqual({ before: "end", for: "~30 s" });
     expect(
       exp.nodes.find((n) => n.path === "whisk_base")?.inputs.find((e) => e.from === "strain_bacon.fat")?.qty,
     ).toEqual(parseQuantity("1 [tbs_us]"));
@@ -339,8 +356,12 @@ describe("marinade and batch-searing fixture", () => {
       kind: "input",
       qty: "1 {medium-onion}",
       measured: "before",
-      prep: "minced",
       equivalent: { qty: "~1 [cup_us]", measured: "after" },
+    });
+    expect(chili.nodes.find((n) => n.id === "mince_onion")).toMatchObject({
+      kind: "op",
+      in: ["onion"],
+      technique: techniqueId("mince"),
     });
     const converted = convertQuantity(
       parseQuantity("1 {medium-onion}"),

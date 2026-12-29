@@ -60,17 +60,17 @@ describe("structure metrics (Peterson 2025)", () => {
       complexity: rat(17, 10),
     });
     expect(of("apple-pie-pecan-bourbon-caramel")).toEqual({
-      actions: 31,
-      branches: 6,
+      actions: 36,
+      branches: 10,
       ingredients: 27,
-      complexity: rat(179, 10),
+      complexity: rat(433, 20),
     });
-    expect(of("menu-fall-dinner")).toEqual({ actions: 87, branches: 18, ingredients: 64, complexity: rat(981, 20) });
+    expect(of("menu-fall-dinner")).toEqual({ actions: 101, branches: 30, ingredients: 64, complexity: rat(1199, 20) });
     expect(of("spaghetti-carbonara-bacon")).toEqual({
-      actions: 11,
+      actions: 12,
       branches: 2,
       ingredients: 8,
-      complexity: rat(121, 20),
+      complexity: rat(32, 5),
     });
   });
 
@@ -101,9 +101,9 @@ describe("critical path", () => {
   it("gives golden values for whipped cream, the pecan pie, the fall menu, and the carbonara", () => {
     const of = (id: string) => criticalPath(expand(lib, id), lib);
     expect(of("whipped-cream-electric-mixer")).toEqual({ seconds: 114, steps: 3, untimed: 0 });
-    expect(of("apple-pie-pecan-bourbon-caramel")).toEqual({ seconds: 20898, steps: 18, untimed: 0 });
-    expect(of("menu-fall-dinner")).toEqual({ seconds: 21138, steps: 19, untimed: 0 });
-    expect(of("spaghetti-carbonara-bacon")).toEqual({ seconds: 1485, steps: 7, untimed: 0 });
+    expect(of("apple-pie-pecan-bourbon-caramel")).toEqual({ seconds: 20978, steps: 18, untimed: 0 });
+    expect(of("menu-fall-dinner")).toEqual({ seconds: 21218, steps: 19, untimed: 0 });
+    expect(of("spaghetti-carbonara-bacon")).toEqual({ seconds: 1485, steps: 8, untimed: 0 });
   });
 });
 
