@@ -84,6 +84,7 @@ interface View {
   choices: { path: string; options: string[]; option: string; by: string }[];
   card: string;
   expanded: string | null;
+  equipment?: string[][];
   shopping: { product: string; name: string; totals: string[]; unquantified: string[] }[];
   issues: string[];
 }
@@ -155,6 +156,10 @@ describe("the recipe view", () => {
       choices: [{ path: "syrup", options: ["maple", "sorghum"], option: "maple", by: "default" }],
       issues: [],
     });
+    // The pie uses an oven. Its pinned dough uses the processor several times.
+    const equipment = body.equipment ?? [];
+    expect(equipment).toContainEqual([localReferenceId("e", "oven")]);
+    expect(equipment.filter((types) => types.includes(localReferenceId("e", "food-processor")))).toHaveLength(1);
     expect(body.card).toContain(PIE);
     expect(body.expanded).toContain("expanded (scale ×1)");
     expect(body.shopping.length).toBeGreaterThan(0);

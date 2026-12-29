@@ -12,6 +12,7 @@ import {
   inlineWithLineage,
   nodeOfRef,
   productName,
+  slotTypes,
   unusableRecipe,
   type Expansion,
   type Library,
@@ -22,6 +23,7 @@ import { renderExpansion, renderImplementation, stepText } from "@honestonions/e
 import { shoppingList } from "@honestonions/engines/scale";
 import {
   CanonicalError,
+  EquipmentTypeId,
   type Implementation,
   MaturityLevel,
   Product,
@@ -146,6 +148,9 @@ export const RecipeViewSchema = z
       .string()
       .nullable()
       .openapi({ description: "The expansion at the chosen params and choices; null for an L0 recipe." }),
+    equipment: z.array(z.array(EquipmentTypeId)).optional().openapi({
+      description: "Distinct equipment requirements of the expanded steps. Each group lists alternatives for one slot.",
+    }),
     nutrition: RecipeNutrition.optional(),
     optionalShopping: z.array(z.object({ path: z.string(), name: z.string() })).optional(),
     shopping: z.array(
@@ -522,6 +527,22 @@ function labelOf(expansion: Expansion, library: Library, node: XNode, byPath: Re
   return node.option ?? node.path;
 }
 
+/** Preview the types used by the selected steps, including locked sub-recipes. Counts depend on scheduling. */
+function equipmentOf(expansion: Expansion, library: Library): string[][] {
+  const requirements = new Map<string, string[]>();
+  for (const { node, impl } of expansion.nodes) {
+    if (node.kind !== "op") continue;
+    const slots = library.implementations.get(impl)?.equipment;
+    for (const key of node.uses ?? []) {
+      const slot = slots?.[key];
+      if (!slot) continue;
+      const types = slotTypes(slot);
+      if (types.length > 0) requirements.set(types.join(" "), types);
+    }
+  }
+  return [...requirements.values()];
+}
+
 /** The expansion's recipe graph: a node per expanded node in order, and an edge for each input and `after`. */
 function graphOf(
   expansion: Expansion,
@@ -751,6 +772,7 @@ export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, nu
           }
         : {}),
       expanded: renderExpansion(expansion, loaded.library),
+      equipment: equipmentOf(expansion, loaded.library),
       nutrition: estimates.get(householdId)?.(expansion, loaded.library, loaded.issues),
       shopping,
       issues: [...loaded.issues, ...expansion.issues],

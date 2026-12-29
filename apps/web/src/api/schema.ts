@@ -40,6 +40,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/household/kitchen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Edit the household kitchen
+         * @description The editable inventory and equipment registry. A null revision means the default template is in use.
+         */
+        get: operations["getKitchen"];
+        /**
+         * Confirm the household kitchen for new Cooks
+         * @description Send the revision loaded with the inventory, or null for the first save. A stale edit returns 409.
+         */
+        put: operations["confirmKitchen"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/household/invites": {
         parameters: {
             query?: never;
@@ -776,6 +800,57 @@ export interface components {
             email: string;
             role: components["schemas"]["MemberRole"];
         };
+        HouseholdKitchen: {
+            /** Format: uuid */
+            revision: string | null;
+            snapshot: components["schemas"]["KitchenSnapshot"];
+            types: {
+                id: string;
+                slug: string;
+                name: string;
+                aliases?: string[];
+                satisfies?: string[];
+                /** @enum {boolean} */
+                consumable?: true;
+                holds?: number | "unlimited";
+                /** @enum {boolean} */
+                vessel?: true;
+                unattended: boolean;
+                preheat?: string;
+                clean?: string;
+                note?: string;
+            }[];
+        };
+        KitchenSnapshot: {
+            format: string;
+            id: string;
+            name: string;
+            provenance?: {
+                /** @enum {string} */
+                status?: "original" | "paraphrased" | "private-source";
+                spans?: string[];
+                authored?: string[];
+                inferred?: boolean;
+                note?: string;
+            } & {
+                [key: string]: unknown;
+            };
+            items: {
+                type: string;
+                count?: number;
+                holds?: number | "unlimited";
+                unattended?: boolean;
+                attributes?: {
+                    [key: string]: string | boolean;
+                };
+                note?: string;
+            }[];
+        };
+        ConfirmKitchen: {
+            /** Format: uuid */
+            expected: string | null;
+            snapshot: components["schemas"]["KitchenSnapshot"];
+        };
         /** @description A single-use sign-up invite that joins the household as a cook. */
         HouseholdInvite: {
             token: string;
@@ -845,6 +920,8 @@ export interface components {
             card: string;
             /** @description The expansion at the chosen params and choices; null for an L0 recipe. */
             expanded: string | null;
+            /** @description Distinct equipment requirements of the expanded steps. Each group lists alternatives for one slot. */
+            equipment?: string[][];
             nutrition?: components["schemas"]["RecipeNutrition"];
             optionalShopping?: {
                 path: string;
@@ -1578,6 +1655,89 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Household"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getKitchen: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The household kitchen. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HouseholdKitchen"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    confirmKitchen: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmKitchen"];
+            };
+        };
+        responses: {
+            /** @description The new revision. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        revision: string;
+                    };
                 };
             };
             /** @description Client error */
