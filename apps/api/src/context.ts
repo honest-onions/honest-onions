@@ -14,6 +14,8 @@ export interface RequestContext {
   readonly requestId: string;
   /** Who is signed in, set by the auth middleware on every `/api/v1` route but health and the document. */
   user?: { id: string; email: string; name: string };
+  /** Internal Better Auth row id, for checking a session again inside a transaction. */
+  sessionId?: string;
 }
 
 /** Everything the app is built from. Nothing is read from module-level state or the environment. */

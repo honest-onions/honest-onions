@@ -445,6 +445,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/household/timing-consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read household permission and your own private timing choice
+         * @description Both choices start off. Check the account and household against the open view before using the binding.
+         */
+        get: operations["getTimingConsent"];
+        /**
+         * Change household permission as an owner, or your own opt-in
+         * @description Send the binding and the selected scope's revision. A stale choice or session returns 409. Withdrawal erases the associated timing links and keeps Cook history. Household withdrawal also clears each personal choice.
+         */
+        put: operations["setTimingConsent"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/cooks/{id}/batches": {
         parameters: {
             query?: never;
@@ -1547,6 +1571,13 @@ export interface components {
         /** @description A Cook event to record. */
         NewCookEvent: {
             type: components["schemas"]["CookEventType"];
+            /** @description Omit `timing` to record progress only. Otherwise send both `binding` and `expected` (422 if either is missing). The `binding` from getTimingConsent must match the current session, account and household (409 on mismatch). Set `expected` to your enabled personal revision. A null or stale revision records progress only. */
+            timing?: {
+                /** @description Opaque check for the signed-in session, account and household that loaded this choice. */
+                binding: string;
+                /** Format: uuid */
+                expected: string | null;
+            };
             /** @description The task, or an L0 recipe's op, the event names. */
             node?: string;
             /** @description A note's or a deviation's words. */
@@ -1556,6 +1587,30 @@ export interface components {
              * @description When it happened; now when absent.
              */
             at?: string;
+        };
+        TimingConsent: {
+            accountId: string;
+            /** Format: uuid */
+            householdId: string;
+            /** @description Opaque check for the signed-in session, account and household that loaded this choice. */
+            binding: string;
+            household: components["schemas"]["TimingSetting"];
+            /** @description Only this member's choice. Null while the household is off. */
+            personal: components["schemas"]["TimingSetting"] | null;
+        };
+        TimingSetting: {
+            enabled: boolean;
+            /** Format: uuid */
+            revision: string;
+        };
+        ChangeTimingConsent: {
+            /** @enum {string} */
+            scope: "household" | "personal";
+            /** Format: uuid */
+            expected: string;
+            enabled: boolean;
+            /** @description Opaque check for the signed-in session, account and household that loaded this choice. */
+            binding: string;
         };
         CookBatches: {
             /** Format: uuid */
@@ -2926,6 +2981,89 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CreatedCookEvent"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getTimingConsent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The current caller's settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimingConsent"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    setTimingConsent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeTimingConsent"];
+            };
+        };
+        responses: {
+            /** @description The saved revision. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        revision: string;
+                    };
                 };
             };
             /** @description Client error */
