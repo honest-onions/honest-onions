@@ -97,6 +97,38 @@ describe("jobs", () => {
     expect((await database.migrator.query(queued)).rows).toEqual([{ n: 0 }]);
   });
 
+  test("runDueJobs rejects a failed claim and leaves the job for the next run", async () => {
+    const { db, migrator, migratorUrl } = await server.freshDatabase();
+    await enqueueJob(db, "system.noop", { i: 1 });
+    await migrator.query(`
+      create function interrupt_claim() returns trigger language plpgsql as $$
+      begin
+        raise exception 'claim interrupted';
+      end $$;
+      create trigger interrupt_claim before update on graphile_worker._private_jobs
+        for each row when (old.locked_at is null and new.locked_at is not null) execute function interrupt_claim()
+    `);
+    const seen: unknown[] = [];
+    const run = () =>
+      runDueJobs(migratorUrl, {
+        "system.noop": (payload) => {
+          seen.push(payload);
+        },
+      });
+
+    await expect(run()).rejects.toMatchObject({ code: "P0001", message: "claim interrupted" });
+    expect(seen).toEqual([]);
+    const { rows } = await migrator.query(
+      "select attempts, locked_at, locked_by, last_error from graphile_worker._private_jobs",
+    );
+    expect(rows).toEqual([{ attempts: 0, locked_at: null, locked_by: null, last_error: null }]);
+
+    await migrator.query("drop trigger interrupt_claim on graphile_worker._private_jobs");
+    await run();
+    expect(seen).toEqual([{ i: 1 }]);
+    expect((await migrator.query(queued)).rows).toEqual([{ n: 0 }]);
+  });
+
   test("runDueJobs keeps working after a task fails and leaves it unlocked for retry", async () => {
     const { db, migrator, migratorUrl } = await server.freshDatabase();
     for (const i of [1, 2, 3]) await enqueueJob(db, "system.noop", { i });
