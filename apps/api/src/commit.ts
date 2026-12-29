@@ -5,6 +5,7 @@ import { compareCodeUnits, lockProblems, unusableRecipe, usesIn } from "@honesto
 import { canonicalVersion, type Product, Version, versionId } from "@honestonions/recipe-schema";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import { containsInvalidJsonbText } from "./jsonb.ts";
 import { moveRefIn, type Transaction } from "./objects.ts";
 
 /** The content ids a Version needs: its parents, then its Lock's Versions by key. */
@@ -104,21 +105,6 @@ class Refused extends Error {
   }
 }
 
-/** PostgreSQL jsonb cannot store NUL in either a string value or an object key, even in canonical JSON. */
-export function containsNul(value: unknown): boolean {
-  const pending = [value];
-  while (pending.length > 0) {
-    const current = pending.pop();
-    if (typeof current === "string" && current.includes("\u0000")) return true;
-    if (current === null || typeof current !== "object") continue;
-    for (const [key, item] of Object.entries(current)) {
-      if (key.includes("\u0000")) return true;
-      pending.push(item);
-    }
-  }
-  return false;
-}
-
 /** Each Version in canonical form under its content id, or why it has none. Reads nothing. */
 function identify(versions: readonly NewVersion[]): { checked: Checked[]; refusals: Refusal[] } {
   const checked: Checked[] = [];
@@ -130,7 +116,7 @@ function identify(versions: readonly NewVersion[]): { checked: Checked[]; refusa
         refusals.push({ index, path: ["body", ...issue.path.map(String)], code: issue.code, missing: false });
       return;
     }
-    if (containsNul(parsed.data)) {
+    if (containsInvalidJsonbText(parsed.data)) {
       refusals.push({ index, path: ["body"], code: "custom", missing: false });
       return;
     }

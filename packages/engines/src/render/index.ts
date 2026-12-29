@@ -269,6 +269,12 @@ export function endpointWarnings(node: Node): string[] {
   ].filter((line) => line !== undefined);
 }
 
+/** A fixed state is guaranteed on the output. Param references are listed with the recipe's params. */
+function fixedState(output: Implementation["produces"][number]): string {
+  const values = Object.values(output.state ?? {}).filter((v) => typeof v === "string" && !v.startsWith("$"));
+  return values.length ? ` [${values.join(", ")}]` : "";
+}
+
 /**
  * One Implementation as a readable recipe card.
  * @experimental
@@ -285,7 +291,7 @@ export function renderImplementation(
   const L: string[] = [`## ${impl.name ?? impl.id}  (${impl.id})`, `   ${id}`];
   if (impl.maturity) L.push(`   maturity: ${impl.maturity}`);
   for (const p of impl.produces)
-    L.push(`   makes: ${productName(lib, p.product)}${p.qty ? " — " + qtyText(p.qty) : ""}`);
+    L.push(`   makes: ${productName(lib, p.product)}${fixedState(p)}${p.qty ? " — " + qtyText(p.qty) : ""}`);
   if (impl.tags?.length) L.push(`   tags: ${impl.tags.join(", ")}`);
   if (Object.keys(impl.params).length)
     L.push(
@@ -459,7 +465,7 @@ export function renderExpansion(exp: Expansion, lib: Library): string {
       L.push(`  ${d.path} = ${d.option} (${d.by}${d.ambiguous ? ", ambiguous: ask" : ""}) of ${d.options.join(" | ")}`);
   }
   const root = lib.implementations.get(exp.root);
-  if (root && root.produces.length > 1) {
+  if (root && (root.produces.length > 1 || root.produces.some(fixedState))) {
     L.push("", "outputs:");
     for (const p of root.produces) {
       const from = root.outputs[p.port]!.from;
@@ -471,7 +477,9 @@ export function renderExpansion(exp: Expansion, lib: Library): string {
       const sel = exp.selections.find((s) => s.at === from);
       // A use's surplus is known; an op port's amount isn't recorded, so it's just "the rest".
       const left = sel ? `left over: ${sel.surplus ? displayQuantity(sel.surplus) : "none"}` : "the rest";
-      L.push(`  ${p.port}: ${productName(lib, p.product)} ← ${exp.outputs[p.port] ?? from}${rest ? ` (${left})` : ""}`);
+      L.push(
+        `  ${p.port}: ${productName(lib, p.product)}${fixedState(p)} ← ${exp.outputs[p.port] ?? from}${rest ? ` (${left})` : ""}`,
+      );
     }
   }
   // Shared pools and unlinked L1 ingredients have measures that don't belong to a single step.

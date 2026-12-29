@@ -14,7 +14,7 @@ import {
   cmpStr,
 } from "./model.ts";
 import { lagOf, additionsOf } from "./interjections.ts";
-import { heldStorageSteps, keptAhead, additionsByTask, storageTimingIssues } from "./storage-plan.ts";
+import { heldStorageSteps, keptAhead, limitedBy, additionsByTask, storageTimingIssues } from "./storage-plan.ts";
 import { assignmentOf } from "./people.ts";
 import { buildOps, addCleanings, statefulLanes } from "./operations.ts";
 import {
@@ -53,7 +53,8 @@ export function replan(
 ): Timeline {
   const stateful = statefulLanes(opts);
   const built = buildOps(exp, lib, opts, stateful, []);
-  const kept = heldCleanings(addCleanings(keptAhead(built.ops, storedBy(timeline)), opts, stateful), timeline);
+  const chosen = storedBy(timeline.tasks);
+  const kept = heldCleanings(addCleanings(keptAhead(built.ops, chosen), opts, stateful), timeline);
   const ops = heldStorageSteps(kept, timeline, lib, opts.lexicon);
   const { pools } = built;
   const move = moveTime(opts.stations);
@@ -392,12 +393,13 @@ export function replan(
       ];
     })
     .sort((a, b) => a.start - b.start || a.end - b.end || cmpStr(a.node, b.node));
-  issues.push(...storageTimingIssues(kept, tasks, lib));
+  issues.push(...storageTimingIssues(kept, ops, tasks, lib));
   return {
     mode: timeline.mode,
     ...(timeline.appendedStorage ? { appendedStorage: true as const } : {}),
     tasks,
-    goals: measure(ops, [...recipe, ...transitions]),
+    // As in schedule(), measure freshness on the original food draws including time in storage steps.
+    goals: measure(limitedBy(kept, chosen, lib), [...recipe, ...transitions]),
     issues: [...new Set([...built.serviceIssues, ...issues])],
     ...(timeline.lexicon !== undefined ? { lexicon: timeline.lexicon } : {}),
   };

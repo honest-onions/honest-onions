@@ -1,19 +1,22 @@
-import { findRecipes, fromSchemaOrg, idStemOf, jsonLdBlocks, nameOf, nextFree } from "@honestonions/converters";
-import type { Bundle } from "@honestonions/recipe-schema";
+import { fromSchemaOrg, idStemOf, nameOf, nextFree } from "@honestonions/converters";
+import { isCanonicalQuantity, type Bundle } from "@honestonions/recipe-schema";
 import { z } from "zod";
 
-const Request = z.strictObject({
+export const PageScope = z.strictObject({
   namespaceId: z.uuid().toLowerCase(),
   importId: z.uuid().toLowerCase(),
+});
+
+const Request = PageScope.extend({
   retrieved: z.iso.date(),
   kind: z.enum(["photo", "pdf"]),
 });
 
 const Line = z
   .string()
+  .refine((text) => !/[\r\n]/u.test(text) && !text.includes("\u0000") && text.isWellFormed())
   .trim()
-  .min(1)
-  .refine((text) => !/[\r\n]/u.test(text));
+  .min(1);
 
 const Ingredient = z.strictObject({
   text: Line,
@@ -31,18 +34,20 @@ const ProviderResponse = z.strictObject({
   pages: z.array(Page).min(1),
 });
 
+/** Only the validated transcription is staged. Provisional recipe identities never reserve a library ref. */
+export const PageCapture = ProviderResponse.extend(Request.pick({ kind: true, retrieved: true }).shape);
+type PageCapture = z.infer<typeof PageCapture>;
+
 type PageRequest = z.infer<typeof Request>;
 type QuantityState = z.infer<typeof Ingredient>["quantity"];
 
-export type PageDraftScope = Readonly<{
-  namespaceId: string;
-  importId: string;
-}>;
+export type PageDraftScope = Readonly<z.infer<typeof PageScope>>;
 
 export type PrivatePageDraft = Readonly<{
   visibility: "private";
   maturity: "L0";
   review: "pending";
+  capture: PageCapture;
   bundle: Bundle;
   provenance: {
     kind: PageRequest["kind"];
@@ -116,7 +121,7 @@ function draftOf(request: PageRequest, response: unknown, takenStems: readonly s
     }
 
     for (const ingredient of page.ingredients) {
-      ingredients.push(literalText(ingredient.text));
+      ingredients.push(ingredient.text);
       provenance.ingredients.push({
         page: page.page,
         quantity: ingredient.quantity,
@@ -124,7 +129,7 @@ function draftOf(request: PageRequest, response: unknown, takenStems: readonly s
     }
 
     for (const step of page.steps) {
-      steps.push(literalText(step));
+      steps.push(step);
       provenance.steps.push({ page: page.page });
     }
   }
@@ -133,28 +138,9 @@ function draftOf(request: PageRequest, response: unknown, takenStems: readonly s
     throw new PreparationError("invalid-response");
   }
 
-  const recipe = {
-    "@context": "https://schema.org",
-    "@type": "Recipe",
-    name: literalText(title),
-    recipeIngredient: ingredients,
-    recipeInstructions: steps,
-  };
-
-  const json = JSON.stringify(recipe).replaceAll("<", "\\u003c");
-  const blocks = jsonLdBlocks(`<script type="application/ld+json">${json}</script>`);
-  const [found] = findRecipes(blocks);
-  if (found === undefined) throw new PreparationError("invalid-response");
-
-  const slug = nextFree(new Set(takenStems), idStemOf(nameOf(found.name)));
-
-  // Inert synthetic source identity required by the URL import converter.
-  // No page fetch or URL resolution takes place.
-  const bundle = fromSchemaOrg(blocks, {
-    retrieved: request.retrieved,
-    url: `https://page-draft.invalid/${request.kind}/${request.importId}`,
-    slug,
-  });
+  const capture = { kind: request.kind, retrieved: request.retrieved, pages };
+  const slug = nextFree(new Set(takenStems), idStemOf(nameOf(literalText(title))));
+  const bundle = pageBundle(capture, { title, ingredients, steps }, slug);
 
   const [implementation] = bundle.implementations;
   if (
@@ -171,6 +157,7 @@ function draftOf(request: PageRequest, response: unknown, takenStems: readonly s
     visibility: "private",
     maturity: "L0",
     review: "pending",
+    capture,
     bundle,
     provenance,
   };
@@ -228,4 +215,82 @@ export function createPageDraftImporter(saveOnce: SavePageDraftOnce) {
     pending.set(key, attempt);
     return attempt;
   };
+}
+
+type RecipeLines = { title: string; ingredients: string[]; steps: string[] };
+
+/** Both the provisional and the accepted L0 use the same converter. A capture has no public URL. */
+export function pageBundle(capture: PageCapture, lines: RecipeLines, slug: string): Bundle {
+  return fromSchemaOrg(
+    {
+      "@type": "Recipe",
+      name: literalText(lines.title),
+      recipeIngredient: lines.ingredients.map(literalText),
+      recipeInstructions: lines.steps.map(literalText),
+    },
+    {
+      retrieved: capture.retrieved,
+      via: `cookbook ${capture.kind}`,
+      note: "Imported from a cookbook page. Ingredient lines and steps are unparsed.",
+      slug,
+    },
+  );
+}
+
+/** Order is local to each page and follows the review form's one-based numbering. */
+function rowsOf(capture: PageCapture) {
+  return capture.pages
+    .map(({ page, header, ingredients, steps }, index) => ({
+      id: String(page),
+      rows: [
+        ...(index === 0 && header !== undefined ? [{ role: "title" as const, text: header, uncertain: false }] : []),
+        ...ingredients.map(({ text, quantity }) => ({
+          role: "ingredient" as const,
+          text,
+          uncertain: quantity === "unreadable",
+        })),
+        ...steps.map((text) => ({ role: "step" as const, text, uncertain: false })),
+      ],
+    }))
+    .filter(({ rows }) => rows.length > 0);
+}
+
+/** Data for PageReview. An uncertain line has no trustworthy boundary between amount and ingredient.
+ * Show the entire transcription as a reference and require both fields to be entered afresh. */
+export function reviewPages(capture: PageCapture) {
+  return rowsOf(capture).map(({ id, rows }) => ({
+    id,
+    lines: rows.map(({ text, uncertain }) =>
+      uncertain ? { source: text, text: null, amount: null } : { source: text, text },
+    ),
+  }));
+}
+
+export const ReviewedLines = z.array(
+  z
+    .strictObject({
+      pageId: z.string(),
+      line: z.int().positive(),
+      text: Line,
+      amount: z.string().refine(isCanonicalQuantity).optional(),
+    })
+    // JSONB omits undefined. Normalize before storing or comparing a retried review.
+    .transform(({ amount, ...line }) => ({ ...line, ...(amount === undefined ? {} : { amount }) })),
+);
+
+/** Bind edits to the saved roles. Missing, moved, repeated or extra lines cannot pass review. */
+export function reviewedRecipe(capture: PageCapture, lines: z.infer<typeof ReviewedLines>): RecipeLines | undefined {
+  const recipe: RecipeLines = { title: "", ingredients: [], steps: [] };
+  let position = 0;
+  for (const { id, rows } of rowsOf(capture)) {
+    for (const [index, row] of rows.entries()) {
+      const edit = lines[position++];
+      if (edit?.pageId !== id || edit.line !== index + 1 || row.uncertain !== (edit.amount !== undefined)) return;
+      if (row.role === "title") recipe.title = edit.text;
+      else if (row.role === "step") recipe.steps.push(edit.text);
+      else recipe.ingredients.push(edit.amount === undefined ? edit.text : `${edit.amount} ${edit.text}`);
+    }
+  }
+  if (position !== lines.length || !recipe.title) return;
+  return recipe;
 }

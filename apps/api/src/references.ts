@@ -5,14 +5,14 @@ import { stationDataOf } from "@honestonions/engines/schedule";
 import { EquipmentSnapshot, EquipmentTypes } from "@honestonions/recipe-schema";
 import { loadLexicon } from "@honestonions/techniques";
 
-// The sample kitchen every cook uses until households have their own (#110). A JSON `import` doesn't typecheck
-// here, so the files are read from the package by path.
+// A JSON `import` does not typecheck here, so the files are read from the package by path.
 const require = createRequire(import.meta.url);
 const readReference = (path: string): unknown =>
   JSON.parse(readFileSync(require.resolve(`@honestonions/reference-data/${path}`), "utf8"));
 export const registry = buildEquipmentRegistry(
   EquipmentTypes.parse(readReference("equipment-types.json")).equipment_types,
 );
+// Default for households without a profile and for replanning Cooks that predate equipment snapshots.
 export const kitchen = resolveEquipment(
   EquipmentSnapshot.parse(readReference("kitchens/typical-us-apartment.json")),
   registry,

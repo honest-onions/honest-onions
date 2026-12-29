@@ -40,7 +40,6 @@
 import { type Expansion, type Library } from "../core/index.ts";
 import { fmt } from "./fmt.ts";
 import { prepareSchedule } from "./problem.ts";
-import { limitOfEntry } from "./storage.ts";
 import {
   type Mode,
   type Window,
@@ -65,6 +64,7 @@ import {
   withStorageSteps,
   heldStorageSteps,
   keptAhead,
+  limitedBy,
   wholeAhead,
   additionsByTask,
   imputedKeep,
@@ -224,7 +224,7 @@ export function schedule(exp: Expansion, lib: Library, opts: ScheduleOptions = {
       };
     })
     .sort((a, b) => a.start - b.start || a.end - b.end || cmpStr(a.node, b.node));
-  const chosen = new Map(tasks.flatMap((t) => (t.stored === undefined ? [] : [[t.node, t.stored] as const])));
+  const chosen = storedBy(tasks);
   const fresh = chosen.size ? measure(limitedBy(ops, chosen, lib), placed) : goals;
   return {
     mode,
@@ -253,7 +253,7 @@ export function validateTimeline(
   const bindings = opts.people ? { ...opts, service: { ...opts.service, people: opts.people } } : opts;
   const prepared = prepareSchedule(exp, lib, { ...bindings, mode: timeline.mode });
   const { stateful, pools, windows } = prepared;
-  const cleaned = addCleanings(keptAhead(prepared.ops, storedBy(timeline)), opts, stateful);
+  const cleaned = addCleanings(keptAhead(prepared.ops, storedBy(timeline.tasks)), opts, stateful);
   const kept = heldCleanings(cleaned, timeline);
   const issues = [...prepared.serviceIssues];
   for (const task of timeline.tasks) {
@@ -287,7 +287,7 @@ export function validateTimeline(
   return [
     ...issues,
     ...validate(ops, placedOf(ops, timeline, stateful, pools), forced, stateful, windows, occupancy),
-    ...storageTimingIssues(kept, timeline.tasks, lib),
+    ...storageTimingIssues(kept, ops, timeline.tasks, lib),
   ];
 }
 
@@ -324,29 +324,4 @@ function searchPlacements(
   }
   if (!best) throw new Error("schedule: no placement rule ran");
   return { ...best, forced };
-}
-
-/** The ops with each output in `chosen` limited by the condition it was stored in, not the longest one listed (#374). */
-function limitedBy(ops: ReadonlyMap<string, Op>, chosen: ReadonlyMap<string, string>, lib: Library): Map<string, Op> {
-  const maxOf = (path: string): number | undefined => {
-    const condition = chosen.get(path);
-    const op = ops.get(path);
-    const entry =
-      condition === undefined || !op ? undefined : storageFor(op.x, lib)?.find((e) => e.condition === condition);
-    return entry ? limitOfEntry(entry).max : undefined;
-  };
-  return new Map(
-    [...ops].map(([path, op]): [string, Op] => {
-      const mine = maxOf(path);
-      if (mine === undefined) return [path, op];
-      return [
-        path,
-        {
-          ...op,
-          succs: op.succs.map((e) => ({ ...e, max: mine })),
-          ...(op.deadline ? { deadline: { ...op.deadline, max: mine } } : {}),
-        },
-      ];
-    }),
-  );
 }

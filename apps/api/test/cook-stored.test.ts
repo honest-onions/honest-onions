@@ -9,7 +9,7 @@ import {
   wrapLibrary,
 } from "@honestonions/engines/core";
 import { type Progress, replan, schedule, stationDataOf } from "@honestonions/engines/schedule";
-import { Bundle, EquipmentSnapshot, EquipmentTypes, versionId } from "@honestonions/recipe-schema";
+import { Bundle, EquipmentSnapshot, EquipmentTypes, FORMAT, versionId } from "@honestonions/recipe-schema";
 import { loadLexicon } from "@honestonions/techniques";
 import { eq } from "drizzle-orm";
 import { readFileSync } from "node:fs";
@@ -17,6 +17,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createApp } from "../src/app.ts";
 import { createAuth, createInvite } from "../src/auth.ts";
 import { createHousehold } from "../src/household.ts";
+import { saveKitchenProfile } from "../src/kitchen.ts";
 import { moveRef, putVersion } from "../src/objects.ts";
 import { loadRecipe } from "../src/recipes.ts";
 
@@ -30,6 +31,7 @@ const reference = (path: string): unknown =>
   JSON.parse(readFileSync(new URL(`../../../packages/reference-data/${path}`, import.meta.url), "utf8"));
 const registry = buildEquipmentRegistry(EquipmentTypes.parse(reference("equipment-types.json")).equipment_types);
 const kitchen = resolveEquipment(EquipmentSnapshot.parse(reference("kitchens/typical-us-apartment.json")), registry);
+const emptyProfile = EquipmentSnapshot.parse({ format: FORMAT, id: "empty", name: "Empty", items: [] });
 const stations = stationDataOf(reference("stations.json"));
 const opts = { mode: "jit" as const, equipment: { kitchen, registry }, lexicon: loadLexicon(), stations };
 
@@ -79,13 +81,17 @@ async function setup(file: string, recipe: string) {
   }
   if (target === undefined) throw new Error(`no Version of ${recipe}`);
   const headers = { Cookie: session, Origin: ORIGIN, "Content-Type": "application/json" };
-  const created = await app.request("/api/v1/cooks", {
-    method: "POST",
-    headers,
-    body: JSON.stringify({ ref: recipe, serveBy: SERVE_BY }),
-  });
-  expect(created.status).toBe(201);
-  const { id } = (await created.json()) as { id: string };
+  const startCook = async () => {
+    const created = await app.request("/api/v1/cooks", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ ref: recipe, serveBy: SERVE_BY }),
+    });
+    expect(created.status).toBe(201);
+    const { id } = (await created.json()) as { id: string };
+    return id;
+  };
+  const id = await startCook();
   const get = async (path: string): Promise<unknown> => {
     const res = await app.request(path, { headers });
     expect(res.status).toBe(200);
@@ -98,7 +104,7 @@ async function setup(file: string, recipe: string) {
   const planned = schedule(expansion, loaded.library, opts);
   const expected = (progress: Progress, equipment = opts.equipment) =>
     replan(expansion, loaded.library, planned, progress, { ...opts, equipment });
-  return { id, get, planned, expected, database, household };
+  return { id, get, planned, expected, database, household, startCook };
 }
 
 describe("a stored Cook's timeline", () => {
@@ -109,6 +115,32 @@ describe("a stored Cook's timeline", () => {
     );
     expect(row?.timeline).toHaveProperty("equipment", kitchen);
     expect((await get(`/api/v1/cooks/${id}`)) as object).not.toHaveProperty("timeline.equipment");
+  });
+
+  test("uses the confirmed household inventory for new Cooks and leaves prior Cooks alone", async () => {
+    const { database, household, id, get, planned, startCook } = await setup("baking", "devils-food-cake-bravetart");
+    const before = await get(`/api/v1/cooks/${id}/replan?at=${SERVE_BY}`);
+    const saved = await saveKitchenProfile(database.db, household, { expected: null, snapshot: emptyProfile });
+    if (!saved.ok) throw new Error("profile not stored");
+    const next = await startCook();
+    const cook = (await get(`/api/v1/cooks/${next}`)) as { kitchen: string; timeline: { tasks: Task[] } };
+    expect(cook.kitchen).toBe(emptyProfile.id);
+    expect(cook.timeline.tasks).not.toEqual(planned.tasks);
+    expect(cook.timeline).not.toHaveProperty("equipment");
+    const [row] = await withNamespace(database.db, household, (tx) =>
+      tx.select({ timeline: schema.cooks.timeline }).from(schema.cooks).where(eq(schema.cooks.id, next)),
+    );
+    expect(row?.timeline).toHaveProperty("equipment", resolveEquipment(emptyProfile, registry));
+    expect(await get(`/api/v1/cooks/${id}/replan?at=${SERVE_BY}`)).toEqual(before);
+
+    const path = `/api/v1/cooks/${next}/replan?at=${SERVE_BY}`;
+    const bound = await get(path);
+    const template = reference("kitchens/typical-us-apartment.json");
+    expect(
+      await saveKitchenProfile(database.db, household, { expected: saved.revision, snapshot: template }),
+    ).toMatchObject({ ok: true });
+    expect(await get(path)).toEqual(bound);
+    expect(await get(`/api/v1/cooks/${await startCook()}`)).toMatchObject({ timeline: { tasks: planned.tasks } });
   });
 
   test("uses the stored inventory on replan and preserves the legacy default without a snapshot", async () => {
@@ -130,6 +162,9 @@ describe("a stored Cook's timeline", () => {
     const want = expected({ now: 0, done: [], running: [] }, { kitchen: empty, registry });
     expect(rebound).toMatchObject({ tasks: want.tasks, issues: want.issues });
     expect(rebound).not.toEqual(before);
+    expect(await saveKitchenProfile(database.db, household, { expected: null, snapshot: emptyProfile })).toMatchObject({
+      ok: true,
+    });
     await setTimeline(original);
     expect(await get(path)).toEqual(before);
   });

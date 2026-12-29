@@ -32,17 +32,18 @@ interface Storing {
   readonly exitAt: number;
 }
 
-/** Cleaning waits for equipment. Only food draws and serving can require storage.
+/** Cleaning and ordering edges draw no food. Only food draws and serving can require storage.
  * Steps must fit before the first stored draw and the limit must cover the last.
  */
 function storageDraws(
   op: Op,
   ops: Map<string, Op>,
   at: ReadonlyMap<string, Pick<Task, "start" | "end">>,
-  asMade: number,
+  asMade: StorageEntry | undefined,
 ) {
   const end = must(at, op.x.path).end;
-  const until = end + asMade;
+  // With only named conditions, only an immediate draw can skip storage.
+  const until = end + (asMade ? limitOfEntry(asMade).max : 0);
   const direct = new Set<string>();
   const serveDirect = op.deadline !== undefined && op.deadline.at <= until;
   let exitAt = serveDirect ? Infinity : (op.deadline?.at ?? Infinity);
@@ -50,7 +51,7 @@ function storageDraws(
   let before: string | undefined;
   for (const edge of op.succs) {
     const consumer = must(ops, edge.op);
-    if (consumer.cleaning) continue;
+    if (edge.orderOnly || consumer.cleaning) continue;
     const c = must(at, edge.op);
     for (const offset of drawOffsets(edge, consumer, c.end - c.start)) {
       const draw = c.start + offset;
@@ -101,7 +102,8 @@ export function storagePlan(
     const storage = storageFor(op.x, lib);
     const entry = storage?.find((e) => e.condition === t.stored);
     if (!(entry?.enter || entry?.exit)) continue;
-    const draws = storageDraws(op, ops, at, limitOfEntry(storage?.find((s) => !s.condition)).max);
+    const asMade = storage?.find((s) => !s.condition);
+    const draws = storageDraws(op, ops, at, asMade);
     plan.set(t.node, { condition: t.stored, ...draws });
   }
   return plan;
@@ -165,7 +167,7 @@ export function withStorageSteps(
     const exit = step("exit");
     // Appended steps still occupy the cook and have windows, but supplied no edges to placement.
     if (appended) continue;
-    const consumers = producer.succs.filter((e) => !out.get(e.op)?.cleaning && !direct.has(e.op));
+    const consumers = producer.succs.filter((e) => !e.orderOnly && !out.get(e.op)?.cleaning && !direct.has(e.op));
     for (const edge of consumers) {
       producer.succs.splice(producer.succs.indexOf(edge), 1);
       const { preds } = must(out, edge.op);
@@ -206,13 +208,45 @@ export function heldStorageSteps(
   return plan.size ? withStorageSteps(ops, plan, lib, lexicon, [], timeline.appendedStorage) : ops;
 }
 
+/** Apply the chosen condition's limit to each stored output's food draws and serving time (#374).
+ * @experimental
+ */
+export function limitedBy(
+  ops: ReadonlyMap<string, Op>,
+  chosen: ReadonlyMap<string, string>,
+  lib: Library,
+): Map<string, Op> {
+  if (!chosen.size) return new Map(ops);
+  const maxOf = (path: string): number | undefined => {
+    const condition = chosen.get(path);
+    const op = ops.get(path);
+    const entry =
+      condition === undefined || !op ? undefined : storageFor(op.x, lib)?.find((e) => e.condition === condition);
+    return entry ? limitOfEntry(entry).max : undefined;
+  };
+  return new Map(
+    [...ops].map(([path, op]): [string, Op] => {
+      const mine = maxOf(path);
+      if (mine === undefined) return [path, op];
+      return [
+        path,
+        {
+          ...op,
+          succs: op.succs.map((e) => (e.orderOnly || e.max === undefined ? e : { ...e, max: mine })),
+          ...(op.deadline ? { deadline: { ...op.deadline, max: mine } } : {}),
+        },
+      ];
+    }),
+  );
+}
+
 /** The ops with the outputs of `paths` allowed to wait as long as their longest listed condition keeps them.
  * @experimental
  */
-export function keptAhead(ops: ReadonlyMap<string, Op>, paths: ReadonlySet<string>): Map<string, Op> {
+export function keptAhead(ops: ReadonlyMap<string, Op>, paths: Pick<ReadonlySet<string>, "has">): Map<string, Op> {
   const limitFor = (p: string) => (paths.has(p) ? ops.get(p)?.ahead : undefined);
   const relimit = (edge: Edge, limit: Limit | undefined): Edge => {
-    if (!limit) return edge;
+    if (!limit || edge.orderOnly) return edge;
     const { imputed: _, ...rest } = edge;
     return { ...rest, max: limit.max, ...(limit.imputed ? { imputed: true } : {}) };
   };
@@ -312,7 +346,7 @@ function storageChoices(
   storage: readonly StorageEntry[],
 ) {
   const asMade = storage.find((s) => !s.condition);
-  const { firstWait, lastWait, before } = storageDraws(op, ops, at, limitOfEntry(asMade).max);
+  const { firstWait, lastWait, before } = storageDraws(op, ops, at, asMade);
   if (!Number.isFinite(firstWait)) return { fits: [] };
   const covering = storage
     .flatMap((s) =>
@@ -322,7 +356,6 @@ function storageChoices(
   const fits = covering
     .filter((s) => s.steps <= firstWait)
     .sort((a, b) => a.max - b.max || cmpStr(a.condition, b.condition));
-  // Validation already reports a wait beyond every limit.
   if (covering.length && !fits.length) {
     const min = Math.min(...covering.map((s) => s.steps));
     return {
@@ -330,21 +363,37 @@ function storageChoices(
       problem: `${op.x.path}: storage steps need at least ${fmt(min)}, but only ${fmt(firstWait)} are available before ${before ?? "serving"}`,
     };
   }
-  return { fits, asMade };
+  return { fits, asMade, uncovered: !covering.length };
 }
 
-/** Recheck unstored outputs against the supplied times and original food draws.
+/** Recheck storage against the supplied times and original food draws.
  * @experimental
  */
-export function storageTimingIssues(ops: Map<string, Op>, tasks: readonly Task[], lib: Library): string[] {
+export function storageTimingIssues(
+  ops: Map<string, Op>,
+  placedOps: ReadonlyMap<string, Op>,
+  tasks: readonly Task[],
+  lib: Library,
+): string[] {
   const at = new Map(tasks.map((t) => [t.node, t]));
   return tasks.flatMap((t) => {
     const op = ops.get(t.node);
-    if (!op || t.inferred || t.stored !== undefined) return [];
+    if (!op || t.inferred) return [];
     const storage = storageFor(op.x, lib);
+    if (t.stored !== undefined && !storage?.some((s) => s.condition === t.stored))
+      return [`${op.x.path}: ${t.stored} is not a listed storage condition`];
     if (!storage) return [];
-    const { problem } = storageChoices(op, ops, at, storage);
-    return problem ? [problem] : [];
+    const { problem, fits, asMade, uncovered } = storageChoices(op, ops, at, storage);
+    if (problem) return [problem];
+    if (!fits.length) {
+      // Ordinary validation checks the full wait unless placed storage steps split the edge.
+      const step = placedOps.get(`${t.node}:enter`) ?? placedOps.get(`${t.node}:exit`);
+      if (!uncovered || !step || step.appendedTo !== undefined) return [];
+    }
+    // A new wait cannot assume storage happened or switch to a longer-lived condition.
+    if (t.stored !== undefined)
+      return fits.some((s) => s.condition === t.stored) ? [] : [`${op.x.path}: ${t.stored} cannot cover this wait`];
+    return asMade ? [] : [`${op.x.path}: waiting requires a listed storage condition`];
   });
 }
 

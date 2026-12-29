@@ -103,6 +103,7 @@ describe("storage for only the portion that waits (#141)", () => {
     nodes: [
       active("make", {
         storage: [
+          { max: "10 min" }, // The early draw may wait while the rest chills.
           {
             condition: "fridge",
             max: "3 d",
@@ -173,7 +174,7 @@ describe("the first draw that needs storage (#141)", () => {
         { port: "early", product: productId("water") },
       ],
       nodes: [
-        active("make", { storage: [fridge] }),
+        active("make", { storage: [{ max: "2 h" }, fridge] }),
         active("finish", {
           in: [{ from: "make", interject: { every: "1 h" } }],
           time: { attention: "passive", duration: "3 h" },
@@ -301,10 +302,10 @@ describe("intermittent storage steps (#141)", () => {
   });
 
   it("reports a conflict when the fallback appends a storage step over active prep", () => {
-    // The last window fits prep and finish. Placing the whole exit and finish together
-    // in the early window would remove the stored wait, so the exit is appended.
+    // The first window fits only make and the last fits prep and finish.
+    // Neither has room for the exit, so it is appended.
     const { exp, lib } = build({ exit }, true);
-    const opts = { available: windows(H, 12 * 60), lexicon };
+    const opts = { available: windows(600, 12 * 60), lexicon };
     const tl = schedule(exp, lib, opts);
     expect(by(tl, "make:exit")).toMatchObject({ load: 20, resources: ["cook"], polls: [-800, -700] });
     expect(tl.issues).toContain("prep: over-books the cook or equipment");
@@ -321,7 +322,7 @@ describe("intermittent storage steps (#141)", () => {
 
   it("keeps an on-time running fallback exit from moving prep", () => {
     const { exp, lib } = build({ exit }, true);
-    const opts = { available: windows(H, 12 * 60), lexicon };
+    const opts = { available: windows(600, 12 * 60), lexicon };
     const tl = schedule(exp, lib, opts);
     const progress = { now: -720, done: [by(tl, "make")], running: [by(tl, "make:exit")] };
     const next = replan(exp, lib, tl, progress, opts);
@@ -332,7 +333,7 @@ describe("intermittent storage steps (#141)", () => {
 
   it("keeps the actual times and cook load of a late running fallback exit", () => {
     const { exp, lib } = build({ exit }, true);
-    const opts = { available: windows(H, 12 * 60), lexicon };
+    const opts = { available: windows(600, 12 * 60), lexicon };
     const tl = schedule(exp, lib, opts);
     const running = [{ node: "make:exit", start: -840 }];
     const next = replan(exp, lib, tl, { now: -720, done: [by(tl, "make")], running }, opts);
@@ -343,7 +344,7 @@ describe("intermittent storage steps (#141)", () => {
 
   it("reports an unattended fallback exit consistently without a lexicon", () => {
     const { exp, lib } = build({ exit }, true);
-    const opts = { available: windows(H, 12 * 60) };
+    const opts = { available: windows(600, 12 * 60) };
     const tl = schedule(exp, lib, opts);
     const unattended = "make:exit: can't be left unattended, but runs while the cook is away";
     expect(by(tl, "make:exit")).toMatchObject({ load: 0, resources: [] });
