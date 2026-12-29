@@ -29,6 +29,7 @@ import {
   renderShopping,
 } from "../src/render/index.ts";
 import { nutrition, recipeIngredients, shoppingList, shoppingListForCooks } from "../src/scale/index.ts";
+import { replan, schedule, startPrerequisites, validateTimeline } from "../src/schedule/index.ts";
 import { equipmentId, productId, techniqueId } from "./references.ts";
 
 const dir = join(import.meta.dirname, "../../../fixtures/recipes");
@@ -447,6 +448,57 @@ describe("recipe consumables per batch", () => {
       expect(exp.nodes.find((n) => n.path === `share${i}`)?.inputs[0]?.from).toBe(op.path);
     }
     expect(shoppingList(exp, lib).lines.find((l) => l.product === liner)?.unquantified).toHaveLength(lower.length);
+  });
+
+  it("keeps the thin+1 step separate from the first addition to thin", () => {
+    const { exp, lib, child } = progressive(
+      undefined,
+      {},
+      {
+        levels: ["thin", "thin+1", "thick"],
+        configure(_child, step) {
+          step.in = ["stock", { from: "liner", interject: { at: "30 s" } }];
+          step.time = {
+            attention: "passive",
+            duration: { by: "thickness", thin: "1 min", "thin+1": "3 min", thick: "6 min" },
+          };
+        },
+      },
+    );
+    expect([...lib.issues, ...graphIssues(child)]).toEqual([]);
+    const last = "batch:portion/pack";
+    const thin = last + "@thin";
+    const next = last + "@thin+1";
+    const plan = schedule(exp, lib);
+    expect(plan.tasks).toMatchObject([
+      { node: thin, additions: [{ from: "batch:portion/liner", at: -330 }] },
+      { node: next, additions: [{ from: "batch:portion/liner", at: -270 }] },
+      { node: last, additions: [{ from: "batch:portion/liner", at: -150 }] },
+      { node: "serve" },
+    ]);
+    expect(validateTimeline(exp, lib, plan)).toEqual([]);
+    const required = startPrerequisites(exp, lib, plan);
+    expect(required.get(next)).toEqual([thin]);
+    expect(required.get(last)).toContain(next);
+    const replay = replan(exp, lib, plan, {
+      now: -300,
+      done: [{ node: thin, start: -370, end: -310 }],
+      running: [{ node: next, start: -310 }],
+    });
+    expect(replay.tasks).toMatchObject([
+      { node: thin, start: -370, end: -310, additions: [{ from: "batch:portion/liner", at: -340, cost: 15 }] },
+      { node: next, start: -310, end: -190, additions: [{ from: "batch:portion/liner", at: -280, cost: 15 }] },
+      { node: last, start: -180, end: 0, additions: [{ from: "batch:portion/liner", at: -150, cost: 15 }] },
+      { node: "serve" },
+    ]);
+    expect(replay.issues).toEqual([]);
+    expect(validateTimeline(exp, lib, replay)).toEqual([]);
+
+    // A saved Cook that lost the middle step still needs it before the batch can continue.
+    const incomplete = { ...plan, tasks: plan.tasks.filter((t) => t.node !== next) };
+    expect(validateTimeline(exp, lib, incomplete)).toEqual([next + ": missing task"]);
+    expect(startPrerequisites(exp, lib, incomplete).get(last)).toContain(next);
+    expect(replan(exp, lib, incomplete, { now: 0, done: [], running: [] }).issues).toContain(next + ": missing task");
   });
 
   it("keeps a full per-batch draw when an earlier share skips the progressive operation", () => {

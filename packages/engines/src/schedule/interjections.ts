@@ -2,7 +2,7 @@ import { type Interjection, parseQuantity } from "@honestonions/recipe-schema";
 import { additionTimes, interjectionOffsets } from "../core/index.ts";
 import { fmt } from "./fmt.ts";
 import { seconds } from "./duration.ts";
-import { type Edge, type Enter, type Op, type Placed, cmpStr } from "./model.ts";
+import { type Edge, type Enter, type Op, type Placed, cmpStr, unusedTaskId } from "./model.ts";
 
 /** Whether an expanded edge interjects.
  * @experimental
@@ -40,8 +40,9 @@ export function additionsOf(op: Op, start: number, end: number): Placed[] {
     .flatMap((e) => additionTimes(e.interject, op.dur, start, end).map((time) => ({ from: e.from, ...time })))
     .sort((a, b) => a.point - b.point || cmpStr(a.from, b.from))
     .map(({ from, at, cost }, i): Placed => {
+      const path = `${op.x.path}+${i + 1}`;
       return {
-        path: `${op.x.path}+${i + 1}`,
+        path: op.reservedTaskIds ? unusedTaskId(path, op.reservedTaskIds) : path,
         start: at,
         end: at + cost,
         load: 100 - op.load,

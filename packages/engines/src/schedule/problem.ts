@@ -36,6 +36,17 @@ import { limitOfEntry } from "./storage.ts";
 import { keptAhead, wholeAhead, replayStorageSteps } from "./storage-plan.ts";
 import { allowedWait, measure, storedBy, validate, vesselProblems } from "./validation.ts";
 
+// An expanded step can end in "+1", and a saved event can have any ID.
+// Reserve them before generating slices, including when a task is missing.
+function reserveTaskIds(ops: ReadonlyMap<string, Op>, tasks: readonly Task[] = []) {
+  let ids: Set<string> | undefined;
+  for (const op of ops.values()) {
+    if (!op.enters.length) continue;
+    ids ??= new Set([...ops.keys(), ...tasks.map((t) => t.node)]);
+    op.reservedTaskIds = ids;
+  }
+}
+
 /** Resolve the inputs shared by placement and problem export.
  * @experimental
  */
@@ -43,6 +54,7 @@ export function prepareSchedule(exp: Expansion, lib: Library, opts: ScheduleOpti
   const issues: string[] = [];
   const stateful = statefulLanes(opts);
   const built = buildOps(exp, lib, opts, stateful, issues);
+  reserveTaskIds(built.ops);
   issues.push(...built.serviceIssues, ...summaryIssues(built));
   return {
     mode: opts.mode ?? "jit",
@@ -276,7 +288,9 @@ export function timelineOps(
   const kept = keptAhead(prepared.ops, chosen);
   const { steps, cleaningVariant } = plannedCleanings(exp, prepared, lib, timeline, opts);
   for (const clean of steps) linkCleaning(kept, clean);
-  return { prepared, kept, chosen, cleaningVariant, ...replayStorageSteps(kept, timeline, lib, opts.lexicon, mode) };
+  const replay = replayStorageSteps(kept, timeline, lib, opts.lexicon, mode);
+  reserveTaskIds(replay.ops, timeline.tasks);
+  return { prepared, kept, chosen, cleaningVariant, ...replay };
 }
 
 /** The best timeline every priority rule finds for these ops: the fewest broken constraints, then the mode's goals. */
