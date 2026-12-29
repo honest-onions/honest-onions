@@ -232,7 +232,12 @@ export function incompleteWorkIssues(
   return [...out, ...workloadProblems(ops, placed, occupancy)];
 }
 
-/** Retain earlier issues except the assignment and workload checks repeated for this incomplete Cook.
+/** The missing step diagnostic for a recipe, storage or cleaning operation.
+ * @experimental
+ */
+export const missingTaskIssue = (op: Op) => `${op.x.path}: missing ${op.cleaning ? "cleaning step" : "task"}`;
+
+/** Retain earlier issues except for restored tasks and the checks repeated for this incomplete Cook.
  * @experimental
  */
 export function retainedIssues(
@@ -259,7 +264,10 @@ export function retainedIssues(
   const deletedTethers: string[] = [];
   const paths = new Map(placed.map((step) => [step.path, step.addition?.to ?? step.path]));
   for (const [node, op] of ops) {
-    if (tasks.has(node)) continue;
+    if (tasks.has(node)) {
+      replaced.add(missingTaskIssue(op));
+      continue;
+    }
     paths.set(node, node);
     for (const addition of additionsOf(op, 0, op.dur)) paths.set(addition.path, node);
   }
@@ -318,7 +326,7 @@ export function retainedIssues(
   );
 }
 
-/** The ops less the cleanings the timeline doesn't hold: the variant it was placed from may have had none there (#388).
+/** Keep checking the remaining tasks after reporting a deleted cleaning and its missing dependencies.
  * @experimental
  */
 export function heldCleanings(ops: Map<string, Op>, timeline: Timeline): Map<string, Op> {

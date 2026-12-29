@@ -9,8 +9,16 @@ import {
   EquipmentTypes,
   parseStrictJson,
 } from "@honestonions/recipe-schema";
+import { loadLexicon } from "@honestonions/techniques";
 import { buildEquipmentRegistry, buildLibrary, expand, resolveEquipment } from "../src/core/index.ts";
-import { schedule, validateTimeline, replan } from "../src/schedule/index.ts";
+import {
+  type Timeline,
+  schedule,
+  validateTimeline,
+  replan,
+  startPrerequisites,
+  stationDataOf,
+} from "../src/schedule/index.ts";
 
 const read = (path: string) => parseStrictJson(readFileSync(path, "utf8"));
 const fixtures = join(import.meta.dirname, "../../../fixtures/recipes");
@@ -106,6 +114,10 @@ describe("inferred cleaning steps (#348)", () => {
     const edited = { ...tl, tasks: tl.tasks.filter((t) => t.node !== node) };
     const missing = `${node}: missing cleaning step`;
     expect(validateTimeline(exp, lib, edited, { equipment })).toEqual([missing]);
+    const progress = { now: tl.tasks[0]!.start, done: [], running: [] };
+    const next = replan(exp, lib, edited, progress, { equipment });
+    expect(next.issues).toContain(missing);
+    expect(next.tasks).toEqual(edited.tasks);
 
     const late = edited.tasks.map((t) => (t.node === "cook" ? { ...t, end: 60 } : t));
     expect(validateTimeline(exp, lib, { ...edited, tasks: late }, { equipment })).toEqual([
@@ -114,7 +126,43 @@ describe("inferred cleaning steps (#348)", () => {
     ]);
   });
 
-  it("checks a cleaning introduced by making a whole sub-recipe ahead", () => {
+  it.each(["buttermilk/combine", "clean@" + equipmentId("whisk")])(
+    "clears only the repaired step's warning after restoring %s",
+    (restored) => {
+      const exp = expand(lib, "pancakes-dairy-free");
+      const tl = schedule(exp, lib, { equipment });
+      const progress = { now: tl.tasks[0]!.start, done: [], running: [] };
+      const mix = "buttermilk/combine";
+      const whisk = "clean@" + equipmentId("whisk");
+      const unrelated = [mix + ": missing task for tray", "other: missing task", "clean@other: missing cleaning step"];
+      const edited = { ...tl, issues: unrelated, tasks: tl.tasks.filter((t) => t.node !== mix && t.node !== whisk) };
+      const next = replan(exp, lib, edited, progress, { equipment });
+      const missingMix = mix + ": missing task";
+      const missingWhisk = whisk + ": missing cleaning step";
+      expect(next.issues).toEqual([...unrelated, missingWhisk, missingMix]);
+
+      const tasks = tl.tasks.filter((t) => t.node !== (restored === mix ? whisk : mix));
+      const repaired = replan(exp, lib, { ...next, tasks }, progress, { equipment });
+      expect(repaired.issues).toEqual([...unrelated, restored === mix ? missingWhisk : missingMix]);
+      expect(repaired.tasks).toEqual(tasks);
+    },
+  );
+
+  it("keeps the fall dinner's other warnings when one of two missing cleanings is restored", () => {
+    const exp = expand(lib, "menu-fall-dinner");
+    const tl = schedule(exp, lib, { equipment });
+    const progress = { now: tl.tasks[0]!.start, done: [], running: [] };
+    const [first, second] = cleans(tl);
+    const edited = { ...tl, tasks: tl.tasks.filter((t) => t !== first && t !== second) };
+    const next = replan(exp, lib, edited, progress, { equipment });
+    expect(next.issues).toContain(first!.node + ": missing cleaning step");
+    expect(next.issues).toContain(second!.node + ": missing cleaning step");
+    const tasks = tl.tasks.filter((t) => t !== second);
+    const repaired = replan(exp, lib, { ...next, tasks }, progress, { equipment });
+    expect(repaired.issues).toEqual([...tl.issues, second!.node + ": missing cleaning step"]);
+  });
+
+  function whisking(base: object = {}, a: object = {}) {
     const whisk = { type: equipmentId("whisk") };
     const mix = (id: string, duration: string, extra: object = {}) => ({
       id,
@@ -130,8 +178,8 @@ describe("inferred cleaning steps (#348)", () => {
       params: {},
       equipment: { a: whisk, b: whisk },
       nodes: [
-        mix("base", "60 s"),
-        mix("a", "60 s", { in: ["base"], uses: ["a"], storage: [{ condition: "fridge", max: "24 h" }] }),
+        mix("base", "60 s", base),
+        mix("a", "60 s", { in: ["base"], uses: ["a"], storage: [{ condition: "fridge", max: "24 h" }], ...a }),
         mix("b", "90 s", { in: ["base"], uses: ["b"], storage: [{ max: "24 h" }] }),
       ],
       outputs: { a: { from: "a" }, b: { from: "b" } },
@@ -146,16 +194,146 @@ describe("inferred cleaning steps (#348)", () => {
         [-60, 0],
       ] as const,
     };
-    const tl = schedule(exp, library, opts);
     const node = "clean@" + equipmentId("whisk");
+    return { exp, library, opts, node };
+  }
+
+  it("checks a cleaning introduced by making a whole sub-recipe ahead", () => {
+    const { exp, library, opts, node } = whisking();
+    const tl = schedule(exp, library, opts);
+    expect(tl.cleaningVariant).toBe("whole");
     expect(cleans(tl).map((t) => t.node)).toEqual([node]);
     expect(validateTimeline(exp, library, tl, opts)).toEqual([]);
+    const progress = { now: tl.tasks[0]!.start, done: [], running: [] };
+    const required = startPrerequisites(exp, library, tl, opts);
+    expect(required.get(node)).toEqual(["a"]);
+    expect(required.get("b")).toEqual(["base", node]);
+    expect(replan(exp, library, tl, progress, opts).tasks).toEqual(tl.tasks);
+
+    const late = tl.tasks.map((t) => (t.node === node ? { ...t, end: t.end + 1 } : t));
+    expect(validateTimeline(exp, library, { ...tl, tasks: late }, opts)).toContain("b starts before " + node + " ends");
     const edited = { ...tl, tasks: tl.tasks.filter((t) => t.node !== node) };
     expect(validateTimeline(exp, library, edited, opts)).toEqual([node + ": missing cleaning step"]);
+    const next = replan(exp, library, edited, progress, opts);
+    expect(next.cleaningVariant).toBe(tl.cleaningVariant);
+    expect(next.issues).toEqual([node + ": missing cleaning step"]);
+    expect(next.tasks).toEqual(edited.tasks);
+    expect(startPrerequisites(exp, library, next, opts).get("b")).toEqual(["base", node]);
+  });
+
+  function reassignment() {
+    const { exp, library, opts, node } = whisking({ storage: [{ max: "24 h" }] }, { place: "counter" });
+    const stations = stationDataOf(read(join(ref, "stations.json")));
+    const places = new Map([["counter", "counter"]]);
+    const options = (owner: string) => {
+      const people = {
+        assigned: new Map([
+          ["base", "B"],
+          ["a", owner],
+          ["b", "B"],
+          [node, "B"],
+        ]),
+        available: new Map([
+          ["A", [[-18000, -14400]]],
+          ["B", []],
+        ] as const),
+      };
+      return { ...opts, stations, service: { places, people }, people };
+    };
+    const progress = { now: -15000, done: [{ node: "base", start: -15060, end: -15000 }], running: [] };
+    return { exp, library, node, progress, early: options("A"), anytime: options("B") };
+  }
+
+  it("keeps recorded work when a new owner would have needed a different placement with a cleaning", () => {
+    const { exp, library, early, anytime, progress } = reassignment();
+    const tl = structuredClone(schedule(exp, library, anytime));
+    expect(tl.tasks.map((task) => task.node)).toEqual(["base", "b", "a"]);
+    expect(tl.cleaningVariant).toBe("initial");
+    const next = replan(exp, library, tl, progress, early);
+    expect(next.tasks[0]).toMatchObject(progress.done[0]!);
+    expect(next.cleaningVariant).toBe(tl.cleaningVariant);
+    expect(next.issues).toEqual(["A: a: needs the cook, but runs outside the availability windows"]);
+    expect(cleans(next)).toEqual([]);
+    expect(startPrerequisites(exp, library, next, early).get("b")).toEqual(["base"]);
+    expect(validateTimeline(exp, library, next, early)).toEqual(next.issues);
+  });
+
+  it("keeps a planned whisk cleaning and its dependencies after switching to an unrestricted owner", () => {
+    const { exp, library, node, early, anytime, progress } = reassignment();
+    const tl = JSON.parse(JSON.stringify(schedule(exp, library, early))) as Timeline;
+    expect(cleans(tl).map((t) => t.node)).toEqual([node]);
+    const next = replan(exp, library, tl, progress, anytime);
+    expect(next.tasks[0]).toMatchObject(progress.done[0]!);
+    expect(next.cleaningVariant).toBe(tl.cleaningVariant);
+    expect(startPrerequisites(exp, library, next, anytime).get("b")).toEqual(["base", node]);
+    expect(validateTimeline(exp, library, next, anytime)).toEqual([]);
+    const edited = { ...next, tasks: next.tasks.filter((t) => t.node !== node) };
+    expect(validateTimeline(exp, library, edited, anytime)).toEqual([node + ": missing cleaning step"]);
+    expect(replan(exp, library, edited, progress, anytime).issues).toEqual([node + ": missing cleaning step"]);
+    expect(startPrerequisites(exp, library, edited, anytime).get("b")).toEqual(["base", node]);
+  });
+
+  it("recovers the previous service bindings on an older timeline before projecting the new owner", () => {
+    const { exp, library, node, early, anytime, progress } = reassignment();
+    const { cleaningVariant: _first, ...split } = schedule(exp, library, anytime);
+    const fresh = replan(exp, library, split, progress, early);
+    expect(fresh.tasks[0]).toMatchObject(progress.done[0]!);
+    expect(fresh.cleaningVariant).toBe("initial");
+    expect(startPrerequisites(exp, library, fresh, early).get("b")).toEqual(["base"]);
+
+    // Even with the cleaning itself deleted, the saved owner identifies the earlier placement.
+    const { cleaningVariant: _second, ...whole } = schedule(exp, library, early);
+    const edited = { ...whole, tasks: whole.tasks.filter((t) => t.node !== node) };
+    const next = replan(exp, library, edited, progress, anytime);
+    expect(next.issues).toContain(node + ": missing cleaning step");
+    expect(next.cleaningVariant).toBe("whole");
+    expect(startPrerequisites(exp, library, next, anytime).get("b")).toEqual(["base", node]);
+  });
+
+  it("ignores an impossible variant or one that excludes a saved cleaning", () => {
+    const { exp, library, node, early, anytime, progress } = reassignment();
+    const tl = schedule(exp, library, early);
+    for (const cleaningVariant of ["kept", "initial"] as const) {
+      // This recipe has no longer storage limit to try. Only the whole placement has the whisk cleaning.
+      const saved = { ...tl, cleaningVariant };
+      const next = replan(exp, library, saved, progress, anytime);
+      expect(next.cleaningVariant).toBe("whole");
+      expect(startPrerequisites(exp, library, next, anytime).get("b")).toEqual(["base", node]);
+    }
+  });
+
+  it("still requires a renamed whisk cleaning when the previous owner leaves", () => {
+    const { exp, library, node, early, anytime, progress } = reassignment();
+    const tl = schedule(exp, library, early);
+    const renamed = node + "#9";
+    const edited = { ...tl, tasks: tl.tasks.map((t) => (t.node === node ? { ...t, node: renamed } : t)) };
+    anytime.people.available.delete("A");
+    anytime.people.assigned.set(renamed, "B");
+    const next = replan(exp, library, edited, progress, anytime);
+    expect(next.cleaningVariant).toBe("whole");
+    expect(next.issues).toEqual([node + ": missing cleaning step"]);
+    expect(validateTimeline(exp, library, next, anytime)).toEqual(next.issues);
+    expect(startPrerequisites(exp, library, next, anytime).get("b")).toEqual(["base", node]);
+    expect(cleans(next).map((t) => t.node)).toEqual([renamed]);
+  });
+
+  it("keeps the two chef's knife cleanings with their original uses when replaying jelly of quail", () => {
+    const exp = expand(lib, "jelly-of-quail-fat-duck");
+    const opts = { equipment, lexicon: loadLexicon(), stations: stationDataOf(read(join(ref, "stations.json"))) };
+    const tl = schedule(exp, lib, opts);
+    const knife = "clean@" + equipmentId("chef-knife");
+    const required = startPrerequisites(exp, lib, tl, opts);
+    expect(required.get("jelly/slice_shallots")).toContain(knife);
+    expect(required.get("toast")).toContain(knife + "#2");
+    expect(validateTimeline(exp, lib, tl, opts).filter((issue) => !tl.issues.includes(issue))).toEqual([]);
+    const progress = { now: tl.tasks[0]!.start, done: [], running: [] };
+    expect(replan(exp, lib, tl, progress, opts).tasks).toEqual(tl.tasks);
   });
 
   it("adds none without a kitchen: nothing says how many items there are", () => {
-    expect(cleans(schedule(expand(lib, "pancakes-dairy-free"), lib))).toEqual([]);
+    const tl = schedule(expand(lib, "pancakes-dairy-free"), lib);
+    expect(cleans(tl)).toEqual([]);
+    expect(tl.cleaningVariant).toBeUndefined();
   });
 
   it("never lets the cook wash while doing other hands-on work, in any fixture", () => {

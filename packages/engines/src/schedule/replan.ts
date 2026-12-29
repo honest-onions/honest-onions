@@ -1,6 +1,6 @@
 import { type Expansion, type Library } from "../core/index.ts";
 import { fmt } from "./fmt.ts";
-import { moveTime, washTime } from "./stations.ts";
+import { timelineOps } from "./problem.ts";
 import {
   type ScheduleOptions,
   type Task,
@@ -15,9 +15,8 @@ import {
 } from "./model.ts";
 import { itemStateIssues } from "./item-states.ts";
 import { lagOf, additionsOf } from "./interjections.ts";
-import { replayStorageSteps, keptAhead, limitedBy, additionsByTask, storageTimingIssues } from "./storage-plan.ts";
+import { limitedBy, additionsByTask, storageTimingIssues } from "./storage-plan.ts";
 import { occupancyOf, sharedAssignment, serviceBindings, type People } from "./people.ts";
-import { buildOps, addCleanings, statefulLanes } from "./operations.ts";
 import {
   buildGroups,
   stepOfTask,
@@ -39,30 +38,12 @@ import {
 import {
   measure,
   validate,
-  heldCleanings,
-  storedBy,
   isTransition,
   savedStation,
   placedOf,
   incompleteWorkIssues,
   retainedIssues,
 } from "./validation.ts";
-import { windowsOf } from "./availability.ts";
-
-function timelineOps(
-  exp: Expansion,
-  lib: Library,
-  timeline: Timeline,
-  opts: ScheduleOptions,
-  mode: "placement" | "prerequisites" = "placement",
-) {
-  const stateful = statefulLanes(opts);
-  const built = buildOps(exp, lib, opts, stateful, []);
-  const chosen = storedBy(timeline.tasks);
-  const kept = heldCleanings(addCleanings(keptAhead(built.ops, chosen), opts, stateful), timeline);
-  const { ops, missing } = replayStorageSteps(kept, timeline, lib, opts.lexicon, mode);
-  return { stateful, built, kept, ops, chosen, missing };
-}
 
 // Moves and washes sit between hands-on tasks on the shared cook lane.
 // A wash can lead directly to a move. Passive work in the gap is unrelated.
@@ -97,8 +78,9 @@ export function startPrerequisites(
   timeline: Timeline,
   opts: ScheduleOptions = {},
 ): ReadonlyMap<string, readonly string[]> {
-  const { ops, built, stateful } = timelineOps(exp, lib, timeline, opts, "prerequisites");
-  const placed = placedOf(ops, timeline, stateful, built.pools);
+  const { ops, prepared } = timelineOps(exp, lib, timeline, opts, "prerequisites");
+  const { stateful, pools } = prepared;
+  const placed = placedOf(ops, timeline, stateful, pools);
   const paths = new Map(placed.map((step) => [step.path, step]));
   const heat = heatWaits(placed, stateful);
   const transitions = transitionPredecessors(timeline);
@@ -130,7 +112,7 @@ export function startPrerequisites(
  * The timeline re-placed from `progress.now`. Done and running steps keep their times. Other steps,
  * including inferred preheats, keep their durations and start no earlier than now or their planned start.
  * Each waits for its inputs, the required state on each item and a free cook and equipment.
- * If required recipe or storage tasks are missing, report them and refresh bindings at the original times.
+ * If required recipe, cleaning or storage tasks are missing, report them and refresh bindings at the original times.
  * Replanning reports steps outside the kitchen's availability windows and broken control edges in
  * `issues` without re-solving those constraints. With a people map, report missing
  * assignments and check each owner's availability and load, including recorded
@@ -145,27 +127,40 @@ export function replan(
   options: ScheduleOptions & { readonly people?: People } = {},
 ): Timeline {
   const opts = serviceBindings(options);
-  const { stateful, built, kept, ops, chosen, missing } = timelineOps(exp, lib, timeline, opts);
-  const windows = windowsOf(opts.available);
-  const bound = placedOf(ops, timeline, stateful, built.pools);
+  const { prepared, kept, ops, chosen, missing, missingCleanings, cleaningVariant } = timelineOps(
+    exp,
+    lib,
+    timeline,
+    opts,
+  );
+  const { stateful, pools, windows, move, wash, serviceIssues } = prepared;
+  const bound = placedOf(ops, timeline, stateful, pools);
   const assigned = ({ assignment: _previous, ...task }: Task): Task => ({
     ...task,
     ...sharedAssignment(ops.get(task.node), task, options.people),
   });
-  if (missing.length) {
+  if (missing.length || missingCleanings.length) {
     const owners = options.people && occupancyOf(ops, timeline, options.people);
     const tasks = timeline.tasks.map(assigned);
     const retained = retainedIssues(ops, bound, timeline, opts, owners?.occupancy);
     const current = incompleteWorkIssues(ops, bound, windows, owners?.occupancy);
+    const { cleaningVariant: _prior, ...saved } = timeline;
     return {
-      ...timeline,
+      ...saved,
+      ...(cleaningVariant && { cleaningVariant }),
       tasks,
-      issues: [...new Set([...retained, ...missing, ...built.serviceIssues, ...(owners?.issues ?? []), ...current])],
+      issues: [
+        ...new Set([
+          ...retained,
+          ...missingCleanings,
+          ...missing,
+          ...serviceIssues,
+          ...(owners?.issues ?? []),
+          ...current,
+        ]),
+      ],
     };
   }
-  const { pools } = built;
-  const move = moveTime(opts.stations);
-  const wash = washTime(opts.stations);
   const forced = new Map<string, number>();
   const groups = buildGroups(ops, forced, pools);
   const planned = new Map(timeline.tasks.map((t) => [t.node, t] as const));
@@ -540,12 +535,13 @@ export function replan(
   return {
     mode: timeline.mode,
     ...(timeline.appendedStorage ? { appendedStorage: true as const } : {}),
+    ...(cleaningVariant && { cleaningVariant }),
     tasks: tasks.map(assigned),
     // As in schedule(), measure freshness on the original food draws including time in storage steps.
     goals: measure(limitedBy(kept, chosen, lib), [...recipe, ...transitions]),
     issues: [
       ...new Set([
-        ...built.serviceIssues,
+        ...serviceIssues,
         ...(owners?.issues ?? []),
         ...issues,
         ...itemStateIssues(tasks, opts.items, opts.equipment, all),

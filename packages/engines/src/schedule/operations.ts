@@ -623,12 +623,20 @@ export function addCleanings(
         control: [],
         cleaning: true,
       };
-      ops.set(path, clean);
-      for (const p of last) must(ops, p).succs.push({ op: path, max: undefined });
-      for (const p of first) must(ops, p).preds.push({ op: path, max: undefined });
+      linkCleaning(ops, clean);
     }
   }
   return ops;
+}
+
+/** Link the cleaning to both uses of the item in a placement or a replay.
+ * @experimental
+ */
+export function linkCleaning(ops: Map<string, Op>, clean: Op) {
+  const path = clean.x.path;
+  ops.set(path, clean);
+  for (const prior of clean.preds) must(ops, prior.op).succs.push({ op: path, max: undefined });
+  for (const next of clean.succs) must(ops, next.op).preds.push({ op: path, max: undefined });
 }
 
 /** Whether an input ref names an output port that leaves its residue in a vessel ("pour_off.residue"). */

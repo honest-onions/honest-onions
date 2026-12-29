@@ -2,9 +2,24 @@ import type { StorageEntry } from "@honestonions/recipe-schema";
 import type { Expansion, Library } from "../core/index.ts";
 import { windowsOf } from "./availability.ts";
 import { additionsOf, lagOf } from "./interjections.ts";
-import { cmpStr, must, rangeOf, type ScheduleOptions } from "./model.ts";
+import {
+  cmpStr,
+  must,
+  rangeOf,
+  compareGoals,
+  type Goals,
+  type Mode,
+  type Op,
+  type Placed,
+  type Pools,
+  type ScheduleOptions,
+  type StatefulLanes,
+  type Timeline,
+  type Window,
+} from "./model.ts";
 import {
   addCleanings,
+  linkCleaning,
   buildOps,
   freshnessMax,
   statefulLanes,
@@ -13,10 +28,11 @@ import {
   summaryIssues,
 } from "./operations.ts";
 import { assignmentOf } from "./people.ts";
-import { tryBuildGroups } from "./placement.ts";
+import { buildGroups, movesFor, place, preheats, tryBuildGroups, washesFor } from "./placement.ts";
 import { moveTime, washTime } from "./stations.ts";
 import { limitOfEntry } from "./storage.ts";
-import { allowedWait } from "./validation.ts";
+import { keptAhead, wholeAhead, replayStorageSteps } from "./storage-plan.ts";
+import { allowedWait, measure, storedBy, validate, vesselProblems } from "./validation.ts";
 
 /** Resolve the inputs shared by placement and problem export.
  * @experimental
@@ -118,4 +134,172 @@ export function scheduleProblem(exp: Expansion, lib: Library, opts: ScheduleOpti
     issues: [...exp.issues, ...(opts.equipment?.kitchen.issues ?? []), ...new Set(issues)],
     warnings: exp.warnings,
   };
+}
+
+type Prepared = ReturnType<typeof prepareSchedule>;
+
+type Variant = NonNullable<Timeline["cleaningVariant"]>;
+
+// Cleaning depends on the no-wait groups, which can change both when storage
+// limits are extended and when a whole sub-recipe is made ahead (#388).
+function placementVariants({ ops, stateful }: Prepared, lib: Library, opts: ScheduleOptions) {
+  const ahead = new Set([...ops.keys()].filter((p) => must(ops, p).ahead !== undefined));
+  const stored = new Set([...ops.keys()].filter((p) => storageFor(must(ops, p).x, lib)?.some((e) => e.condition)));
+  const variants = new Map<Variant, () => Map<string, Op>>();
+  const register = (name: Variant, raw: () => Map<string, Op>) => {
+    let cleaned: Map<string, Op> | undefined;
+    variants.set(name, () => (cleaned ??= addCleanings(raw(), opts, stateful)));
+  };
+  const kept = () => keptAhead(ops, ahead);
+  register("initial", () => ops);
+  if (ahead.size) register("kept", kept);
+  if (stored.size) {
+    register("whole", () => wholeAhead(ops, stored));
+    if (ahead.size) register("kept-whole", () => wholeAhead(kept(), stored));
+  }
+  return variants;
+}
+
+const cleanings = (ops: Map<string, Op>) => [...ops.values()].filter((op) => op.cleaning);
+
+// Only record the selection if some variant changes a cleaning's name or either adjacent use.
+function differentCleanings(variants: ReturnType<typeof placementVariants>): boolean {
+  if (variants.size < 2) return false;
+  let first: string | undefined;
+  for (const build of variants.values()) {
+    const edges = JSON.stringify(cleanings(build()).map(({ x, preds, succs }) => [x.path, preds, succs]));
+    first ??= edges;
+    if (edges !== first) return true;
+  }
+  return false;
+}
+
+/** Pick the variant with the fewest broken constraints, including its inferred cleanings.
+ * @experimental
+ */
+export function choosePlacement(prepared: Prepared, lib: Library, opts: ScheduleOptions) {
+  const { mode, windows, stateful, pools, move, wash } = prepared;
+  const search = (ops: Map<string, Op>) => searchPlacements(ops, pools, mode, windows, stateful, move, wash);
+  const variants = placementVariants(prepared, lib, opts);
+  let selected: Variant = "initial";
+  let ops = must(variants, selected)();
+  let best = search(ops);
+  const kept = best.broken > 0 && variants.get("kept")?.();
+  if (kept) {
+    const other = search(kept);
+    if (other.broken < best.broken) [selected, ops, best] = ["kept", kept, other];
+  }
+  // Still broken: make the sub-recipe whole in an earlier window.
+  const name = selected === "kept" ? "kept-whole" : "whole";
+  const whole = best.broken > 0 && variants.get(name)?.();
+  if (whole) {
+    const third = search(whole);
+    if (third.broken < best.broken) [selected, ops, best] = [name, whole, third];
+  }
+  const cleaningVariant = opts.equipment && differentCleanings(variants) ? selected : undefined;
+  return { ops, best, search, cleaningVariant };
+}
+
+// Older schedules have no variant. Recover the original service bindings for the
+// placement search only. The caller's new bindings still govern the actual replay.
+function savedBindings(prepared: Prepared, timeline: Timeline, opts: ScheduleOptions) {
+  const places = new Map(opts.service?.places);
+  const assigned = new Map(opts.service?.people?.assigned);
+  for (const { node, assignment } of timeline.tasks) {
+    const step = prepared.ops.get(node)?.x.node;
+    if (step?.kind !== "op") continue;
+    if (step.place) {
+      if (assignment?.station) places.set(step.place, assignment.station);
+      else places.delete(step.place);
+    }
+    if (assignment?.person) assigned.set(node, assignment.person);
+    else assigned.delete(node);
+  }
+  const people = opts.service?.people;
+  return { ...opts, mode: timeline.mode, service: { places, ...(people && { people: { ...people, assigned } }) } };
+}
+
+function plannedCleanings(exp: Expansion, prepared: Prepared, lib: Library, timeline: Timeline, opts: ScheduleOptions) {
+  if (!opts.equipment) return { steps: [], cleaningVariant: undefined };
+  const variants = placementVariants(prepared, lib, opts);
+  // Only accept a variant this recipe can generate. The saved value never supplies
+  // edges or task names, and a missing cleaning must remain a prerequisite.
+  const { cleaningVariant } = timeline;
+  const recorded = cleaningVariant ? variants.get(cleaningVariant)?.() : undefined;
+  // An edited name that no variant generates says nothing about the saved placement.
+  const known = (node: string) =>
+    recorded?.get(node)?.cleaning || [...variants.values()].some((build) => build().get(node)?.cleaning);
+  const held = timeline.tasks.filter((t) => t.inferred && t.node.startsWith("clean@") && known(t.node));
+  const matches = (ops: Map<string, Op>) => held.every((t) => ops.get(t.node)?.cleaning);
+  if (recorded && matches(recorded)) return { steps: cleanings(recorded), cleaningVariant };
+  if (!differentCleanings(variants))
+    return { steps: cleanings(must(variants, "initial")()), cleaningVariant: undefined };
+
+  // A surviving cleaning can rule out a variant even if the previous owner is
+  // no longer on the roster. Never rule one out because a task was deleted.
+  if (held.length) {
+    const possible = new Map([...variants].filter(([, build]) => matches(build())));
+    const [first] = possible;
+    if (first && !differentCleanings(possible)) return { steps: cleanings(first[1]()), cleaningVariant: first[0] };
+  }
+  const original =
+    opts.service || timeline.tasks.some((t) => t.assignment)
+      ? prepareSchedule(exp, lib, savedBindings(prepared, timeline, opts))
+      : prepared;
+  const selected = choosePlacement(original, lib, opts);
+  return { steps: cleanings(selected.ops), cleaningVariant: selected.cleaningVariant };
+}
+
+/** Restore the cleaning dependencies of the selected placement. Keep the Cook's
+ * actual storage choices and task times, including edits and progress.
+ * @experimental
+ */
+export function timelineOps(
+  exp: Expansion,
+  lib: Library,
+  timeline: Timeline,
+  opts: ScheduleOptions,
+  mode: "placement" | "prerequisites" = "placement",
+) {
+  const prepared = prepareSchedule(exp, lib, { ...opts, mode: timeline.mode });
+  const chosen = storedBy(timeline.tasks);
+  const kept = keptAhead(prepared.ops, chosen);
+  const { steps, cleaningVariant } = plannedCleanings(exp, prepared, lib, timeline, opts);
+  for (const clean of steps) linkCleaning(kept, clean);
+  return { prepared, kept, chosen, cleaningVariant, ...replayStorageSteps(kept, timeline, lib, opts.lexicon, mode) };
+}
+
+/** The best timeline every priority rule finds for these ops: the fewest broken constraints, then the mode's goals. */
+function searchPlacements(
+  ops: Map<string, Op>,
+  pools: Pools,
+  mode: Mode,
+  windows: readonly Window[],
+  stateful: StatefulLanes,
+  move: number,
+  wash: number,
+) {
+  const forced = new Map<string, number>();
+  const groups = buildGroups(ops, forced, pools);
+  // A timeline that keeps its storage limits and resources beats one that doesn't; then the mode's goals decide.
+  let best: { placed: Placed[]; goals: Goals; broken: number; keep: boolean; waits: boolean } | undefined;
+  for (const keep of [false, true]) {
+    // Keeping vessels free only matters when the plain placement left a wait in one that another step needs.
+    if (keep && !best?.waits) break;
+    for (const rule of ["perishable", "critical", "heat"] as const) {
+      const placed = place(ops, groups, rule, mode, windows, stateful, pools, keep, move, wash);
+      const moves = movesFor(placed, move, windows);
+      const washes = washesFor([...placed, ...moves], wash, move, windows);
+      const goals = measure(ops, [...placed, ...moves, ...washes]);
+      const all = [...placed, ...preheats(placed, stateful), ...moves, ...washes];
+      const broken = validate(ops, all, forced, stateful, windows).length;
+      const waits = vesselProblems(ops, all, new Map(all.map((p) => [p.path, p]))).length > 0;
+      // A run that keeps vessels free replaces a plain one only by breaking less.
+      const tied = broken === best?.broken && keep === best.keep;
+      if (!best || broken < best.broken || (tied && compareGoals(mode, goals, best.goals) < 0))
+        best = { placed, goals, broken, keep, waits };
+    }
+  }
+  if (!best) throw new Error("schedule: no placement rule ran");
+  return { ...best, forced };
 }

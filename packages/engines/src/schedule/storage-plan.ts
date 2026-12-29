@@ -19,6 +19,7 @@ import {
 import { drawOffsets, lagOf } from "./interjections.ts";
 import { storageFor, storageWork } from "./operations.ts";
 import { windowProblem } from "./availability.ts";
+import { missingTaskIssue } from "./validation.ts";
 
 /** Where a stored output's written `enter` and `exit` steps go: the condition, and what the `exit` step comes before. */
 interface Storing {
@@ -211,11 +212,14 @@ export function replayStorageSteps(
   const plan = storagePlan(timeline.tasks, ops, at, lib);
   const replay = mode === "placement" && timeline.appendedStorage ? "appended" : mode;
   const stepped = plan.size ? withStorageSteps(ops, plan, lib, lexicon, [], replay) : ops;
-  const missing = [...stepped.keys()]
-    .filter((path) => !at.has(path))
-    .sort(cmpStr)
-    .map((path) => `${path}: missing task`);
-  return { ops: stepped, missing };
+  const missing: string[] = [];
+  const missingCleanings: string[] = [];
+  for (const path of [...stepped.keys()].filter((p) => !at.has(p)).sort(cmpStr)) {
+    const op = must(stepped, path);
+    const issues = op.cleaning ? missingCleanings : missing;
+    issues.push(missingTaskIssue(op));
+  }
+  return { ops: stepped, missing, missingCleanings };
 }
 
 /** Apply the chosen condition's limit to each stored output's food draws and serving time (#374).
