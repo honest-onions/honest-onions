@@ -1,28 +1,28 @@
-// The object sync protocol's two operations (docs/sync-protocol.md), scoped to the caller's household.
+// The object sync protocol (docs/sync-protocol.md), scoped to the caller's household.
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
+import { syncScopeSchema } from "@honestonions/household-sync/grocery";
 import { Ref } from "@honestonions/recipe-schema";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { Context } from "hono";
+import { holdSession } from "../auth.ts";
 import type { AppEnv } from "../context.ts";
 import { commitVersions } from "../commit.ts";
 import { problem, problemResponses, toValidationErrors } from "../problems.ts";
 import { fetchObjects, storeObjects, SYNC_BATCH } from "../sync.ts";
 import { householdOf, jsonOf, type RouteResult } from "../request.ts";
+import { membershipOf } from "./household.ts";
 
 /** The most ids a fetch's `want` or `have`, or refs a push, may list. */
 const MAX_IDS = 10_000;
 
 const ContentId = Ref.shape.target;
+const SyncScope = syncScopeSchema().openapi("SyncScope", {
+  description: "Include the original user ID and household UUID on every cached fetch page. A mismatch returns 404.",
+});
 
 export const SyncFetchBodySchema = z
   .strictObject({
-    scope: z
-      .strictObject({ account: z.string().min(1).max(256), household: z.uuid().toLowerCase() })
-      .optional()
-      .openapi({
-        description:
-          "Require the session's user ID and current household UUID to match this cache on every page. A mismatch returns 404.",
-      }),
+    scope: SyncScope.optional(),
     want: z
       .array(ContentId)
       .max(MAX_IDS)
@@ -86,6 +86,23 @@ export const SyncPushedSchema = z
   })
   .openapi("SyncPushed", { description: "What happened to each ref move, in the request's order." });
 
+export const syncScope = createRoute({
+  method: "get",
+  path: "/api/v1/sync/scope",
+  operationId: "syncScope",
+  tags: ["sync"],
+  summary: "Verify the account and household for a device cache",
+  description: "Read both IDs from the signed-in session and current membership. Never cache this response.",
+  responses: {
+    200: {
+      description: "The current scope.",
+      headers: { "Cache-Control": { required: true, schema: { type: "string", enum: ["no-store"] } } },
+      content: { "application/json": { schema: SyncScope } },
+    },
+    ...problemResponses,
+  },
+});
+
 export const syncFetch = createRoute({
   method: "post",
   path: "/api/v1/sync/fetch",
@@ -129,6 +146,18 @@ async function bodyOf<T>(c: Context<AppEnv>, schema: z.ZodType<T>) {
 
 /** Register the sync routes. */
 export function registerSync(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): void {
+  app.openapi(syncScope, (c) => {
+    const { user, sessionId } = c.var.ctx;
+    if (!user || !sessionId) return problem(c, "unauthorized");
+    return db.transaction(async (tx) => {
+      // A sign-out can commit while a household move or removal holds the membership row.
+      const membership = await membershipOf(tx, user.id, { waitForChanges: true });
+      if (!membership) return problem(c, "not-found");
+      if (!(await holdSession(tx, user.id, sessionId))) return problem(c, "unauthorized");
+      return c.json({ account: user.id, household: membership.householdId }, 200);
+    });
+  });
+
   app.openAPIRegistry.registerPath(syncFetch);
   app.openAPIRegistry.registerPath(syncPush);
 

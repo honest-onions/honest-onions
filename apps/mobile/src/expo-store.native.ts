@@ -1,4 +1,4 @@
-import { groceryExchangeSchemas } from "@honestonions/household-sync/grocery";
+import { syncScopeSchema } from "@honestonions/household-sync/grocery";
 import { parseStrictJson } from "@honestonions/recipe-schema";
 import { authenticateAsync } from "expo-local-authentication";
 import * as SecureStore from "expo-secure-store";
@@ -20,7 +20,7 @@ const openFiles = new Map<string, "open" | SQLiteDatabase>();
 const pendingRevocations = new Set<string>();
 // The two APIs use the same identity. Normalize the household UUID before
 // selecting a cache so alternate spellings don't split an offline queue.
-const identity = groceryExchangeSchemas().request.pick({ account: true, household: true });
+const identity = syncScopeSchema();
 const grant = z.strictObject({ serverKey: z.string(), scope: identity, marker: z.string().regex(/^[0-9A-F]{32}$/) });
 const secureOptions = {
   keychainService: "org.honestonions.offline",

@@ -21,7 +21,7 @@ import { registerImports } from "./routes/imports.ts";
 import { registerLibrary } from "./routes/library.ts";
 import { registerMe } from "./routes/me.ts";
 import { registerPantry } from "./routes/pantry.ts";
-import { registerSync } from "./routes/sync.ts";
+import { registerSync, syncScope } from "./routes/sync.ts";
 import { registerTimingConsent } from "./routes/timing-consent.ts";
 import { serveWeb } from "./web.ts";
 
@@ -78,6 +78,11 @@ export function createApp(deps: AppDeps): OpenAPIHono<AppEnv> {
     const auth = deps.auth;
     // Better Auth owns its own routes, sign-up included, under the base path it defaults to.
     app.on(["GET", "POST"], "/api/auth/*", (c) => auth.handler(c.req.raw));
+    // Include session failures so a later sign-in always reaches the server.
+    app.use(syncScope.getRoutingPath(), async (c, next) => {
+      c.header("Cache-Control", "no-store");
+      await next();
+    });
     const requireSession: MiddlewareHandler<AppEnv> = async (c, next) => {
       if (OPEN_PATHS.has(c.req.path)) return next();
       const session = await auth.api.getSession({ headers: c.req.raw.headers });

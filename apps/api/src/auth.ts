@@ -1,7 +1,7 @@
 // Better Auth, mounted inside the API: email and password only, sessions in Postgres, sign-up by invite.
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomBytes } from "node:crypto";
-import { schema } from "@honestonions/db";
+import { schema, type Transaction } from "@honestonions/db";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
@@ -9,6 +9,21 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 /** The database operations sign-up uses, shared by the pool and its transaction. */
 type SqlDb = Pick<NodePgDatabase, "update" | "select" | "insert">;
+
+/** After waiting for membership, recheck the authenticated session and hold it through commit. */
+export async function holdSession(tx: Transaction, userId: string, sessionId: string): Promise<boolean> {
+  const { session } = schema;
+  const held = tx
+    .select({ expiresAt: session.expiresAt })
+    .from(session)
+    .where(and(eq(session.id, sessionId), eq(session.userId, userId)))
+    .for("share")
+    .as("held_session");
+  // PostgreSQL can test a WHERE predicate before waiting for the row lock.
+  // Read the clock in the outer query, once the locked row is available.
+  const [result] = await tx.select({ active: sql<boolean>`${held.expiresAt} > clock_timestamp()` }).from(held);
+  return result?.active ?? false;
+}
 
 /** The SHA-256 of an invite token, in hex: the only form `invite.token_hash` holds. */
 function tokenHash(token: string): string {

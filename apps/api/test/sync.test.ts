@@ -1,4 +1,5 @@
 import { schema } from "@honestonions/db";
+import type { TestDatabase } from "@honestonions/db/testing";
 import { Version, versionId } from "@honestonions/recipe-schema";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -88,6 +89,81 @@ test("sync checks household membership before parsing either request body", asyn
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ type: "https://honestonions.org/problems/malformed-request" });
   }
+});
+
+test("scope returns only the current signed-in account and household, never a cacheable reply", async () => {
+  const database = await server.freshDatabase();
+  const { app, mine, theirs } = await syncHouseholds(database);
+  const get = async (session: string) => {
+    const response = await app.request(
+      `/api/v1/sync/scope?account=${theirs.scope.account}&household=${theirs.scope.household}`,
+      {
+        headers: { Cookie: session },
+      },
+    );
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    return response;
+  };
+  expect((await get("")).status).toBe(401);
+  expect(await (await get(mine.session)).json()).toEqual(mine.scope);
+  expect(await (await get(theirs.session)).json()).toEqual(theirs.scope);
+  await database.migrator.query("delete from member where user_id = $1", [mine.scope.account]);
+  expect((await get(mine.session)).status).toBe(404);
+});
+
+/** Start a read while only the previous membership is committed. */
+async function duringHouseholdMove(
+  database: TestDatabase,
+  account: string,
+  household: string,
+  read: () => Response | Promise<Response>,
+  whileBlocked?: () => Promise<void>,
+) {
+  const { response } = await database.db.transaction(async (tx) => {
+    await tx.update(schema.member).set({ householdId: household }).where(eq(schema.member.userId, account));
+    const response = read();
+    const blocked = async () =>
+      (
+        await database.app.query(
+          "select pid from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'",
+        )
+      ).rowCount;
+    await expect.poll(blocked, { timeout: 5000 }).toBe(1);
+    await whileBlocked?.();
+    return { response };
+  });
+  return response;
+}
+
+test("scope waits for an in-progress household move before granting offline access", async () => {
+  const database = await server.freshDatabase();
+  const { app, mine, theirs } = await syncHouseholds(database);
+  const response = await duringHouseholdMove(database, mine.scope.account, theirs.scope.household, () =>
+    app.request("/api/v1/sync/scope", { headers: { Cookie: mine.session } }),
+  );
+  expect(await response.json()).toEqual({ account: mine.scope.account, household: theirs.scope.household });
+});
+
+test("sign-out while scope waits on membership prevents a stale offline grant", async () => {
+  const database = await server.freshDatabase();
+  const { app, mine, theirs } = await syncHouseholds(database);
+  const response = await duringHouseholdMove(
+    database,
+    mine.scope.account,
+    theirs.scope.household,
+    () => app.request("/api/v1/sync/scope", { headers: { Cookie: mine.session } }),
+    async () => {
+      const signedOut = await app.request("/api/auth/sign-out", {
+        method: "POST",
+        headers: { Cookie: mine.session, Origin: ORIGIN, "Content-Type": "application/json" },
+        body: "{}",
+      });
+      expect(signedOut.status).toBe(200);
+    },
+  );
+  expect(response.status).toBe(401);
+  expect(response.headers.get("Cache-Control")).toBe("no-store");
+  expect(await response.text()).not.toContain(mine.scope.account);
 });
 
 describe("sync push", () => {
@@ -207,24 +283,10 @@ describe("sync fetch", () => {
 
   test("a household move pending during a scoped fetch prevents the old page from being returned", async () => {
     const { database, scope, otherScope, post } = await setup();
-    const { response } = await database.db.transaction(async (tx) => {
-      await tx
-        .update(schema.member)
-        .set({ householdId: otherScope.household })
-        .where(eq(schema.member.userId, scope.account));
-      // The initial membership lookup sees the previous committed household.
-      // The page must wait for the membership row before reading recipes.
-      const response = post("fetch", { have: [], scope });
-      const blocked = async () =>
-        (
-          await database.app.query(
-            "select pid from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'",
-          )
-        ).rowCount;
-      await expect.poll(blocked, { timeout: 5000 }).toBe(1);
-      return { response };
-    });
-    expect((await response).status).toBe(404);
+    const response = await duringHouseholdMove(database, scope.account, otherScope.household, () =>
+      post("fetch", { have: [], scope }),
+    );
+    expect(response.status).toBe(404);
   });
 
   test("returns only what `have` doesn't reach, through parents and the Lock, with verifiable bodies", async () => {

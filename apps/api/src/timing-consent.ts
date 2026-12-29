@@ -1,10 +1,11 @@
 // Private timing settings and attribution. Ordinary Cook records never identify their recorder.
 import { schema, withNamespace, type Transaction } from "@honestonions/db";
 import { Version } from "@honestonions/recipe-schema";
-import { and, eq, gt, gte, inArray, isNotNull, lt, lte, notExists, or, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, lt, lte, notExists, or, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
+import { holdSession } from "./auth.ts";
 import { readCookInstant } from "./cook-time.ts";
 import { CookTimelineSchema, eventNodes } from "./routes/cooks.ts";
 import { TIMING_EVENT_TYPES, timingNodes } from "./timing-samples.ts";
@@ -46,17 +47,7 @@ function withTimingMember<T>(
       .for(lock);
     if (!held) return undefined;
     // A sign-out can have committed while the request waited for the household.
-    if (sessionId !== undefined) {
-      const { session } = schema;
-      const [active] = await tx
-        .select({ id: session.id })
-        .from(session)
-        .where(
-          and(eq(session.id, sessionId), eq(session.userId, userId), gt(session.expiresAt, sql`clock_timestamp()`)),
-        )
-        .for("share");
-      if (!active) return undefined;
-    }
+    if (sessionId !== undefined && !(await holdSession(tx, userId, sessionId))) return undefined;
     return work(tx, held);
   });
 }

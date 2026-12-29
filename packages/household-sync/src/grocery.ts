@@ -6,6 +6,13 @@ export const MAX_GROCERY_OPS = 256;
 
 // Hono adds OpenAPI methods to Zod before the API constructs its schemas.
 // A device can load this module first in an in-process exchange.
+export function syncScopeSchema() {
+  return z.strictObject({
+    account: z.string().min(1).max(256).describe("User ID for this cache."),
+    household: z.uuid().toLowerCase().describe("Household ID for this cache."),
+  });
+}
+
 export function groceryExchangeSchemas() {
   const uuid = z.uuid().toLowerCase();
   const cursor = z.number().int().min(0).max(2_147_483_647);
@@ -24,9 +31,7 @@ export function groceryExchangeSchemas() {
     z.strictObject({ ...target, type: z.literal("put"), fields }),
     z.strictObject({ ...target, type: z.literal("delete") }),
   ]);
-  const request = z.strictObject({
-    account: z.string().min(1).max(256).describe("User ID that owns the queue."),
-    household: uuid.describe("Household ID that owns the queue."),
+  const request = syncScopeSchema().extend({
     cursor,
     ops: z
       .array(operation)
