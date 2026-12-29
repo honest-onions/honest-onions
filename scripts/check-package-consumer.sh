@@ -6,7 +6,7 @@ unset NODE_OPTIONS NODE_PATH
 tsc="$PWD/node_modules/typescript/bin/tsc"
 consumer=$(mktemp -d)
 trap 'rm -rf "$consumer"' EXIT
-node scripts/pack-consumer.ts "$consumer"
+checksums=$(node scripts/check-package-files.ts "$consumer" "$@")
 node --input-type=module - "$consumer" <<'JS'
 import { deepStrictEqual } from 'node:assert'
 import { readdirSync, writeFileSync } from 'node:fs'
@@ -81,3 +81,4 @@ for (const name of Object.keys(project.dependencies)) {
 }
 JS
 )
+printf '%s\n' "$checksums"
