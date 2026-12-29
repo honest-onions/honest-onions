@@ -1,9 +1,13 @@
 // Target: apps/api/test/grocery.test.ts
 import { schema, withNamespace } from "@honestonions/db";
-import { startTestServer, type TestServer } from "@honestonions/db/testing";
+import { startTestServer, type TestDatabase, type TestServer } from "@honestonions/db/testing";
 import { buildLibrary, expand, wrapLibrary } from "@honestonions/engines/core";
 import { shoppingList } from "@honestonions/engines/scale";
 import { localReferenceId, Bundle, Version, versionId } from "@honestonions/recipe-schema";
+import { sync } from "@honestonions/household-sync";
+import { sql } from "drizzle-orm";
+import { readMigrationFiles } from "drizzle-orm/migrator";
+import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createApp } from "../src/app.ts";
@@ -54,8 +58,8 @@ afterAll(async () => {
 });
 
 /** A fresh database with two households; the first holds the apple pie, its dough, an L0 recipe, and their Products. */
-async function setup() {
-  const database = await server.freshDatabase();
+async function setup(existing?: TestDatabase) {
+  const database = existing ?? (await server.freshDatabase());
   const auth = createAuth({ db: database.db, secret: "test-secret-that-is-at-least-32-characters", baseURL: ORIGIN });
   const app = createApp({ logger: { error: () => undefined }, auth, db: database.db });
   const owner = async (name: string) => {
@@ -414,6 +418,51 @@ describe("grocery list API", () => {
     expect(await items()).toHaveLength(1);
   });
 
+  test.each(["/grocery/from-recipe", "/cooks"])(
+    "%s refuses invalid source keys and values without changing a readable list",
+    async (path) => {
+      const { addRecipe, db, mine, send, items, store } = await setup();
+      // A state parameter accepts arbitrary text, so quantity validation cannot mask the failure.
+      const dough = versionOf(DOUGH);
+      const impl = dough.implementation;
+      const params = { ...impl.params, fruit: { kind: "state", default: "pear" } };
+      const ref = "fruit-dough";
+      await store(ref, Version.parse({ ...dough, implementation: { ...impl, params } }));
+      await addRecipe(ref, { params: { fruit: "🍎" }, choose: { "fruit🍐": "🍎" } });
+      const list = await items();
+      const read = () => sync(db, mine.id, { cursor: 0, ops: [] });
+      const before = await read();
+      const recipe = path === "/cooks" ? { ref, serveBy: "2030-05-12T18:00:00Z" } : { ref };
+      for (const invalid of ["\ud800", "\udfff", "\u0000"]) {
+        for (const field of ["choose", "params"]) {
+          for (const map of [{ fruit: invalid }, { [invalid]: "value" }, { ["__proto__"]: invalid }]) {
+            const response = await send("POST", path, { ...recipe, [field]: map });
+            expect(await problemOf(response, 422, "validation-failed")).toMatchObject({
+              errors: [{ pointer: "/body/" + field, code: "custom" }],
+            });
+          }
+        }
+      }
+      expect(await read()).toEqual(before);
+      expect(await items()).toEqual(list);
+      expect(await withNamespace(db, mine.id, (tx) => tx.$count(schema.cooks))).toBe(0);
+    },
+  );
+
+  test("refuses invalid manual item text without advancing the cursor", async () => {
+    const { addText, db, mine, send, items } = await setup();
+    await addText("Pears 🍐");
+    const list = await items();
+    for (const invalid of ["\ud800", "\udfff", "\u0000"]) {
+      const response = await send("POST", "/grocery", { text: "Apple" + invalid });
+      expect(await problemOf(response, 422, "validation-failed")).toMatchObject({
+        errors: [{ pointer: "/body/text", code: "custom" }],
+      });
+    }
+    expect(await sync(db, mine.id, { cursor: 1, ops: [] })).toEqual({ cursor: 1, rows: [] });
+    expect(await items()).toEqual(list);
+  });
+
   test("refuses what it can't add", async () => {
     const { send, items } = await setup();
     await problemOf(await send("POST", "/grocery", { text: "  " }), 422, "validation-failed");
@@ -444,4 +493,113 @@ describe("grocery list API", () => {
       ]),
     );
   });
+});
+
+test("the upgrade keeps grocery order, repeated pinned sources and separate household cursors", async () => {
+  const migrations = readMigrationFiles({
+    migrationsFolder: fileURLToPath(new URL("../../../packages/db/migrations/", import.meta.url)),
+  });
+  const previous = await server.freshDatabase({ migrated: false });
+  await previous.migrator.query(
+    migrations
+      .slice(0, 21)
+      .flatMap((m) => m.sql)
+      .join("\n"),
+  );
+  const { db, mine, theirs, items, addRecipe, send } = await setup(previous);
+  const id = "00000000-0000-4000-8000-000000000001";
+  const manual = "00000000-0000-4000-8000-000000000002";
+  const removed = "00000000-0000-4000-8000-000000000003";
+  const product = "p-s5n6zst43dr";
+  const at = "2026-01-02T10:11:12.123456Z";
+  const version = versionId(versionOf(DOUGH));
+  const source = Array.from({ length: 12 }, (_, i) => ({
+    ref: "batch-" + String(i === 4 ? 1 : i),
+    version,
+    params: { crusts: "2 {crust}" },
+    choose: { syrup: "sorghum" },
+  }));
+  await withNamespace(db, mine.id, (tx) =>
+    tx.execute(sql`
+    insert into grocery_items (namespace_id, id, text, product, source, checked, created_at) values
+      (${mine.id}, ${manual}, 'paper towels', null, '[]', true, ${at}),
+      (${mine.id}, ${id}, 'Butter', ${product}, ${JSON.stringify(source)}, false, ${at})
+  `),
+  );
+  await withNamespace(db, theirs.id, (tx) =>
+    tx.execute(sql`
+    insert into grocery_items (namespace_id, id, text) values (${theirs.id}, ${id}, 'rice')
+  `),
+  );
+  // The same UUID can identify another kind. A deleted grocery elsewhere on
+  // the same list still has to beat retries after the conversion.
+  const pantry = { type: "put", kind: "pantry", opId: id, rowId: id, fields: { amount: "1 kg" } } as const;
+  const before = await sync(db, mine.id, {
+    cursor: 0,
+    ops: [pantry, { type: "delete", kind: "grocery", opId: removed, rowId: removed }],
+  });
+  expect(before.cursor).toBe(2);
+  await previous.migrator.query(migrations[21]!.sql.join("\n"));
+  const changes = await sync(db, mine.id, { cursor: before.cursor, ops: [pantry] });
+  expect(changes.cursor).toBe(4);
+  expect(changes.rows).toMatchObject([
+    { rowId: id, kind: "grocery", deleted: false, fields: { text: "Butter", product, checked: false } },
+    { rowId: manual, kind: "grocery", deleted: false, fields: { text: "paper towels", product: null, checked: true } },
+  ]);
+  for (const [i, entry] of source.entries()) {
+    expect(JSON.parse(String(changes.rows[0]?.fields[`source:${String(i + 1)}`]))).toEqual(entry);
+  }
+  expect((await sync(db, mine.id, { cursor: 0, ops: [] })).rows).toEqual([...before.rows, ...changes.rows]);
+  expect(
+    (
+      await withNamespace(db, mine.id, (tx) =>
+        tx.execute(sql`
+    select row_id from household_sync_rows where created_at = ${at} order by row_id`),
+      )
+    ).rows,
+  ).toEqual([{ row_id: id }, { row_id: manual }]);
+  const refs = [...new Set(source.map((s) => s.ref))];
+  expect(await items()).toMatchObject([
+    {
+      id,
+      product,
+      checked: false,
+      recipes: refs,
+      totals: expected(together(...source.map(() => DOUGH)))[product]?.totals,
+    },
+    { id: manual, product: null, text: "paper towels", checked: true, recipes: [], totals: [] },
+  ]);
+  expect(await items(theirs.session)).toMatchObject([{ id, text: "rice" }]);
+  expect((await sync(db, theirs.id, { cursor: 0, ops: [] })).cursor).toBe(1);
+  const preview = await send("POST", "/grocery/preview", { stock: [{ id, qty: "1 {stick}" }] });
+  expect(await preview.json()).toMatchObject({ items: [{ id, totals: ["29 sticks"] }] });
+  expect(await addRecipe("pie-dough")).toContain(id);
+  expect((await items())[0]).toMatchObject({ id, recipes: [...refs, "pie-dough"] });
+});
+
+test("web and sync read the same edits and delete markers", async () => {
+  const { db, mine, addText, send, items } = await setup();
+  const read = (cursor: number) => sync(db, mine.id, { cursor, ops: [] });
+  const id = await addText("milk");
+  const fields = { text: "milk", product: null, checked: false };
+  const row = { kind: "grocery", rowId: id, deleted: false, fields };
+  expect(await read(0)).toEqual({ cursor: 1, rows: [row] });
+  await sync(db, mine.id, {
+    cursor: 1,
+    ops: [{ type: "put", kind: "grocery", rowId: id, opId: id, fields: { text: "oat milk" } }],
+  });
+  expect(await items()).toMatchObject([{ id, text: "oat milk" }]);
+  expect((await send("PATCH", "/grocery/" + id.toUpperCase(), { checked: true })).status).toBe(204);
+  expect(await read(2)).toEqual({
+    cursor: 3,
+    rows: [{ ...row, fields: { ...fields, checked: true, text: "oat milk" } }],
+  });
+  expect((await send("POST", "/grocery/clear-checked")).status).toBe(204);
+  const deleted = { ...row, fields: {}, deleted: true };
+  expect(await read(3)).toEqual({ cursor: 4, rows: [deleted] });
+  expect((await send("DELETE", "/grocery/" + id)).status).toBe(404);
+  const other = await addText("honey");
+  expect((await send("DELETE", "/grocery/" + other)).status).toBe(204);
+  expect(await read(4)).toEqual({ cursor: 6, rows: [{ ...deleted, rowId: other }] });
+  expect(await items()).toEqual([]);
 });

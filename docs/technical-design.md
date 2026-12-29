@@ -135,7 +135,7 @@ Recipes were settled by use on 2026-12-20. The household decision follows the [f
   - device: SQLite (expo-sqlite);
   - web: SQLite-WASM on OPFS.
   - **M0 (*Settled* 2026-10-11, D1):** the web client is online-only. Offline storage arrives with the Expo apps in v1.0. A web PWA with offline support is reconsidered after v1.0.
-  - **M0 household state (*Settled* 2026-10-11):** plain server state (Postgres plus refetch or push). The R6 prototype runs separately from the app.
+  - **M0 household state (*Settled* 2026-10-11):** plain server state (Postgres plus refetch or push). The [grocery API](research/household-sync.md#grocery-storage-104) uses the household sync table and clock. The web client still refetches the list.
 
 ## ADR-006 Import and conversion pipeline (Settled 2026-10-11, revised 2026-12-25)
 - **Runtime** ([#56](https://github.com/richard-berg/honest-onions/issues/56)). Production imports stay in TypeScript, with no Python sidecar or new in-house port.

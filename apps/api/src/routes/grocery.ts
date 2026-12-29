@@ -1,6 +1,7 @@
 // The household's grocery list: one line per Product a recipe's shopping list needs, plus free-text items
 // anyone adds, ticked off as they are bought. An item's amounts are recomputed from the recipes that added
 // it, never stored; every read and write runs inside `withNamespace`, so a household sees only its own list.
+import { randomUUID } from "node:crypto";
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import { schema, withNamespace } from "@honestonions/db";
 import { type Expansion, type Library, expand, productName } from "@honestonions/engines/core";
@@ -13,10 +14,13 @@ import {
   isCanonicalQuantity,
   parseQuantity,
 } from "@honestonions/recipe-schema";
-import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
+import { withHouseholdSync } from "@honestonions/household-sync";
+import { and, eq } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { Context } from "hono";
 import type { AppEnv } from "../context.ts";
+import { appendSources, deleteGrocery, groceries, putGrocery, type GrocerySource } from "../groceries.ts";
+import { containsInvalidJsonbText, invalidRecipeMap } from "../jsonb.ts";
 import { getRef } from "../objects.ts";
 import { problem, problemResponses, toValidationErrors } from "../problems.ts";
 import { loadRecipe } from "../recipes.ts";
@@ -225,7 +229,7 @@ export const clearCheckedGroceryItems = createRoute({
 });
 
 /** A source's params and choices as a key, so one Version at that source is expanded once per request. */
-function sourceKey(source: schema.GrocerySource): string {
+function sourceKey(source: GrocerySource): string {
   const pairs = (record: Readonly<Record<string, string>>) =>
     Object.entries(record)
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
@@ -239,14 +243,6 @@ interface ExpandedSource {
   readonly expansion: Expansion;
 }
 
-/** A Drizzle transaction opened by `withNamespace()`. */
-type Transaction = Parameters<Parameters<NodePgDatabase["transaction"]>[0]>[0];
-
-/** Serializes one household's grocery writes in Postgres until the transaction ends, across API processes. */
-async function lockGroceryList(tx: Transaction, householdId: string): Promise<void> {
-  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${householdId}), hashtext('grocery-list'))`);
-}
-
 /**
  * An item's amounts: the shopping-list line for its Product over the recipes that added it, each expanded at
  * the params and choices it was added at. A recipe added twice contributes twice, and a manual item has none.
@@ -255,7 +251,7 @@ async function amountsOf(
   db: NodePgDatabase,
   householdId: string,
   product: string | null,
-  sources: readonly schema.GrocerySource[],
+  sources: readonly GrocerySource[],
   expanded: Map<string, ExpandedSource>,
   stock?: Quantity,
 ) {
@@ -315,19 +311,7 @@ export function registerGrocery(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
 
-    const rows = await withNamespace(db, householdId, (tx) =>
-      tx
-        .select({
-          id: schema.groceryItems.id,
-          product: schema.groceryItems.product,
-          text: schema.groceryItems.text,
-          checked: schema.groceryItems.checked,
-          source: schema.groceryItems.source,
-        })
-        .from(schema.groceryItems)
-        .where(eq(schema.groceryItems.namespaceId, householdId))
-        .orderBy(asc(schema.groceryItems.createdAt), asc(schema.groceryItems.id)),
-    );
+    const rows = await withNamespace(db, householdId, (tx) => groceries(tx, householdId));
 
     // Each distinct source is expanded once, however many items it added.
     const expanded = new Map<string, ExpandedSource>();
@@ -362,20 +346,14 @@ export function registerGrocery(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
       if (!qty || !usablePantryQuantity(qty)) return invalidField(c, `stock/${String(index)}/qty`);
       stock.set(id, qty);
     }
-    const g = schema.groceryItems;
-    const rows = await withNamespace(db, householdId, (tx) =>
-      tx
-        .select({ id: g.id, product: g.product, source: g.source })
-        .from(g)
-        .where(and(eq(g.namespaceId, householdId), eq(g.checked, false), inArray(g.id, [...stock.keys()]))),
-    );
+    const rows = await withNamespace(db, householdId, (tx) => groceries(tx, householdId, [...stock.keys()]));
     const byId = new Map(rows.map((row) => [row.id, row]));
     const expanded = new Map<string, ExpandedSource>();
     const seen = new Set<string>();
     const items = [];
     for (const [id, qty] of stock) {
       const row = byId.get(id);
-      if (!row?.product) return problem(c, "not-found");
+      if (!row?.product || row.checked) return problem(c, "not-found");
       if (seen.has(row.product)) return invalidField(c, "stock");
       seen.add(row.product);
       const amounts = await amountsOf(db, householdId, row.product, row.source, expanded, qty);
@@ -395,16 +373,12 @@ export function registerGrocery(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
     const parsed = NewGroceryItemSchema.safeParse(body);
     if (!parsed.success) return problem(c, "validation-failed", { errors: toValidationErrors("json", parsed.error) });
     const text = parsed.data.text.trim();
-    if (text === "") return invalidField(c, "text");
+    if (text === "" || containsInvalidJsonbText(text)) return invalidField(c, "text");
 
-    const id = await withNamespace(db, householdId, async (tx) => {
-      const [row] = await tx
-        .insert(schema.groceryItems)
-        .values({ namespaceId: householdId, product: null, text, source: [] })
-        .returning({ id: schema.groceryItems.id });
-      if (row === undefined) throw new Error("grocery item was not stored");
-      return row.id;
-    });
+    const id = randomUUID();
+    await withHouseholdSync(db, householdId, (_tx, locked) =>
+      locked.apply(putGrocery(id, { text, product: null, checked: false })),
+    );
     return c.json({ id }, 201);
   });
 
@@ -415,6 +389,8 @@ export function registerGrocery(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
     const json = await jsonOf(c);
     if (json instanceof Response) return json;
     const { body } = json;
+    const invalidMap = invalidRecipeMap(body);
+    if (invalidMap) return invalidField(c, invalidMap);
     const parsed = FromRecipeSchema.safeParse(body);
     if (!parsed.success) return problem(c, "validation-failed", { errors: toValidationErrors("json", parsed.error) });
 
@@ -453,12 +429,7 @@ export function registerGrocery(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
     return addSource(c, householdId, source, "cook");
   });
 
-  async function addSource(
-    c: Context<AppEnv>,
-    householdId: string,
-    source: schema.GrocerySource,
-    field: "ref" | "cook",
-  ) {
+  async function addSource(c: Context<AppEnv>, householdId: string, source: GrocerySource, field: "ref" | "cook") {
     const loaded = await loadRecipe(db, householdId, source.version);
     if (loaded === undefined) return problem(c, "not-found");
     if (unusableRecipeIssues(loaded).length > 0) return invalidField(c, field);
@@ -474,42 +445,17 @@ export function registerGrocery(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
     const expansion = expand(loaded.library, loaded.root, { params, choose });
     const lines = shoppingList(expansion, loaded.library).lines;
 
-    const ids = await withNamespace(db, householdId, async (tx) => {
-      await lockGroceryList(tx, householdId);
+    const ids = await withHouseholdSync(db, householdId, async (tx, locked) => {
+      // Check for open items only after taking the clock lock. A checked item
+      // stays as it was and a later addition starts a new one.
+      const items = await groceries(tx, householdId);
       const added: string[] = [];
-      for (const line of lines) {
-        // One unchecked item per Product: a checked one is never reopened, so a later add starts a new item.
-        const [open] = await tx
-          .select({ id: schema.groceryItems.id, source: schema.groceryItems.source })
-          .from(schema.groceryItems)
-          .where(
-            and(
-              eq(schema.groceryItems.namespaceId, householdId),
-              eq(schema.groceryItems.product, line.product),
-              eq(schema.groceryItems.checked, false),
-            ),
-          )
-          .orderBy(asc(schema.groceryItems.createdAt), asc(schema.groceryItems.id))
-          .limit(1);
-        if (open !== undefined) {
-          await tx
-            .update(schema.groceryItems)
-            .set({ source: [...open.source, source] })
-            .where(and(eq(schema.groceryItems.namespaceId, householdId), eq(schema.groceryItems.id, open.id)));
-          added.push(open.id);
-          continue;
-        }
-        const [row] = await tx
-          .insert(schema.groceryItems)
-          .values({
-            namespaceId: householdId,
-            product: line.product,
-            text: productName(loaded.library, line.product),
-            source: [source],
-          })
-          .returning({ id: schema.groceryItems.id });
-        if (row === undefined) throw new Error("grocery item was not stored");
-        added.push(row.id);
+      for (const { product } of lines) {
+        const open = items.find((item) => item.product === product && !item.checked);
+        const id = open?.id ?? randomUUID();
+        const fields = open ? {} : { product, text: productName(loaded.library, product), checked: false };
+        await locked.apply(putGrocery(id, { ...fields, ...appendSources(open?.source.length ?? 0, [source]) }));
+        added.push(id);
       }
       return added;
     });
@@ -519,7 +465,7 @@ export function registerGrocery(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
   app.patch("/api/v1/grocery/:id", async (c) => {
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
-    const itemId = c.req.param("id");
+    const itemId = c.req.param("id").toLowerCase();
     // A non-uuid id never reaches Postgres, where it would be a type error rather than a missing row.
     if (!z.uuid().safeParse(itemId).success) return problem(c, "not-found");
 
@@ -529,49 +475,20 @@ export function registerGrocery(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
     const parsed = CheckGroceryItemSchema.safeParse(body);
     if (!parsed.success) return problem(c, "validation-failed", { errors: toValidationErrors("json", parsed.error) });
 
-    const updated = await withNamespace(db, householdId, async (tx) => {
-      await lockGroceryList(tx, householdId);
-      const [item] = await tx
-        .select({
-          id: schema.groceryItems.id,
-          product: schema.groceryItems.product,
-          source: schema.groceryItems.source,
-        })
-        .from(schema.groceryItems)
-        .where(and(eq(schema.groceryItems.namespaceId, householdId), eq(schema.groceryItems.id, itemId)))
-        .limit(1);
-      if (item === undefined) return false;
+    const updated = await withHouseholdSync(db, householdId, async (tx, locked) => {
+      const items = await groceries(tx, householdId);
+      const item = items.find((row) => row.id === itemId);
+      if (!item) return false;
 
-      if (parsed.data.checked || item.product === null) {
-        await tx
-          .update(schema.groceryItems)
-          .set({ checked: parsed.data.checked })
-          .where(and(eq(schema.groceryItems.namespaceId, householdId), eq(schema.groceryItems.id, itemId)));
-        return true;
-      }
-
-      // Unticking a Product's item takes in any other unchecked item for it, keeping this item and its id.
-      const others = await tx
-        .select({ id: schema.groceryItems.id, source: schema.groceryItems.source })
-        .from(schema.groceryItems)
-        .where(
-          and(
-            eq(schema.groceryItems.namespaceId, householdId),
-            eq(schema.groceryItems.product, item.product),
-            eq(schema.groceryItems.checked, false),
-            ne(schema.groceryItems.id, itemId),
-          ),
-        )
-        .orderBy(asc(schema.groceryItems.createdAt), asc(schema.groceryItems.id));
-      await tx
-        .update(schema.groceryItems)
-        .set({ checked: false, source: [...item.source, ...others.flatMap((other) => other.source)] })
-        .where(and(eq(schema.groceryItems.namespaceId, householdId), eq(schema.groceryItems.id, itemId)));
-      for (const other of others) {
-        await tx
-          .delete(schema.groceryItems)
-          .where(and(eq(schema.groceryItems.namespaceId, householdId), eq(schema.groceryItems.id, other.id)));
-      }
+      // Unticking takes in the other open demand for this Product, in list order.
+      const checked = parsed.data.checked;
+      const others =
+        checked || item.product === null
+          ? []
+          : items.filter((other) => other.id !== item.id && other.product === item.product && !other.checked);
+      const additions = others.flatMap((other) => other.source);
+      await locked.apply(putGrocery(item.id, { checked, ...appendSources(item.source.length, additions) }));
+      for (const other of others) await locked.apply(deleteGrocery(other.id));
       return true;
     });
     if (!updated) return problem(c, "not-found");
@@ -581,28 +498,26 @@ export function registerGrocery(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
   app.delete("/api/v1/grocery/:id", async (c) => {
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
-    const itemId = c.req.param("id");
+    const itemId = c.req.param("id").toLowerCase();
     if (!z.uuid().safeParse(itemId).success) return problem(c, "not-found");
 
-    const deleted = await withNamespace(db, householdId, async (tx) => {
-      await lockGroceryList(tx, householdId);
-      return tx
-        .delete(schema.groceryItems)
-        .where(and(eq(schema.groceryItems.namespaceId, householdId), eq(schema.groceryItems.id, itemId)))
-        .returning({ id: schema.groceryItems.id });
+    const deleted = await withHouseholdSync(db, householdId, async (tx, locked) => {
+      const [item] = await groceries(tx, householdId, [itemId]);
+      if (!item) return false;
+      await locked.apply(deleteGrocery(item.id));
+      return true;
     });
-    if (deleted.length === 0) return problem(c, "not-found");
+    if (!deleted) return problem(c, "not-found");
     return c.body(null, 204);
   });
 
   app.post("/api/v1/grocery/clear-checked", async (c) => {
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
-    await withNamespace(db, householdId, async (tx) => {
-      await lockGroceryList(tx, householdId);
-      await tx
-        .delete(schema.groceryItems)
-        .where(and(eq(schema.groceryItems.namespaceId, householdId), eq(schema.groceryItems.checked, true)));
+    await withHouseholdSync(db, householdId, async (tx, locked) => {
+      for (const item of await groceries(tx, householdId)) {
+        if (item.checked) await locked.apply(deleteGrocery(item.id));
+      }
     });
     return c.body(null, 204);
   });

@@ -96,7 +96,7 @@ describe.each(["/cooks", "/grocery/from-recipe"])("POST %s", (path) => {
     const res = await post(path, path === "/cooks" ? { ref, serveBy: "2026-12-25T18:00:00Z" } : { ref });
     await withNamespace(db, household, async (tx) => {
       expect(await tx.$count(schema.cooks)).toBe(0);
-      expect(await tx.$count(schema.groceryItems)).toBe(0);
+      expect(await tx.$count(schema.householdSyncRows)).toBe(0);
     });
     expect(res.status).toBe(422);
     expect(await res.json()).toMatchObject({

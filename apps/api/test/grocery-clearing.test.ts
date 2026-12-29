@@ -1,7 +1,8 @@
 import { schema, withNamespace } from "@honestonions/db";
 import { startTestServer, type TestServer } from "@honestonions/db/testing";
 import { localReferenceId, FORMAT, Version, versionId } from "@honestonions/recipe-schema";
-import { desc, eq } from "drizzle-orm";
+import { sync } from "@honestonions/household-sync";
+import { and, eq } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createApp } from "../src/app.ts";
@@ -63,18 +64,21 @@ async function setup() {
     product: localReferenceId("p", "flour"),
     text: "Flour",
     checked,
-    source: [{ ref, version, params: {}, choose: {} }],
+    // A literal map key must survive merging the newer item into the old one.
+    source: [{ ref, version, params: {}, choose: { ["__proto__"]: "saved" } }],
   });
   const old = item("first", true);
   const newer = item("second", false);
+  const seed = [old, newer].map(({ id, source, ...fields }) => ({
+    type: "put" as const,
+    rowId: id,
+    kind: "grocery",
+    opId: randomUUID(),
+    fields: { ...fields, "source:1": JSON.stringify(source[0]) },
+  }));
   for (const namespaceId of [mine, theirs]) {
     await putVersion(db, namespaceId, version, sifted);
-    await withNamespace(db, namespaceId, (tx) =>
-      tx.insert(schema.groceryItems).values([
-        { namespaceId, ...old },
-        { namespaceId, ...newer },
-      ]),
-    );
+    await sync(db, namespaceId, { cursor: 0, ops: seed });
   }
 
   const list = "/api/v1/grocery";
@@ -96,7 +100,12 @@ async function setup() {
   // behind a deletion can read both items and queue its UPDATE against the soon-to-disappear row.
   const race = async (first: keyof typeof requests, second: keyof typeof requests) => {
     const pending = await withNamespace(db, mine, async (tx) => {
-      await tx.select().from(schema.groceryItems).where(eq(schema.groceryItems.id, old.id)).for("update");
+      const rows = schema.householdSyncRows;
+      await tx
+        .select()
+        .from(rows)
+        .where(and(eq(rows.namespaceId, mine), eq(rows.kind, "grocery"), eq(rows.rowId, old.id)))
+        .for("update");
       const firstStatus = requestStatus(first);
       await expect.poll(blocked, { timeout: 5000 }).toBe(1);
       const secondStatus = requestStatus(second);
@@ -104,13 +113,14 @@ async function setup() {
       return [firstStatus, secondStatus];
     });
     const statuses = await Promise.all(pending);
-    const otherItems = await withNamespace(db, theirs, (tx) =>
-      tx.select().from(schema.groceryItems).orderBy(desc(schema.groceryItems.checked)),
-    );
-    expect(otherItems).toMatchObject([old, newer]);
+    expect(await sync(db, theirs, { cursor: 0, ops: [] })).toEqual({
+      cursor: 2,
+      rows: seed.map(({ rowId, kind, fields }) => ({ rowId, kind, fields, deleted: false })),
+    });
     const res = await app.request(list, { headers });
     expect(res.status).toBe(200);
-    return { statuses, items: GroceryListSchema.parse(await res.json()).items };
+    const changes = await sync(db, mine, { cursor: 2, ops: [] });
+    return { changes, statuses, items: GroceryListSchema.parse(await res.json()).items };
   };
   return { race, old, newer };
 }
@@ -124,8 +134,23 @@ describe("unticking while removing a checked grocery item", () => {
   });
 
   test("unticking first keeps the original id and both amounts through clearing", async () => {
-    const { race, old } = await setup();
-    const { statuses, items } = await race("untick", "clear");
+    const { race, old, newer } = await setup();
+    const { changes, statuses, items } = await race("untick", "clear");
+    expect(changes).toMatchObject({
+      cursor: 4,
+      rows: [
+        {
+          rowId: old.id,
+          deleted: false,
+          fields: {
+            checked: false,
+            "source:1": JSON.stringify(old.source[0]),
+            "source:2": JSON.stringify(newer.source[0]),
+          },
+        },
+        { rowId: newer.id, deleted: true, fields: {} },
+      ],
+    });
     expect(items).toMatchObject([{ id: old.id, checked: false, totals: ["200 g"] }]);
     expect([...(items[0]?.recipes ?? [])].sort()).toEqual(["first", "second"]);
     expect(statuses).toEqual([204, 204]);
