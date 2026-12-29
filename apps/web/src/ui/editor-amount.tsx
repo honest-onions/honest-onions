@@ -1,4 +1,6 @@
+import { rateTerm } from "@honestonions/engines/core";
 import {
+  displayQuantity,
   displayRational,
   formatQuantity,
   formatRational,
@@ -7,11 +9,16 @@ import {
   isNamedUnit,
   parseLooseNumber,
   parseQuantity,
+  parseRate,
   UNITS,
+  type Implementation,
+  type Node,
+  type Quantity,
   type Rational,
   type Term,
 } from "@honestonions/recipe-schema";
-import { useId, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
+import { takesAmount } from "./draft.ts";
 
 const measures = [...UNITS.values()].filter(({ dimension }) => dimension === "mass" || dimension === "volume");
 
@@ -29,23 +36,40 @@ function numberText(n: Rational): string {
 }
 
 /** Keep the whole expression in Advanced unless every term is a count, weight or volume. */
-function simpleMeasures(amount: string): readonly Measure[] | undefined {
-  try {
-    const { terms } = parseQuantity(amount);
-    for (const { unit } of terms) {
-      if (unit && !isNamedUnit(unit) && !measures.some(({ code }) => code === unit)) return undefined;
-    }
-    return terms.map(({ approx, bound, lo, hi, unit }) => ({
-      kind: hi ? "range" : (bound ?? "single"),
-      approx,
-      lo: numberText(lo),
-      hi: hi ? numberText(hi) : undefined,
-      unit: unit ?? "",
-    }));
-  } catch {
-    // Rates and parameter references are amounts, but aren't quantities.
-    return undefined;
+function editable(qty: Quantity): boolean {
+  return qty.terms.every(({ unit }) => !unit || isNamedUnit(unit) || measures.some(({ code }) => code === unit));
+}
+
+/** A rate names a unit once, even if several params use it. A direct reference names a particular param. */
+function amountChoices(node: Node, params: Implementation["params"]) {
+  const rates = new Set<string>();
+  const references = new Map<string, Quantity>();
+  if (node.kind === "input" && node.per_batch) return { rates, references };
+  for (const [name, param] of Object.entries(params)) {
+    if (param.kind === "state" || !isCanonicalQuantity(param.default)) continue;
+    const qty = parseQuantity(param.default);
+    if (!editable(qty)) continue;
+    const unit = rateTerm(qty)?.unit;
+    if (unit && isNamedUnit(unit)) rates.add(unit);
+    const ref = `$${name}`;
+    if (takesAmount(node, ref)) references.set(ref, qty);
   }
+  return { rates, references };
+}
+
+function withRate(qty: Quantity, per: string | undefined): string {
+  const amount = formatQuantity(qty);
+  return per ? `${amount} per ${per}` : amount;
+}
+
+function simpleMeasures({ terms }: Quantity): readonly Measure[] {
+  return terms.map(({ approx, bound, lo, hi, unit }) => ({
+    kind: hi ? "range" : (bound ?? "single"),
+    approx,
+    lo: numberText(lo),
+    hi: hi ? numberText(hi) : undefined,
+    unit: unit ?? "",
+  }));
 }
 
 function readNumber(text: string): Rational | undefined {
@@ -95,36 +119,43 @@ function changeKind(measure: Measure, kind: Measure["kind"]): Measure {
 }
 
 export function EditorAmount(props: {
-  readonly id: string;
+  readonly node: Node;
+  readonly params: Implementation["params"];
   readonly product: string;
-  readonly perBatch: boolean;
   readonly amount: string;
   readonly bad: boolean;
   readonly onCommit: (qty: string | undefined) => void;
 }) {
-  const { id, product, perBatch, amount, bad, onCommit } = props;
+  const { node, params, product, amount, bad, onCommit } = props;
+  const id = node.id;
+  const perBatch = node.kind === "input" && !!node.per_batch;
   const error = useId();
-  const terms = simpleMeasures(amount);
-  const [advanced, setAdvanced] = useState(terms === undefined);
+  const { rates, references } = useMemo(() => amountChoices(node, params), [node, params]);
+  const rate = parseRate(amount);
+  const reference = references.get(amount);
+  // A reference has no editable measures. Its exact default starts the amount if the author unlinks it.
+  const qty = reference ?? rate?.qty ?? (amount.startsWith("$") ? undefined : parseQuantity(amount));
+  const supported = qty !== undefined && editable(qty) && (!rate || rates.has(rate.per));
+  const [advanced, setAdvanced] = useState(!supported);
   const focusMeasure = useRef<{ index: number; field: "lo" | "hi" } | undefined>(undefined);
   // Follow view changes, added or removed measures and the new endpoint of a range.
   const measureRef =
     (index: number, field: "lo" | "hi" = "lo") =>
-    (input: HTMLInputElement | null) => {
+    (input: HTMLInputElement | HTMLSelectElement | null) => {
       if (input && focusMeasure.current?.index === index && focusMeasure.current.field === field) {
         focusMeasure.current = undefined;
         input.focus();
-        input.select();
+        if (input instanceof HTMLInputElement) input.select();
       }
     };
   // While any number is invalid, keep edits to its siblings here and leave the draft untouched.
   const [pending, setPending] = useState<readonly Measure[]>();
-  const simple = advanced ? undefined : (pending ?? terms);
+  const simple = advanced || !supported ? undefined : (pending ?? (reference ? [] : simpleMeasures(qty)));
   const commitMeasures = (next: readonly Measure[]) => {
     const parts = next.map((measure) => checkMeasure(measure).term);
     if (parts.every((part) => part !== undefined)) {
       setPending(undefined);
-      onCommit(formatQuantity({ terms: parts }));
+      onCommit(withRate({ terms: parts }, rate?.per));
     } else {
       setPending(next);
       onCommit(undefined);
@@ -146,7 +177,7 @@ export function EditorAmount(props: {
     <button
       type="button"
       aria-label={`${simple ? "Advanced" : "Simple"} amount for ${id}`}
-      disabled={bad || !terms}
+      disabled={bad || !supported}
       onClick={() => {
         rememberUnits();
         focusMeasure.current = { index: 0, field: "lo" };
@@ -159,6 +190,36 @@ export function EditorAmount(props: {
 
   return (
     <>
+      {simple && qty && (rates.size > 0 || references.size > 0) ? (
+        <div className="editor-amount">
+          <label>
+            {`Amount basis for ${id}`}
+            <select
+              ref={reference ? measureRef(0) : undefined}
+              value={reference ? amount : (rate?.per ?? "")}
+              disabled={bad}
+              onChange={(event) => {
+                rememberUnits();
+                const basis = event.currentTarget.value;
+                onCommit(references.has(basis) ? basis : withRate(qty, basis));
+              }}
+            >
+              <option value="">Whole recipe</option>
+              {[...rates].map((unit) => (
+                <option key={unit} value={unit}>
+                  Per {unit.slice(1, -1)}
+                </option>
+              ))}
+              {[...references].map(([ref, value]) => (
+                <option key={ref} value={ref}>
+                  Use {ref.slice(1)} (default {displayQuantity(value)})
+                </option>
+              ))}
+            </select>
+          </label>
+          {reference ? toggle : null}
+        </div>
+      ) : null}
       {simple ? (
         simple.map((measure, index) => {
           const number = index + 1;

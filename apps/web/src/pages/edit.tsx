@@ -350,6 +350,7 @@ export function Editor(props: {
           node={node}
           names={names}
           nodes={nodes}
+          params={impl.params}
           settled={settled}
           bad={bad[node.id] === true}
           ticked={ticked.has(node.id)}
