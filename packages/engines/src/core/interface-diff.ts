@@ -7,6 +7,7 @@ import {
   measureKey,
   parseQuantity,
 } from "@honestonions/recipe-schema";
+import { durationSpan } from "./amounts.ts";
 import { allergens } from "./allergens.ts";
 import { type Expansion, expand } from "./expand.ts";
 import { type Library, conversionsOf, isA, lineage, storageOf, productName } from "./library.ts";
@@ -238,6 +239,13 @@ const shorter = (b: string, a: string): boolean => {
   }
 };
 
+/** Storage uses the scheduler's typical duration, including ranges and sums. */
+function shorterStorageMax(b: string, a: string): boolean {
+  const before = durationSpan(a);
+  const after = durationSpan(b);
+  return before && after ? after.typ < before.typ : shorter(b, a);
+}
+
 /** True when `b` is larger than `a`; an incomparable pair counts as larger unless equal. */
 const larger = (b: string, a: string): boolean => {
   try {
@@ -332,7 +340,7 @@ export function interfaceDiff(a: Resolved, b: Resolved): InterfaceDiff {
       if (!eb) add("storage", at, `storage ${ea.condition ?? "as made"} of ${pa.port} was removed`);
       else {
         const max = eb.max ?? imputedStorageMax(eb.condition);
-        if (ea.max === undefined ? eb.max !== undefined : shorter(max, ea.max)) {
+        if (ea.max === undefined ? eb.max !== undefined : shorterStorageMax(max, ea.max)) {
           const limit = eb.max ?? `${max} (imputed)`;
           add("storage", at, `storage ${ea.condition ?? "as made"} of ${pa.port} now lasts only ${limit}`);
         }

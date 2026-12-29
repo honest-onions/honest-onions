@@ -104,32 +104,42 @@ describe("technique references resolve", () => {
   }, 30_000);
 });
 
-it("reports duplicate set elements as fixture problems before hashing recipes", () => {
-  const dir = mkdtempSync(join(tmpdir(), "hon-duplicate-"));
-  try {
-    const root = join(import.meta.dirname, "../../..");
-    const duplicate = {
-      ...soup,
-      products: soup.products.map((p) => ({ ...p, allergens: ["milk", "milk"] })),
-      implementations: soup.implementations.map((impl) => ({ ...impl, tags: ["x", "x"] })),
-    };
-    writeFileSync(join(dir, "duplicate.json"), JSON.stringify(duplicate));
-    const run = spawnSync(
-      join(root, "node_modules/.bin/tsx"),
-      ["packages/engines/src/cli.ts", "check", "--fixtures", dir],
-      {
-        cwd: root,
-        encoding: "utf8",
-      },
-    );
-    expect(run.status).toBe(1);
-    expect(run.stderr).toContain('duplicate.json: broth: duplicate element in a set: "milk"');
-    expect(run.stderr).toContain('duplicate.json: soup: duplicate element in a set: "x"');
-    expect(run.stderr).not.toContain("CanonicalError");
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}, 30_000);
+it.each([
+  ["check", []],
+  ["expand", ["soup"]],
+  ["show", ["soup"]],
+  ["lint", []],
+] as const)(
+  "hon %s reports duplicate set elements before loading the library",
+  (command, args) => {
+    const dir = mkdtempSync(join(tmpdir(), "hon-duplicate-"));
+    try {
+      const root = join(import.meta.dirname, "../../..");
+      const duplicate = {
+        ...soup,
+        products: soup.products.map((p) => ({ ...p, allergens: ["milk", "milk"] })),
+        implementations: soup.implementations.map((impl) => ({ ...impl, tags: ["x", "x"] })),
+      };
+      writeFileSync(join(dir, "duplicate.json"), JSON.stringify(duplicate));
+      const run = spawnSync(
+        join(root, "node_modules/.bin/tsx"),
+        ["packages/engines/src/cli.ts", command, ...args, "--fixtures", dir],
+        {
+          cwd: root,
+          encoding: "utf8",
+        },
+      );
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain('duplicate.json: broth: duplicate element in a set: "milk"');
+      expect(run.stderr).toContain('duplicate.json: soup: duplicate element in a set: "x"');
+      expect(run.stderr).not.toContain("CanonicalError");
+      expect(run.stderr).not.toContain("unknown implementation");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+  30_000,
+);
 
 describe("a step with no time takes its technique's attention", () => {
   const only = (technique: string, withLexicon: boolean, time?: object) => {

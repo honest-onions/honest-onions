@@ -249,6 +249,17 @@ describe("interfaceDiff", () => {
     keeps(to, from("1 h"));
   });
 
+  it.each([
+    ["3-5 d", "breaking"],
+    ["1 d + 1 h", "compatible"],
+    ["2 d + 24 h", "compatible"],
+    ["2 d + 25 h", "breaking"],
+  ])("compares a removed fridge max of %s using the scheduled duration", (max, expected) => {
+    const from = resolved({ storage: [{ condition: "fridge", max }] });
+    const to = resolved({ storage: [{ condition: "fridge" }] });
+    expect(interfaceDiff(from, to).compatibility).toBe(expected);
+  });
+
   it("Conversions of an output", () => {
     breaks(
       { conversions: [{ qty: "1 [tbs_us]", equals: "15 g" }] },
