@@ -144,6 +144,8 @@
         "note": "The source's pick-this-crust notes: for beginners, for food-processor owners, for an extra-tender crust."
       },
       "equipment": {
+        "board": { "type": "e-8r2p5jx8vvc" },
+        "knife": { "type": "e-tp23uaymb8j" },
         "processor": { "type": "e-yq7fg54eukh" },
         "spatula": { "type": "e-yvfqghbqybh" },
         "bowl": { "type": "e-xag44r7ghjv", "size": "large" },
@@ -154,8 +156,18 @@
         { "id": "flour", "kind": "input", "product": "p-cmpqg2v3yud", "qty": "5/2 [cup_us]", "note": "12 1/2 oz; 350 g", "provenance": { "spans": ["src-dough-easy ing 1"] } },
         { "id": "sugar", "kind": "input", "product": "p-b56wznxngqd", "qty": "2 [tbs_us]", "provenance": { "spans": ["src-dough-easy ing 2"] } },
         { "id": "salt", "kind": "input", "product": "p-fqwgy98474x", "qty": "1 [tsp_us]", "provenance": { "spans": ["src-dough-easy ing 3"] } },
-        { "id": "butter", "kind": "input", "product": "p-s5n6zst43dr", "qty": "5/2 {stick}", "prep": "cut into 1/4-inch pats", "note": "10 oz; 280 g", "provenance": { "spans": ["src-dough-easy ing 4"] } },
+        { "id": "butter", "kind": "input", "product": "p-s5n6zst43dr", "qty": "5/2 {stick}", "note": "10 oz; 280 g", "provenance": { "spans": ["src-dough-easy ing 4"] } },
         { "id": "water", "kind": "input", "product": "p-y5x55juqsqw", "utility": true, "state": { "temp": "cold" }, "qty": "6 [tbs_us]", "provenance": { "spans": ["src-dough-easy ing 5"] } },
+        {
+          "id": "cut_butter",
+          "kind": "op",
+          "technique": "t-fvcjf35r8m3",
+          "in": ["butter"],
+          "uses": ["board", "knife"],
+          "text": "Cut {butter} into 1/4-inch pats.",
+          "time": { "attention": "active", "duration": "1-2 min" },
+          "provenance": { "spans": ["src-dough-easy ing 4"], "authored": ["time.duration", "uses"] }
+        },
         {
           "id": "base",
           "kind": "op",
@@ -170,9 +182,9 @@
           "id": "cut_in",
           "kind": "op",
           "technique": "t-3n8rrpw9mbs",
-          "in": ["base", "butter"],
+          "in": ["base", "cut_butter"],
           "uses": ["processor", "spatula"],
-          "text": "Scatter {butter} evenly over the flour and pulse until no dry flour is left and the dough starts to clump, about 25 short pulses. Spread the dough evenly around the bowl with the spatula.",
+          "text": "Scatter the butter pats evenly over the flour and pulse until no dry flour is left and the dough starts to clump, about 25 short pulses. Spread the dough evenly around the bowl with the spatula.",
           "time": { "attention": "active", "duration": "30-60 s", "endpoint": { "sensory": "no dry flour; just starting to clump" } },
           "provenance": { "spans": ["src-dough-easy step 1"], "authored": ["time.duration"] }
         },
@@ -617,6 +629,8 @@
         "note": "Extracted from the Lemon Chiffon Pie, which makes it inline."
       },
       "equipment": {
+        "saucepan": { "type": "e-j7zyyd9rh85" },
+        "burner": { "type": "e-f3fs3b725qd" },
         "oven": { "type": "e-jpjd4fvmnj6" },
         "processor": { "type": "e-yq7fg54eukh" },
         "plate": { "type": "e-jruzjj2bx4b", "diameter": "9 [in_i]" }
@@ -625,7 +639,7 @@
         { "id": "crackers", "kind": "input", "product": "p-jb46bjxaw2b", "qty": "9", "measured": "before", "note": "whole crackers; about 1 1/4 cups crumbs", "provenance": { "spans": ["src-lemon-chiffon ing crust 1", "src-lemon-chiffon step 1"] } },
         { "id": "sugar", "kind": "input", "product": "p-b56wznxngqd", "qty": "3 [tbs_us]", "provenance": { "spans": ["src-lemon-chiffon ing crust 2"] } },
         { "id": "salt", "kind": "input", "product": "p-njrcquwuz7y", "qty": "1/8 [tsp_us]", "provenance": { "spans": ["src-lemon-chiffon ing crust 3"] } },
-        { "id": "butter", "kind": "input", "product": "p-s5n6zst43dr", "qty": "5 [tbs_us]", "prep": "melted", "provenance": { "spans": ["src-lemon-chiffon ing crust 4"] } },
+        { "id": "butter", "kind": "input", "product": "p-s5n6zst43dr", "qty": "5 [tbs_us]", "provenance": { "spans": ["src-lemon-chiffon ing crust 4"] } },
         {
           "id": "preheat",
           "kind": "op",
@@ -659,12 +673,23 @@
           "provenance": { "spans": ["src-lemon-chiffon step 1"], "authored": ["time.duration"] }
         },
         {
+          "id": "melt_butter",
+          "kind": "op",
+          "technique": "t-c3ppf2m48jb",
+          "in": ["butter"],
+          "uses": ["saucepan", "burner"],
+          "settings": { "burner": "low" },
+          "text": "Melt {butter} in a saucepan over low heat, stirring until liquid.",
+          "time": { "attention": "active", "duration": "2-3 min" },
+          "provenance": { "spans": ["src-lemon-chiffon ing crust 4"], "authored": ["time.duration", "uses", "settings.burner"] }
+        },
+        {
           "id": "moisten",
           "kind": "op",
           "technique": "t-3n8rrpw9mbs",
-          "in": ["season", "butter"],
+          "in": ["season", "melt_butter"],
           "uses": ["processor"],
-          "text": "Add {butter} and pulse until the mixture looks like wet sand.",
+          "text": "Add the melted butter and pulse until the mixture looks like wet sand.",
           "time": { "attention": "active", "duration": "15-30 s", "endpoint": { "sensory": "like wet sand" } },
           "provenance": { "spans": ["src-lemon-chiffon step 1"], "authored": ["time.duration"] }
         },
@@ -715,6 +740,8 @@
         "note": "Extracted from the Peanut Butter Pie, which makes it inline. The gluten-free option is the operator's annotation on the flour line."
       },
       "equipment": {
+        "saucepan": { "type": "e-j7zyyd9rh85" },
+        "burner": { "type": "e-f3fs3b725qd" },
         "oven": { "type": "e-jpjd4fvmnj6" },
         "plate": { "type": "e-jruzjj2bx4b", "diameter": "9 [in_i]", "note": "standard depth; nonstick or buttered" },
         "bowl": { "type": "e-xag44r7ghjv", "size": "medium" },
@@ -723,7 +750,7 @@
         "rack": { "type": "e-24694e7kwjw" }
       },
       "nodes": [
-        { "id": "butter", "kind": "input", "product": "p-s5n6zst43dr", "qty": "6 [tbs_us]", "prep": "melted", "note": "85 g", "provenance": { "spans": ["src-pb-pie ing 1"] } },
+        { "id": "butter", "kind": "input", "product": "p-s5n6zst43dr", "qty": "6 [tbs_us]", "note": "85 g", "provenance": { "spans": ["src-pb-pie ing 1"] } },
         {
           "id": "plate_prep",
           "kind": "choice",
@@ -786,12 +813,23 @@
           "provenance": { "spans": ["src-pb-pie crust step 1"], "authored": ["time.duration"] }
         },
         {
+          "id": "melt_butter",
+          "kind": "op",
+          "technique": "t-c3ppf2m48jb",
+          "in": ["butter"],
+          "uses": ["saucepan", "burner"],
+          "settings": { "burner": "low" },
+          "text": "Melt {butter} in a saucepan over low heat, stirring until liquid.",
+          "time": { "attention": "active", "duration": "2-3 min" },
+          "provenance": { "spans": ["src-pb-pie ing 1"], "authored": ["time.duration", "uses", "settings.burner"] }
+        },
+        {
           "id": "moisten",
           "kind": "op",
           "technique": "t-sbxvmg8wa9v",
-          "in": ["dry", "butter"],
+          "in": ["dry", "melt_butter"],
           "uses": ["bowl", "fork"],
-          "text": "Mix in {butter} with a fork, pressing until all the crumbs are damp.",
+          "text": "Mix in the melted butter with a fork, pressing until all the crumbs are damp.",
           "time": { "attention": "active", "duration": "1-2 min", "endpoint": { "sensory": "evenly moistened crumbs" } },
           "provenance": { "spans": ["src-pb-pie crust step 1"], "authored": ["time.duration"] }
         },
@@ -842,6 +880,8 @@
         "Leftover caramel-pecan can be spooned onto a lined sheet and cooled into turtles (source); not modeled as an output."
       ],
       "equipment": {
+        "grater": { "type": "e-v6c4wc7q9pe" },
+        "skillet": { "type": "e-jck88jxe2bc" },
         "oven": { "type": "e-jpjd4fvmnj6" },
         "counter": { "type": "e-ww85ty6j9bv" },
         "pin": { "type": "e-nk894ep2rg5" },
@@ -890,15 +930,15 @@
           "provenance": { "spans": ["src-apple-pecan ing filling 1"] }
         },
         { "id": "lemon_juice", "kind": "input", "product": "p-k55wn9bwtpk", "qty": "4 [foz_us]", "note": "from 2 lemons", "provenance": { "spans": ["src-apple-pecan ing filling 2"] } },
-        { "id": "butter", "kind": "input", "product": "p-s5n6zst43dr", "qty": "2 [tbs_us]", "prep": "softened", "provenance": { "spans": ["src-apple-pecan ing filling 3"] } },
+        { "id": "butter", "kind": "input", "product": "p-s5n6zst43dr", "qty": "2 [tbs_us]", "provenance": { "spans": ["src-apple-pecan ing filling 3"] } },
         { "id": "flour", "kind": "input", "product": "p-cmpqg2v3yud", "qty": "2 [tbs_us]", "provenance": { "spans": ["src-apple-pecan ing filling 4"] } },
         { "id": "brown_sugar", "kind": "input", "product": "p-jnq8yp69hsu", "qty": "1/3 [cup_us]", "provenance": { "spans": ["src-apple-pecan ing filling 5"] } },
         { "id": "sugar", "kind": "input", "product": "p-b56wznxngqd", "qty": "2 [tbs_us]", "provenance": { "spans": ["src-apple-pecan ing filling 6"] } },
         { "id": "cinnamon", "kind": "input", "product": "p-k7bzduyczha", "qty": "1/4 [tsp_us]", "provenance": { "spans": ["src-apple-pecan ing filling 7"] } },
-        { "id": "ginger", "kind": "input", "product": "p-wxued85d9pk", "qty": "1/4 [tsp_us]", "measured": "after", "prep": "grated", "provenance": { "spans": ["src-apple-pecan ing filling 8"] } },
+        { "id": "ginger", "kind": "input", "product": "p-wxued85d9pk", "qty": "~1 g", "measured": "before", "equivalent": { "qty": "1/4 [tsp_us]", "measured": "after" }, "provenance": { "spans": ["src-apple-pecan ing filling 8"], "authored": ["qty"] } },
         { "id": "salt", "kind": "input", "product": "p-fqwgy98474x", "qty": "1/4 [tsp_us]", "provenance": { "spans": ["src-apple-pecan ing filling 9"] } },
         { "id": "allspice", "kind": "input", "product": "p-hnrtyrse7jb", "qty": "1 {pinch}", "provenance": { "spans": ["src-apple-pecan ing filling 10"] } },
-        { "id": "nutmeg", "kind": "input", "product": "p-rbmvj37qtkg", "qty": "1 {pinch}", "measured": "after", "prep": "freshly grated", "provenance": { "spans": ["src-apple-pecan ing filling 11"] } },
+        { "id": "nutmeg", "kind": "input", "product": "p-rbmvj37qtkg", "qty": "~1", "measured": "before", "equivalent": { "qty": "1 {pinch}", "measured": "after" }, "provenance": { "spans": ["src-apple-pecan ing filling 11"], "authored": ["qty"] } },
         { "id": "caramel_sugar", "kind": "input", "product": "p-b56wznxngqd", "qty": "1 [cup_us]", "provenance": { "spans": ["src-apple-pecan ing caramel 1"] } },
         { "id": "caramel_butter", "kind": "input", "product": "p-s5n6zst43dr", "qty": "1/2 [cup_us]", "note": "1 stick", "provenance": { "spans": ["src-apple-pecan ing caramel 2"] } },
         { "id": "cream", "kind": "input", "product": "p-m2rjyvb2h7n", "qty": "2/3 [cup_us]", "provenance": { "spans": ["src-apple-pecan ing caramel 3"] } },
@@ -916,7 +956,7 @@
         { "id": "bourbon", "kind": "input", "product": "p-k5txek5b9d2", "qty": "2 [tbs_us]", "provenance": { "spans": ["src-apple-pecan ing caramel 6"] } },
         { "id": "molasses", "kind": "input", "product": "p-cuftdcyxzqr", "qty": "1 [tbs_us]", "provenance": { "spans": ["src-apple-pecan ing caramel 7"] } },
         { "id": "caramel_salt", "kind": "input", "product": "p-fqwgy98474x", "qty": "1/2 [tsp_us]", "provenance": { "spans": ["src-apple-pecan ing caramel 8"] } },
-        { "id": "pecans", "kind": "input", "product": "p-zuz24m3x7ss", "state": { "cut": "whole" }, "qty": "5/2 [cup_us]", "prep": "toasted", "provenance": { "spans": ["src-apple-pecan ing caramel 9"] } },
+        { "id": "pecans", "kind": "input", "product": "p-zuz24m3x7ss", "state": { "cut": "whole" }, "qty": "5/2 [cup_us]", "provenance": { "spans": ["src-apple-pecan ing caramel 9"] } },
         {
           "id": "preheat",
           "kind": "op",
@@ -1035,6 +1075,16 @@
           "provenance": { "spans": ["src-apple-pecan step 1"], "authored": ["time.duration"] }
         },
         {
+          "id": "soften_butter",
+          "kind": "op",
+          "technique": "t-58ne7d3q4uv",
+          "actor": "food",
+          "in": ["butter"],
+          "text": "Let {butter} soften at room temperature until easy to mash.",
+          "time": { "attention": "passive", "duration": "20-30 min" },
+          "provenance": { "spans": ["src-apple-pecan ing filling 3"], "authored": ["time.duration"] }
+        },
+        {
           "id": "peel",
           "kind": "op",
           "technique": "t-ge25wu33h2f",
@@ -1068,19 +1118,39 @@
           "id": "paste",
           "kind": "op",
           "technique": "t-sbxvmg8wa9v",
-          "in": ["butter", "flour"],
+          "in": ["soften_butter", "flour"],
           "uses": ["paste_bowl"],
-          "text": "Mash {butter} and {flour} into a smooth paste.",
+          "text": "Mash the softened butter and {flour} into a smooth paste.",
           "time": { "attention": "active", "duration": "1 min", "endpoint": { "sensory": "smooth paste" } },
           "provenance": { "spans": ["src-apple-pecan step 3"], "authored": ["time.duration"] }
+        },
+        {
+          "id": "grated_ginger",
+          "kind": "op",
+          "technique": "t-fjfbvrujpkf",
+          "in": ["ginger"],
+          "uses": ["grater"],
+          "text": "Finely grate {ginger}.",
+          "time": { "attention": "active", "duration": "30 s" },
+          "provenance": { "spans": ["src-apple-pecan ing filling 8"], "authored": ["time.duration", "uses"] }
+        },
+        {
+          "id": "grated_nutmeg",
+          "kind": "op",
+          "technique": "t-fjfbvrujpkf",
+          "in": ["nutmeg"],
+          "uses": ["grater"],
+          "text": "Grate just enough of {nutmeg} for the filling.",
+          "time": { "attention": "active", "duration": "30 s" },
+          "provenance": { "spans": ["src-apple-pecan ing filling 11"], "authored": ["time.duration", "uses"] }
         },
         {
           "id": "season",
           "kind": "op",
           "technique": "t-sbxvmg8wa9v",
-          "in": ["acidulate", "paste", "brown_sugar", "sugar", "cinnamon", "ginger", "salt", "allspice", "nutmeg"],
+          "in": ["acidulate", "paste", "brown_sugar", "sugar", "cinnamon", "grated_ginger", "salt", "allspice", "grated_nutmeg"],
           "uses": ["apple_bowl"],
-          "text": "Add the paste, {brown_sugar}, {sugar}, {cinnamon}, {ginger}, {salt}, {allspice}, and {nutmeg} to the apples and stir to combine.",
+          "text": "Add the paste, {brown_sugar}, {sugar}, {cinnamon}, the grated ginger, {salt}, {allspice}, and the freshly grated nutmeg to the apples and stir to combine.",
           "time": { "attention": "active", "duration": "1-2 min" },
           "provenance": { "spans": ["src-apple-pecan step 4"], "authored": ["time.duration"] }
         },
@@ -1115,6 +1185,17 @@
           "text": "Scrape the apples into the baked shell.",
           "time": { "attention": "active", "duration": "1 min" },
           "provenance": { "spans": ["src-apple-pecan step 4"], "authored": ["time.duration"] }
+        },
+        {
+          "id": "toast_pecans",
+          "kind": "op",
+          "technique": "t-pvmdvrg4aeu",
+          "in": ["pecans"],
+          "uses": ["skillet", "burner", "spoon"],
+          "settings": { "burner": "medium" },
+          "text": "Toast {pecans} in a dry skillet over medium heat, stirring until fragrant.",
+          "time": { "attention": "active", "duration": "5-7 min" },
+          "provenance": { "spans": ["src-apple-pecan ing caramel 9"], "authored": ["time.duration", "uses", "settings.burner"] }
         },
         {
           "id": "caramel",
@@ -1153,9 +1234,9 @@
           "id": "add_pecans",
           "kind": "op",
           "technique": "t-sbxvmg8wa9v",
-          "in": ["cool_caramel", "pecans"],
+          "in": ["cool_caramel", "toast_pecans"],
           "uses": ["saucepan", "spoon"],
-          "text": "Stir in {pecans}.",
+          "text": "Stir in the toasted pecans.",
           "time": { "attention": "active", "duration": "30 s" },
           "provenance": { "spans": ["src-apple-pecan step 5"], "authored": ["time.duration"] }
         },
@@ -1195,6 +1276,12 @@
         "The source also gives a sous-vide method for the first cooking stage (160 °F for 1 h in a bag, then thickened on the stove). Not modeled: a choice can't swap op sequences yet."
       ],
       "equipment": {
+        "board": { "type": "e-8r2p5jx8vvc" },
+        "peeler": { "type": "e-s3wtd9mt8g5" },
+        "zester": { "type": "e-v6c4wc7q9pe" },
+        "juicer": { "type": "e-25vsbar9e8z" },
+        "wash_bowl": { "type": "e-xag44r7ghjv" },
+        "fork": { "type": "e-33dubthpxmr" },
         "oven": { "type": "e-jpjd4fvmnj6" },
         "hot_sheet": { "type": "e-v8gtyw32zg9", "note": "heavy; heats with the oven" },
         "bowl": { "type": "e-xag44r7ghjv", "size": "large" },
@@ -1211,11 +1298,11 @@
         "brush": { "type": "e-rs9696z5uzv" }
       },
       "nodes": [
-        { "id": "apples", "kind": "input", "product": "p-us995qc3z2f", "qty": "5 [lb_av]", "measured": "before", "prep": "peeled, cored, and sliced 1/2 inch thick", "note": "2.25 kg", "provenance": { "spans": ["src-apple-gooey ing 1"] } },
+        { "id": "apples", "kind": "input", "product": "p-us995qc3z2f", "qty": "5 [lb_av]", "measured": "before", "note": "2.25 kg", "provenance": { "spans": ["src-apple-gooey ing 1"] } },
         { "id": "sugar", "kind": "input", "product": "p-b56wznxngqd", "qty": "1/2-3/4 [cup_us]", "note": "100-150 g, by the apples' sweetness", "provenance": { "spans": ["src-apple-gooey ing 2"] } },
         { "id": "cornstarch", "kind": "input", "product": "p-ru597qhvm9x", "qty": "2 [tbs_us]", "note": "1/2 oz; 15 g", "provenance": { "spans": ["src-apple-gooey ing 3"] } },
         { "id": "cinnamon", "kind": "input", "product": "p-k7bzduyczha", "qty": "1/2 [tsp_us]", "provenance": { "spans": ["src-apple-gooey ing 4"] } },
-        { "id": "lemon", "kind": "input", "product": "p-82x86dwyrc2", "qty": "1", "prep": "2 tsp juice and 1 tsp grated zest", "provenance": { "spans": ["src-apple-gooey ing 5"] } },
+        { "id": "lemon", "kind": "input", "product": "p-82x86dwyrc2", "qty": "1", "provenance": { "spans": ["src-apple-gooey ing 5"] } },
         {
           "id": "dough",
           "kind": "use",
@@ -1226,7 +1313,7 @@
           "note": "the source says '1 recipe easy pie dough', which makes 2 crusts",
           "provenance": { "spans": ["src-apple-gooey ing 6"] }
         },
-        { "id": "white", "kind": "input", "product": "p-ekq3v775wmf", "qty": "1", "prep": "lightly beaten", "provenance": { "spans": ["src-apple-gooey ing 7", "src-apple-gooey step 6"] } },
+        { "id": "white", "kind": "input", "product": "p-ekq3v775wmf", "qty": "1", "provenance": { "spans": ["src-apple-gooey ing 7", "src-apple-gooey step 6"] } },
         { "id": "top_sugar", "kind": "input", "product": "p-b56wznxngqd", "qty": "1 [tbs_us]", "provenance": { "spans": ["src-apple-gooey ing 2", "src-apple-gooey step 6"] } },
         {
           "id": "preheat",
@@ -1241,12 +1328,32 @@
           "provenance": { "spans": ["src-apple-gooey step 1"], "authored": ["time.duration"] }
         },
         {
+          "id": "slice_apples",
+          "kind": "op",
+          "technique": "t-zukhhjw2hau",
+          "in": ["apples"],
+          "uses": ["peeler", "board", "knife"],
+          "text": "Peel and core {apples}, then cut into 1/2-inch slices.",
+          "time": { "attention": "active", "duration": "20-30 min" },
+          "provenance": { "spans": ["src-apple-gooey ing 1"], "authored": ["time.duration", "uses"] }
+        },
+        {
+          "id": "zest_juice",
+          "kind": "op",
+          "technique": "t-jfde724t5ve",
+          "in": ["lemon"],
+          "uses": ["zester", "juicer"],
+          "text": "Grate the zest from {lemon}, then squeeze the fruit. Measure 1 tsp of grated zest and 2 tsp of juice per pie.",
+          "time": { "attention": "active", "duration": "2-3 min" },
+          "provenance": { "spans": ["src-apple-gooey ing 5"], "authored": ["time.duration", "uses"] }
+        },
+        {
           "id": "toss",
           "kind": "op",
           "technique": "t-3dxbjtftaw4",
-          "in": ["apples", "sugar", "cornstarch", "cinnamon", "lemon"],
+          "in": ["slice_apples", "sugar", "cornstarch", "cinnamon", "zest_juice"],
           "uses": ["bowl"],
-          "text": "Toss {apples} with {sugar}, {cornstarch}, {cinnamon}, and the juice and zest of {lemon} until well coated.",
+          "text": "Toss the apple slices with {sugar}, {cornstarch}, {cinnamon}, and the measured lemon zest and juice until well coated.",
           "time": { "attention": "active", "duration": "1-2 min", "endpoint": { "sensory": "well coated" } },
           "provenance": { "spans": ["src-apple-gooey step 1"], "authored": ["time.duration"] }
         },
@@ -1386,12 +1493,22 @@
           "provenance": { "spans": ["src-apple-gooey step 5"], "authored": ["time.duration"] }
         },
         {
+          "id": "beat_white",
+          "kind": "op",
+          "technique": "t-2yb4mm2b62v",
+          "in": ["white"],
+          "uses": ["wash_bowl", "fork"],
+          "text": "Lightly beat {white} with a fork.",
+          "time": { "attention": "active", "duration": "30 s" },
+          "provenance": { "spans": ["src-apple-gooey ing 7", "src-apple-gooey step 6"], "authored": ["time.duration", "uses"] }
+        },
+        {
           "id": "glaze",
           "kind": "op",
           "technique": "t-67qdhgyyt45",
-          "in": ["vent", "white", "top_sugar"],
+          "in": ["vent", "beat_white", "top_sugar"],
           "uses": ["brush"],
-          "text": "Brush the top evenly with {white} and sprinkle with {top_sugar}.",
+          "text": "Brush the top evenly with the beaten egg white and sprinkle with {top_sugar}.",
           "time": { "attention": "active", "duration": "1-2 min" },
           "provenance": { "spans": ["src-apple-gooey step 6"], "authored": ["time.duration"] }
         },
@@ -1445,6 +1562,8 @@
       },
       "notes": ["Serves 8 to 10."],
       "equipment": {
+        "board": { "type": "e-8r2p5jx8vvc" },
+        "knife": { "type": "e-tp23uaymb8j" },
         "gel_bowls": { "type": "e-xag44r7ghjv", "size": "small", "count": "2" },
         "saucepan": { "type": "e-j7zyyd9rh85", "size": "medium" },
         "whisk": { "type": "e-8c76rkb3xth" },
@@ -1476,9 +1595,9 @@
         { "id": "sugar", "kind": "input", "product": "p-b56wznxngqd", "qty": "5/4 [cup_us]", "note": "8 3/4 oz", "provenance": { "spans": ["src-lemon-chiffon ing filling 4"] } },
         { "id": "cornstarch", "kind": "input", "product": "p-ru597qhvm9x", "qty": "1 [tbs_us]", "provenance": { "spans": ["src-lemon-chiffon ing filling 5"] } },
         { "id": "salt", "kind": "input", "product": "p-njrcquwuz7y", "qty": "1/8 [tsp_us]", "provenance": { "spans": ["src-lemon-chiffon ing filling 6"] } },
-        { "id": "lemons", "kind": "input", "product": "p-82x86dwyrc2", "qty": "4", "measured": "before", "prep": "1 tbsp grated zest and 3/4 cup juice", "provenance": { "spans": ["src-lemon-chiffon ing filling 7"] } },
+        { "id": "lemons", "kind": "input", "product": "p-82x86dwyrc2", "qty": "4", "measured": "before", "provenance": { "spans": ["src-lemon-chiffon ing filling 7"] } },
         { "id": "cream", "kind": "input", "product": "p-m2rjyvb2h7n", "qty": "1/4 [cup_us]", "provenance": { "spans": ["src-lemon-chiffon ing filling 8"] } },
-        { "id": "cream_cheese", "kind": "input", "product": "p-247r39s6fdj", "qty": "4 [oz_av]", "prep": "cut into 1/2-inch pieces, softened", "provenance": { "spans": ["src-lemon-chiffon ing filling 9"] } },
+        { "id": "cream_cheese", "kind": "input", "product": "p-247r39s6fdj", "qty": "4 [oz_av]", "provenance": { "spans": ["src-lemon-chiffon ing filling 9"] } },
         {
           "id": "whipped",
           "kind": "input",
@@ -1503,6 +1622,26 @@
             "authored": ["time.duration"],
             "note": "The source only says to serve it with lightly sweetened whipped cream; the operator's example: store-bought whipped cream with sugar the cook adds. Plain nodes of the pie, not a sub-recipe."
           }
+        },
+        {
+          "id": "cut_cheese",
+          "kind": "op",
+          "technique": "t-fvcjf35r8m3",
+          "in": ["cream_cheese"],
+          "uses": ["board", "knife"],
+          "text": "Cut {cream_cheese} into 1/2-inch pieces.",
+          "time": { "attention": "active", "duration": "1 min" },
+          "provenance": { "spans": ["src-lemon-chiffon ing filling 9"], "authored": ["time.duration", "uses"] }
+        },
+        {
+          "id": "soften_cheese",
+          "kind": "op",
+          "technique": "t-58ne7d3q4uv",
+          "actor": "food",
+          "in": ["cut_cheese"],
+          "text": "Let the cream cheese pieces soften at room temperature.",
+          "time": { "attention": "passive", "duration": "20-30 min" },
+          "provenance": { "spans": ["src-lemon-chiffon ing filling 9"], "authored": ["time.duration"] }
         },
         {
           "id": "bloom",
@@ -1553,7 +1692,7 @@
           "technique": "t-jfde724t5ve",
           "in": ["lemons"],
           "uses": ["zester", "juicer"],
-          "text": "Grate the zest of {lemons} and squeeze their juice.",
+          "text": "Grate the zest from {lemons}, then squeeze the fruit. Measure 1 tbsp of grated zest and 3/4 cup of juice per pie.",
           "time": { "attention": "active", "duration": "5-8 min" },
           "provenance": { "spans": ["src-lemon-chiffon ing filling 7"], "authored": ["time.duration"] }
         },
@@ -1563,7 +1702,7 @@
           "technique": "t-aupg9e2zv3v",
           "in": ["sweeten", "zest_juice", "cream"],
           "uses": ["saucepan", "whisk"],
-          "text": "Whisk in the lemon zest and juice and {cream}.",
+          "text": "Whisk in the measured lemon zest and juice and {cream}.",
           "time": { "attention": "active", "duration": "30 s" },
           "provenance": { "spans": ["src-lemon-chiffon step 4"], "authored": ["time.duration"] }
         },
@@ -1623,9 +1762,9 @@
           "id": "enrich",
           "kind": "op",
           "technique": "t-aupg9e2zv3v",
-          "in": [{ "from": "curd", "qty": "remainder" }, "bloom.second", "cream_cheese"],
+          "in": [{ "from": "curd", "qty": "remainder" }, "bloom.second", "soften_cheese"],
           "uses": ["saucepan", "whisk", "burner"],
-          "text": "Whisk the second bowl of gelatin and {cream_cheese} into {curd}. If the cream cheese doesn't melt, set the pan over low heat briefly.",
+          "text": "Whisk the second bowl of gelatin and the softened cream cheese into {curd}. If the cream cheese doesn't melt, set the pan over low heat briefly.",
           "time": { "attention": "active", "duration": "1-2 min", "endpoint": { "sensory": "smooth; cream cheese melted" } },
           "provenance": { "spans": ["src-lemon-chiffon step 5"], "authored": ["time.duration"] }
         },
@@ -1715,6 +1854,8 @@
       "provenance": { "status": "paraphrased", "hadPrimarySource": [{ "ref": "src-pb-pie" }] },
       "notes": ["Serves 8 to 10."],
       "equipment": {
+        "board": { "type": "e-8r2p5jx8vvc" },
+        "knife": { "type": "e-tp23uaymb8j" },
         "bowl": { "type": "e-xag44r7ghjv", "size": "large" },
         "mixer": { "choice": [{ "type": "e-cn5d6wyhxzu" }, { "type": "e-ymw69kv4q24", "attachment": "paddle" }] },
         "spatula": { "type": "e-yvfqghbqybh", "size": "large" },
@@ -1749,7 +1890,7 @@
         { "id": "brown_sugar", "kind": "input", "product": "p-txq55b3esy6", "qty": "2/3 [cup_us]", "note": "133 g", "provenance": { "spans": ["src-pb-pie ing 9"] } },
         { "id": "vanilla", "kind": "input", "product": "p-csfamq9477x", "qty": "1 [tsp_us]", "provenance": { "spans": ["src-pb-pie ing 10"] } },
         { "id": "salt", "kind": "input", "product": "p-fqwgy98474x", "qty": "1/2 [tsp_us]", "provenance": { "spans": ["src-pb-pie ing 11"] } },
-        { "id": "chocolate", "kind": "input", "product": "p-jzcpcf29zwz", "optional": true, "qty": "2 [oz_av]", "prep": "chopped", "note": "57 g", "provenance": { "spans": ["src-pb-pie ing 12"] } },
+        { "id": "chocolate", "kind": "input", "product": "p-jzcpcf29zwz", "optional": true, "qty": "2 [oz_av]", "note": "57 g", "provenance": { "spans": ["src-pb-pie ing 12"] } },
         { "id": "topping_butter", "kind": "input", "product": "p-s5n6zst43dr", "optional": true, "qty": "1 [tbs_us]", "note": "14 g", "provenance": { "spans": ["src-pb-pie ing 13"] } },
         {
           "id": "beat",
@@ -1794,13 +1935,24 @@
           "provenance": { "spans": ["src-pb-pie filling step"] }
         },
         {
+          "id": "chop_chocolate",
+          "kind": "op",
+          "technique": "t-ap27yutyenk",
+          "optional": true,
+          "in": ["chocolate"],
+          "uses": ["board", "knife"],
+          "text": "Chop {chocolate} for the drizzle.",
+          "time": { "attention": "active", "duration": "1 min" },
+          "provenance": { "spans": ["src-pb-pie ing 12"], "authored": ["time.duration", "uses"] }
+        },
+        {
           "id": "melt",
           "kind": "op",
           "technique": "t-c3ppf2m48jb",
           "optional": true,
-          "in": ["chocolate", "topping_butter"],
+          "in": ["chop_chocolate", "topping_butter"],
           "uses": ["melt_bowl", "microwave"],
-          "text": "Melt {chocolate} and {topping_butter} together in the microwave in short bursts, stirring often.",
+          "text": "Melt the chopped chocolate and {topping_butter} together in the microwave in short bursts, stirring often.",
           "time": { "attention": "active", "duration": "1-2 min", "endpoint": { "sensory": "smooth" } },
           "provenance": { "spans": ["src-pb-pie topping step"], "authored": ["time.duration"] }
         },

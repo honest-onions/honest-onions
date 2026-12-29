@@ -87,21 +87,56 @@ function ingredientHint(
     postcondition,
     suggest,
   });
+  const byproduct = (saved: string): Hint => {
+    return {
+      rule: "hidden-byproduct",
+      postcondition: "set aside",
+      suggest: `Consider setting aside the ${saved} of the ${name} as a byproduct output.`,
+    };
+  };
+  const zest = () => {
+    return extraction(
+      "zested",
+      `Extract the zest of the ${name}. Keep the zested ${name} as a byproduct or discard it explicitly.`,
+    );
+  };
+  // A preparation written as its own step can still be a reusable recipe.
+  // Restrict these hints to one unconditional operation on the whole input.
+  const [step] = consumers;
+  const [draw] = step?.in ?? [];
+  if (
+    !prep &&
+    consumers.length === 1 &&
+    step &&
+    !step.optional &&
+    !step.when &&
+    step.in?.length === 1 &&
+    draw &&
+    wholeRef(draw) === n.id &&
+    Object.keys(step.out ?? {}).length < 2
+  ) {
+    const text = step.text.toLowerCase();
+    if (step.technique === verbs.get("trimmed")) {
+      const saved = /(?:^|[.] )(?:keep|save|reserve) (?:the )?([a-z -]+) for another use\.?$/.exec(text)?.[1];
+      if (saved) return byproduct(saved);
+    }
+    if (step.technique === verbs.get("zested")) {
+      if (/\bjuice\b/.test(text) && verbs.get("juiced"))
+        return extraction("zested", `Consider separate zest and juice outputs for the ${name}.`);
+      if (/\bonly the zest\b/.test(text)) return zest();
+    }
+    if (step.technique === verbs.get("toasted")) return extraction("toasted", `Consider a use of ${name}, toasted.`);
+    if (step.technique === verbs.get("sliced") && /^thinly slice\b/.test(text))
+      return extraction("sliced", `Consider a use of ${name}, thinly sliced.`);
+    if (step.technique === verbs.get("chopped") && /^chop \{[\w-]+\} fine\./.test(text))
+      return extraction("chopped", `Consider a use of ${name}, chopped fine.`);
+  }
   if (prep) {
     const saved = /^[a-z -]+ only; (?:keep|save|reserve) (?:the )?([a-z -]+) for another use\.?$/.exec(prep)?.[1];
-    if (saved && !consumers.some((op) => Object.keys(op.out ?? {}).length > 1))
-      return {
-        rule: "hidden-byproduct",
-        postcondition: "set aside",
-        suggest: `Consider setting aside the ${saved} of the ${name} as a byproduct output.`,
-      };
+    if (saved && !consumers.some((op) => Object.keys(op.out ?? {}).length > 1)) return byproduct(saved);
     if (/^(?:dry-)?brined overnight$/.test(prep))
       return extraction("brined", `Consider a use of ${name}, ${prep}. Record the make-ahead window for the cook.`);
-    if (prep === "zest only")
-      return extraction(
-        "zested",
-        `Extract the zest of the ${name}. Keep the zested ${name} as a byproduct or discard it explicitly.`,
-      );
+    if (prep === "zest only") return zest();
     if (
       /^(?:[\d/ ]+ (?:tsp|tbsp|cups?) )?(?:grated )?zest and (?:[\d/ ]+ (?:tsp|tbsp|cups?) )?juice$/.test(prep) &&
       verbs.get("juiced")

@@ -1084,13 +1084,46 @@
         "clean_pot": { "type": "e-bxkwj7y9g3n", "note": "or the rinsed Dutch oven" },
         "seed_bowl": { "type": "e-xag44r7ghjv" },
         "seed_sheet": { "type": "e-v8gtyw32zg9", "lining": "parchment" },
-        "bowls": { "type": "e-wpsw428gf8p", "count": "1 per {serving}" }
+        "bowls": { "type": "e-wpsw428gf8p", "count": "1 per {serving}" },
+        "board": { "type": "e-8r2p5jx8vvc" },
+        "knife": { "type": "e-tp23uaymb8j" },
+        "rasp": { "type": "e-v6c4wc7q9pe" }
       },
       "nodes": [
-        { "id": "broccoli", "kind": "input", "product": "p-fr4ftn8kuuw", "qty": "2 [lb_av]", "measured": "before", "prep": "stalks trimmed, heads cut into florets", "provenance": { "spans": ["src-soup ing 1"] } },
+        { "id": "broccoli", "kind": "input", "product": "p-fr4ftn8kuuw", "qty": "2 [lb_av]", "measured": "before", "provenance": { "spans": ["src-soup ing 1"] } },
+        {
+          "id": "cut_broccoli",
+          "kind": "op",
+          "technique": "t-fvcjf35r8m3",
+          "in": ["broccoli"],
+          "uses": ["board", "knife"],
+          "text": "Trim the stalks of {broccoli} and cut the heads into florets.",
+          "time": { "attention": "active", "duration": "~4 min" },
+          "provenance": { "spans": ["src-soup ing 1"], "authored": ["time.duration"] }
+        },
         { "id": "oil", "kind": "input", "product": "p-jz4enwd2cth", "qty": "10 [tbs_us]", "provenance": { "spans": ["src-soup ing 2"] } },
-        { "id": "onion", "kind": "input", "product": "p-6jrddhj9j2k", "state": { "size": "large" }, "qty": "1", "measured": "before", "prep": "thinly sliced (about 1 1/2 cups)", "provenance": { "spans": ["src-soup ing 3"] } },
-        { "id": "garlic", "kind": "input", "product": "p-vttw52qu4hg", "state": { "size": "medium" }, "qty": "4 {clove}", "measured": "before", "prep": "crushed (about 4 tsp)", "provenance": { "spans": ["src-soup ing 4"] } },
+        { "id": "onion", "kind": "input", "product": "p-6jrddhj9j2k", "state": { "size": "large" }, "qty": "1", "measured": "before", "provenance": { "spans": ["src-soup ing 3"] }, "equivalent": { "qty": "~3/2 [cup_us]", "measured": "after" } },
+        {
+          "id": "slice_onion",
+          "kind": "op",
+          "technique": "t-zukhhjw2hau",
+          "in": ["onion"],
+          "uses": ["board", "knife"],
+          "text": "Thinly slice {onion}.",
+          "time": { "attention": "active", "duration": "~3 min" },
+          "provenance": { "spans": ["src-soup ing 3"], "authored": ["time.duration"] }
+        },
+        { "id": "garlic", "kind": "input", "product": "p-vttw52qu4hg", "state": { "size": "medium" }, "qty": "4 {clove}", "measured": "before", "provenance": { "spans": ["src-soup ing 4"] }, "equivalent": { "qty": "~4 [tsp_us]", "measured": "after" } },
+        {
+          "id": "crush_garlic",
+          "kind": "op",
+          "technique": "t-nz8bckpmwtt",
+          "in": ["garlic"],
+          "uses": ["board", "knife"],
+          "text": "Crush {garlic}.",
+          "time": { "attention": "active", "duration": "~1 min" },
+          "provenance": { "spans": ["src-soup ing 4"], "authored": ["time.duration"] }
+        },
         { "id": "coriander", "kind": "input", "product": "p-mh5gtf35auk", "qty": "1 [tsp_us]", "provenance": { "spans": ["src-soup ing 5"] } },
         { "id": "pepper_flakes", "kind": "input", "product": "p-sgfmcqnwwcm", "qty": "1/4 [tsp_us]", "provenance": { "spans": ["src-soup ing 6"] } },
         {
@@ -1120,8 +1153,28 @@
         { "id": "cumin", "kind": "input", "product": "p-xyhv9ksc9b7", "qty": "1/2 [tsp_us]", "provenance": { "spans": ["src-soup ing 11"] } },
         { "id": "mustard", "kind": "input", "product": "p-fu6h5xsk4qt", "qty": "1/4 [tsp_us]", "provenance": { "spans": ["src-soup ing 12"] } },
         { "id": "turmeric", "kind": "input", "product": "p-j3sh6u4n8gy", "qty": "1/4 [tsp_us]", "provenance": { "spans": ["src-soup ing 13"] } },
-        { "id": "parsley", "kind": "input", "product": "p-fv9kmsq6mcy", "qty": "2 [tbs_us]", "measured": "after", "prep": "leaves, minced", "provenance": { "spans": ["src-soup ing 14"] } },
-        { "id": "lemon", "kind": "input", "product": "p-82x86dwyrc2", "qty": "1", "prep": "zest only", "provenance": { "spans": ["src-soup ing 15"] } },
+        { "id": "parsley", "kind": "input", "product": "p-fv9kmsq6mcy", "qty": "~4 {sprig}", "measured": "before", "provenance": { "spans": ["src-soup ing 14"], "authored": ["qty"] }, "equivalent": { "qty": "2 [tbs_us]", "measured": "after" } },
+        {
+          "id": "mince_parsley",
+          "kind": "op",
+          "technique": "t-2pftme2jpht",
+          "in": ["parsley"],
+          "uses": ["board", "knife"],
+          "text": "Pick the leaves from {parsley} and mince them.",
+          "time": { "attention": "active", "duration": "~2 min" },
+          "provenance": { "spans": ["src-soup ing 14"], "authored": ["time.duration"] }
+        },
+        { "id": "lemon", "kind": "input", "product": "p-82x86dwyrc2", "qty": "1", "provenance": { "spans": ["src-soup ing 15"] } },
+        {
+          "id": "zest_lemon",
+          "kind": "op",
+          "technique": "t-jfde724t5ve",
+          "in": ["lemon"],
+          "uses": ["rasp"],
+          "text": "Grate only the zest of {lemon}.",
+          "time": { "attention": "active", "duration": "~1 min" },
+          "provenance": { "spans": ["src-soup ing 15"], "authored": ["time.duration"] }
+        },
         {
           "id": "preheat",
           "kind": "op",
@@ -1138,9 +1191,9 @@
           "id": "toss",
           "kind": "op",
           "technique": "t-3dxbjtftaw4",
-          "in": ["broccoli", { "from": "oil", "qty": "2 [tbs_us]" }],
+          "in": ["cut_broccoli", { "from": "oil", "qty": "2 [tbs_us]" }],
           "uses": ["sheets"],
-          "text": "Toss {broccoli} with {oil} and spread it evenly over the two sheets.",
+          "text": "Toss the broccoli florets with {oil} and spread it evenly over the two sheets.",
           "time": { "attention": "active", "duration": "2-3 min" },
           "provenance": { "spans": ["src-soup step 1"], "authored": ["time.duration"] }
         },
@@ -1172,10 +1225,10 @@
           "id": "sweat",
           "kind": "op",
           "technique": "t-ddwt7gfbb3v",
-          "in": ["heat_oil", "onion", "garlic"],
+          "in": ["heat_oil", "slice_onion", "crush_garlic"],
           "uses": ["pot", "burner"],
           "settings": { "burner": "medium-high" },
-          "text": "Add {onion} and {garlic}; cook, stirring, until softened.",
+          "text": "Add the sliced onion and the crushed garlic; cook, stirring, until softened.",
           "time": { "attention": "active", "duration": "3 min", "endpoint": { "sensory": "softened" } },
           "provenance": { "spans": ["src-soup step 2"] }
         },
@@ -1270,9 +1323,9 @@
           "id": "dress",
           "kind": "op",
           "technique": "t-sbxvmg8wa9v",
-          "in": ["cool_seeds", "parsley", "lemon", { "from": "oil", "qty": "remainder" }],
+          "in": ["cool_seeds", "mince_parsley", "zest_lemon", { "from": "oil", "qty": "remainder" }],
           "uses": ["seed_bowl"],
-          "text": "Scrape the seeds into the bowl and stir in {parsley}, the zest of {lemon}, and {oil}.",
+          "text": "Scrape the seeds into the bowl and stir in the minced parsley, the lemon zest, and {oil}.",
           "time": { "attention": "active", "duration": "1-2 min" },
           "provenance": { "spans": ["src-soup step 5"], "authored": ["time.duration"] }
         },

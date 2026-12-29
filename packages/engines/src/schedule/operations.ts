@@ -25,7 +25,7 @@ import {
 } from "../core/index.ts";
 import { span, seconds, num } from "./duration.ts";
 import { stationFor, takesRaw, washTime } from "./stations.ts";
-import { type Limit, limitOf, aheadOf } from "./storage.ts";
+import { type Limit, limitOf, aheadOf, storageStep } from "./storage.ts";
 import {
   type PollingLexicon,
   type ScheduleOptions,
@@ -62,7 +62,7 @@ interface BuiltOps {
 /** The timeline's summary issues for a `buildOps()` result, in the order it has always reported them.
  * @experimental
  */
-export function summaryIssues({ untimed, intermittent }: BuiltOps): string[] {
+export function summaryIssues({ untimed, intermittent }: Pick<BuiltOps, "untimed" | "intermittent">): string[] {
   return [
     ...(intermittent.length
       ? [
@@ -73,19 +73,37 @@ export function summaryIssues({ untimed, intermittent }: BuiltOps): string[] {
   ];
 }
 
-/**
- * An intermittent op's polls and its share of the cook: the time per check over the check interval, from the step
- * or its Technique in the lexicon. A step that takes no time polls not at all; when neither says, the op takes the
- * whole cook and the timeline says so.
+/** Storage timing with the same cook load and checks used for ordinary steps.
+ * @experimental
  */
-function pollingOf(
-  x: XNode,
+export function storageWork(
+  path: string,
+  entry: StorageEntry,
+  which: "enter" | "exit",
+  lexicon: PollingLexicon | undefined,
+  issues: string[],
+) {
+  const step = storageStep(path, entry, which);
+  if (!step) return undefined;
+  const { node, written, attention, dur } = step;
+  if (attention === "intermittent" && !lexicon) issues.push(...summaryIssues({ untimed: [], intermittent: [node] }));
+  return { ...step, ...cookLoad(node, written, attention, dur, lexicon, issues) };
+}
+
+/**
+ * A step's share of the cook and any checks. An intermittent step uses its own polling details or its
+ * Technique's defaults. With a lexicon but no polling details, reserve the whole cook and say so.
+ */
+function cookLoad(
+  path: string,
+  node: Pick<OpNode, "technique" | "time">,
+  cls: "active" | "passive" | "intermittent",
   dur: number,
-  lexicon: PollingLexicon,
+  lexicon: PollingLexicon | undefined,
   issues: string[],
 ): { readonly load: number; readonly poll?: Poll } {
-  const node = x.node;
-  if (node.kind !== "op" || dur <= 0) return { load: 0 };
+  if (cls === "active") return { load: 100 };
+  if (cls === "passive" || !lexicon || dur <= 0) return { load: 0 };
   const attention = node.time?.attention;
   const said = typeof attention === "object" ? attention : undefined;
   const fallback = lexicon.techniques.get(node.technique)?.polling;
@@ -106,7 +124,7 @@ function pollingOf(
           : seconds(fallback.every);
   if (cost === undefined || every === undefined || every <= 0) {
     issues.push(
-      `${x.path}: no polling defaults for ${lexicon.techniques.get(node.technique)?.slug ?? node.technique}; taking all of the cook`,
+      `${path}: no polling defaults for ${lexicon.techniques.get(node.technique)?.slug ?? node.technique}; taking all of the cook`,
     );
     return { load: 100 };
   }
@@ -131,10 +149,12 @@ function countOf(text: string): number {
 
  * @experimental
  */
-export function pollTimes(placed: readonly Placed[], ops: Map<string, Op>): Map<string, readonly number[]> {
+export function pollTimes(
+  placed: readonly (Placed & { readonly poll: Poll | undefined })[],
+): Map<string, readonly number[]> {
   const checks = placed
     .flatMap((p) => {
-      const poll = ops.get(p.path)?.poll;
+      const { poll } = p;
       if (poll === undefined) return [];
       return Array.from({ length: poll.count }, (_, i) => ({
         path: p.path,
@@ -283,11 +303,9 @@ export function buildOps(
     if (!r && lane) r = stateful.get(lane)!.preheat;
     if (!r) untimed.push(x.path);
     const dur = r?.typ ?? 0;
-    // An intermittent step's share comes from its polling, which only a lexicon can supply.
-    const polling = cls === "intermittent" && opts.lexicon ? pollingOf(x, dur, opts.lexicon, issues) : undefined;
+    const { load, poll } = cookLoad(x.path, x.node, cls, dur, opts.lexicon, issues);
     // A step that takes no time can't hold an oven at a temperature.
     if (dur > 0 && heat.length) raw.set(x.path, heat);
-    const load = cls === "active" ? 100 : (polling?.load ?? 0);
     const per =
       r !== undefined && t?.duration !== undefined ? perItemShape(x, t.duration, r.typ, load, byPath) : undefined;
     if (per) perItems.set(x.path, per);
@@ -298,7 +316,7 @@ export function buildOps(
       dur,
       range: { min: r?.min ?? 0, max: r ? r.max : 0 },
       load,
-      poll: polling?.poll,
+      poll,
       ...(known !== undefined ? { defaulted: true as const } : {}),
       needs,
       heat: [],

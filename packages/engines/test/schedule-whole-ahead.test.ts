@@ -16,15 +16,34 @@ describe("schedule: a sub-recipe too long for the last window is made whole earl
   it("risotto: the vegetable stock is made whole a day ahead and kept in the fridge", () => {
     const lib = load("stock.json");
     const exp = expand(lib, "risotto-butternut-pressure-cooker", { choose: { stock: "homemade" } });
-    const tl = schedule(exp, lib, {
-      available: [
-        [-D - 4 * H, -D],
-        [-75 * 60, 0],
-      ],
-    });
+    const withWindow = (minutes: number) =>
+      schedule(exp, lib, {
+        available: [
+          [-D - 4 * H, -D],
+          [-minutes * 60, 0],
+        ],
+      });
+    // The original window now pushes peeling into the previous day. The
+    // scheduler must still flag that wait and refrigerate the finished stock.
+    const tight = withWindow(75);
+    expect(tight.tasks.find((t) => t.node === "stock/strain")?.stored).toBe("fridge");
+    expect(keeps(tight.issues)).toEqual([expect.stringContaining("peel_squash: waits")]);
+    const tl = withWindow(80);
+    expect(tl.tasks.find((t) => t.node === "peel_squash")?.start).toBeGreaterThanOrEqual(-80 * 60);
     expect(keeps(tl.issues)).toEqual([]);
     expect(tl.tasks.find((t) => t.node === "stock/strain")?.stored).toBe("fridge");
-    for (const step of ["combine", "boil", "simmer", "lift", "strain"])
+    for (const step of [
+      "trim_leeks",
+      "halve_onion",
+      "crush_garlic",
+      "chop_celery",
+      "chop_carrot",
+      "combine",
+      "boil",
+      "simmer",
+      "lift",
+      "strain",
+    ])
       expect(tl.tasks.find((t) => t.node === `stock/${step}`)?.start).toBeLessThan(-D);
   });
 

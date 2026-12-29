@@ -1,5 +1,5 @@
 import { type Library } from "../core/index.ts";
-import { type Limit, storageStep, stepsTime, limitOfEntry } from "./storage.ts";
+import { type Limit, stepsTime, limitOfEntry } from "./storage.ts";
 import {
   type Window,
   type Task,
@@ -8,12 +8,14 @@ import {
   type Edge,
   type Op,
   type Placed,
+  type Poll,
+  type PollingLexicon,
   rangeOf,
   must,
   cmpStr,
 } from "./model.ts";
 import { lagOf } from "./interjections.ts";
-import { storageFor } from "./operations.ts";
+import { storageFor, storageWork } from "./operations.ts";
 import { windowProblem } from "./availability.ts";
 
 /** Where a stored output's written `enter` and `exit` steps go: the condition, and what the `exit` step comes before. */
@@ -39,10 +41,15 @@ export function tasksStored(ops: Map<string, Op>, placed: readonly Placed[], lib
 /** The outputs a placement stores whose condition has steps to place; a pipelined output keeps none.
  * @experimental
  */
-export function storagePlan(ops: Map<string, Op>, placed: readonly Placed[], lib: Library): Map<string, Storing> {
+export function storagePlan(
+  tasks: readonly Task[],
+  ops: Map<string, Op>,
+  placed: readonly Placed[],
+  lib: Library,
+): Map<string, Storing> {
   const at = new Map(placed.map((p) => [p.path, p]));
   return new Map(
-    tasksStored(ops, placed, lib).flatMap((t): [string, Storing][] => {
+    tasks.flatMap((t): [string, Storing][] => {
       const op = must(ops, t.node);
       const entry = storageFor(op.x, lib)?.find((e) => e.condition === t.stored);
       if (t.stored === undefined || !entry || !(entry.enter || entry.exit)) return [];
@@ -68,6 +75,8 @@ export function withStorageSteps(
   ops: ReadonlyMap<string, Op>,
   plan: ReadonlyMap<string, Storing>,
   lib: Library,
+  lexicon: PollingLexicon | undefined,
+  issues: string[],
 ): Map<string, Op> {
   const out = new Map([...ops].map(([p, o]): [string, Op] => [p, { ...o, preds: [...o.preds], succs: [...o.succs] }]));
   for (const [path, { condition, before }] of [...plan].sort((a, b) => cmpStr(a[0], b[0]))) {
@@ -77,7 +86,7 @@ export function withStorageSteps(
     const limit = limitOfEntry(entry);
     const kept = { max: limit.max, ...(limit.imputed ? { imputed: true } : {}) };
     const step = (which: "enter" | "exit"): Op | undefined => {
-      const timing = storageStep(path, entry, which);
+      const timing = storageWork(path, entry, which, lexicon, issues);
       if (!timing) return undefined;
       const { written, node, dur, range, load, safe } = timing;
       const op: Op = {
@@ -91,7 +100,7 @@ export function withStorageSteps(
         dur,
         range,
         load,
-        poll: undefined,
+        poll: timing.poll,
         needs: [],
         heat: [],
         safe,
@@ -137,7 +146,12 @@ export function withStorageSteps(
 /** The ops of a timeline: those of `ops`, with the storage steps it holds.
  * @experimental
  */
-export function heldStorageSteps(ops: Map<string, Op>, timeline: Timeline, lib: Library): Map<string, Op> {
+export function heldStorageSteps(
+  ops: Map<string, Op>,
+  timeline: Timeline,
+  lib: Library,
+  lexicon: PollingLexicon | undefined,
+): Map<string, Op> {
   const at = new Map(timeline.tasks.map((t) => [t.node, t]));
   const plan = new Map(
     timeline.tasks.flatMap((t): [string, Storing][] => {
@@ -148,7 +162,7 @@ export function heldStorageSteps(ops: Map<string, Op>, timeline: Timeline, lib: 
       return [[t.node, { condition: t.stored, ...(before !== undefined ? { before } : {}) }]];
     }),
   );
-  return plan.size ? withStorageSteps(ops, plan, lib) : ops;
+  return plan.size ? withStorageSteps(ops, plan, lib, lexicon, []) : ops;
 }
 
 /** The ops with the outputs of `paths` allowed to wait as long as their longest listed condition keeps them.
@@ -288,12 +302,13 @@ export function storedIn(
   return (bridging[0] ?? fits[0])?.condition;
 }
 
+type Appended = Placed & { readonly poll: Poll | undefined };
+
 /**
  * The fallback where the storage steps couldn't be placed (see `withStorageSteps()`): inferred tasks for each stored
  * output's written `enter` step (right after its producer) and `exit` step (ending when the first consumer starts,
- * or at serving), each at its least duration. They aren't counted in the goals, nor placed against the cook's other
- * work; a step outside the availability windows is reported as an issue, an intermittent one counting as needing the
- * cook.
+ * or at serving), each at its least duration. They count against cook capacity but don't change the goals.
+ * Keep polling warnings separate from window violations when comparing placements.
 
  * @experimental
  */
@@ -303,10 +318,12 @@ export function storageSteps(
   placed: readonly Placed[],
   lib: Library,
   windows: readonly Window[],
-  issues: string[],
-): Task[] {
+  lexicon: PollingLexicon | undefined,
+) {
+  const issues: string[] = [];
+  const windowIssues: string[] = [];
   const at = new Map(placed.map((p) => [p.path, p]));
-  return tasks.flatMap((t): Task[] => {
+  const steps = tasks.flatMap((t): Appended[] => {
     const op = ops.get(t.node);
     const entry =
       t.stored === undefined || !op ? undefined : storageFor(op.x, lib)?.find((s) => s.condition === t.stored);
@@ -315,25 +332,26 @@ export function storageSteps(
       (n): n is number => n !== undefined,
     );
     const consumer = Math.min(...ends);
-    const step = (which: "enter" | "exit", from: number, dir: 1 | -1): Task[] => {
-      const timing = storageStep(t.node, entry, which);
+    const step = (which: "enter" | "exit", from: number, dir: 1 | -1): Appended[] => {
+      const timing = storageWork(t.node, entry, which, lexicon, issues);
       if (!timing) return [];
       const { node, dur, range, load, safe } = timing;
       const [start, end] = dir === 1 ? [from, from + dur] : [from - dur, from];
-      // Not placed against the cook's other work yet, but an issue is reported where a step falls outside the windows.
-      issues.push(...windowProblem(windows, { node, load: safe ? 0 : 100, safe }, { start, end }));
+      windowIssues.push(...windowProblem(windows, { node, load, safe }, { start, end }));
       return [
         {
-          node,
+          path: node,
           start,
           end,
           load,
-          resources: load ? ["cook"] : [],
-          range: rangeOf(range),
-          inferred: true,
+          poll: timing.poll,
+          needs: [],
+          heat: [],
+          inferred: { range: rangeOf(range) },
         },
       ];
     };
     return [...step("enter", t.end, 1), ...(Number.isFinite(consumer) ? step("exit", consumer, -1) : [])];
   });
+  return { steps, issues, windowIssues };
 }
