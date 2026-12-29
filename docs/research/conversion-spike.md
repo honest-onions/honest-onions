@@ -108,7 +108,7 @@ Over all 300 recipes: 5752 direct data edges, 1395 that need coreference (934 `e
 
 ## Running it
 
-Everything stays in `research/data/`, which git ignores, and a second run skips what's already there.
+For the [private Paprika gold set](../../CONTRIBUTING.md#reviewing-the-private-gold-set), use `prepare-gold` and the separate `--gold-run` workflow. The corpus workflow below keeps everything in `research/data/`, which git ignores, and a second run skips what's already there.
 
 1. `pnpm --filter @honestonions/corpora start` downloads r-100 and r-200 and prints the stats. If there's a Paprika export (`.paprikarecipes`) in `~/private/paprika/`, it reads that too and fetches about 300 of its source pages.
 2. `OPENROUTER_API_KEY=… pnpm --filter @honestonions/conversion start --model <id>` converts recipes to draft L2.

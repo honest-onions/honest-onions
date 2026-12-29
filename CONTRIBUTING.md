@@ -107,19 +107,32 @@ Startup rejects malformed configuration, duplicate household, food or nutrient I
 | `pnpm --filter @honestonions/corpora fdc` | Proposes Product conversion facts from USDA data, in `research/fdc/report.md`. Edits no fixture. |
 | `pnpm --filter @honestonions/conversion start` | Converts a corpus with a model. **Spends money** ([guide](docs/research/conversion-spike.md#running-it)). |
 | `pnpm --filter @honestonions/conversion eval` | Scores the conversions, with no model calls ([guide](docs/research/conversion-spike.md#eval-harness-53)). |
+| `pnpm --filter @honestonions/conversion prepare-gold --gold <dir>` | Copies the [private gold sources](#reviewing-the-private-gold-set) to a fresh run outside the checkout. No model calls. |
 | `pnpm --filter @honestonions/conversion review-gold --gold <dir>` | Checks the [private gold set](#reviewing-the-private-gold-set) and writes local reports with timelines. No model calls. |
 | `pnpm --filter @honestonions/conversion intermediates` | Names the conversions' intermediate Products. **Spends money** ([guide](docs/research/conversion-spike.md#running-it)). |
 
 ### Reviewing the private gold set
 
-After rebuilding the [manifest](packages/conversion/gold-manifest.json) recipes, the operator can run this offline from the repository root.
+To rebuild from old drafts, start offline from the repository root. Use an absolute directory outside the checkout. Keep sources, drafts, reference bundles and reports private.
 
 ```sh
-pnpm --filter @honestonions/conversion review-gold --gold "$HOME/private/gold"
+pnpm --filter @honestonions/conversion prepare-gold --gold "$HOME/private/gold"
 ```
 
-Use an absolute directory outside the checkout. For each manifest id, supply `<id>.json` (one self-contained `recipe-graph/1.0` L2 bundle) and `sources/<id>.json` (the [conversion source](packages/conversion/src/source.ts) with matching `id`, `title`, `ingredients` and `steps`). Keep the bundles, sources and reports private.
+This reads only `sources/<id>.json` for each of the 20 [manifest](packages/conversion/gold-manifest.json) ids. Each [conversion source](packages/conversion/src/source.ts) needs the matching id, a title, optional URL, and arrays of ingredient and step strings. Each array entry is one already-split line. Running Paprika’s `textPieces` on those strings again could reinterpret escaped markup and shift citations. The saved id determines the Implementation and its `src-<id>` citations even when the title has a different slug.
+
+The command creates a fresh sibling named `gold-run-*` with source copies and an empty conversion cache. It leaves the old directory untouched, including any `recipe-graph/0-draft` bundles. Set `run` to the absolute path of the new directory. To change a source, prepare another run. Both conversion and evaluation check the saved cache keys for source changes.
+
+Only with separate operator approval for the model, sending private text and spending money, use `pnpm --filter @honestonions/conversion start --gold-run "$run" --model <approved-model> --limit 20`. This uses the existing API key requirement, shared spend ledger and limits. Each result goes under `$run/conversions/<model-slug>/prompt-<version>/`. A successful result’s `bundle` field is a draft. Inspect the warnings and failures, correct the draft against the source, and save one self-contained `recipe-graph/1.0` L2 bundle per `$run/<id>.json`. No command promotes a draft to gold.
+
+Run the offline check on the rebuilt set. It also works with an existing directory of matching bundles and sources.
+
+```sh
+pnpm --filter @honestonions/conversion review-gold --gold "$run"
+```
 
 Open the new `review-*/index.md` under that directory. Each run leaves old reviews and inputs untouched. Missing, obsolete or invalid inputs get a repair report. Each valid bundle gets its numbered source lines, recipe graph with citations and the default `pnpm hon schedule` timeline (typical US apartment, just in time, serve by 18:00, optional nodes omitted). The command exits nonzero for invalid inputs, warnings or scheduling issues. Read the reports for details.
 
 Spot-check at least the five marked recipes against the source before using the set for evaluation. Check prep and optional ingredients, seasoning and split quantities, step boundaries, shared-pan order and oven temperatures. A successful run still needs the operator’s judgment.
+
+After operator acceptance, `pnpm --filter @honestonions/conversion eval --gold-run "$run"` scores the private cache offline against those 20 separate bundles. The report includes any model that helped draft the references. Account for that when comparing models. Neither command accepts `--corpus` alongside `--gold-run`, and `eval` also rejects a separate `--gold` in this mode.
