@@ -35,6 +35,8 @@ export function versionProblems(
   const unusable = unusableRecipe(version.implementation);
   for (const port of unusable.missingOutputs)
     problems.push({ pointer: `/implementation/outputs/${escapePointer(port)}`, code: "custom", missing: false });
+  for (const index of unusable.badNodes)
+    problems.push({ pointer: `/implementation/nodes/${index}`, code: "custom", missing: false });
   for (const { name } of unusable.badDefaults)
     problems.push({ pointer: `/implementation/params/${escapePointer(name)}/default`, code: "custom", missing: false });
   if (unusable.cycle !== undefined) problems.push({ pointer: "/implementation/nodes", code: "custom", missing: false });
@@ -102,6 +104,21 @@ class Refused extends Error {
   }
 }
 
+/** PostgreSQL jsonb cannot store NUL in either a string value or an object key, even in canonical JSON. */
+export function containsNul(value: unknown): boolean {
+  const pending = [value];
+  while (pending.length > 0) {
+    const current = pending.pop();
+    if (typeof current === "string" && current.includes("\u0000")) return true;
+    if (current === null || typeof current !== "object") continue;
+    for (const [key, item] of Object.entries(current)) {
+      if (key.includes("\u0000")) return true;
+      pending.push(item);
+    }
+  }
+  return false;
+}
+
 /** Each Version in canonical form under its content id, or why it has none. Reads nothing. */
 function identify(versions: readonly NewVersion[]): { checked: Checked[]; refusals: Refusal[] } {
   const checked: Checked[] = [];
@@ -111,6 +128,10 @@ function identify(versions: readonly NewVersion[]): { checked: Checked[]; refusa
     if (!parsed.success) {
       for (const issue of parsed.error.issues)
         refusals.push({ index, path: ["body", ...issue.path.map(String)], code: issue.code, missing: false });
+      return;
+    }
+    if (containsNul(parsed.data)) {
+      refusals.push({ index, path: ["body"], code: "custom", missing: false });
       return;
     }
     let canonical: Version;

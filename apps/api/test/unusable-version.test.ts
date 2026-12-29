@@ -101,7 +101,25 @@ async function setup() {
   return { database, household, post, view, store };
 }
 
+const water = { id: "water", kind: "input", product: localReferenceId("p", "water"), qty: "1 g" };
+const unknownParam = recipe({ nodes: [{ ...water, qty: "$missing" }] });
+const stateParam = recipe({
+  params: { texture: { kind: "state", default: "smooth" } },
+  nodes: [{ ...water, qty: "$texture" }],
+});
+const noGuestCount = recipe({ nodes: [{ ...water, qty: "1 g per {guest}" }] });
+const missingOption = recipe({
+  nodes: [{ id: "water", kind: "choice", default: "warm", options: { cold: { product: water.product, qty: "1 g" } } }],
+});
+const duplicateId = recipe({ nodes: [water, { ...water, qty: "2 g" }] });
+
 const cases = [
+  ["an undeclared quantity param", unknownParam, "/implementation/nodes/0"],
+  ["a state param used as an amount", stateParam, "/implementation/nodes/0"],
+  ["a rate with no matching param", noGuestCount, "/implementation/nodes/0"],
+  ["a choice without its default option", missingOption, "/implementation/nodes/0"],
+  ["a duplicate node id", duplicateId, "/implementation/nodes/1"],
+  ["a NUL in the Version message", { ...recipe({}), meta: { message: "test\u0000" } }, ""],
   ["a scale param whose default isn't a quantity", badDefault, "/implementation/params/pots/default"],
   ["a cycle through a use's bind", bindCycle, "/implementation/nodes"],
   ["a Lock naming a Version the household doesn't hold", unheldLock, "/lock/stock"],
@@ -188,6 +206,9 @@ describe("a Version the engines can't use", () => {
   });
 
   test.each([
+    ["an unmatched rate", noGuestCount, "no param counted in {guest}"],
+    ["a missing option", missingOption, 'default "warm" is not an option'],
+    ["a duplicate node id", duplicateId, "duplicate node id"],
     ["a bad param default", badDefault, "pots"],
     ["a cycle through a bind", bindCycle, "cycle"],
   ])("view answers 200 for a stored recipe with %s, and says what's wrong", async (_, version, word) => {

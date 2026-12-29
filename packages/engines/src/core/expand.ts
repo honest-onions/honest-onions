@@ -25,7 +25,7 @@ import {
 } from "@honestonions/recipe-schema";
 import { roundToCount } from "./amounts.ts";
 import { type Library, conversionsOf, isA, pinLabel, portFor } from "./library.ts";
-import { nodeOfRef, refOf, topoOrder } from "./graph.ts";
+import { nodeOfRef, rateTerm, refOf, topoOrder } from "./graph.ts";
 import { compareCodeUnits } from "./order.ts";
 import { type Scaling, scaled } from "./scaling.ts";
 
@@ -123,6 +123,8 @@ export interface XNode {
   unresolved?: boolean;
   /** A `use` served from a shared batch: this node is its portion. */
   batch?: string;
+  /** For plating ops, authored input ref → surviving local ref after skipped steps pass food through. */
+  placementSources?: ReadonlyMap<string, string>;
   inputs: XEdge[];
   after: string[];
   control?: XControlEdge[];
@@ -303,12 +305,15 @@ class ExpansionBuilder {
     const { rootId, nodes, issues, selections, decisions, dropped, batches, aliases, usePorts } = this;
     const byPath = new Map(nodes.map((n) => [n.path, n]));
     const nodeOf = (ref: string) => (byPath.has(ref) ? ref : ref.slice(0, ref.lastIndexOf(".")));
-    const resolve = (ref: string): string | undefined => {
+    const resolveDraw = (ref: string): { from: string; subject: string } | undefined => {
       let cur = ref;
+      let subject: string | undefined;
       for (let hops = 0; hops < 64; hops++) {
         const node = cur.includes(".") ? cur.slice(0, cur.lastIndexOf(".")) : cur;
-        const use = node !== cur ? usePorts.get(node) : undefined;
-        if (use) {
+        // Keep the parent's component name, even when the draw resolves inside a sub-recipe.
+        const use = usePorts.get(node);
+        if (use) subject ??= cur;
+        if (use && node !== cur) {
           const out = use.outputs[cur.slice(node.length + 1)];
           if (!out) {
             issues.push(`${ref}: the sub-recipe has no output ${cur.slice(node.length + 1)}`);
@@ -318,17 +323,23 @@ class ExpansionBuilder {
           continue;
         }
         const next = aliases.get(node);
-        if (next === undefined) return byPath.has(node) ? cur : undefined;
+        if (next === undefined) return byPath.has(node) ? { from: cur, subject: subject ?? cur } : undefined;
         cur = next;
       }
       issues.push(`alias loop at ${ref}`);
       return undefined;
     };
+    const resolve = (ref: string) => resolveDraw(ref)?.from;
+    const local = (ref: string) => ref.slice(ref.lastIndexOf("/") + 1);
     const drawnPools = new Set<string>();
     for (const n of nodes) {
+      const sources = n.node.kind === "op" && n.node.placements ? new Map<string, string>() : undefined;
+      if (sources) n.placementSources = sources;
       n.inputs = n.inputs.flatMap((e) => {
-        const from = resolve(e.from);
-        if (from === undefined) return [];
+        const draw = resolveDraw(e.from);
+        if (!draw) return [];
+        const { from, subject } = draw;
+        sources?.set(local(e.from), local(subject));
         // Count resolved draws, so skipped steps don't turn a single use into a shared pool.
         const src = byPath.get(nodeOf(from));
         if (src?.equivalent || src?.boundFrom !== undefined) {
@@ -1119,8 +1130,7 @@ class ExpansionBuilder {
     }
     const rate = parseRate(q);
     if (rate) {
-      const per = [...f.quantities.values()].find((v) => v.terms.length === 1 && v.terms[0]!.unit === rate.per)
-        ?.terms[0];
+      const per = [...f.quantities.values()].map(rateTerm).find((term) => term?.unit === rate.per);
       if (!per) throw new Error(`${f.impl.id}: no param counted in ${rate.per} for ${q}`);
       return scaled(rate.qty, per.lo, f.approx || per.approx);
     }

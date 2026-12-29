@@ -40,7 +40,7 @@ import { and, eq } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { Context } from "hono";
 import type { AppEnv } from "../context.ts";
-import { type CommitResult, commitVersions } from "../commit.ts";
+import { type CommitResult, commitVersions, containsNul } from "../commit.ts";
 import { getRef, getVersion, listRefs } from "../objects.ts";
 import { problem, problemResponses, toValidationErrors } from "../problems.ts";
 import { type LoadedRecipe, loadDraft, loadRecipe } from "../recipes.ts";
@@ -789,6 +789,7 @@ export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
     // A draft belongs to a recipe the household holds; checking it stores nothing and moves no ref.
     if ((await getRef(db, householdId, params.data.ref)) === undefined) return problem(c, "not-found");
 
+    if (containsNul(version)) return unstorable(c);
     let loaded: LoadedRecipe;
     try {
       loaded = await loadDraft(db, householdId, version);
@@ -836,6 +837,7 @@ export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
     if (ref === undefined) return problem(c, "not-found");
     if (ref.target !== expected) return problem(c, "conflict");
 
+    if (containsNul(product)) return unstorable(c, "/body/product");
     const name = product.trim();
     const slug = productSlugOf(name);
     if (!ReferenceSlug.safeParse(slug).success)
