@@ -482,6 +482,11 @@ export function free(
   return blockingResource(placed, start, end, op, checkTether) === undefined;
 }
 
+/** The equipment name used for shared capacity conflicts.
+ * @experimental
+ */
+export const equipmentResource = (lane: string) => `the ${lane}`;
+
 /** The first resource preventing this placement, or undefined when it fits.
  * @experimental
  */
@@ -502,7 +507,9 @@ export function blockingResource(
 
   for (const t of points) {
     const at = over.filter((x) => x.start <= t && x.end > t);
-    const own = occupancy === undefined ? at : at.filter((x) => occupancy(stepOfTask(x)) === person);
+    // Two unassigned tasks have no known person in common. Equipment still applies.
+    const own =
+      occupancy === undefined ? at : at.filter((x) => person !== undefined && occupancy(stepOfTask(x)) === person);
 
     if (checkTether && own.some((x) => breaksTether(op, x))) return person?.name ?? "the cook";
     if (op.load > 0 && own.reduce((s, x) => s + x.load, 0) + op.load > 100) return person?.name ?? "the cook";
@@ -513,7 +520,7 @@ export function blockingResource(
         (s, x) => s + x.needs.filter((n) => n.lane === need.lane).reduce((a, n) => a + n.units, 0),
         0,
       );
-      if (used + need.units > need.capacity) return `the ${need.lane}`;
+      if (used + need.units > need.capacity) return equipmentResource(need.lane);
     }
   }
   return undefined;
@@ -662,36 +669,80 @@ export function preheats(placed: readonly Placed[], stateful: StatefulLanes): Pl
   return out;
 }
 
+// Only recipe steps can be the destination of an inferred walk.
+const handsOnStep = (p: Placed) => !p.addition && !p.inferred && p.load > 0 && p.end > p.start;
+
+/** A recorded arrival establishes the station until another hands-on step begins.
+ * Rounding can give a walk zero duration. If several cooks arrive together,
+ * prefer the required station.
+ * @experimental
+ */
+export function lastWalk(placed: readonly Placed[], station: string | undefined, start: number): Placed | undefined {
+  if (station === undefined) return;
+  let walk: Placed | undefined;
+  let latestStart = -Infinity;
+  for (const step of placed) {
+    if (handsOnStep(step) && step.start < start) latestStart = Math.max(latestStart, step.start);
+    if (!step.path.startsWith("move@") || step.end > start) continue;
+    if (!walk || step.end > walk.end || (step.end === walk.end && step.station === station)) walk = step;
+  }
+  return walk && latestStart < walk.end ? walk : undefined;
+}
+
+/** Find the last hands-on step before a change of station. Overlapping work
+ * or a whole passive step in the gap means no walk is needed.
+ * @experimental
+ */
+export function moveOrigin(
+  placed: readonly Placed[],
+  station: string | undefined,
+  start: number,
+  close?: ReadonlySet<string>,
+): { end: number; recordedWalk: boolean } | undefined {
+  if (station === undefined) return;
+  const walk = lastWalk(placed, station, start);
+  let from: Placed | undefined;
+  let closeEnd = -Infinity;
+  for (const step of placed) {
+    if (step.start >= start || !handsOnStep(step)) continue;
+    if (step.end > start) return;
+    if (close?.has(step.path)) closeEnd = Math.max(closeEnd, step.end);
+    if (!from || step.end > from.end || (step.end === from.end && cmpStr(step.path, from.path) < 0)) from = step;
+  }
+  // Preserve an immediate handoff from any last recipe step. A recorded walk
+  // can establish the station even when it ends alongside that step.
+  if (from?.end === closeEnd) return;
+  // Another cook finishing work already underway can delay a new walk but
+  // cannot undo a recorded arrival.
+  const origin = walk?.station ?? from?.station;
+  if (origin === undefined || origin === station) return;
+  const end = Math.max(from?.end ?? -Infinity, walk?.end ?? -Infinity);
+  if (placed.some((p) => p.load === 0 && p.end > p.start && end <= p.start && p.end <= start)) return;
+  return { end, recordedWalk: walk !== undefined };
+}
+
 /**
  * Insert a move when the cook changes stations and the gap allows it.
- * Compare each step that needs the cook with the last earlier work to finish.
- * Skip the move if a scheduled passive task starts and finishes in the gap.
  * Try the slot just before the next step, then the slot just after the previous one.
  * Use the first slot that respects availability, other work and station restrictions.
  * @experimental
  */
 export function movesFor(placed: readonly Placed[], move: number, windows: readonly Window[]): Placed[] {
   if (move <= 0) return [];
-  const loaded = placed.filter((p) => !p.addition && p.load > 0 && p.end > p.start);
-  const ordered = loaded
-    .filter((p) => p.station !== undefined)
+  const ordered = placed
+    .filter((p) => handsOnStep(p) && p.station !== undefined)
     .sort((a, b) => a.start - b.start || cmpStr(a.path, b.path));
   const numbers = new Map<string, number>();
   const out: Placed[] = [];
   for (const b of ordered) {
     const station = b.station;
     if (station === undefined) continue;
-    const earlier = loaded.filter((p) => p !== b && p.start < b.start);
-    if (!earlier.length) continue;
-    const E = Math.max(...earlier.map((p) => p.end));
-    if (E > b.start || b.start - E < move) continue;
-    const from = earlier.filter((p) => p.end === E).sort((a, b) => cmpStr(a.path, b.path))[0];
-    if (from === undefined || from.station === undefined || from.station === station) continue;
-    if (placed.some((p) => p.load === 0 && p.end > p.start && E <= p.start && p.end <= b.start)) continue;
+    const from = moveOrigin(placed, station, b.start);
+    if (!from || b.start - from.end < move) continue;
     let at: readonly [number, number] | undefined;
     for (const [start, end] of [
       [b.start - move, b.start],
-      [E, E + move],
+      [from.end, from.end + move],
     ] as const) {
       if (windows.length && !inside(windows, start, end)) continue;
       // An addition to a step running alongside needs the cook too.

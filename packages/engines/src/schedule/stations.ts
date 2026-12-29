@@ -71,6 +71,24 @@ export function stationOf(slots: readonly (readonly string[])[], data: StationDa
   return undefined;
 }
 
+function stationMessages(path: string, place: string) {
+  const suffix = ` for place ${place}`;
+  return { missing: `${path}: no station assigned${suffix}`, unknown: `${path}: unknown station `, suffix };
+}
+
+/** Recognize only the binding warnings stationFor regenerates for this step and place.
+ * The previous invalid station name is absent from the saved assignment.
+ * @experimental
+ */
+export function stationBindingIssue(issue: string, x: XNode | undefined): boolean {
+  if (x?.node.kind !== "op" || !x.node.place) return false;
+  const { missing, unknown, suffix } = stationMessages(x.path, x.node.place);
+  return (
+    issue === missing ||
+    (issue.startsWith(unknown) && issue.endsWith(suffix) && issue.length > unknown.length + suffix.length)
+  );
+}
+
 /**
  * An explicitly required place must resolve to a station in this Cook's kitchen.
  * Only steps with no place requirement infer a station from equipment.
@@ -83,8 +101,8 @@ export function stationFor(x: XNode, lib: Library, opts: ScheduleOptions, issues
   if (place) {
     const station = opts.service?.places?.get(place);
     if (station && data?.stations.some((s) => s.id === station)) return station;
-    const reason = station ? `unknown station ${station}` : "no station assigned";
-    issues.push(`${x.path}: ${reason} for place ${place}`);
+    const { missing, unknown, suffix } = stationMessages(x.path, place);
+    issues.push(station ? `${unknown}${station}${suffix}` : missing);
     return undefined;
   }
   if (!data) return undefined;

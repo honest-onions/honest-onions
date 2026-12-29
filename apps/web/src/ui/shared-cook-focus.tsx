@@ -1,6 +1,7 @@
 import type { Expansion, Library } from "@honestonions/engines/core";
 import { focusSteps } from "@honestonions/engines/render";
 import {
+  personFor,
   progressOf,
   replan,
   startPrerequisites,
@@ -50,7 +51,7 @@ function eventsThrough(
     .filter((event) => {
       if (!sameCook(event, scope) || event.node === null || seen.has(event.id)) return false;
       const task = tasks.get(event.node);
-      if (task === undefined || !people.has(event.personId)) return false;
+      if (!task?.personId || !people.has(task.personId) || !people.has(event.personId)) return false;
       if (event.type !== "timer-start" && event.type !== "timer-stop" && event.personId !== task.personId) return false;
       const at = Date.parse(event.at);
       if (!Number.isFinite(at) || at > now) return false;
@@ -75,8 +76,8 @@ function sharedProgress(
 }
 
 /** Use participant ids as the scheduler's person keys. Display names need not be unique.
- * Supply the same bindings used to schedule the original timeline, including explicit
- * owners of ordinary and inferred tasks in service.people.assigned for a shared Cook.
+ * The Cook's service.people roster names the owners of ordinary and inferred tasks
+ * throughout the supplied history, even when the original timeline has stale labels.
  */
 export type SharedCookPlan = Omit<SharedTimeline, "tasks" | "issues"> & {
   expansion: Expansion;
@@ -93,11 +94,9 @@ export function previewSharedCook(plan: SharedCookPlan, events: readonly SharedC
   const nodes = new Map(expansion.nodes.map((node) => [node.path, node.node]));
   function owner(task: Task) {
     const node = nodes.get(task.node);
-    // A failed service binding must stay unassigned, even if a name was requested.
-    if (task.assignment?.person || (node?.kind === "op" && node.role)) return task.assignment?.person;
-    if (roster === undefined && people.length === 1) return people[0]?.id;
-    const person = roster?.assigned.get(task.node);
-    return person && roster?.available.has(person) ? person : undefined;
+    const role = node?.kind === "op" ? node.role : undefined;
+    if (roster === undefined && !role && people.length === 1) return people[0]?.id;
+    return personFor(task.node, roster, role)?.name;
   }
 
   const original = new Map(timeline.tasks.map((task) => [task.node, { personId: owner(task), start: task.start }]));

@@ -75,10 +75,18 @@ import { itemStateIssues } from "./item-states.ts";
 import { pollTimes, addCleanings, storageFor } from "./operations.ts";
 import { buildGroups, place, preheats, movesFor, washesFor } from "./placement.ts";
 import { assignmentOf, occupancyOf, sharedAssignment, serviceBindings, type People } from "./people.ts";
-import { heldCleanings, storedBy, placedOf, measure, validate, vesselProblems } from "./validation.ts";
+import {
+  heldCleanings,
+  storedBy,
+  placedOf,
+  measure,
+  validate,
+  vesselProblems,
+  incompleteWorkIssues,
+} from "./validation.ts";
 
 export { stationOf, type StationData } from "./stations.ts";
-export type { People } from "./people.ts";
+export { personFor, type People, type Person } from "./people.ts";
 export { itemStateIssues, type ItemBindings, type ItemFact, type ItemUse } from "./item-states.ts";
 
 export { fmt, setting } from "./fmt.ts";
@@ -241,7 +249,8 @@ export function schedule(exp: Expansion, lib: Library, opts: ScheduleOptions = {
 
 /**
  * Checks a timeline (e.g. one shifted or edited by hand) against the hard constraints.
- * A complete people map, when provided, supersedes the service-only roster.
+ * A supplied people map supersedes the service-only roster. Missing assignments
+ * are issues and do not prevent checking the kitchen or the other owners.
  * @experimental
  */
 export function validateTimeline(
@@ -250,15 +259,13 @@ export function validateTimeline(
   timeline: Timeline,
   opts: ScheduleOptions & { readonly people?: People } = {},
 ): string[] {
-  const occupancy = opts.people === undefined ? undefined : occupancyOf(timeline, opts.people);
-  if (Array.isArray(occupancy)) return occupancy;
-
   const prepared = prepareSchedule(exp, lib, { ...serviceBindings(opts), mode: timeline.mode });
   const { stateful, pools, windows } = prepared;
   const cleaned = addCleanings(keptAhead(prepared.ops, storedBy(timeline.tasks)), opts, stateful);
   const kept = heldCleanings(cleaned, timeline);
   const { ops, missing } = replayStorageSteps(kept, timeline, lib, opts.lexicon);
-  const issues = [...prepared.serviceIssues];
+  const owners = opts.people && occupancyOf(ops, timeline, opts.people);
+  const issues = [...new Set([...prepared.serviceIssues, ...(owners?.issues ?? [])])];
   for (const task of timeline.tasks) {
     const { node, assignment } = task;
     // Ordinary tasks on a proposed schedule may have only the external roster.
@@ -289,11 +296,11 @@ export function validateTimeline(
   const forced = new Map<string, number>();
   const placed = placedOf(ops, timeline, stateful, pools);
   issues.push(...itemStateIssues(timeline.tasks, opts.items, opts.equipment, placed));
-  if (missing.length) return [...issues, ...missing];
+  if (missing.length) return [...issues, ...missing, ...incompleteWorkIssues(ops, placed, windows, owners?.occupancy)];
   buildGroups(ops, forced, pools);
   return [
     ...issues,
-    ...validate(ops, placed, forced, stateful, windows, occupancy),
+    ...validate(ops, placed, forced, stateful, windows, owners?.occupancy),
     ...storageTimingIssues(kept, ops, timeline.tasks, lib),
   ];
 }
