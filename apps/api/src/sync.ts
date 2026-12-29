@@ -50,13 +50,26 @@ export interface Fetched {
 /**
  * The objects reachable from `want` (every ref's target when omitted) that aren't reachable from `have`,
  * dependencies first, at most `SYNC_BATCH` of them. So a client holding a batch holds each object's closure.
+ * For a scoped fetch, return undefined if the account has left the selected household.
  */
 export async function fetchObjects(
   db: NodePgDatabase,
   namespaceId: string,
   request: { want?: readonly string[] | undefined; have: readonly string[] },
-): Promise<Fetched> {
+  account?: string,
+): Promise<Fetched | undefined> {
   return withNamespace(db, namespaceId, async (tx) => {
+    if (account !== undefined) {
+      // Membership could change after the route selected this namespace.
+      // Hold it through the last read of this page.
+      const { member } = schema;
+      const [held] = await tx
+        .select({ userId: member.userId })
+        .from(member)
+        .where(and(eq(member.userId, account), eq(member.householdId, namespaceId)))
+        .for("share");
+      if (!held) return undefined;
+    }
     // Refs before objects: a concurrent push stores objects first, so every ref read here has its target below.
     const refRows = await tx
       .select({ name: schema.refs.name, target: schema.refs.target, seq: schema.refs.seq })

@@ -16,6 +16,13 @@ const ContentId = Ref.shape.target;
 
 export const SyncFetchBodySchema = z
   .strictObject({
+    scope: z
+      .strictObject({ account: z.string().min(1).max(256), household: z.uuid().toLowerCase() })
+      .optional()
+      .openapi({
+        description:
+          "Require the session's user ID and current household UUID to match this cache on every page. A mismatch returns 404.",
+      }),
     want: z
       .array(ContentId)
       .max(MAX_IDS)
@@ -130,7 +137,13 @@ export function registerSync(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): void
     if (typeof householdId !== "string") return householdId;
     const body = await bodyOf(c, SyncFetchBodySchema);
     if (body instanceof Response) return body;
-    return c.json(await fetchObjects(db, householdId, body.data));
+    // The session selects the namespace. A device can only narrow the request.
+    const { scope } = body.data;
+    if (scope && (scope.account !== c.var.ctx.user?.id || scope.household !== householdId)) {
+      return problem(c, "not-found");
+    }
+    const page = await fetchObjects(db, householdId, body.data, scope?.account);
+    return page ? c.json(page) : problem(c, "not-found");
   });
 
   app.post("/api/v1/sync/push", async (c) => {

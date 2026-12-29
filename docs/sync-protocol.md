@@ -15,6 +15,8 @@ How a client (a CLI, the later offline apps, another app, or a self-hosted insta
 ```
 - `have` lists objects the client holds **along with everything they need**. The server walks their parents and Lock entries. It ignores unknown ids. For an unpushed change, list its latest server-known ancestors instead.
 - `want` is optional; without it the server takes every ref's target.
+- A client with a per-account cache can add `"scope": { "account": "<user ID>", "household": "<household UUID>" }` on **every page**. Both fields are required together. The server selects the household from the authenticated session and current membership. The scope adds a precondition. A missing session returns `401`, a different account or household or missing membership returns `404`, and a malformed scope returns `422`.
+- An older server with a strict fetch schema rejects `scope` with `422`. The [mobile reader](../apps/mobile/README.md#opting-into-the-recipe-api) keeps the previous snapshot on any failure. Never retry a scoped fetch without its precondition.
 
 ```json
 { "refs": [{ "name": "soup", "target": "sha-256:…", "seq": 2 }], "objects": [{ "id": "sha-256:…", "body": {} }], "more": false }
