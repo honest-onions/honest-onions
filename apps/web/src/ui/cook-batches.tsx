@@ -11,11 +11,11 @@ import {
   type SubmitEvent,
 } from "react";
 import { flushSync } from "react-dom";
-import { useBlocker } from "react-router";
-import type { Schemas } from "../api/client.ts";
-import { useApi } from "../api/context.ts";
+import { privateRequest, type Schemas } from "../api/client.ts";
+import { SessionBlocked, useApi } from "../api/context.ts";
 import { useLoad } from "../api/useLoad.ts";
 import { Loaded } from "./loaded.tsx";
+import { usePageVisit } from "./usePageVisit.ts";
 import { useWrite } from "./useWrite.ts";
 
 type Batches = Schemas["CookBatches"];
@@ -25,7 +25,6 @@ type Assignment = Schemas["CookBatchAssignment"];
 type Draft = Pick<Operation, "from" | "assignments">;
 type Close = { close: () => void };
 
-const privateRequest = { mode: "same-origin", redirect: "error", cache: "no-store" } as const;
 const keyOf = ({ path, slot }: Operation) => JSON.stringify([path, slot]);
 const itemKey = ({ row, unit }: Item | Assignment) => `${row}/${unit}`;
 const amount = (qty: string) => displayQuantity(parseQuantity(qty));
@@ -325,16 +324,22 @@ function BatchPanel({ id, close }: Close & { id: string }) {
   );
 }
 
-const BatchAccess = createContext({ visit: 0, blocked: true });
+const BatchAccess = createContext<{ visit: number | null; blocked: boolean }>({ visit: null, blocked: true });
+
+export function useCookVisit() {
+  return useContext(BatchAccess);
+}
 
 /** All the editors on this page share access. Unmounting their readers and forms
  * aborts pending requests and removes private markup before a new visit. */
 export function BatchVisit({ children }: { children: ReactNode }) {
   const api = useApi();
-  const [visit, setVisit] = useState(0);
+  const visit = usePageVisit(true);
+  const sessionBlocked = useContext(SessionBlocked);
   const [blocked, setBlocked] = useState(false);
 
   useLayoutEffect(() => {
+    if (visit === null) return;
     // Observe this visit's requests before body parsing, including Cook refreshes,
     // events, replans, serving time changes and grocery additions.
     let active = true;
@@ -342,7 +347,8 @@ export function BatchVisit({ children }: { children: ReactNode }) {
       onResponse({ schemaPath, response }) {
         if (!active) return;
         const cook = schemaPath.startsWith("/api/v1/cooks/") || schemaPath === "/api/v1/grocery/from-cook";
-        if (response.status === 401 || response.status === 403 || (cook && response.status === 404)) {
+        const changed = schemaPath === "/api/v1/cooks/{id}/events" && response.status === 409;
+        if (changed || response.status === 401 || response.status === 403 || (cook && response.status === 404)) {
           flushSync(() => {
             setBlocked(true);
           });
@@ -357,30 +363,7 @@ export function BatchVisit({ children }: { children: ReactNode }) {
     };
   }, [api, visit]);
 
-  const endVisit = useCallback(() => {
-    flushSync(() => {
-      setVisit((number) => number + 1);
-    });
-  }, []);
-  // Two router transitions can leave and return before React commits either.
-  useBlocker(({ currentLocation, nextLocation }) => {
-    if (currentLocation.pathname !== nextLocation.pathname || currentLocation.search !== nextLocation.search)
-      endVisit();
-    return false;
-  });
-  useLayoutEffect(() => {
-    function restore(event: PageTransitionEvent) {
-      if (event.persisted) endVisit();
-    }
-    window.addEventListener("pagehide", endVisit);
-    window.addEventListener("pageshow", restore);
-    return () => {
-      window.removeEventListener("pagehide", endVisit);
-      window.removeEventListener("pageshow", restore);
-    };
-  }, [endVisit]);
-
-  return <BatchAccess value={{ visit, blocked }}>{children}</BatchAccess>;
+  return <BatchAccess value={{ visit, blocked: blocked || sessionBlocked }}>{children}</BatchAccess>;
 }
 
 /** Load only the selected Cook. In the agenda the grocery action waits for the editor to close. */
@@ -395,8 +378,9 @@ export function CookBatches({
   disabled?: boolean;
   children?: ReactNode;
 }) {
-  const { visit, blocked } = useContext(BatchAccess);
+  const { visit, blocked } = useCookVisit();
   const [opened, setOpened] = useState<number>();
+  if (visit === null) return null;
   return opened === visit ? (
     <section aria-label={`Batch assignments for ${title}`}>
       <h2>Batch assignments</h2>

@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router";
-import type { Schemas } from "../api/client.ts";
+import { accessLost, privateCall, type Schemas } from "../api/client.ts";
 import { useApi } from "../api/context.ts";
+import { useTiming } from "../api/timing.ts";
 import { useLoad } from "../api/useLoad.ts";
 import { armSound } from "../ui/alarm.ts";
-import { BatchVisit, CookBatches } from "../ui/cook-batches.tsx";
+import { BatchVisit, CookBatches, useCookVisit } from "../ui/cook-batches.tsx";
 import { Loaded } from "../ui/loaded.tsx";
 import { Page } from "../ui/page.tsx";
 import { FocusTranscript } from "../ui/focus-transcript.tsx";
@@ -160,7 +161,14 @@ function Focus({ cook }: { cook: Cook }) {
   const [serverEvents, setServerEvents] = useState<readonly Recorded[]>(cook.events);
   const [visitEvents, setVisitEvents] = useState<readonly Recorded[]>([]);
   const events = useMemo(() => mergeEvents(serverEvents, visitEvents), [serverEvents, visitEvents]);
-  const { saving, message, write } = useWrite();
+  const { blocked } = useCookVisit();
+  const { choice } = useTiming();
+  const { saving: recording, message, write } = useWrite();
+  const unavailable = blocked || choice.state === "failed";
+  const checking = choice.state === "loading";
+  const saving = recording || unavailable || checking;
+  const pending = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => pending.current?.abort(), [blocked]);
   const [replan, setReplan] = useState<Replan>();
   const [replanFailed, setReplanFailed] = useState(false);
   const replanSeq = useRef(0);
@@ -191,19 +199,30 @@ function Focus({ cook }: { cook: Cook }) {
   // recipe's op) is done by hand.
   const passive = (step: Step) => cook.timeline.tasks.some((task) => task.node === step.node && task.load === 0);
 
-  const record = (type: EventType, node: string) =>
-    write(async () => {
+  const record = (type: EventType, node: string) => {
+    if (saving || pending.current) return;
+    const binding =
+      choice.state === "ready" ? choice.data.binding : choice.state === "unavailable" ? choice.binding : undefined;
+    const expected = choice.state === "ready" && choice.data.personal?.enabled ? choice.data.personal.revision : null;
+    const request = new AbortController();
+    pending.current = request;
+    return write(async () => {
       const { data, response } = await api.POST("/api/v1/cooks/{id}/events", {
+        ...privateCall(request.signal).options,
         params: { path: { id: cook.id } },
-        body: { type, node },
+        body: { type, node, ...(binding ? { timing: { binding, expected } } : {}) },
       });
+      if (request.signal.aborted || accessLost(response.status)) return;
       if (!response.ok) return "That didn't save. Try again.";
       const answeredAt = data?.at;
       const at = answeredAt === undefined ? new Date().toISOString() : answeredAt;
       const id = data?.id ?? `${type}-${node}-${String(++localEventId.current)}`;
       setVisitEvents((recorded) => [...recorded, { id, type, node, at }]);
       return undefined;
-    }, "That didn't save. Try again.");
+    }, "That didn't save. Try again.").finally(() => {
+      pending.current = null;
+    });
+  };
 
   /** Replaces the shown timeline with the one the API replans from what has happened, or says it couldn't. */
   const askReplan = useCallback(async () => {
@@ -318,6 +337,13 @@ function Focus({ cook }: { cook: Cook }) {
 
   return (
     <>
+      {unavailable ? (
+        <p role="status">Can't save progress. Reload to check your sign-in and household.</p>
+      ) : checking ? (
+        <p role="status">Checking timing choices…</p>
+      ) : choice.state === "unavailable" ? (
+        <p role="status">Couldn't check timing. Progress will save without personal timing.</p>
+      ) : null}
       <FocusTranscript
         scope={scope}
         saving={saving}
@@ -411,7 +437,7 @@ function Focus({ cook }: { cook: Cook }) {
         Replan
       </button>
       <Timers timers={timers} now={now} saving={saving} onStop={stopTimer} />
-      <CookBatches id={cook.id} title={cook.title} />
+      <CookBatches id={cook.id} title={cook.title} disabled={unavailable || checking} />
       {running.length === 0 ? null : (
         <section aria-label="Running">
           <h2>Running</h2>
@@ -486,17 +512,31 @@ function Focus({ cook }: { cook: Cook }) {
         </section>
       )}
       {replanFailed ? <p role="alert">Couldn't replan. Try again.</p> : null}
-      {message === undefined ? null : <p role="alert">{message}</p>}
+      {!unavailable && message && <p role="alert">{message}</p>}
     </>
   );
 }
 
 /** A Cook's focus mode: one step at a time, from the step the events left off at. */
 export function CookPage() {
-  const api = useApi();
   const id = useParams().cookId ?? "";
+  return (
+    <BatchVisit key={id}>
+      <CookVisit id={id} />
+    </BatchVisit>
+  );
+}
+
+function CookVisit({ id }: { id: string }) {
+  const { visit } = useCookVisit();
+  return visit === null ? null : <CookView key={visit} id={id} />;
+}
+
+function CookView({ id }: { id: string }) {
+  const api = useApi();
   const load = useCallback(
-    (signal: AbortSignal) => api.GET("/api/v1/cooks/{id}", { params: { path: { id } }, signal }),
+    (signal: AbortSignal) =>
+      api.GET("/api/v1/cooks/{id}", { ...privateCall(signal).options, params: { path: { id } } }),
     [api, id],
   );
   const cook = useLoad(load);
@@ -504,13 +544,7 @@ export function CookPage() {
   return (
     <Page title={title}>
       <Loaded load={cook} failure={failureOf}>
-        {(data) =>
-          data.id === id ? (
-            <BatchVisit key={data.id}>
-              <Focus cook={data} />
-            </BatchVisit>
-          ) : null
-        }
+        {(data) => (data.id === id ? <Focus cook={data} /> : null)}
       </Loaded>
     </Page>
   );

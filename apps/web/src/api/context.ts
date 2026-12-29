@@ -3,6 +3,9 @@ import type { ApiClient } from "./client.ts";
 
 export const ApiContext = createContext<ApiClient | undefined>(undefined);
 
+/** A sign-out response belongs to the signed-in shell across navigations. */
+export const SessionBlocked = createContext(false);
+
 /** The API client `App` provides. */
 export function useApi(): ApiClient {
   const client = useContext(ApiContext);
