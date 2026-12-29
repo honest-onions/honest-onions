@@ -32,6 +32,22 @@ The default configuration uses the typical US apartment kitchen, stations and po
 | `simple-syrup-1-1`, start at 17:25 | jit | Feasible | Dissolve from 17:25 to 17:30 at 9% load, then cool until 18:00 at 0%. |
 | Same syrup, start at 17:26 | jit | Proven infeasible | The 35-minute chain cannot fit in 34 minutes. Even safe cooling needs both endpoints inside availability. |
 
+### Hot-pan freshness and storage
+
+The [hot-pan regression](../../research/scheduler-oracle/test_hot_pan.py)
+uses the engine export and two availability windows to force a 12-minute wait
+after sautéing. It checks the [#569 decision](https://github.com/honest-onions/honest-onions/issues/569)
+in the scheduler and the oracle.
+
+| Recipe limit | Time allowed for freshness | Hard limit | Result |
+|---|---|---|---|
+| Omitted | 10 min | 2 h | Optimal, F = 1.2 |
+| Written as 2 h | 2 h | 2 h | Optimal, F = 0.1 |
+| Written as 10 min | 10 min | 10 min | Infeasible |
+
+The solver uses `freshnessMax` for the score and `allowedWait` for feasibility.
+Both feasible results match the engine on all three goals.
+
 ### Why the single-circulator menu fails
 
 The default export has 89 tasks and one circulator with four places. The ten missing-equipment issues remain visible in the result. Two outputs alone prove infeasibility even if all equipment constraints are removed.
