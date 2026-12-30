@@ -444,11 +444,10 @@ export function buildOps(
       const drawn = op.x.inputs.filter((e) => opPreds(nodeOfRef(e.from)).includes(p));
       const orderOnly = drawn.length === 0;
       const l = limit(p);
-      // The food is needed only when it enters if every way the step draws on this producer interjects.
-      const enters =
-        drawn.length && drawn.every(interjects) && !op.x.after.some((a) => opPreds(a).includes(p))
-          ? drawn.filter(interjects).map((e) => ({ from: nodeOfRef(e.from), interject: e.interject }))
-          : undefined;
+      // Coalesce dependencies without losing an addition or inventing a draw for an ordering edge.
+      const enters = drawn.filter(interjects).map((e) => ({ from: nodeOfRef(e.from), interject: e.interject }));
+      const atStart =
+        enters.length < drawn.length ? "draw" : op.x.after.some((a) => opPreds(a).includes(p)) ? "after" : undefined;
       const requires = [...new Set(drawn.flatMap((e) => (e.requires ? statesOf(e.requires) : [])))].sort(cmpStr);
       const hotPan = l.imputed && l.max === AS_MADE_MAX && drawn.length > 0 && sameCookingSlot(must(ops, p), op, lib);
       const edge = (to: string): Edge => ({
@@ -457,7 +456,7 @@ export function buildOps(
         ...(l.imputed ? { imputed: true } : {}),
         ...(orderOnly ? { orderOnly: true } : {}),
         ...(hotPan ? { hotPan: true } : {}),
-        ...(enters ? { enters } : {}),
+        ...(enters.length ? { enters, ...(atStart && { atStart }) } : {}),
         ...(requires.length ? { requires } : {}),
       });
       op.preds.push(edge(p));

@@ -247,8 +247,10 @@ export interface Edge {
   readonly orderOnly?: true;
   /** A food draw in the same cooking vessel. */
   readonly hotPan?: boolean;
-  /** The food enters the consumer only while it runs, at these points; undefined when it is needed at the start. */
+  /** All timed additions from this producer, including those beside a start requirement. */
   readonly enters?: readonly Enter[];
+  /** With timed additions, an ordinary draw or an explicit ordering constraint can also require the producer at the start. */
+  readonly atStart?: "draw" | "after";
   /** The consumer's `in` entries specify the food states it requires at the start, such as `temp 65-70 [degF]`. */
   readonly requires?: readonly string[];
   /** When pipelining: seconds into the consumer when the producer's last item is needed ((n − 1) × cycle). */
