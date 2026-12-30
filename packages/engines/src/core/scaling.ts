@@ -39,6 +39,17 @@ export function convertBatchQuantity(q: Quantity, like: Quantity, facts: readonl
   );
 }
 
+/** The outputs a draw can name. A bare reference can denote any
+ * declared port. An explicit reference must name one that exists.
+ * @experimental
+ */
+export function operationPorts(op: OpNode, path: string, ref: string): readonly string[] | undefined {
+  if (ref === path) return Object.keys(op.out ?? {});
+  if (!ref.startsWith(path + ".")) return;
+  const port = ref.slice(path.length + 1);
+  if (port && op.out && Object.hasOwn(op.out, port)) return [port];
+}
+
 /**
  * A named operation output's declared amount, before applying the step's scale.
  * @experimental

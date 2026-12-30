@@ -75,6 +75,14 @@ function prefixed(exp: Expansion, name: string): Expansion {
     path: at(x.path),
     inputs: x.inputs.map((e) => ({ ...e, from: at(e.from) })),
     after: x.after.map(at),
+    ...(x.inputDraws && {
+      inputDraws: new Map(
+        [...x.inputDraws].map(([index, draws]) => [
+          index,
+          draws.map((draw) => (typeof draw === "string" ? draw : { ...draw, at: at(draw.at) })),
+        ]),
+      ),
+    }),
     ...(x.control ? { control: x.control.map(control) } : {}),
     ...(x.boundFrom === undefined ? {} : { boundFrom: at(x.boundFrom) }),
     ...(x.batch === undefined ? {} : { batch: at(x.batch) }),

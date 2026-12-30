@@ -44,6 +44,20 @@ export function itemStateIssues(
   equipment?: ScheduleOptions["equipment"],
   placement?: readonly Placed[],
 ): string[] {
+  return checkItemUses(tasks, bindings, equipment, placement, bindings);
+}
+
+/** Check all tracked uses. Only an exclusive binding supplied by the Cook
+ * extends to every other use of the sole item in a lane.
+ * @experimental
+ */
+export function checkItemUses(
+  tasks: Parameters<typeof itemStateIssues>[0],
+  bindings: ItemBindings | undefined,
+  equipment: ScheduleOptions["equipment"],
+  placement: readonly Placed[] | undefined,
+  exclusive: ItemBindings | undefined,
+): string[] {
   if (!bindings?.size) return [];
   const issues: string[] = [];
   const byNode = new Map(tasks.map((t) => [t.node, t]));
@@ -70,7 +84,7 @@ export function itemStateIssues(
       claimed.set(type, needed);
       if (needed > count) issues.push(`${item}: only ${count} of type ${type} available`);
     }
-    if (count === 1 && uses.size) {
+    if (count === 1 && uses.size && exclusive?.get(item)?.uses.size) {
       for (const task of tasks) {
         if (assigned.has(task.node)) continue;
         // A stale timeline can omit the lane or retain an old wash no longer inferred.
