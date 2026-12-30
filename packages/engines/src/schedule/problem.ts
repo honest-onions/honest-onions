@@ -10,6 +10,7 @@ import {
   compareGoals,
   type Goals,
   type Mode,
+  type Need,
   type Op,
   type Placed,
   type Pools,
@@ -33,7 +34,16 @@ import { assignmentOf } from "./people.ts";
 import { buildGroups, movesFor, place, preheats, tryBuildGroups, washesFor } from "./placement.ts";
 import { moveTime, washTime } from "./stations.ts";
 import { limitOfEntry } from "./storage.ts";
-import { keptAhead, wholeAhead, replayStorageSteps } from "./storage-plan.ts";
+import {
+  keptAhead,
+  wholeAhead,
+  replayStorageSteps,
+  tasksStored,
+  storageSteps,
+  storagePlan,
+  limitedBy,
+  withStorageSteps,
+} from "./storage-plan.ts";
 import { allowedWait, measure, storedBy, validate, vesselProblems } from "./validation.ts";
 
 // An expanded step can end in "+1", and a saved event can have any ID.
@@ -55,7 +65,7 @@ export function prepareSchedule(exp: Expansion, lib: Library, opts: ScheduleOpti
   const stateful = statefulLanes(opts);
   const built = buildOps(exp, lib, opts, stateful, issues);
   reserveTaskIds(built.ops);
-  issues.push(...built.serviceIssues, ...summaryIssues(built));
+  issues.push(...built.serviceIssues, ...built.batchIssues, ...summaryIssues(built));
   return {
     mode: opts.mode ?? "jit",
     windows: windowsOf(opts.available),
@@ -64,6 +74,7 @@ export function prepareSchedule(exp: Expansion, lib: Library, opts: ScheduleOpti
     stateful,
     issues,
     serviceIssues: built.serviceIssues,
+    batchIssues: built.batchIssues,
     ops: built.ops,
     pools: built.pools,
   };
@@ -77,7 +88,8 @@ const capacity = (n: number) => (n === Infinity ? "unlimited" : n);
  */
 export function scheduleProblem(exp: Expansion, lib: Library, opts: ScheduleOptions = {}) {
   const { mode, windows, move, wash, stateful, issues, ops: raw, pools } = prepareSchedule(exp, lib, opts);
-  if (opts.items?.size) issues.push("explicit item bindings require validation after placement");
+  if (opts.items?.size || [...raw.values()].some((op) => op.needs.some((n) => n.batchItems)))
+    issues.push("explicit item bindings require validation after placement");
   const ops = addCleanings(raw, opts, stateful);
   const forced = new Map<string, number>();
   const groups = tryBuildGroups(ops, forced, pools);
@@ -191,7 +203,7 @@ function differentCleanings(variants: ReturnType<typeof placementVariants>): boo
 /** Pick the variant with the fewest broken constraints, including its inferred cleanings.
  * @experimental
  */
-export function choosePlacement(prepared: Prepared, lib: Library, opts: ScheduleOptions) {
+function choosePlacement(prepared: Prepared, lib: Library, opts: ScheduleOptions) {
   const { mode, windows, stateful, pools, move, wash } = prepared;
   const search = (ops: Map<string, Op>) => searchPlacements(ops, pools, mode, windows, stateful, move, wash);
   const variants = placementVariants(prepared, lib, opts);
@@ -212,6 +224,59 @@ export function choosePlacement(prepared: Prepared, lib: Library, opts: Schedule
   }
   const cleaningVariant = opts.equipment && differentCleanings(variants) ? selected : undefined;
   return { ops, best, search, cleaningVariant };
+}
+
+/** The selected placement including any steps needed to put the food in storage.
+ * @experimental
+ */
+export function placeSchedule(prepared: Prepared, lib: Library, opts: ScheduleOptions) {
+  const { windows, stateful, move, wash } = prepared;
+  const issues: string[] = [];
+  const { ops, best, search, cleaningVariant } = choosePlacement(prepared, lib, opts);
+  const withTransitions = (steps: readonly Placed[]) => {
+    const moves = movesFor(steps, move, windows);
+    const washes = washesFor([...steps, ...moves], wash, move, windows);
+    return [...steps, ...preheats(steps, stateful), ...moves, ...washes];
+  };
+  let { goals, forced } = best;
+  let placed = withTransitions(best.placed);
+  // `placedOps` is what `placed` was placed from: `ops`, plus the storage steps once they are placed too.
+  let placedOps = ops;
+  const planFor = (steps: readonly Placed[]) =>
+    storagePlan(tasksStored(ops, steps, lib), ops, new Map(steps.map((p) => [p.path, p])), lib);
+  const plan = planFor(placed);
+  const fallback = storageSteps(plan, ops, placed, lib, windows, opts.lexicon);
+  const withFallback = [...placed, ...fallback.steps];
+  // One edge cannot route its early additions through the producer and its later ones
+  // through the exit. Keep the first placement and append the exit at the stored draw.
+  if (plan.size && ![...plan.values()].some((p) => p.before !== undefined && p.direct.has(p.before))) {
+    const chosen = new Map([...plan].map(([path, p]) => [path, p.condition]));
+    const stepIssues: string[] = [];
+    const stepped = withStorageSteps(limitedBy(ops, chosen, lib), plan, lib, opts.lexicon, stepIssues);
+    const tried = search(stepped);
+    const all = withTransitions(tried.placed);
+    // Replaying the second placement must recover the same storage dependencies.
+    const replay = planFor(all);
+    const holds =
+      replay.size === plan.size &&
+      [...plan].every(([path, p]) => {
+        const next = replay.get(path);
+        return (
+          next?.condition === p.condition &&
+          next.before === p.before &&
+          next.serveDirect === p.serveDirect &&
+          next.direct.size === p.direct.size &&
+          [...p.direct].every((draw) => next.direct.has(draw))
+        );
+      });
+    // What appending the steps to the first placement would report.
+    const before = validate(ops, withFallback, forced, stateful, windows).length + fallback.windowIssues.length;
+    if (holds && validate(stepped, all, tried.forced, stateful, windows).length <= before) {
+      issues.push(...stepIssues);
+      [goals, forced, placed, placedOps] = [tried.goals, tried.forced, all, stepped];
+    }
+  }
+  return { ops, placed, placedOps, goals, forced, cleaningVariant, fallback, withFallback, issues };
 }
 
 // Older schedules have no variant. Recover the original service bindings for the
@@ -290,7 +355,33 @@ export function timelineOps(
   for (const clean of steps) linkCleaning(kept, clean);
   const replay = replayStorageSteps(kept, timeline, lib, opts.lexicon, mode);
   reserveTaskIds(replay.ops, timeline.tasks);
-  return { prepared, kept, chosen, cleaningVariant, ...replay };
+  const replayNeeds =
+    mode === "placement" && opts.batchBindings ? recoverEquipment(prepared, lib, opts, timeline) : undefined;
+  return { prepared, kept, chosen, cleaningVariant, replayNeeds, ...replay };
+}
+
+// Task.resources names each occupied type once. When a spare can use two
+// named types, even knowing all fixed claims need not determine its choice.
+// Recover the scheduler's allocation once, only for those ambiguous timelines.
+// Use current bindings and keep the supplied times and any changed type choices.
+function recoverEquipment(prepared: Prepared, lib: Library, opts: ScheduleOptions, timeline: Timeline) {
+  if (![...prepared.ops.values()].some((op) => op.needs.some((w) => w.batchItems))) return;
+  const ambiguous = new Map<string, Task>();
+  for (const task of timeline.tasks) {
+    const op = prepared.ops.get(task.node);
+    if (op && matchesOp(task, op) && op.needs.some((w) => w.lanes.filter((l) => task.resources.includes(l)).length > 1))
+      ambiguous.set(task.node, task);
+  }
+  if (!ambiguous.size) return;
+  const recovered = new Map<string, readonly Need[]>();
+  for (const { path, needs } of placeSchedule(prepared, lib, opts).placed) {
+    const task = ambiguous.get(path);
+    if (!task) continue;
+    const lanes = must(prepared.ops, path).needs.flatMap((w) => w.lanes);
+    const named = task.resources.filter((l) => lanes.includes(l));
+    if (named.length === needs.length && needs.every((n) => named.includes(n.lane))) recovered.set(path, needs);
+  }
+  return recovered;
 }
 
 /** The best timeline every priority rule finds for these ops: the fewest broken constraints, then the mode's goals. */

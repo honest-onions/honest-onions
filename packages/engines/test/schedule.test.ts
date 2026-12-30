@@ -7,6 +7,7 @@ import {
   EquipmentSnapshot,
   EquipmentTypes,
   Implementation,
+  parseQuantity,
   parseStrictJson,
 } from "@honestonions/recipe-schema";
 import { loadLexicon } from "@honestonions/techniques";
@@ -264,6 +265,49 @@ describe("pie timings (pie-dough.json, #22)", () => {
   });
 });
 
+it("keeps the guava soda demand unresolved before charging (#132, plated.json)", () => {
+  const exp = expand(lib, "guava-alinea");
+  const snapshot = {
+    registry,
+    kitchen: resolveEquipment(
+      EquipmentSnapshot.parse({
+        format: "recipe-graph/1.0",
+        id: "home",
+        name: "Home",
+        items: [{ type: equipmentId("siphon"), attributes: { volume: "1 L" } }],
+      }),
+      registry,
+    ),
+  };
+  const opts = {
+    equipment: snapshot,
+    batchBindings: {
+      ...snapshot,
+      confirmed: true,
+      operations: new Map([
+        [
+          "soda/charge",
+          {
+            from: "soda/chill",
+            slot: "siphon",
+            assignments: [{ batch: 1, row: 0, unit: 0 }],
+          },
+        ],
+      ]),
+    },
+  };
+  const issue =
+    "soda/charge: need a single scaled input draw for batch demand within the selected supply at soda/chill";
+  const ordinary = schedule(exp, lib, { equipment: snapshot });
+  const tl = schedule(exp, lib, opts);
+  expect(tl.tasks).toEqual(ordinary.tasks);
+  expect(tl.issues).toContain(issue);
+  expect(validateTimeline(exp, lib, tl, opts)).toContain(issue);
+  expect(scheduleProblem(exp, lib, opts).tasks.find((t) => t.node === "soda/charge")?.needs).toEqual([
+    { slot: "soda/siphon", lanes: [equipmentId("siphon")], units: 1 },
+  ]);
+});
+
 describe("three layers from one batch of batter (#22, baking.json)", () => {
   const exp = expand(lib, "devils-food-cake-bravetart");
   const pan = equipmentId("round-cake-pan");
@@ -406,6 +450,41 @@ describe("three layers from one batch of batter (#22, baking.json)", () => {
       expect(validateTimeline(exp, lib, short, bound)).toContain(shortage);
       expect(replan(exp, lib, short, { now: -6 * H, done: [], running: [] }, bound).issues).toContain(shortage);
     }
+  });
+
+  it("does not apply aggregate batch assignments to a recipe already split into timed rounds", () => {
+    // Supply a measured total so the aggregate batch planner can check every assignment.
+    const measured = Implementation.parse({
+      ...cake,
+      nodes: cake.nodes.map((node) =>
+        node.id === "portion" ? { ...node, out: { batter: { qty: "3 {portion}" } } } : node,
+      ),
+    });
+    const copy = { ...lib, implementations: new Map(lib.implementations).set(measured.id, measured) };
+    const expanded = expand(copy, measured.id);
+    expect(expanded.issues).toEqual([]);
+    const original = withPans(2);
+    const row = original.equipment.kitchen.items.findIndex((i) => i.type === pan);
+    const assignments = [0, 1, 0].map((unit, i) => ({
+      batch: i + 1,
+      row,
+      unit,
+      usableCapacity: parseQuantity("1 {portion}"),
+    }));
+    const opts = {
+      ...original,
+      batchBindings: {
+        ...original.equipment,
+        confirmed: true,
+        operations: new Map([["bake", { slot: "cake_pans", from: "portion", assignments }]]),
+      },
+    };
+    const tl = schedule(expanded, copy, opts);
+    const issue = "bake: cannot reserve an aggregate batch assignment across separate recipe rounds";
+    expect(tl.issues).toContain(issue);
+    expect(validateTimeline(expanded, copy, tl, opts)).toEqual([issue]);
+    expect(tl.tasks).toEqual(schedule(expanded, copy, original).tasks);
+    expect(duration(tl, "bake#2")).toBe(30 * M);
   });
 
   it("keeps the original single round with three pans", () => {

@@ -44,11 +44,6 @@
       "count": 5
     }
   },
-  "packages/engines/src/schedule/availability.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    }
-  },
   "packages/engines/src/schedule/operations.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 15

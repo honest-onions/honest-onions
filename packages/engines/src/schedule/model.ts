@@ -1,6 +1,12 @@
 import type { ItemBindings } from "./item-states.ts";
 import { type Interjection } from "@honestonions/recipe-schema";
-import { type TaskAction, type EquipmentRegistry, type ResolvedEquipment, type XNode } from "../core/index.ts";
+import {
+  type TaskAction,
+  type CookBatchBindings,
+  type EquipmentRegistry,
+  type ResolvedEquipment,
+  type XNode,
+} from "../core/index.ts";
 import type { People, Person } from "./people.ts";
 import { type StationData } from "./stations.ts";
 import { type Limit, limitOfEntry } from "./storage.ts";
@@ -34,8 +40,21 @@ export interface PollingLexicon {
 
 /** @experimental */
 export interface ScheduleOptions {
-  /** Explicit exclusive items to check after placement. Does not search for alternate assignments. */
+  /**
+   * Explicit exclusive items. Check facts and holdUntil after placement.
+   * With confirmed batchBindings, a row/unit use on an ordinary step also
+   * reserves the item if its recipe slot is unique and fully assigned.
+   * Without batchBindings the scheduler only checks these uses after placement.
+   */
   readonly items?: ItemBindings;
+  /**
+   * Check the Cook's assignments against this same equipment snapshot and registry.
+   * Each distinct row/unit occupies its item throughout the written operation.
+   * To attach item facts or a hold, use the zero-based "row/unit" as its id in items.
+   * An empty operations map still opts into reserving items on ordinary steps.
+   * Reusing an item for another batch does not imply a duration or an extra task.
+   */
+  readonly batchBindings?: CookBatchBindings;
   readonly mode?: Mode;
   /**
    * The resolved kitchen lists available equipment. The registry determines which types can fill each slot.
@@ -172,8 +191,27 @@ export interface Want {
   readonly slot: string;
   /** The kitchen types that can serve it, the preferred first. */
   readonly lanes: readonly string[];
+  /** Exclusive snapshot row/unit ids in this lane, including tracked ordinary uses and their washes. */
+  readonly batchItems?: readonly string[];
   readonly units: number;
 }
+
+/** The recipe instance owning a step. Only the step path has separators.
+ * Equipment names can contain a literal slash, even at the root.
+ * @experimental
+ */
+export const slotScope = (step: string) => step.slice(0, step.lastIndexOf("/") + 1);
+
+/** Qualify a literal equipment name with the scope of its owning step.
+ * @experimental
+ */
+export const slotPath = (step: string, name: string) => slotScope(step) + name;
+
+/** Only recipe steps in the same instance can share a slot. A generated
+ * wash can have the same task id as a literal equipment name.
+ * @experimental
+ */
+export const sharesSlotScope = (a: Op, b: Op) => !a.action && !b.action && slotScope(a.x.path) === slotScope(b.x.path);
 
 /** The kitchen's items, per type: how many places each type has, and which types hold food between steps.
  * @experimental
@@ -192,6 +230,8 @@ export interface Need {
   readonly units: number;
   /** The recipe's vessel slots this need covers, by slot path, with each one's units. */
   readonly vessels?: ReadonlyMap<string, number>;
+  /** Distinct physical items occupied within this lane's pooled capacity. */
+  readonly batchItems?: readonly string[];
 }
 
 /** @experimental */
@@ -305,11 +345,18 @@ export interface Op {
   /** The attention came from the lexicon, not the step. */
   readonly defaulted?: true;
   readonly needs: readonly Want[];
+  /** A checked batch assignment, independent of any tracked ordinary spares. */
+  readonly hasBatch?: true;
+  /** Places occupied by each assigned item when only some vessels supply a portion. */
+  readonly itemUnits?: ReadonlyMap<string, number>;
+  /** Ordinary slots assigned by the scheduler to keep their washes on the same item. */
+  readonly cleaningSpares?: ReadonlySet<string>;
   heat: readonly HeatNeed[];
   /** Safe to leave while the cook is away (see `leaveSafe()`). */
   readonly safe: boolean;
-  /** The inputs that interject into this op. */
-  readonly enters: readonly Enter[];
+  /** Keep each addition's input and producers even when an earlier
+   * draw or ordering dependency also requires the food at the start. */
+  readonly enters: readonly (Enter & { readonly index: number; readonly producers: readonly string[] })[];
   /** Task IDs that this op's internal addition slices must leave free. */
   reservedTaskIds?: ReadonlySet<string>;
   readonly preds: Edge[];
@@ -373,6 +420,16 @@ export const rangeOf = (r: { readonly min: number; readonly max: number | undefi
  */
 export const resourceOf = (h: { readonly lane: string; readonly item: number }, stateful: StatefulLanes) =>
   (stateful.get(h.lane)?.items.length ?? 1) > 1 ? `${h.lane} ${h.item + 1}` : h.lane;
+
+/** Equipment lanes occupied by a task, including the cook when the step needs attention.
+ * @experimental
+ */
+export function resourcesOf(p: Placed, stateful: StatefulLanes): string[] {
+  return [
+    ...(p.load > 0 ? ["cook"] : []),
+    ...new Set([...p.needs.map((n) => n.lane), ...p.heat.map((h) => resourceOf(h, stateful))]),
+  ];
+}
 
 /** Which item of `lane` a task's resources name (the first, if none).
  * @experimental

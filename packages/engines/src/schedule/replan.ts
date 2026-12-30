@@ -11,11 +11,12 @@ import {
   type Op,
   type Placed,
   resourceOf,
+  resourcesOf,
   unusedTaskId,
   must,
   cmpStr,
 } from "./model.ts";
-import { itemStateIssues } from "./item-states.ts";
+import { scheduledItemIssues } from "./batch-items.ts";
 import { lagOf, additionsOf } from "./interjections.ts";
 import { limitedBy, additionsByTask, storageTimingIssues } from "./storage-plan.ts";
 import { inferredWindowProblems, opWindowProblems } from "./availability.ts";
@@ -133,18 +134,23 @@ export function replan(
   options: ScheduleOptions & { readonly people?: People } = {},
 ): Timeline {
   const opts = serviceBindings(options);
-  const { prepared, kept, ops, chosen, missing, missingCleanings, cleaningVariant } = timelineOps(
+  const { prepared, kept, ops, chosen, missing, missingCleanings, cleaningVariant, replayNeeds } = timelineOps(
     exp,
     lib,
     timeline,
     opts,
   );
   const { stateful, pools, windows, move, wash, serviceIssues } = prepared;
-  const bound = placedOf(ops, timeline, stateful, pools);
-  const assigned = ({ assignment: _previous, ...task }: Task): Task => ({
-    ...task,
-    ...sharedAssignment(ops.get(task.node), task, options.people),
-  });
+  const bound = placedOf(ops, timeline, stateful, pools, replayNeeds);
+  const shapes = new Map(bound.map((p) => [p.path, p] as const));
+  const assigned = ({ assignment: _previous, ...task }: Task): Task => {
+    const shape = shapes.get(task.node);
+    return {
+      ...task,
+      ...(shape?.needs.some((n) => n.batchItems) && { resources: resourcesOf(shape, stateful) }),
+      ...sharedAssignment(ops.get(task.node), task, options.people),
+    };
+  };
   const roster = options.people && occupancyOf(ops, timeline, options.people);
   if (missing.length || missingCleanings.length) {
     const tasks = timeline.tasks.map(assigned);
@@ -161,6 +167,8 @@ export function replan(
           ...missingCleanings,
           ...missing,
           ...serviceIssues,
+          ...prepared.batchIssues,
+          ...(opts.batchBindings ? scheduledItemIssues(ops, tasks, opts, bound) : []),
           ...(roster?.issues ?? []),
           ...current,
         ]),
@@ -170,7 +178,6 @@ export function replan(
   const forced = new Map<string, number>();
   const groups = buildGroups(ops, forced, pools);
   const planned = new Map(timeline.tasks.map((t) => [t.node, t] as const));
-  const shapes = new Map(bound.map((p) => [p.path, p] as const));
   const parallel =
     roster &&
     !roster.issues.length &&
@@ -541,19 +548,21 @@ export function replan(
       : `${node}: ends ${fmt(end - at)} after serving`;
   });
   issues.push(...storageTimingIssues(kept, ops, tasks, lib));
+  const refreshed = tasks.map(assigned);
   return {
     mode: timeline.mode,
     ...(timeline.appendedStorage ? { appendedStorage: true as const } : {}),
     ...(cleaningVariant && { cleaningVariant }),
-    tasks: tasks.map(assigned),
+    tasks: refreshed,
     // As in schedule(), measure freshness on the original food draws including time in storage steps.
     goals: measure(limitedBy(kept, chosen, lib), [...recipe, ...transitions]),
     issues: [
       ...new Set([
         ...serviceIssues,
+        ...prepared.batchIssues,
         ...(owners?.issues ?? []),
         ...issues,
-        ...itemStateIssues(tasks, opts.items, opts.equipment, all),
+        ...scheduledItemIssues(ops, refreshed, opts, all),
       ]),
     ],
     ...(timeline.lexicon !== undefined ? { lexicon: timeline.lexicon } : {}),

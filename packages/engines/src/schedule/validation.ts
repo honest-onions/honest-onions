@@ -15,6 +15,7 @@ import {
   WINDOW_ALLOWANCE,
   type Pools,
   type Heat,
+  type Need,
   type StatefulLanes,
   type Op,
   type Placed,
@@ -25,7 +26,7 @@ import {
   cmpStr,
 } from "./model.ts";
 import { lagOf, additionsOf } from "./interjections.ts";
-import { freshnessMax, overbooked } from "./operations.ts";
+import { bindNeeds, freshnessMax, overbooked } from "./operations.ts";
 import {
   stepOfTask,
   breaksTether,
@@ -36,7 +37,14 @@ import {
   slicesOf,
   itemProblems,
 } from "./placement.ts";
-import { inferredWindowProblems, loadIn, opWindowProblems, heldIn, windowMessages } from "./availability.ts";
+import {
+  inferredWindowProblems,
+  loadIn,
+  opWindowProblems,
+  heldIn,
+  vesselWaitIssue,
+  windowMessages,
+} from "./availability.ts";
 
 /** @experimental */
 export function measure(ops: Map<string, Op>, placed: readonly Placed[]): Goals {
@@ -377,7 +385,7 @@ export function vesselProblems(
         taken.push(span);
         return [];
       }
-      return [`${by}: its output waits ${fmt(end - start)} in a ${need.lane} that another step needs`];
+      return [vesselWaitIssue({ by, start, end, need })];
     });
 }
 
@@ -402,10 +410,20 @@ export function savedStation(task: Task | undefined, op: Op | undefined): string
 /** A timeline's tasks as the scheduler's `Placed`, with each stateful need bound as the task's resources say.
  * @experimental
  */
-export function placedOf(ops: Map<string, Op>, timeline: Timeline, stateful: StatefulLanes, pools: Pools): Placed[] {
+export function placedOf(
+  ops: Map<string, Op>,
+  timeline: Timeline,
+  stateful: StatefulLanes,
+  pools: Pools,
+  replayNeeds?: ReadonlyMap<string, readonly Need[]>,
+): Placed[] {
   const bound: Placed[] = [];
   return timeline.tasks.flatMap((t): Placed[] => {
     const op = ops.get(t.node);
+    const wants = (op?.needs ?? []).map((w) => {
+      const named = w.lanes.filter((l) => t.resources.includes(l));
+      return { ...w, lanes: named.length ? named : w.lanes };
+    });
     // A preheat takes the entire item, including all racks.
     const heat: Heat[] =
       t.kind === "preheat"
@@ -436,12 +454,13 @@ export function placedOf(ops: Map<string, Op>, timeline: Timeline, stateful: Sta
               lead: h.lead,
             };
           });
-    // A slot is served by the types the task's resources name.
-    const wants = (op?.needs ?? []).map((w) => {
-      const named = w.lanes.filter((l) => t.resources.includes(l));
-      return named.length ? { ...w, lanes: named } : w;
-    });
-    const needs = overbooked(bound, t.start, t.end, wants, pools);
+    let needs = replayNeeds?.get(t.node) ?? overbooked(bound, t.start, t.end, wants, pools);
+    // A stale resource list can rule out the only spare a changed binding
+    // leaves available. Preserve collisions with other tasks, but never force
+    // one task to take more places than the kitchen has.
+    if (op && wants.some((w) => w.batchItems) && needs.some((n) => n.units > n.capacity)) {
+      needs = bindNeeds([], 0, 1, wants, pools) ?? bindNeeds([], 0, 1, op.needs, pools) ?? needs;
+    }
     const own = {
       path: t.node,
       start: t.start,
