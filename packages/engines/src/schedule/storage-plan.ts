@@ -220,8 +220,14 @@ export function withStorageSteps(
       const { op: _op, max: _max, imputed: _imputed, ...rest } = edge;
       // Only the first stored draw determines placement. Every stored draw
       // needs the exit, including when it was appended after placement.
-      if (exit && (edge.op === before || mode === "prerequisites")) join(exit, consumer, { ...rest, max: 0 });
-      else join(source, consumer, { ...rest, ...kept });
+      const from = exit && (edge.op === before || mode === "prerequisites") ? exit : source;
+      // Only the food goes through storage. The producer itself must still
+      // finish before the consumer starts when the recipe says `after`.
+      if (from !== producer && rest.atStart === "after") {
+        join(producer, consumer, { max: undefined, orderOnly: true });
+        delete rest.atStart;
+      }
+      join(from, consumer, { ...rest, ...(from === exit ? { max: 0 } : kept) });
     }
     if (!deadline || serveDirect) continue;
     if (exit && before === undefined) exit.deadline = { at: deadline.at, max: 0, imputed: false };

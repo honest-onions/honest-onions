@@ -144,7 +144,11 @@ export function validate(
       const wait = c.start + lag.last - me.end;
       const allowed = allowedWait(op.x.path, s, forced);
       if (c.start + lag.first < me.end)
-        out.push(s.enters ? `${s.op} needs ${op.x.path} before it ends` : `${s.op} starts before ${op.x.path} ends`);
+        out.push(
+          s.enters && !s.atStart
+            ? `${s.op} needs ${op.x.path} before it ends`
+            : `${s.op} starts before ${op.x.path} ends`,
+        );
       else if (allowed !== undefined && wait > allowed)
         out.push(
           `${op.x.path}: waits ${fmt(wait)} for ${s.op}, but keeps ${fmt(s.groupedMax ?? s.max!)}${s.imputed ? IMPUTED_NOTE : ""}`,

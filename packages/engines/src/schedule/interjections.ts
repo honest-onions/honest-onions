@@ -11,12 +11,12 @@ export const interjects = <E extends { readonly interject?: Interjection | undef
   e: E,
 ): e is E & { readonly interject: Interjection } => e.interject !== undefined;
 
-/** When an edge's food is first and last needed, in seconds after the consumer starts: both 0 unless it interjects.
+/** The producer's readiness deadline and its last draw, in seconds after the consumer starts.
  * @experimental
  */
 export function lagOf(edge: Edge, consumer: Op, actual: number): { readonly first: number; readonly last: number } {
   const points = drawOffsets(edge, consumer, actual);
-  return { first: Math.min(...points), last: Math.max(...points) };
+  return { first: edge.atStart === "after" ? 0 : Math.min(...points), last: Math.max(...points) };
 }
 
 /** Every time an edge draws its input, in seconds from the consumer's start.
@@ -28,8 +28,9 @@ export function drawOffsets(edge: Edge, consumer: Op, actual: number): number[] 
     const at = edge.pipelined + Math.max(0, actual - consumer.dur);
     return [at];
   }
-  const points = (edge.enters ?? []).flatMap((e) => interjectionOffsets(e.interject, consumer.dur, actual));
-  return points.length ? points : [0];
+  if (!edge.enters) return [0];
+  const points = edge.enters.flatMap((e) => interjectionOffsets(e.interject, consumer.dur, actual));
+  return edge.atStart === "draw" || !points.length ? [0, ...points] : points;
 }
 
 /** An op's additions when it runs from `start` to `end`, as slices of the cook that fill what the op leaves free.
