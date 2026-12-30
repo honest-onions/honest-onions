@@ -129,12 +129,22 @@ can move between packages in a single checked edit.
 See the [storage tests](test/sku-store.test.ts) for concurrent edits, changed
 membership, exact aliases and a catalog refresh.
 
-## Boundaries for follow-up work
+## Saving the usable amount
 
-A future scanner UI must show the package for review and keep the
-[pantry save](src/routes/pantry.ts) separate. A balance edit requires the
-current pantry revision and an unchecked grocery item for the exact
-confirmed Product.
+The [web client](../web/src/ui/pantry-barcode.tsx) offers an explicit package
+review in **Check pantry**. Accepting a suggested total fills the amount for
+the package’s own Product. Saving remains a separate shopper action.
+
+For an editable balance, request `GET /api/v1/household/pantry` with the
+displayed `household` and `session=true`. The response includes `session`
+with the same account, household and binding as a package read. Check these
+against the open visit. Send that binding alongside `stock` in the
+[pantry PATCH](src/routes/pantry.ts). A bound edit returns 403 if the
+session or membership changed. A stale balance revision returns 409.
+The server holds membership and the session through commit. Earlier clients
+can still load and save with the original stock-only format.
+
+## Boundaries for follow-up work
 
 Under [ADR-011](../../docs/technical-design.md#adr-011-nutrition-and-food-data-settled-2026-10-11),
 linked evidence stays separate. The optional input carries only reviewed

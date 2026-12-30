@@ -10,11 +10,11 @@ import { BarcodeAttribution, BarcodeScan, HouseholdSkus, PackageConfirmation, Sk
 import { HouseholdSkuChange, loadHouseholdSkus, lookupHouseholdSku, saveHouseholdSkus } from "../sku-store.ts";
 
 export const SKU_PATH = "/api/v1/household/skus";
-const binding = z.string().regex(/^[a-f0-9]{64}$/);
+export const SkuBinding = z.string().regex(/^[a-f0-9]{64}$/);
 
 // The binding prevents a stale tab from sending its work under another login.
 // Authentication and the locked membership and session rows supply all authority.
-function skuActor(c: ProblemContext, householdId: string) {
+export function skuActor(c: ProblemContext, householdId: string) {
   const { user, sessionId } = c.var.ctx;
   if (!user || !sessionId) return undefined;
   const bind = (...review: (string | null)[]) =>
@@ -40,7 +40,7 @@ const snapshot = HouseholdSkus.openapi("HouseholdSkuSnapshot");
 const edit = HouseholdSkuChange.shape.snapshot;
 const override = edit.shape.overrides.element;
 const Change = HouseholdSkuChange.extend({
-  binding,
+  binding: SkuBinding,
   snapshot: edit.extend({
     links: bounded(edit.shape.links, 256),
     overrides: bounded(z.array(override.extend({ barcodes: bounded(override.shape.barcodes, 16) })), 256),
@@ -68,7 +68,7 @@ const load = createRoute({
       description: "The private snapshot. A null revision means no snapshot has been saved.",
       content: {
         "application/json": {
-          schema: z.object({ accountId: z.string(), householdId: z.uuid(), binding, revision, snapshot }),
+          schema: z.object({ accountId: z.string(), householdId: z.uuid(), binding: SkuBinding, revision, snapshot }),
         },
       },
     },
@@ -108,7 +108,7 @@ const lookup = createRoute({
   request: {
     body: {
       required: true,
-      content: { "application/json": { schema: BarcodeScan.omit({ scanId: true }).extend({ binding }) } },
+      content: { "application/json": { schema: BarcodeScan.omit({ scanId: true }).extend({ binding: SkuBinding }) } },
     },
   },
   responses: {
@@ -124,7 +124,7 @@ const lookup = createRoute({
                 z.object({
                   status: z.enum(["review", "ambiguous"]),
                   scan,
-                  scanBinding: binding,
+                  scanBinding: SkuBinding,
                   revision: Ref.shape.target,
                   candidates: z.array(candidate),
                   attribution,
@@ -141,7 +141,7 @@ const lookup = createRoute({
 
 const Confirm = z.strictObject({
   scan,
-  scanBinding: binding,
+  scanBinding: SkuBinding,
   expected: revision,
   choice: PackageConfirmation.extend({ revision: Ref.shape.target }),
 });

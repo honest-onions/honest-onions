@@ -248,6 +248,42 @@ pre {
   display: block;
 }
 
+.pantry-barcode {
+  overflow-wrap: anywhere;
+  margin: 1rem 0;
+}
+
+.pantry-barcode fieldset {
+  min-width: 0;
+  margin: 0 0 1rem;
+}
+
+.pantry-barcode select {
+  display: block;
+  width: 100%;
+}
+
+.pantry-barcode button {
+  max-width: 100%;
+  margin: 0.25rem 0.5rem 0.5rem 0;
+}
+
+.pantry-barcode code {
+  white-space: pre-wrap;
+}
+
+.package-code {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.5rem;
+}
+
+.package-code label {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
 .grocery-item.checked {
   color: GrayText;
   text-decoration: line-through;

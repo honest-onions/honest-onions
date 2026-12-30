@@ -139,6 +139,7 @@ export function PantryPreview({
           <PantryForm
             items={eligible}
             household={household}
+            shopping={shopping}
             preview={(stock) => {
               setSubmission(stock ? { list: items, result: stock, shopping: false } : undefined);
             }}
