@@ -9,7 +9,7 @@ import { afterAll, beforeAll, expect, onTestFinished, test, vi } from "vitest";
 import { commitVersions } from "../src/commit.ts";
 import { createHousehold } from "../src/household.ts";
 import { exportLocalMirror } from "../src/mirror-directory.ts";
-import { previewMirrorExport } from "../src/mirror-preview.ts";
+import { MirrorPreviewTooLarge, previewMirrorExport } from "../src/mirror-preview.ts";
 import {
   createMirrorRecord,
   exportHouseholdMirror,
@@ -463,6 +463,26 @@ test("only an explicit, successful household export retains the exact selected h
   expect(await previewMirrorRecord(db, cook, id, files)).toBeUndefined();
   expect(await records()).toStrictEqual([{ namespaceId: home, id: second.id, refs: local.refs }]);
   expect(await listRefs(db, home)).toEqual(before);
+});
+
+test("a bounded preview follows each selected Version, parent and Lock once or refuses the whole review", async () => {
+  const { db, cook } = await members();
+  const { id, files } = (await createMirrorRecord(db, cook, [drink, water]))!;
+  const limits = {
+    maxHistoryVersions: 3,
+    maxEntries: 100,
+    maxListLength: 64,
+    maxOwnerLength: 256,
+    maxCompetingLines: 100,
+  };
+  const subset = [files[0]!];
+  // Drink and water are selected, water is also locked, and water has one earlier parent.
+  await expect(previewMirrorRecord(db, cook, id, subset, { ...limits, maxHistoryVersions: 2 })).rejects.toThrow(
+    MirrorPreviewTooLarge,
+  );
+  expect(await previewMirrorRecord(db, cook, id, subset, limits)).toEqual(
+    await previewMirrorRecord(db, cook, id, subset),
+  );
 });
 
 test("a fresh server module previews a subset from the record and keeps the original counter through ABA and conflict", async () => {

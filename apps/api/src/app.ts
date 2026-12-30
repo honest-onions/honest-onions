@@ -20,6 +20,7 @@ import { registerHousehold } from "./routes/household.ts";
 import { registerImports } from "./routes/imports.ts";
 import { registerLibrary } from "./routes/library.ts";
 import { registerMe } from "./routes/me.ts";
+import { registerMirror } from "./routes/mirror.ts";
 import { registerPantry } from "./routes/pantry.ts";
 import { registerSkus, SKU_PATH } from "./routes/skus.ts";
 import { registerSync, syncScope } from "./routes/sync.ts";
@@ -64,6 +65,10 @@ export function createApp(deps: AppDeps): OpenAPIHono<AppEnv> {
     c.header("Cache-Control", "private, no-store");
     await next();
   });
+  app.use("/api/v1/mirror/*", async (c, next) => {
+    c.header("Cache-Control", "private, no-store");
+    await next();
+  });
   // The global limit runs before any route, so an upload's larger limit is a branch here, not a second
   // middleware inside the route: the first bodyLimit would already have refused the archive.
   const limit = (maxSize: number) =>
@@ -104,6 +109,7 @@ export function createApp(deps: AppDeps): OpenAPIHono<AppEnv> {
       registerHousehold(app, deps.db);
       registerLibrary(app, deps.db, deps.nutrition);
       registerForks(app, deps.db);
+      registerMirror(app, deps.db, MAX_BODY_BYTES);
       registerCooks(app, deps.db);
       registerCookEvents(app, deps.db);
       registerTimingConsent(app, deps.db);
