@@ -1,10 +1,23 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type SubmitEvent } from "react";
+import type { Middleware } from "openapi-fetch";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type SubmitEvent,
+} from "react";
+import { flushSync } from "react-dom";
 import type { Schemas } from "../api/client.ts";
-import { useApi } from "../api/context.ts";
+import { SessionBlocked, useApi } from "../api/context.ts";
 import { useLoad } from "../api/useLoad.ts";
+import { GroceryAccess, useGroceryAccess } from "../ui/household-packages.ts";
 import { Loaded } from "../ui/loaded.tsx";
 import { Page } from "../ui/page.tsx";
 import { PantryPreview, PantryPurchase } from "../ui/pantry-preview.tsx";
+import { usePageVisit } from "../ui/usePageVisit.ts";
 import { useWrite } from "../ui/useWrite.ts";
 
 type Item = Schemas["GroceryItem"];
@@ -14,6 +27,7 @@ const REFRESH_MS = 30_000;
 
 /** What a write that didn't save says; it is the same for every one. */
 const FAILED_WRITE = "That didn't save. Try again.";
+const accessChanged = "Reload to check your sign-in and household.";
 
 /** The words for a list that can't be shown; anything else keeps `Loaded`'s default. */
 function failureOf(status: number): string | undefined {
@@ -70,6 +84,30 @@ function Items({
   // Retyping the same words can start another item.
   const edits = useRef(0);
   const { saving, message, write } = useWrite();
+  const { block } = useGroceryAccess();
+
+  // Even a background refresh can revoke access while a package review or
+  // balance edit is open. Discard this list before reading any error body.
+  useLayoutEffect(() => {
+    let active = true;
+    const guard: Middleware = {
+      onResponse({ schemaPath, response, request }) {
+        // Package requests check their own cancellation signals before
+        // reporting access loss. A superseded lookup cannot revoke this visit.
+        if (!active || request.signal.aborted || schemaPath.startsWith("/api/v1/household/skus")) return;
+        const member =
+          schemaPath === "/api/v1/grocery" ||
+          schemaPath === "/api/v1/grocery/clear-checked" ||
+          (request.method === "GET" && schemaPath === "/api/v1/household/pantry");
+        if (response.status === 401 || response.status === 403 || (member && response.status === 404)) block();
+      },
+    };
+    api.use(guard);
+    return () => {
+      active = false;
+      api.eject(guard);
+    };
+  }, [api, block]);
 
   // Aisle-like categories come from Products, which have none yet, so the list is alphabetical.
   const sorted = useMemo(() => [...items].sort((a, b) => a.text.localeCompare(b.text)), [items]);
@@ -187,6 +225,33 @@ function Items({
  * view, so two people shopping from two phones see one list; a refetch never blanks what's shown.
  */
 export function GroceryPage() {
+  const visit = usePageVisit(true);
+  return visit === null ? null : <GroceryVisit key={visit} />;
+}
+
+function GroceryVisit() {
+  const blocked = useContext(SessionBlocked);
+  const [lost, setLost] = useState(false);
+  const binding = useRef<string>(undefined);
+  const block = useCallback(() => {
+    flushSync(() => {
+      setLost(true);
+    });
+  }, []);
+  if (blocked || lost)
+    return (
+      <Page title="Grocery list">
+        <p role="alert">{accessChanged}</p>
+      </Page>
+    );
+  return (
+    <GroceryAccess value={{ binding, block }}>
+      <GroceryList />
+    </GroceryAccess>
+  );
+}
+
+function GroceryList() {
   const api = useApi();
   const first = useLoad(useCallback((signal: AbortSignal) => api.GET("/api/v1/grocery", { signal }), [api]));
   // Keep the initial loading or error message until a refresh succeeds.

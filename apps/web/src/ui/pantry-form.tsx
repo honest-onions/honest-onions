@@ -3,6 +3,7 @@ import { isCanonicalQuantity, parseQuantity } from "@honestonions/recipe-schema"
 import { useState, type SubmitEvent } from "react";
 import type { Schemas } from "../api/client.ts";
 import { useApi } from "../api/context.ts";
+import { PantryBarcode } from "./pantry-barcode.tsx";
 
 type Item = Schemas["GroceryItem"];
 type Balance = Schemas["HouseholdPantry"]["stock"][number];
@@ -42,10 +43,12 @@ function readStock(items: readonly Item[], values: Draft["values"], baseline?: D
 export function PantryForm({
   household,
   items,
+  shopping,
   preview,
 }: {
   household: string;
   items: readonly Item[];
+  shopping: boolean;
   preview: (stock?: Stock) => void;
 }) {
   const api = useApi();
@@ -66,6 +69,11 @@ export function PantryForm({
   }
 
   const original = { scope, values, ...(loaded ? { loaded } : {}) };
+
+  function edit(item: Item, qty: string) {
+    preview();
+    setDraft({ ...original, values: new Map(values).set(keyOf(item), qty) });
+  }
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -126,7 +134,7 @@ export function PantryForm({
   }
 
   return (
-    <form onSubmit={submit}>
+    <>
       <p>
         Enter the usable amount you have for each item, such as <code>250 g</code> or <code>1/2 [cup_us]</code>. Leave
         other items blank. This preview won't save your stock or change the grocery list.
@@ -136,46 +144,58 @@ export function PantryForm({
           <button type="button" disabled={!!pending} onClick={() => void share("Loading")}>
             Load household pantry
           </button>
-          <p>Loading replaces these entries. Check that saved amounts are still usable before shopping.</p>
-        </>
-      )}
-      {items.map((item) => {
-        const key = keyOf(item);
-        return (
-          <label key={key}>
-            {item.text} on hand
-            <input
-              name={item.id}
-              maxLength={256}
-              autoComplete="off"
-              disabled={!!pending}
-              value={values.get(key) ?? ""}
-              onChange={(event) => {
-                preview();
-                const next = new Map(values).set(key, event.target.value);
-                setDraft({ scope, values: next, ...(loaded ? { loaded } : {}) });
-              }}
-            />
-          </label>
-        );
-      })}
-      <button type="submit" disabled={!!pending}>
-        Preview purchases
-      </button>
-      {loaded && (
-        <>
           <p>
-            Save changed amounts for everyone in the household. Blank entries leave saved amounts alone. Enter 0 g for
-            none.
+            To save later, load the pantry before entering amounts. Loading replaces these entries. Check that saved
+            amounts are still usable before shopping.
           </p>
-          <button type="button" disabled={!!pending} onClick={() => void share("Saving")}>
-            Save household pantry
-          </button>
         </>
       )}
-      {pending && <p role="status">{pending} household pantry…</p>}
-      {draft.notice && <p role="status">{draft.notice}</p>}
-      {draft.error && <p role="alert">{draft.error}</p>}
-    </form>
+      {household && !pending && !shopping && (
+        <PantryBarcode
+          scope={scope}
+          household={household}
+          items={items}
+          amount={(item) => values.get(keyOf(item))}
+          edit={edit}
+        />
+      )}
+      <form onSubmit={submit}>
+        {items.map((item) => {
+          const key = keyOf(item);
+          return (
+            <label key={key}>
+              {item.text} on hand
+              <input
+                name={item.id}
+                maxLength={256}
+                autoComplete="off"
+                disabled={!!pending}
+                value={values.get(key) ?? ""}
+                onChange={(event) => {
+                  edit(item, event.target.value);
+                }}
+              />
+            </label>
+          );
+        })}
+        <button type="submit" disabled={!!pending}>
+          Preview purchases
+        </button>
+        {loaded && (
+          <>
+            <p>
+              Save changed amounts for everyone in the household. Blank entries leave saved amounts alone. Enter 0 g for
+              none.
+            </p>
+            <button type="button" disabled={!!pending} onClick={() => void share("Saving")}>
+              Save household pantry
+            </button>
+          </>
+        )}
+        {pending && <p role="status">{pending} household pantry…</p>}
+        {draft.notice && <p role="status">{draft.notice}</p>}
+        {draft.error && <p role="alert">{draft.error}</p>}
+      </form>
+    </>
   );
 }
