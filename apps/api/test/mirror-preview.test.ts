@@ -8,7 +8,12 @@ import {
   canonicalJson,
   versionId,
 } from "@honestonions/recipe-schema";
-import { type MirrorSnapshot, previewMirror, previewMirrorExport } from "../src/mirror-preview.ts";
+import {
+  MirrorPreviewTooLarge,
+  type MirrorSnapshot,
+  previewMirror,
+  previewMirrorExport,
+} from "../src/mirror-preview.ts";
 import { exportMirror } from "../src/mirror.ts";
 import { moveRef, moveRefIn, putVersion, putVersionIn } from "../src/objects.ts";
 
@@ -251,6 +256,75 @@ describe("preview of exported mirror files", () => {
     expect(previewMirrorExport([changed], state)).toEqual(previewMirror([file(edited, branch)], state));
     expect(previewMirrorExport([changed], state)).toMatchObject([
       { name: branch.name, status: "proposed", proposedId: proposed.id },
+    ]);
+  });
+
+  it("bounds arrays and maps before validating or comparing a stale edit", () => {
+    const limits = { maxEntries: 80, maxListLength: 64, maxOwnerLength: 256, maxCompetingLines: 100 };
+    const names = Array.from({ length: 33 }, (_, i) => `extra${i}`);
+    const { implementation } = edited;
+    const [flour, water, mix] = implementation.nodes;
+    const file = (extra: object) => ({
+      path: original.path,
+      contents: JSON.stringify({ ...edited, implementation: { ...implementation, ...extra }, versionId: base.id }),
+    });
+    const outputs = { ...implementation.outputs, ...Object.fromEntries(names.map((name) => [name, { from: "mix" }])) };
+    const settings = Object.fromEntries(names.map((name) => [name, "value"]));
+    const options = Object.fromEntries(names.map((name) => [name, {}]));
+    const choice = { kind: "choice", id: "pick", default: "extra0", options };
+    expect(previewMirrorExport([file({ outputs })], snapshot(local))).toMatchObject([{ status: "stale" }]);
+    for (const edit of [
+      { outputs },
+      { tags: names },
+      { nodes: [flour, water, { ...mix, settings }] },
+      { nodes: [...implementation.nodes, choice] },
+    ]) {
+      expect(() => previewMirrorExport([file(edit)], snapshot(local), limits)).toThrow(MirrorPreviewTooLarge);
+    }
+  });
+
+  it("bounds repeated recipe entities and their owners without mistaking provenance for recipe fields", () => {
+    const limits = { maxEntries: 100, maxListLength: 2, maxOwnerLength: 5, maxCompetingLines: 100 };
+    const { implementation } = edited;
+    const [flour, water, mix] = implementation.nodes;
+    const review = (extra: object) => {
+      const contents = JSON.stringify({
+        ...edited,
+        implementation: { ...implementation, ...extra },
+        versionId: base.id,
+      });
+      return previewMirrorExport([{ path: original.path, contents }], snapshot(), limits);
+    };
+    const storage = ["one", "two", "three"];
+    const outputs = { longer: { from: "mix" } };
+    expect(review({ provenance: { storage, outputs } })).toMatchObject([{ status: "proposed" }]);
+    // Even malformed entries must hit the size check before schema validation.
+    for (const edit of [
+      { produces: storage },
+      { nodes: [flour, water, { ...mix, control: storage }] },
+      { nodes: [flour, water, { ...mix, storage }] },
+      { outputs: { loaf: { from: "mix", storage } } },
+      { outputs },
+      { produces: [{ ...implementation.produces[0], port: "longer" }] },
+    ]) {
+      expect(() => review(edit)).toThrow(MirrorPreviewTooLarge);
+    }
+  });
+
+  it("counts each compared Version once and checks identifiers before comparing the recipe graphs", () => {
+    // Each bread has 23 leaves: format, implementation ID, two param values,
+    // two produced fields, 14 node values, one output, Lock and parents.
+    const limits = { maxEntries: 46, maxListLength: 2, maxOwnerLength: 5, maxCompetingLines: 100 };
+    expect(previewMirrorExport([changed], snapshot(), limits)).toMatchObject([{ status: "proposed" }]);
+    expect(() => previewMirrorExport([changed], snapshot(), { ...limits, maxEntries: 45 })).toThrow(
+      MirrorPreviewTooLarge,
+    );
+    expect(() => previewMirrorExport([changed], snapshot(), { ...limits, maxOwnerLength: 4 })).toThrow(
+      MirrorPreviewTooLarge,
+    );
+    expect(() => previewMirrorExport([changed], snapshot(local), limits)).toThrow(MirrorPreviewTooLarge);
+    expect(previewMirrorExport([changed], snapshot(local), { ...limits, maxEntries: 69 })).toMatchObject([
+      { status: "stale" },
     ]);
   });
 

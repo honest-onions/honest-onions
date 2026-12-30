@@ -8,6 +8,12 @@ import {
   versionId,
 } from "@honestonions/recipe-schema";
 
+/** A requested set of refs cannot form a closed mirror export. */
+export class InvalidMirrorSelection extends Error {}
+
+/** The household history no longer matches the required heads or ancestry. */
+export class MirrorConflict extends Error {}
+
 export interface MirrorFile {
   path: string;
   contents: string;
@@ -17,7 +23,7 @@ export interface MirrorFile {
 export function mirrorPath(implementation: string): string {
   const filename = `recipe-${implementation}.json`;
   if (!Implementation.shape.id.safeParse(implementation).success || filename.length > 255) {
-    throw new Error("Invalid mirror path for selected Implementation");
+    throw new InvalidMirrorSelection("Invalid mirror path for selected Implementation");
   }
   return `recipes/${filename}`;
 }
@@ -49,7 +55,7 @@ export function exportMirror(
   return snapshots.map(({ path, id, version }) => {
     const privateChild = version.lineage?.some((record) => "child" in record && !selected.has(record.child));
     if (privateChild || lockIssues(version, versions).length) {
-      throw new Error(`Unselected or invalid dependency in ${path}`);
+      throw new InvalidMirrorSelection(`Unselected or invalid dependency in ${path}`);
     }
     // Canonicalize record keys before adding whitespace. Array order, including merge parents, is significant.
     const json = canonicalJson({ versionId: id, ...version });

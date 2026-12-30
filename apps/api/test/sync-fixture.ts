@@ -60,8 +60,11 @@ export function soupHistory() {
 
 /** Two signed-in owners with separate, empty libraries. */
 export async function syncHouseholds(database: TestDatabase) {
-  const auth = createAuth({ db: database.db, secret: "test-secret-that-is-at-least-32-characters", baseURL: ORIGIN });
-  const app = createApp({ logger: { error: () => undefined }, auth, db: database.db });
+  const openApp = () => {
+    const auth = createAuth({ db: database.db, secret: "test-secret-that-is-at-least-32-characters", baseURL: ORIGIN });
+    return createApp({ logger: { error: () => undefined }, auth, db: database.db });
+  };
+  const app = openApp();
   const signUp = async (name: string, household?: string) => {
     const id = household ?? (await createHousehold(database.db, name));
     const expiresAt = new Date(Date.now() + 3_600_000);
@@ -79,5 +82,5 @@ export async function syncHouseholds(database: TestDatabase) {
     const { user } = (await res.json()) as { user: { id: string } };
     return { session, scope: { account: user.id, household: id } };
   };
-  return { app, mine: await signUp("mine"), theirs: await signUp("theirs"), signUp };
+  return { app, openApp, mine: await signUp("mine"), theirs: await signUp("theirs"), signUp };
 }

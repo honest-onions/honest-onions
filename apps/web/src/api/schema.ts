@@ -341,6 +341,80 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mirror/exports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Export explicitly selected household heads and retain their counters
+         * @description Select one current ref per Implementation, including all required locked Versions. A missing or moved head returns 409.
+         */
+        post: operations["createMirrorExport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mirror/records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Find retained household exports by their original heads */
+        post: operations["listMirrorRecords"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mirror/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Review returned files without saving Versions or moving refs
+         * @description Send any nonempty subset of the export. Preserve paths, versionId and parents. Edit only implementation and lock. Count up to 4096 JSON scalars and empty collections across the returned Versions and their distinct exported and current Versions. Each list of produced ports, inputs, control edges or storage entries may contain up to 64 entries. Node IDs and output port names may use up to 256 characters. The entire saved selection may reach up to 4096 distinct Versions through current heads, exported heads, parents and Locks. Competing string edits across stale files may total up to 2000 lines across the base, current and returned values. Larger comparisons return 413.
+         */
+        post: operations["previewMirrorExport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mirror/forget": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Forget a single household export without changing recipes or local files */
+        post: operations["forgetMirrorExport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/cooks": {
         parameters: {
             query?: never;
@@ -1376,6 +1450,135 @@ export interface components {
                     newPort?: string;
                 }[];
             } | null;
+        };
+        MirrorExport: {
+            /** Format: uuid */
+            id: string;
+            files: components["schemas"]["MirrorFile"][];
+        };
+        /** @description One exported path and the complete UTF-8 JSON document as text. */
+        MirrorFile: {
+            path: string;
+            contents: string;
+        };
+        MirrorSelection: {
+            scope: components["schemas"]["MirrorScope"];
+            refs: components["schemas"]["MirrorHead"][];
+        };
+        /** @description Use the account and household from GET /api/v1/sync/scope when selecting the library. A mismatch returns 404. */
+        MirrorScope: {
+            /** @description User ID for this cache. */
+            account: string;
+            /**
+             * Format: uuid
+             * @description Household ID for this cache.
+             */
+            household: string;
+        };
+        MirrorHead: {
+            name: string;
+            target: string;
+            seq: number;
+        };
+        MirrorRecords: {
+            records: {
+                /** Format: uuid */
+                id: string;
+                refs: components["schemas"]["MirrorHead"][];
+            }[];
+            /** Format: uuid */
+            next: string | null;
+        };
+        MirrorPage: {
+            scope: components["schemas"]["MirrorScope"];
+            /** Format: uuid */
+            after?: string;
+        };
+        /** @description Changes since export. In conflicts, ours is the current household head and theirs is the returned edit. */
+        MirrorReview: {
+            name: string;
+            /** @enum {string} */
+            status: "unchanged" | "proposed" | "stale";
+            baseId: string;
+            currentId: string;
+            proposedId: string;
+            diff: {
+                changes: {
+                    /** @enum {string} */
+                    change: "added" | "removed" | "changed";
+                    entity: components["schemas"]["MirrorEntity"];
+                    fields: {
+                        [key: string]: unknown;
+                    };
+                }[];
+                order: {
+                    list: {
+                        /** @enum {string} */
+                        list: "nodes" | "in" | "produces";
+                        node?: string;
+                        kind?: string;
+                    };
+                    from: components["schemas"]["MirrorEntity"][];
+                    to: components["schemas"]["MirrorEntity"][];
+                    reordered: boolean;
+                }[];
+                lineage: ({
+                    /** @enum {string} */
+                    kind: "extract";
+                    from: string[];
+                    to: string[];
+                    child: string;
+                } | {
+                    /** @enum {string} */
+                    kind: "inline";
+                    from: string[];
+                    to: string[];
+                    child: string;
+                    renamed?: {
+                        [key: string]: string;
+                    };
+                } | {
+                    /** @enum {string} */
+                    kind: "split";
+                    from: string[];
+                    to: string[];
+                } | {
+                    /** @enum {string} */
+                    kind: "merge";
+                    from: string[];
+                    to: string[];
+                })[];
+            };
+            conflicts: {
+                /** @enum {string} */
+                class: "edit-edit" | "edit-delete" | "add-add" | "order" | "lock" | "refactor" | "dangling-ref" | "invalid";
+                entity?: components["schemas"]["MirrorEntity"];
+                field?: string;
+                base?: unknown;
+                ours?: unknown;
+                theirs?: unknown;
+                message?: string;
+            }[];
+        };
+        MirrorEntity: {
+            type: string;
+            node?: string;
+            kind?: string;
+            port?: string;
+            edge?: string;
+            key?: string;
+            index?: number;
+        };
+        MirrorEdits: {
+            scope: components["schemas"]["MirrorScope"];
+            /** Format: uuid */
+            id: string;
+            files: components["schemas"]["MirrorFile"][];
+        };
+        ForgetMirror: {
+            scope: components["schemas"]["MirrorScope"];
+            /** Format: uuid */
+            id: string;
         };
         Agenda: {
             cooks: components["schemas"]["AgendaCook"][];
@@ -2888,6 +3091,174 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ForkPreview"];
                 };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createMirrorExport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MirrorSelection"];
+            };
+        };
+        responses: {
+            /** @description A new household export id and one pretty-printed JSON file per selected Implementation. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MirrorExport"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listMirrorRecords: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MirrorPage"];
+            };
+        };
+        responses: {
+            /** @description In id order. Send next as after until next is null. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MirrorRecords"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    previewMirrorExport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MirrorEdits"];
+            };
+        };
+        responses: {
+            /** @description One review per submitted file in request order. Stale edits include any merge conflicts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        reviews: components["schemas"]["MirrorReview"][];
+                    };
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    forgetMirrorExport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ForgetMirror"];
+            };
+        };
+        responses: {
+            /** @description The household can no longer preview against this export. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Client error */
             "4XX": {
