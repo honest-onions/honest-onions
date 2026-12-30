@@ -130,3 +130,78 @@ describe("storage for additions during one step (#141)", () => {
     expect(by(timeline, "make").stored).toBeUndefined();
   });
 });
+
+describe("storage appended for a late portion of a running step (#141)", () => {
+  it.each([
+    { phase: "enter", entry: { enter: fridge.enter } },
+    { phase: "exit", entry: { exit: fridge.exit } },
+  ])("reports a pending $phase that misses the addition without holding the first portion", ({ phase, entry }) => {
+    const { exp, lib, timeline } = recipe("draw", [asMade, { condition: "fridge", max: "2 h", ...entry }]);
+    expect(timeline.appendedStorage).toBe(true);
+    const finish = by(timeline, "finish");
+    const next = replan(exp, lib, timeline, { now: -150, done: [by(timeline, "make")], running: [finish] });
+    expect(by(next, "finish").start).toBe(-360);
+    expect(by(next, "make:" + phase)).toMatchObject({ start: -150, end: -90 });
+    expect(next.issues).toContain(`make:${phase}: finishes 30 s after finish needs the stored portion`);
+    expect(validateTimeline(exp, lib, next)).toEqual(next.issues);
+    expect(startPrerequisites(exp, lib, next).get("finish")).toEqual(["make"]);
+  });
+
+  it("places both pending steps in order, even when their saved events are reversed and renamed", () => {
+    const { exp, lib, timeline } = recipe("both", [asMade, fridge]);
+    const tasks = timeline.tasks
+      .map((t) => (t.kind === "storage" ? { ...t, node: t.phase === "enter" ? "event-1" : "event-2" } : t))
+      .reverse();
+    const replay = (now: number) =>
+      replan(
+        exp,
+        lib,
+        { ...timeline, tasks },
+        {
+          now,
+          done: [by(timeline, "make")],
+          running: [by(timeline, "finish")],
+        },
+      );
+    const late = replay(-150);
+    expect(by(late, "event-1")).toMatchObject({ start: -150, end: -90 });
+    expect(by(late, "event-2")).toMatchObject({ start: -90, end: -30 });
+    expect(late.issues).toContain("event-2: finishes 1 min 30 s after finish needs the stored portion");
+    expect(validateTimeline(exp, lib, late)).toEqual(late.issues);
+    const feasible = replay(-360);
+    expect(by(feasible, "event-1").start).toBe(-360);
+    expect(by(feasible, "event-2").end).toBe(-120);
+    expect(feasible.issues).toEqual([]);
+  });
+
+  it("reports a late exit even after the cook finished entering storage on time", () => {
+    const { exp, lib, timeline } = recipe("draw", [asMade, fridge]);
+    const next = replan(exp, lib, timeline, {
+      now: -150,
+      done: [by(timeline, "make"), by(timeline, "make:enter")],
+      running: [by(timeline, "finish")],
+    });
+    expect(by(next, "make:exit")).toMatchObject({ start: -150, end: -90 });
+    expect(next.issues).toEqual(["make:exit: finishes 30 s after finish needs the stored portion"]);
+    expect(validateTimeline(exp, lib, next)).toEqual(next.issues);
+  });
+
+  it.each([
+    ["make:enter", -390, "make:enter starts before make ends"],
+    ["make:exit", -330, "make:exit starts before make:enter ends"],
+    ["make:exit", -150, "make:exit: finishes 30 s after finish needs the stored portion"],
+  ] as const)("rejects a manual edit that moves %s to %i", (node, start, issue) => {
+    const { exp, lib, timeline } = recipe("draw", [asMade, fridge]);
+    const tasks = timeline.tasks.map((t) => (t.node === node ? { ...t, start, end: start + 60 } : t));
+    expect(validateTimeline(exp, lib, { ...timeline, tasks })).toEqual([issue]);
+    expect(replan(exp, lib, timeline, { now: 0, done: tasks, running: [] }).issues).toEqual([issue]);
+  });
+
+  it("uses the actual end-relative draw when the consumer finishes early", () => {
+    const { exp, lib, timeline } = recipe("draw", [asMade, fridge], { before: "end", for: "2 min" });
+    const tasks = timeline.tasks.map((t) => (t.node === "finish" ? { ...t, end: -60 } : t));
+    const issues = ["make:exit: finishes 1 min after finish needs the stored portion"];
+    expect(validateTimeline(exp, lib, { ...timeline, tasks })).toEqual(issues);
+    expect(replan(exp, lib, timeline, { now: 0, done: tasks, running: [] }).issues).toEqual(issues);
+  });
+});

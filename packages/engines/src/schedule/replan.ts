@@ -18,7 +18,7 @@ import {
 } from "./model.ts";
 import { scheduledItemIssues } from "./batch-items.ts";
 import { lagOf, additionsOf } from "./interjections.ts";
-import { limitedBy, additionsByTask, storageTimingIssues } from "./storage-plan.ts";
+import { limitedBy, additionsByTask, storagePlan, storageTimingIssues } from "./storage-plan.ts";
 import { inferredWindowProblems, opWindowProblems } from "./availability.ts";
 import { occupancyOf, sharedAssignment, serviceBindings, type Occupancy, type People } from "./people.ts";
 import {
@@ -134,7 +134,7 @@ export function replan(
   options: ScheduleOptions & { readonly people?: People } = {},
 ): Timeline {
   const opts = serviceBindings(options);
-  const { prepared, kept, ops, chosen, missing, missingCleanings, cleaningVariant, replayNeeds } = timelineOps(
+  const { prepared, kept, ops, chosen, missing, missingCleanings, cleaningVariant, replayNeeds, events } = timelineOps(
     exp,
     lib,
     timeline,
@@ -309,15 +309,23 @@ export function replan(
 
   const appendStorage = () => {
     if (!timeline.appendedStorage) return;
-    // Follow the original placement's fallback. An appended step can't displace the recipe,
-    // even when the timeline already reports a conflict with the cook's other work.
-    for (const t of timeline.tasks) {
-      const anchor = ops.get(t.node)?.appendedTo;
-      if (t.kind !== "storage" || anchor === undefined || fixed.has(t.node)) continue;
-      const edge = t.phase === "enter" ? "end" : "start";
-      const shift = anchor === null ? 0 : must(placed, anchor)[edge] - must(planned, anchor)[edge];
-      const start = Math.max(progress.now, t.start, t.start + shift);
-      fix(t.node, start, start + t.end - t.start);
+    // The direct portion does not wait for storage. Follow the producer and
+    // the first stored draw at their new times, respecting any fixed progress.
+    for (const [source, { exitAt }] of storagePlan(timeline.tasks, kept, placed, lib)) {
+      const phases = events.get(source);
+      if (!phases) continue;
+      let ready = must(placed, source).end;
+      for (const node of [phases.enter, phases.exit]) {
+        if (node === undefined || ops.get(node)?.appendedTo === undefined) continue;
+        if (!fixed.has(node)) {
+          const t = must(planned, node);
+          const duration = t.end - t.start;
+          const target = node === phases.exit && Number.isFinite(exitAt) ? exitAt - duration : ready;
+          const start = Math.max(progress.now, t.start, ready, target);
+          fix(node, start, start + duration);
+        }
+        ready = must(placed, node).end;
+      }
     }
   };
   const placePending = (): boolean => {

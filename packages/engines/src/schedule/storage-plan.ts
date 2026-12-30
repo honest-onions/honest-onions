@@ -434,8 +434,9 @@ function storageChoices(
   storage: readonly StorageEntry[],
 ) {
   const asMade = storage.find((s) => !s.condition);
-  const { firstWait, lastWait, before } = storageDraws(op, ops, at, asMade);
-  if (!Number.isFinite(firstWait)) return { fits: [] };
+  const draws = storageDraws(op, ops, at, asMade);
+  const { firstWait, lastWait, before } = draws;
+  if (!Number.isFinite(firstWait)) return { fits: [], draws };
   const covering = storage
     .flatMap((s) =>
       s.condition ? [{ condition: s.condition, max: limitOfEntry(s).max, steps: stepsTime(s), exit: !!s.exit }] : [],
@@ -448,10 +449,11 @@ function storageChoices(
     const min = Math.min(...covering.map((s) => s.steps));
     return {
       fits,
+      draws,
       problem: `${op.x.path}: storage steps need at least ${fmt(min)}, but only ${fmt(firstWait)} are available before ${before ?? "serving"}`,
     };
   }
-  return { fits, asMade, uncovered: !covering.length };
+  return { fits, draws, asMade, uncovered: !covering.length };
 }
 
 /** Recheck storage against the supplied times and original food draws.
@@ -464,6 +466,7 @@ export function storageTimingIssues(
   lib: Library,
 ): string[] {
   const at = new Map(tasks.map((t) => [t.node, t]));
+  const appended = storageEvents(tasks.filter((t) => placedOps.get(t.node)?.appendedTo !== undefined));
   const split = new Set<string>();
   for (const { action, appendedTo } of placedOps.values())
     if (action?.kind === "storage" && appendedTo === undefined) split.add(action.source);
@@ -474,14 +477,32 @@ export function storageTimingIssues(
     if (t.stored !== undefined && !storage?.some((s) => s.condition === t.stored))
       return [`${op.x.path}: ${t.stored} is not a listed storage condition`];
     if (!storage) return [];
-    const { problem, fits, asMade, uncovered } = storageChoices(op, ops, at, storage);
-    if (problem) return [problem];
+    const { problem, fits, draws, asMade, uncovered } = storageChoices(op, ops, at, storage);
+    const issues: string[] = [];
+    // Appended steps have no placement edges. Check the recorded handoffs
+    // against the actual stored draw, not an earlier, direct portion.
+    const phases = appended.get(t.node);
+    if (phases) {
+      let previous: Task = t;
+      for (const node of [phases.enter, phases.exit]) {
+        if (node === undefined) continue;
+        const step = must(at, node);
+        if (step.start < previous.end) issues.push(`${node} starts before ${previous.node} ends`);
+        previous = step;
+      }
+      if (previous.end > draws.exitAt) {
+        const need = draws.before === undefined ? "serving" : `${draws.before} needs the stored portion`;
+        issues.push(`${previous.node}: finishes ${fmt(previous.end - draws.exitAt)} after ${need}`);
+      }
+    }
+    if (problem) return [...issues, problem];
     // Ordinary validation checks the full wait unless placed storage steps split the edge.
-    if (!fits.length && (!uncovered || !split.has(t.node))) return [];
+    if (!fits.length && (!uncovered || !split.has(t.node))) return issues;
     // A new wait cannot assume storage happened or switch to a longer-lived condition.
-    if (t.stored !== undefined)
-      return fits.some((s) => s.condition === t.stored) ? [] : [`${op.x.path}: ${t.stored} cannot cover this wait`];
-    return asMade ? [] : [`${op.x.path}: waiting requires a listed storage condition`];
+    if (t.stored !== undefined) {
+      if (!fits.some((s) => s.condition === t.stored)) issues.push(`${op.x.path}: ${t.stored} cannot cover this wait`);
+    } else if (!asMade) issues.push(`${op.x.path}: waiting requires a listed storage condition`);
+    return issues;
   });
 }
 
