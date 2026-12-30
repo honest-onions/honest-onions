@@ -383,6 +383,18 @@ function checkedInputs(exp: Expansion, lib: Library): ReadonlyMap<XEdge, Allocat
   return checked;
 }
 
+/**
+ * The single exact, positive draw of an expanded operation, when its allocation is known.
+ * Multiple inputs have no single measure. Never substitute an ingredient's total for a share.
+ * @experimental
+ */
+export function singleStepDemand(exp: Expansion, lib: Library, step: XNode): Quantity | undefined {
+  const [edge, next] = step.inputs;
+  if (step.node.kind !== "op" || !edge || next) return undefined;
+  const demand = checkedInputs(exp, lib).get(edge)?.measure.demand;
+  return usableFill(demand) ? demand : undefined;
+}
+
 function assignedCounts(
   step: XNode,
   inputs: ReadonlyMap<XEdge, Allocation>,

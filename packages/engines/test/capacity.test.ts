@@ -1,6 +1,12 @@
 import { Bundle, FORMAT, convertQuantity, displayQuantity, parseQuantity, rat } from "@honestonions/recipe-schema";
 import { describe, expect, it } from "vitest";
-import { type CapacityRequirement, buildLibrary, expand, planCapacityBatches } from "../src/core/index.ts";
+import {
+  type CapacityRequirement,
+  buildLibrary,
+  expand,
+  planCapacityBatches,
+  singleStepDemand,
+} from "../src/core/index.ts";
 import { shoppingListForCooks } from "../src/scale/index.ts";
 import { productId, techniqueId } from "./references.ts";
 
@@ -40,6 +46,32 @@ function portion(volume: string, includeOptional = true) {
   expect(exp.issues).toEqual([]);
   return exp;
 }
+
+describe("a step's exact input amount", () => {
+  it("uses the expanded draw, including a partial amount that would round for display", () => {
+    const exp = portion("2 L");
+    const step = exp.nodes.find((n) => n.path === "pack")!;
+    expect(singleStepDemand(exp, lib, step)).toEqual(parseQuantity("2 L"));
+    const qty = parseQuantity("27/32 L");
+    step.inputs = [{ from: "liquid", qty }];
+    expect(singleStepDemand(exp, lib, step)).toEqual(qty);
+    step.inputs.push({ from: "liquid", qty });
+    expect(singleStepDemand(exp, lib, step)).toBeUndefined();
+  });
+
+  it("requires a known positive draw within its supply", () => {
+    const exp = portion("2 L");
+    const step = exp.nodes.find((n) => n.path === "pack")!;
+    for (const text of ["0 L", "3 L", "1-2 L", "~1 L", "50 %"]) {
+      step.inputs = [{ from: "liquid", qty: parseQuantity(text) }];
+      expect(singleStepDemand(exp, lib, step)).toBeUndefined();
+    }
+    step.inputs = [{ from: "liquid", asNeeded: true }];
+    expect(singleStepDemand(exp, lib, step)).toBeUndefined();
+    step.inputs = [{ from: "liquid", uncertainQty: true }];
+    expect(singleStepDemand(exp, lib, step)).toBeUndefined();
+  });
+});
 
 const requirement: CapacityRequirement = {
   product: stock,
