@@ -387,7 +387,9 @@ function checkedInputs(exp: Expansion, lib: Library): ReadonlyMap<XEdge, Allocat
 }
 
 /**
- * The single exact, positive draw of an expanded operation, when its allocation is known.
+ * A single positive draw marked exact in the expansion, when its allocation is known.
+ * For timing, first check the root quantity overrides and all quantity defaults and steps.
+ * A scale factor alone does not retain their approximation markers.
  * Multiple inputs have no single measure. Never substitute an ingredient's total for a share.
  * @experimental
  */
