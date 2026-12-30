@@ -109,13 +109,17 @@ The combination has no pin of its own. It becomes a sub-recipe only if the autho
 ### Package scans and pantry balances
 
 Households share a [SKU registry](decision-log.md#package-scans) and can add private overrides.
+Only reviewed changes to the repository can assign, edit or retire shared SKUs.
 A SKU identifies one package within the shared registry or one household.
 Each package specifies one Product and one exact positive quantity.
 A change of barcode preserves the SKU. A different size or Product requires a different SKU.
 Barcodes are exact aliases. For example, `001` and `1` differ.
 One package can have several barcodes. One barcode can match several packages.
 
-The [server lookup](../apps/api/sku-registry.md) runs in memory. It has no API route or persistent store.
+The server [stores overrides and reviewed Product links](../apps/api/sku-registry.md) separately for each household.
+Only current members of that household can read or change these records.
+Members must review changes before they save them. The server rejects changes based on an old revision.
+
 Each shared Product needs a reviewed link to a household Product, even when the IDs match.
 The household Product must be the requested Product or a subtype.
 A private override takes precedence only for that household and its specified codes.
@@ -135,8 +139,7 @@ External catalogs stay separate from household data and CC0 reference data.
 The lookup accepts reviewed barcode links to existing shared SKUs. It imports no catalog records.
 A catalog match keeps its attribution even if the household corrects the result or cannot resolve the scan.
 
-**Open** — Who assigns, reviews, edits and retires shared SKUs?
-Live access to Open Food Facts still needs a [license review](legal-posture.md#6-open-food-facts-next-to-cc0-data) and approval.
+**Open** — Live access to Open Food Facts still needs a [license review](legal-posture.md#6-open-food-facts-next-to-cc0-data) and approval.
 
 ### Nutrition estimates
 
