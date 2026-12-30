@@ -20,7 +20,13 @@ import { type EquipmentRegistry, type ResolvedEquipment, canServe, slotTypes } f
 import type { Expansion, XEdge, XNode } from "./expand.ts";
 import { nodeOfRef } from "./graph.ts";
 import { type Library, conversionsOf } from "./library.ts";
-import { convertBatchQuantity, declaredPortQuantity, operationPorts, isBatchQuantity as point } from "./scaling.ts";
+import {
+  convertBatchQuantity,
+  declaredPortQuantity,
+  isBatchQuantity as point,
+  operationPorts,
+  scaled,
+} from "./scaling.ts";
 
 /**
  * One operation's scaled demand and the interchangeable items assigned for this Cook.
@@ -231,7 +237,10 @@ function sourceAllocation(source: XNode, ref: string): Allocation | undefined {
     if (!declared && Object.hasOwn(node.out?.[port] ?? {}, "qty")) return undefined;
     return {
       ref: `${path}.${port}`,
-      measure: { origin: "operation", ...(declared ? { demand: scaleQuantity(declared, source.factor) } : {}) },
+      measure: {
+        origin: "operation",
+        ...(declared ? { demand: scaled(declared, source.factor, source.approxScale === true) } : {}),
+      },
     };
   }
   if (node.kind === "choice" && !source.product && !source.blend?.length) return undefined;
@@ -381,6 +390,20 @@ function checkedInputs(exp: Expansion, lib: Library): ReadonlyMap<XEdge, Allocat
     checked.set(edge, draw);
   }
   return checked;
+}
+
+/**
+ * A single positive draw marked exact in the expansion, when its allocation is known.
+ * For timing, first check the root quantity overrides and all quantity defaults and steps.
+ * A scale factor alone does not retain their approximation markers.
+ * Multiple inputs have no single measure. Never substitute an ingredient's total for a share.
+ * @experimental
+ */
+export function singleStepDemand(exp: Expansion, lib: Library, step: XNode): Quantity | undefined {
+  const [edge, next] = step.inputs;
+  if (step.node.kind !== "op" || !edge || next) return undefined;
+  const demand = checkedInputs(exp, lib).get(edge)?.measure.demand;
+  return usableFill(demand) ? demand : undefined;
 }
 
 function assignedCounts(

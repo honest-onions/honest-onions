@@ -8,6 +8,7 @@ import {
   graphIssues,
   planCookBatches,
   resolveEquipment,
+  singleStepDemand,
 } from "../src/core/index.ts";
 import { shoppingListForCooks } from "../src/scale/index.ts";
 import { equipmentId, productId, techniqueId } from "./references.ts";
@@ -185,6 +186,26 @@ describe("the scale of a batch draw (#132)", () => {
     checkDraw([named, output([{ qty: "1 {jar}", equals: "800-900 g" }])], "portion/pack", "portion/pool");
     checkDraw([meal, output([{ qty: "1 L", equals: "1 kg" }])], "portion/pack", "portion/pool", { demand: "~1 L" });
     checkDraw([meal, child], "portion/pack", "portion/pool", { demand: "~5/4 L", count: 2 });
+  });
+
+  it.each([
+    ["2 L", "2 L"],
+    ["~2 L", "~2 L"],
+    ["1600 g", "~2 L"],
+  ])("keeps the precision of a nested operation's yield for %s", (qty, demand) => {
+    const meal = { ...parent, nodes: [{ ...use, qty }] };
+    const made = { ...chill, optional: false, in: ["pool"], out: { stock: { qty: "1 L" } } };
+    const draw = { ...pack, in: ["chill.stock"] };
+    const prep = { ...child, nodes: [one, made, draw] };
+    const lib = buildLibrary([Bundle.parse({ format: FORMAT, products, implementations: [meal, prep] })]);
+    const exp = expand(lib, "meal");
+    expect(exp.issues).toEqual([]);
+    const step = exp.nodes.find((n) => n.path === "portion/pack")!;
+    expect(singleStepDemand(exp, lib, step)).toEqual(qty === "2 L" ? parseQuantity("2 L") : undefined);
+
+    // A point estimate can still count batches with a known usable fill.
+    const lined = { ...prep, nodes: [one, made, lining, { ...draw, in: ["chill.stock", "liner"] }] };
+    checkDraw([meal, lined], "portion/pack", "portion/chill.stock", { demand, count: 2 });
   });
 
   it("checks a converted use step and a ranged step even if rounding returned a single value", () => {
