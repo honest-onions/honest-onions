@@ -2,6 +2,7 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { Auth } from "./auth.ts";
 import type { ReviewedNutrition } from "./nutrition.ts";
 import type { LocalPageExtractor } from "./page-import.ts";
+import type { buildSkuRegistry } from "./sku-registry.ts";
 
 /** Where the API writes what went wrong. `main.ts` supplies the real one; tests supply a recorder. */
 export interface Logger {
@@ -33,6 +34,8 @@ export interface AppDeps {
   readonly localPageExtractor?: LocalPageExtractor;
   /** Reviewed FDC links and source records keyed by household id. No global or name-based fallback. */
   readonly nutrition?: ReadonlyMap<string, ReviewedNutrition>;
+  /** Tests can substitute synthetic packages for the reviewed repository snapshot. */
+  readonly skuRegistry?: () => ReturnType<typeof buildSkuRegistry>;
 }
 
 /** The Hono environment of every route. */
