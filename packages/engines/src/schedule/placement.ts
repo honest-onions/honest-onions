@@ -14,6 +14,7 @@ import {
   type Op,
   type Placed,
   rangeOf,
+  sharesSlotScope,
   resourceOf,
   must,
   cmpStr,
@@ -180,7 +181,8 @@ export function place(
         must(ops, p).succs.some(
           (s) =>
             placed.has(s.op) &&
-            must(ops, s.op).needs.some((w) => must(ops, p).needs.some((mine) => mine.slot === w.slot)),
+            must(ops, s.op).needs.some((w) => must(ops, p).needs.some((mine) => mine.slot === w.slot)) &&
+            sharesSlotScope(must(ops, p), must(ops, s.op)),
         ),
       );
     ready.sort(
@@ -241,7 +243,7 @@ export function place(
           return undefined;
         const ctx = [...all, ...out];
         const avoid = reserve ? awaited(ops, placed, op) : undefined;
-        const needs = bindNeeds(ctx, start, end, op.needs, pools, preferred(op, placed), avoid);
+        const needs = bindNeeds(ctx, start, end, op.needs, pools, preferred(ops, op, placed), avoid);
         if (
           !needs ||
           !free(ctx, start, end, {
@@ -281,7 +283,9 @@ export function place(
         for (const h of heldIn(ops, at).filter((h) => mine.has(h.by))) {
           const span = { load: 0, needs: [h.need] };
           if (!free([...all, ...out], h.start, h.end, span)) return undefined;
-          out.push({ ...span, path: `hold@${h.by} ${h.slot}`, start: h.start, end: h.end, heat: [], hold: true });
+          // Portion draws can leave several waits for the same slot.
+          const path = `hold@${JSON.stringify([h.by, h.slot, h.need.lane, h.start, h.end])}`;
+          out.push({ ...span, path, start: h.start, end: h.end, heat: [], hold: true });
         }
       }
       return out;
@@ -372,9 +376,13 @@ export function place(
 function awaited(ops: Map<string, Op>, placed: ReadonlyMap<string, Placed>, op: Op): Set<string> {
   const lanes = new Set<string>();
   for (const [path, taker] of placed) {
+    const consumer = ops.get(path);
+    if (!consumer || consumer.action) continue;
     for (const need of taker.needs) {
       for (const slot of need.vessels?.keys() ?? []) {
-        const from = (ops.get(path)?.preds ?? []).filter((e) => must(ops, e.op).needs.some((w) => w.slot === slot));
+        const from = consumer.preds.filter(
+          (e) => must(ops, e.op).needs.some((w) => w.slot === slot) && sharesSlotScope(must(ops, e.op), consumer),
+        );
         if (from.some((e) => e.op !== op.x.path && !placed.has(e.op))) lanes.add(need.lane);
       }
     }
@@ -383,14 +391,16 @@ function awaited(ops: Map<string, Op>, placed: ReadonlyMap<string, Placed>, op: 
 }
 
 /** The vessel type each of the op's slots is taken from by a placed step that draws on it. */
-function preferred(op: Op, placed: ReadonlyMap<string, Placed>): Map<string, string> {
-  return new Map(
-    op.succs.flatMap((s) =>
-      (placed.get(s.op)?.needs ?? []).flatMap((n) =>
-        [...(n.vessels?.keys() ?? [])].map((slot) => [slot, n.lane] as const),
-      ),
-    ),
-  );
+function preferred(ops: ReadonlyMap<string, Op>, op: Op, placed: ReadonlyMap<string, Placed>): Map<string, string> {
+  const lanes = new Map<string, string>();
+  if (!op.needs.length || op.action) return lanes;
+  for (const { op: path } of op.succs) {
+    const taker = placed.get(path);
+    if (!taker?.needs.length || !sharesSlotScope(op, must(ops, path))) continue;
+    for (const need of taker.needs)
+      if (need.vessels) for (const slot of need.vessels.keys()) lanes.set(slot, need.lane);
+  }
+  return lanes;
 }
 
 /**
@@ -498,8 +508,18 @@ export function blockingResource(
   checkTether: boolean,
   occupancy?: Occupancy,
 ): string | undefined {
-  if (end <= start) return undefined;
-  const over = placed.filter((x) => x.start < end && x.end > start && x.end > x.start);
+  if (end < start) return undefined;
+  // A named use at a single instant can conflict with another use or a
+  // vessel wait strictly containing that instant. It adds no pooled load.
+  const overlapping = placed.filter((x) => x.start < end && x.end > start && x.end >= x.start);
+  for (const need of op.needs) {
+    const occupied = need.batchItems?.find((id) =>
+      overlapping.some((x) => x.needs.some((n) => n.batchItems?.includes(id))),
+    );
+    if (occupied) return equipmentResource(occupied);
+  }
+  if (end === start) return undefined;
+  const over = overlapping.filter((x) => x.end > x.start);
   if (!over.length) return undefined;
 
   const person = occupancy?.(stepOfTask(op));
