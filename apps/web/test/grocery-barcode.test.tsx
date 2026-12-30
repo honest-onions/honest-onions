@@ -47,6 +47,7 @@ const second = {
 };
 const links = [pack, second].map(({ sharedProduct, product }) => ({ householdId, sharedProduct, product }));
 const initial = { accountId: "member", householdId, binding, revision: "saved", snapshot: { links, overrides: [] } };
+const session = { accountId: initial.accountId, householdId, binding };
 const attribution = { source: "Test catalog", link: "https://example.test/credit" };
 const review = { status: "review", scan, scanBinding, revision: "review-1", candidates: [pack], attribution };
 const confirmed = { status: "confirmed", householdId, scan, pack, attribution };
@@ -86,7 +87,7 @@ test("each lookup needs a fresh confirmation, then an explicit usable total, pre
   };
   let attempts = 0;
   const { requests, user, click } = setup({
-    [loadStock]: () => json({ stock }),
+    [loadStock]: () => json({ stock, session }),
     [lookup]: async (request) => {
       await record(request);
       attempts++;
@@ -162,6 +163,7 @@ test("each lookup needs a fresh confirmation, then an explicit usable total, pre
   await click("Show full quantities");
   await click("Save household pantry");
   expect(sent[4]).toEqual({
+    binding,
     stock: [
       { ...stock[0], qty: "400 g" },
       { ...stock[1], qty: "2 g" },
@@ -584,7 +586,7 @@ const balances = defaultItems.map(({ id, product }) => ({ id, product, revision:
 test("a changed account clears a confirmed balance and cannot send the former account’s draft", async () => {
   let accountId = initial.accountId;
   const { click, search, requests } = setup({
-    [loadStock]: () => json({ stock: balances }),
+    [loadStock]: () => json({ stock: balances, session }),
     [saveStock]: () => json({ stock: balances }),
     [packages]: () => json({ ...initial, accountId }),
   });
@@ -611,7 +613,7 @@ test("a changed account clears a confirmed balance and cannot send the former ac
 test("a pantry reload cannot reset the grocery visit’s original session binding", async () => {
   let current = binding;
   const { click, open, requests } = setup({
-    [loadStock]: () => json({ stock: balances }),
+    [loadStock]: () => json({ stock: balances, session }),
     [packages]: () => json({ ...initial, binding: current }),
   });
   await open();
@@ -758,4 +760,135 @@ test("stored line breaks display distinctly, round trip unchanged and require de
   await click(inspect);
   expect(screen.getByText('"00123"')).toBeDefined();
   expect(changes).toHaveLength(1);
+});
+
+test.each(["tab switch", "second confirmation conflict"])(
+  "the original shopper's confirmed amount cannot be saved by another household member after a %s",
+  async (scenario) => {
+    let switched = false;
+    const { click, search, requests } = setup({
+      [me]: () => json({ id: switched ? "other" : initial.accountId }),
+      [loadStock]: () => json({ stock: balances, session }),
+      [saveStock]: () => json({ stock: balances }),
+      [confirm]: () => (switched ? json({}, 409) : json(confirmed)),
+    });
+    await click("Check pantry");
+    await click("Load household pantry");
+    await screen.findByText("Household pantry loaded.");
+    await click("Check a barcode");
+    await screen.findByLabelText("Barcode");
+    await search();
+    await click(/^Confirm /);
+    await click(/^Replace 5 g with 1\/2 kg/);
+    expect(field("butter on hand").value).toBe("1/2 kg");
+    if (scenario === "tab switch") {
+      try {
+        Object.defineProperty(document, "hidden", { configurable: true, value: true });
+        fireEvent(document, new Event("visibilitychange"));
+        switched = true;
+      } finally {
+        Reflect.deleteProperty(document, "hidden");
+      }
+      fireEvent(document, new Event("visibilitychange"));
+      fireEvent(window, new Event("focus"));
+    } else {
+      await click("Look up barcode");
+      await screen.findByRole("button", { name: /^Confirm / });
+      switched = true;
+      await click(/^Confirm /);
+      expect((await screen.findByRole("alert")).textContent).toContain("review changed");
+    }
+    await click("Save household pantry");
+    expect(requests).not.toContain(saveStock);
+    expect((await screen.findByRole("alert")).textContent).toContain("sign-in");
+    expect(screen.queryByLabelText("butter on hand")).toBeNull();
+  },
+);
+
+test("a manual pantry edit sends the original binding even when the account changes after the last check", async () => {
+  const writes: unknown[] = [];
+  const { click, requests } = setup({
+    [loadStock]: (request) => {
+      expect(new URL(request.url).searchParams.get("session")).toBe("true");
+      return json({ stock: balances, session });
+    },
+    [saveStock]: async (request) => {
+      writes.push(await request.json());
+      return json({}, 403);
+    },
+  });
+  await click("Check pantry");
+  await click("Load household pantry");
+  await screen.findByText("Household pantry loaded.");
+  change("butter on hand", "81 g");
+  await click("Save household pantry");
+  expect((await screen.findByRole("alert")).textContent).toContain("sign-in");
+  expect(writes).toEqual([{ binding, stock: [{ ...balances[0], qty: "81 g" }] }]);
+  expect(requests).toEqual([me, grocery, loadStock, me, saveStock]);
+  expect(screen.queryByLabelText("butter on hand")).toBeNull();
+});
+
+test.each([undefined, { ...session, accountId: "other" }, { ...session, binding: "f".repeat(64) }])(
+  "a pantry read cannot replace a package session with %j",
+  async (next) => {
+    const { click, open, requests } = setup({ [loadStock]: () => json({ stock: balances, session: next }) });
+    await open();
+    await click("Load household pantry");
+    expect((await screen.findByRole("alert")).textContent).toContain("sign-in");
+    expect(screen.queryByLabelText("butter on hand")).toBeNull();
+    expect(requests).not.toContain(saveStock);
+  },
+);
+
+test("a delayed account check cannot submit a draft after the shopper closes the pantry", async () => {
+  const delayed = Promise.withResolvers<Response>();
+  let signal: AbortSignal | undefined;
+  let count = 0;
+  const { click, requests } = setup({
+    [me]: (request) => {
+      if (++count === 1) return json({ id: initial.accountId });
+      signal = request.signal;
+      return delayed.promise;
+    },
+    [loadStock]: () => json({ stock: balances, session }),
+  });
+  await click("Check pantry");
+  await click("Load household pantry");
+  await screen.findByText("Household pantry loaded.");
+  change("butter on hand", "19 g");
+  await click("Save household pantry");
+  await waitFor(() => {
+    expect(signal?.aborted).toBe(false);
+  });
+  await click("Check pantry");
+  expect(signal?.aborted).toBe(true);
+  await act(async () => {
+    delayed.resolve(json({ id: initial.accountId }));
+    await delayed.promise;
+  });
+  expect(requests).not.toContain(saveStock);
+});
+
+test("a failed account check and an ordinary balance conflict preserve manual amounts", async () => {
+  let offline = false;
+  const { click, requests } = setup({
+    [me]: () => (offline ? json({}, 500) : json({ id: initial.accountId })),
+    [loadStock]: () => json({ stock: balances, session }),
+    [saveStock]: () => json({}, 409),
+  });
+  await click("Check pantry");
+  await click("Load household pantry");
+  await screen.findByText("Household pantry loaded.");
+  change("butter on hand", "19 g");
+  offline = true;
+  await click("Save household pantry");
+  expect((await screen.findByRole("alert")).textContent).toContain("Couldn't check your sign-in");
+  expect(field("butter on hand").value).toBe("19 g");
+  expect(requests).not.toContain(saveStock);
+  offline = false;
+  await click("Save household pantry");
+  expect((await screen.findByRole("alert")).textContent).toContain("Load again");
+  expect(field("butter on hand").value).toBe("19 g");
+  expect(screen.queryByRole("button", { name: "Save household pantry" })).toBeNull();
+  expect(requests.filter((key) => key === saveStock)).toHaveLength(1);
 });

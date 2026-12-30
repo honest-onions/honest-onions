@@ -8,8 +8,10 @@ import {
   ZERO,
 } from "@honestonions/recipe-schema";
 import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useOutletContext } from "react-router";
 import { accessLost, privateCall, type Schemas } from "../api/client.ts";
 import type { operations } from "../api/schema.ts";
+import type { timingSession } from "../api/timing.ts";
 import type { ApiResult } from "../api/useLoad.ts";
 
 export type Packages = operations["loadHouseholdSkus"]["responses"][200]["content"]["application/json"];
@@ -24,6 +26,31 @@ export function useGroceryAccess() {
   const access = useContext(GroceryAccess);
   if (!access) throw new Error("Missing grocery visit");
   return access;
+}
+
+/** Pantry loads and package reviews must agree on the first signed-in session. */
+export function useGrocerySession(household: string) {
+  const { account, legacy } = useOutletContext<ReturnType<typeof timingSession>>();
+  const { binding, block } = useGroceryAccess();
+
+  function accept(session: Schemas["HouseholdPantry"]["session"]) {
+    if (
+      !session ||
+      !account?.id ||
+      session.accountId !== account.id ||
+      session.householdId !== household ||
+      typeof session.binding !== "string" ||
+      !/^[a-f0-9]{64}$/u.test(session.binding) ||
+      (binding.current && binding.current !== session.binding)
+    ) {
+      block();
+      return false;
+    }
+    binding.current = session.binding;
+    return true;
+  }
+
+  return { account, legacy, accept, binding, block };
 }
 
 export function belongsTo(snapshot: Packages["snapshot"], household: string) {

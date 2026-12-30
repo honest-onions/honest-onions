@@ -1,12 +1,11 @@
 import { useLayoutEffect, useState } from "react";
 import { flushSync } from "react-dom";
-import { useOutletContext } from "react-router";
 import type { Schemas } from "../api/client.ts";
 import { useApi } from "../api/context.ts";
 import {
   belongsTo,
   productLabel,
-  useGroceryAccess,
+  useGrocerySession,
   usePackageRequest,
   validBarcode,
   validPackageQuantity,
@@ -303,8 +302,7 @@ function PackagePanel({
  * review and its pending work without disturbing ordinary pantry entries. */
 export function PantryBarcode(pantry: Pantry) {
   const api = useApi();
-  const { account } = useOutletContext<{ account: Schemas["Me"] | undefined }>();
-  const { binding, block } = useGroceryAccess();
+  const { account, accept, block } = useGrocerySession(pantry.household);
   const [panel, setPanel] = useState<Panel | "opening" | "expired">();
   // A review can refer to a previous unchecked item. A correction belongs
   // to the household Product and survives unrelated grocery changes.
@@ -345,17 +343,8 @@ export function PantryBarcode(pantry: Pantry) {
     void run(
       (options) => api.GET("/api/v1/household/skus", options),
       (data) => {
-        if (
-          data.accountId !== account.id ||
-          data.householdId !== pantry.household ||
-          !/^[a-f0-9]{64}$/u.test(data.binding) ||
-          (binding.current && binding.current !== data.binding) ||
-          !belongsTo(data.snapshot, pantry.household)
-        ) {
-          block();
-          return;
-        }
-        binding.current = data.binding;
+        if (!accept(data)) return;
+        if (!belongsTo(data.snapshot, pantry.household)) return block();
         setPanel({ packages: data, mode: "lookup", scope: pantry.scope, query: { barcode: "", requestedProduct: "" } });
       },
       "Couldn't load household packages. Close and try again.",

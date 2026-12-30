@@ -176,3 +176,68 @@ test("a move while load and save await the clock cancels both in the original ho
   expect(await read()).toEqual(before);
   expect(await sync(db, theirs.id, { cursor: 0, ops: [] })).toEqual({ cursor: 0, rows: [] });
 });
+
+test("a bound pantry edit requires the same shopper and session as the package review", async () => {
+  const { mine, signUp, send, app, butter, load } = await setup();
+  const cook = await signUp("cook", mine.id);
+  const login = await app.request("/api/auth/sign-in/email", {
+    method: "POST",
+    headers: { Origin: "http://localhost", "Content-Type": "application/json" },
+    body: JSON.stringify({ email: "mine@example.com", password: "correct horse battery" }),
+  });
+  expect(login.status).toBe(200);
+  const nextSession = login.headers
+    .getSetCookie()
+    .map((cookie) => cookie.split(";")[0])
+    .join("; ");
+  const packages = await send("GET", "/household/skus");
+  expect(packages.status).toBe(200);
+  const { binding } = (await packages.json()) as { binding: string };
+  const read = await send("GET", path(mine.id) + "&session=true");
+  expect(read.status).toBe(200);
+  expect(read.headers.get("cache-control")).toContain("no-store");
+  expect(await read.json()).toEqual({
+    stock: await load(),
+    session: { binding, householdId: mine.id, accountId: mine.scope.account },
+  });
+  const edit = { binding, stock: [{ ...butter, qty: "1/2 kg" }] };
+  for (const session of [cook.session, nextSession]) {
+    const denied = await send("PATCH", path(mine.id), edit, session);
+    expect(denied.status).toBe(403);
+    expect(await denied.text()).not.toContain(binding);
+  }
+  expect(await load()).toContainEqual(butter);
+  expect((await send("PATCH", path(mine.id), edit)).status).toBe(200);
+  expect((await send("PATCH", path(mine.id), edit)).status).toBe(409);
+  expect(await load()).toContainEqual(expect.objectContaining({ id: butter.id, qty: "1/2 kg" }));
+});
+
+test("signing out while the household clock is locked cancels the pantry read and bound save", async () => {
+  const { mine, send, butter, db, database, app } = await setup();
+  const read = () => sync(db, mine.id, { cursor: 0, ops: [] });
+  const before = await read();
+  const { binding } = (await (await send("GET", "/household/skus")).json()) as { binding: string };
+  const pending = await withHouseholdSync(db, mine.id, async () => {
+    const requests = {
+      load: send("GET", path(mine.id) + "&session=true"),
+      save: send("PATCH", path(mine.id), { binding, stock: [{ ...butter, qty: "1 g" }] }),
+    };
+    const waiting = async () =>
+      (
+        await database.app.query(
+          "select pid from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'",
+        )
+      ).rowCount;
+    await expect.poll(waiting, { timeout: 5000 }).toBe(2);
+    const signOut = await app.request("/api/auth/sign-out", {
+      method: "POST",
+      headers: { Cookie: mine.session, Origin: "http://localhost", "Content-Type": "application/json" },
+      body: "{}",
+    });
+    expect(signOut.status).toBe(200);
+    return requests;
+  });
+  expect((await pending.load).status).toBe(404);
+  expect((await pending.save).status).toBe(403);
+  expect(await read()).toEqual(before);
+});

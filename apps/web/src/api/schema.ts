@@ -647,7 +647,7 @@ export interface paths {
         };
         /**
          * Load household balances for unchecked grocery Products
-         * @description A null quantity means no balance has been recorded. Loading never changes the shopping list.
+         * @description A null quantity means no balance has been recorded. Loading never changes the shopping list. Set session=true for the signed-in account, household and package binding.
          */
         get: operations["loadPantry"];
         put?: never;
@@ -657,7 +657,7 @@ export interface paths {
         head?: never;
         /**
          * Save current usable stock for selected Products
-         * @description Send only changed items, once per Product. Zero records none on hand. A stale revision refuses the entire save with 409.
+         * @description Send only changed items, once per Product. Zero records none on hand. A stale revision refuses the entire save with 409. Include the binding from the pantry or package read to reject a changed session with 403.
          */
         patch: operations["savePantry"];
         trace?: never;
@@ -1892,6 +1892,12 @@ export interface components {
                 /** @description Revision loaded with this item and its balance. Changes to either invalidate the revision. */
                 revision: number;
             }[];
+            session?: {
+                accountId: string;
+                /** Format: uuid */
+                householdId: string;
+                binding: string;
+            };
         };
         HouseholdSkuSnapshot: {
             links: {
@@ -3723,6 +3729,7 @@ export interface operations {
             query: {
                 /** @description Household on the displayed grocery list. */
                 household: string;
+                session?: "true";
             };
             header?: never;
             path?: never;
@@ -3772,6 +3779,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    binding?: string;
                     stock: {
                         product: string;
                         /** @description Usable stock as an exact canonical quantity, such as 250 g. */
