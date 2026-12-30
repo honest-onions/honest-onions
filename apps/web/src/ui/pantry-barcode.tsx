@@ -344,7 +344,10 @@ export function PantryBarcode(pantry: Pantry) {
       (options) => api.GET("/api/v1/household/skus", options),
       (data) => {
         if (!accept(data)) return;
-        if (!belongsTo(data.snapshot, pantry.household)) return block();
+        if (!belongsTo(data.snapshot, pantry.household)) {
+          block();
+          return;
+        }
         setPanel({ packages: data, mode: "lookup", scope: pantry.scope, query: { barcode: "", requestedProduct: "" } });
       },
       "Couldn't load household packages. Close and try again.",
