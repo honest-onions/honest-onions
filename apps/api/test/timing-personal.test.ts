@@ -227,6 +227,33 @@ test("ignores other Versions, paths, choices, equipment and exact scales even wh
   expect(await estimate(undefined, { node: "mix" })).toStrictEqual(single);
 });
 
+test("a scaled child output can inform private timing only when its quantity is exact", async () => {
+  const { db, home, run, estimate, pair } = await setup();
+  const mix = { ...op("mix", "base"), uses: ["tool"], out: { supply: { qty: "1 L" } } };
+  const sauce = Version.parse({
+    ...child,
+    implementation: {
+      ...child.implementation,
+      nodes: [child.implementation.nodes[0], mix, op("finish", "mix.supply")],
+    },
+  });
+  await putVersion(db, home, versionId(sauce), sauce);
+  for (const qty of ["2 L", "~2 L"]) {
+    const batch = { ...root.implementation.nodes[0], qty };
+    const meal = Version.parse({
+      ...root,
+      lock: { batch: versionId(sauce) },
+      implementation: { ...root.implementation, nodes: [batch, op("mix", "batch")] },
+    });
+    const fields = { version: versionId(meal), params: { volume: "1 L" } };
+    await putVersion(db, home, fields.version, meal);
+    const path = "batch/finish";
+    await pair(await run(fields), undefined, path);
+    const cookId = await run(fields);
+    expect(await estimate(undefined, { cookId, node: path })).toStrictEqual(qty === "2 L" ? single : undefined);
+  }
+});
+
 test("unsupported or ambiguous bindings give no estimate", async () => {
   const { run, estimate } = await setup();
   for (const path of ["batch/finish", "wash", "absent"])

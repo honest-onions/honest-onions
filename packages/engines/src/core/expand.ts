@@ -152,6 +152,8 @@ export interface XNode {
   qty?: Quantity;
   /** The amount or declared operation yield depends on an uncertain scale, rate or rounding increment. */
   readonly uncertainQty?: true;
+  /** An operation's declared yields inherit an approximate scale even when the factor is a single ratio. */
+  readonly approxScale?: true;
   /** A fixed requirement per equipment batch, kept separate from the unknown total. */
   perBatch?: { slot: string; qty: Quantity; exact?: Quantity; uncertainQty?: true };
   /** The source's second measure at this recipe's scale, independent of purchase rounding. */
@@ -1048,6 +1050,7 @@ class ExpansionBuilder {
             ...base,
             ...(rounds ? { rounds } : {}),
             ...(f.uncertainScale && node.out ? { uncertainQty: true } : {}),
+            ...(f.approx && node.out ? { approxScale: true } : {}),
           };
           if (!activeAt(node, f.state)) {
             // Preserve the scaled inputs, even if the liner itself was optional and omitted.

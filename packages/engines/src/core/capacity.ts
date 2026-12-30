@@ -20,7 +20,7 @@ import { type EquipmentRegistry, type ResolvedEquipment, canServe, slotTypes } f
 import type { Expansion, XEdge, XNode } from "./expand.ts";
 import { nodeOfRef } from "./graph.ts";
 import { type Library, conversionsOf } from "./library.ts";
-import { convertBatchQuantity, declaredPortQuantity, isBatchQuantity as point } from "./scaling.ts";
+import { convertBatchQuantity, declaredPortQuantity, isBatchQuantity as point, scaled } from "./scaling.ts";
 
 /**
  * One operation's scaled demand and the interchangeable items assigned for this Cook.
@@ -231,7 +231,10 @@ function sourceAllocation(source: XNode, ref: string): Allocation | undefined {
     if (!declared && Object.hasOwn(node.out[port] ?? {}, "qty")) return undefined;
     return {
       ref: `${path}.${port}`,
-      measure: { origin: "operation", ...(declared ? { demand: scaleQuantity(declared, source.factor) } : {}) },
+      measure: {
+        origin: "operation",
+        ...(declared ? { demand: scaled(declared, source.factor, source.approxScale === true) } : {}),
+      },
     };
   }
   if (node.kind === "choice" && !source.product && !source.blend?.length) return undefined;
