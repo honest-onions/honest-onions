@@ -16,6 +16,9 @@ import {
 } from "./sku-registry.ts";
 
 type Registry = ReturnType<typeof buildSkuRegistry>;
+type RegistrySource = Registry | (() => Registry);
+// A shared snapshot may be replaced while an HTTP request waits for database locks.
+const currentRegistry = (source: RegistrySource) => (typeof source === "function" ? source() : source);
 const { householdSkus, products } = schema;
 
 interface Saved {
@@ -51,7 +54,7 @@ async function householdProducts(tx: Transaction, namespaceId: string, ids?: Set
   return held;
 }
 
-const Change = z.strictObject({
+export const HouseholdSkuChange = z.strictObject({
   expected: z.uuid().nullable(),
   reviewed: z.literal(true),
   snapshot: HouseholdSkus.extend({
@@ -67,9 +70,9 @@ type SaveResult =
  * Replace one household's reviewed snapshot. Omit the SKU for a new package. Existing IDs can change
  * aliases only. A removal leaves a fresh revision, even when it removes the very last correction.
  */
-export function saveHouseholdSkus(db: NodePgDatabase, actor: HouseholdActor, registry: Registry, input: unknown) {
+export function saveHouseholdSkus(db: NodePgDatabase, actor: HouseholdActor, source: RegistrySource, input: unknown) {
   // Capture the reviewed data before waiting on membership or another transaction.
-  const change = Change.safeParse(input);
+  const change = HouseholdSkuChange.safeParse(input);
   return withHouseholdMember<SaveResult>(db, actor, async (tx, namespaceId) => {
     if (!change.success) return { ok: false, reason: "invalid" };
     const { expected, snapshot: proposed } = change.data;
@@ -90,10 +93,9 @@ export function saveHouseholdSkus(db: NodePgDatabase, actor: HouseholdActor, reg
     if (!indexed) return { ok: false, reason: "invalid" };
     const { snapshot } = indexed;
     const ids = new Set([...snapshot.links, ...snapshot.overrides].map(({ product }) => product));
-    if (
-      snapshot.links.some(({ sharedProduct }) => !registry.hasProduct(sharedProduct)) ||
-      (await householdProducts(tx, namespaceId, ids)).size !== ids.size
-    )
+    const held = await householdProducts(tx, namespaceId, ids);
+    const registry = currentRegistry(source);
+    if (held.size !== ids.size || snapshot.links.some(({ sharedProduct }) => !registry.hasProduct(sharedProduct)))
       return { ok: false, reason: "missing-product" };
 
     const [saved] =
@@ -116,7 +118,7 @@ export function saveHouseholdSkus(db: NodePgDatabase, actor: HouseholdActor, reg
 export function lookupHouseholdSku(
   db: NodePgDatabase,
   actor: HouseholdActor,
-  registry: Registry,
+  source: RegistrySource,
   scan: BarcodeScan,
   confirmation?: { expected: string | null; choice: PackageConfirmation },
 ) {
@@ -126,7 +128,7 @@ export function lookupHouseholdSku(
   return withHouseholdMember<{ revision: string | null; result: BarcodeResult }>(db, actor, async (tx, namespaceId) => {
     const library = { products: await householdProducts(tx, namespaceId) };
     const { revision, snapshot } = await current(tx, namespaceId);
-    const result = registry.lookup(namespaceId, library, snapshot, submitted, choice);
+    const result = currentRegistry(source).lookup(namespaceId, library, snapshot, submitted, choice);
     if (choice && expected !== revision) {
       const credit = result.attribution ? { attribution: result.attribution } : {};
       return { revision, result: { status: "stale", ...credit } };

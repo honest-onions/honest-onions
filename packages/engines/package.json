@@ -37,6 +37,7 @@
     "src/scale/index.ts",
     "src/scale/nutrition.ts",
     "src/schedule/availability.ts",
+    "src/schedule/batch-items.ts",
     "src/schedule/cooks.ts",
     "src/schedule/duration.ts",
     "src/schedule/fmt.ts",

@@ -40,31 +40,22 @@
  */
 import { type Expansion, type Library } from "../core/index.ts";
 import { fmt } from "./fmt.ts";
-import { choosePlacement, prepareSchedule, timelineOps } from "./problem.ts";
+import { placeSchedule, prepareSchedule, timelineOps } from "./problem.ts";
 import {
+  type Placed,
   type ScheduleOptions,
   type Task,
   type Timeline,
-  type Placed,
   rangeOf,
   resourceOf,
+  resourcesOf,
   must,
   cmpStr,
 } from "./model.ts";
-import {
-  tasksStored,
-  storagePlan,
-  storageTimingIssues,
-  withStorageSteps,
-  limitedBy,
-  additionsByTask,
-  imputedKeep,
-  storedIn,
-  storageSteps,
-} from "./storage-plan.ts";
-import { itemStateIssues } from "./item-states.ts";
+import { storageTimingIssues, limitedBy, additionsByTask, imputedKeep, storedIn } from "./storage-plan.ts";
+import { scheduledItemIssues } from "./batch-items.ts";
 import { pollTimes } from "./operations.ts";
-import { buildGroups, preheats, movesFor, washesFor } from "./placement.ts";
+import { buildGroups } from "./placement.ts";
 import { assignmentOf, occupancyOf, sharedAssignment, serviceBindings, type People } from "./people.ts";
 import { heldCleanings, storedBy, placedOf, measure, validate, incompleteWorkIssues } from "./validation.ts";
 
@@ -97,51 +88,19 @@ export { replan, startPrerequisites } from "./replan.ts";
 /** @experimental */
 export function schedule(exp: Expansion, lib: Library, opts: ScheduleOptions = {}): Timeline {
   const prepared = prepareSchedule(exp, lib, opts);
-  const { mode, windows, issues, stateful, move, wash } = prepared;
-  const { ops, best, search, cleaningVariant } = choosePlacement(prepared, lib, opts);
-  const withTransitions = (steps: readonly Placed[]) => {
-    const moves = movesFor(steps, move, windows);
-    const washes = washesFor([...steps, ...moves], wash, move, windows);
-    return [...steps, ...preheats(steps, stateful), ...moves, ...washes];
-  };
-  let { goals, forced } = best;
-  let placed = withTransitions(best.placed);
-  // `placedOps` is what `placed` was placed from: `ops`, plus the storage steps once they are placed too.
-  let placedOps = ops;
-  const planFor = (steps: readonly Placed[]) =>
-    storagePlan(tasksStored(ops, steps, lib), ops, new Map(steps.map((p) => [p.path, p])), lib);
-  const plan = planFor(placed);
-  const fallback = storageSteps(plan, ops, placed, lib, windows, opts.lexicon);
-  const withFallback = [...placed, ...fallback.steps];
-  // One edge cannot route its early additions through the producer and its later ones
-  // through the exit. Keep the first placement and append the exit at the stored draw.
-  if (plan.size && ![...plan.values()].some((p) => p.before !== undefined && p.direct.has(p.before))) {
-    const chosen = new Map([...plan].map(([path, p]) => [path, p.condition]));
-    const stepIssues: string[] = [];
-    const stepped = withStorageSteps(limitedBy(ops, chosen, lib), plan, lib, opts.lexicon, stepIssues);
-    const tried = search(stepped);
-    const all = withTransitions(tried.placed);
-    // Replaying the second placement must recover the same storage dependencies.
-    const replay = planFor(all);
-    const holds =
-      replay.size === plan.size &&
-      [...plan].every(([path, p]) => {
-        const next = replay.get(path);
-        return (
-          next?.condition === p.condition &&
-          next.before === p.before &&
-          next.serveDirect === p.serveDirect &&
-          next.direct.size === p.direct.size &&
-          [...p.direct].every((draw) => next.direct.has(draw))
-        );
-      });
-    // What appending the steps to the first placement would report.
-    const before = validate(ops, withFallback, forced, stateful, windows).length + fallback.windowIssues.length;
-    if (holds && validate(stepped, all, tried.forced, stateful, windows).length <= before) {
-      issues.push(...stepIssues);
-      [goals, forced, placed, placedOps] = [tried.goals, tried.forced, all, stepped];
-    }
-  }
+  const { mode, windows, issues, stateful } = prepared;
+  const {
+    ops,
+    placed,
+    placedOps,
+    goals,
+    forced,
+    cleaningVariant,
+    fallback,
+    withFallback,
+    issues: stepIssues,
+  } = placeSchedule(prepared, lib, opts);
+  issues.push(...stepIssues);
   issues.push(...validate(placedOps, placedOps === ops ? withFallback : placed, forced, stateful, windows));
   const windowStart = windows[0]?.[0];
   const loaded = placed.filter((p) => p.load > 0 && p.end > p.start);
@@ -170,10 +129,6 @@ export function schedule(exp: Expansion, lib: Library, opts: ScheduleOptions = {
       // A placed storage step isn't a step of the recipe: it has no op of its own in `ops`.
       const own = p.action ? undefined : ops.get(p.path);
       const heat = p.heat.map((h) => [resourceOf(h, stateful), h.state] as const);
-      const lanes = [
-        ...(p.load > 0 ? ["cook"] : []),
-        ...new Set([...p.needs.map((n) => n.lane), ...heat.map(([r]) => r)]),
-      ];
       const keep = own ? imputedKeep(own, ops, placed) : undefined;
       const stored = own ? storedIn(own, ops, placed, lib, issues) : undefined;
       const checks = polls.get(p.path);
@@ -183,7 +138,7 @@ export function schedule(exp: Expansion, lib: Library, opts: ScheduleOptions = {
         start: p.start,
         end: p.end,
         load: p.load,
-        resources: lanes,
+        resources: resourcesOf(p, stateful),
         ...actionOf(p),
         ...(heat.length ? { settings: Object.fromEntries(heat) } : {}),
         ...(own?.defaulted ? { defaulted: true as const } : {}),
@@ -200,7 +155,7 @@ export function schedule(exp: Expansion, lib: Library, opts: ScheduleOptions = {
     mode,
     tasks,
     goals: { ...goals, F: fresh.F },
-    issues: [...new Set([...issues, ...itemStateIssues(tasks, opts.items, opts.equipment)])],
+    issues: [...new Set([...issues, ...scheduledItemIssues(ops, tasks, opts, all)])],
     ...(placedOps === ops && fallback.steps.length ? { appendedStorage: true as const } : {}),
     ...(cleaningVariant && { cleaningVariant }),
     ...(opts.lexicon !== undefined ? { lexicon: opts.lexicon.contentId } : {}),
@@ -225,14 +180,22 @@ export function validateTimeline(
     ops: all,
     missing,
     missingCleanings,
+    replayNeeds,
   } = timelineOps(exp, lib, timeline, serviceBindings(opts));
   const { stateful, pools, windows } = prepared;
   // A deleted cleaning must not prevent checking unrelated deadlines and constraints.
   const ops = missingCleanings.length ? heldCleanings(all, timeline) : all;
   const owners = opts.people && occupancyOf(ops, timeline, opts.people);
-  const issues = [...new Set([...prepared.serviceIssues, ...(owners?.issues ?? [])])];
+  const issues = [...new Set([...prepared.serviceIssues, ...prepared.batchIssues, ...(owners?.issues ?? [])])];
+  const placed = placedOf(ops, timeline, stateful, pools, replayNeeds);
+  const batchLanes = new Map(
+    placed.filter((p) => p.needs.some((n) => n.batchItems)).map((p) => [p.path, resourcesOf(p, stateful)]),
+  );
   for (const task of timeline.tasks) {
     const { node, assignment } = task;
+    const lanes = batchLanes.get(node);
+    if (lanes && (lanes.length !== task.resources.length || lanes.some((lane) => !task.resources.includes(lane))))
+      issues.push(`${node}: batch equipment differs from this Cook's bindings`);
     // Ordinary tasks on a proposed schedule may have only the external roster.
     // When replan has projected a name, check it against that roster as well.
     const expected = sharedAssignment(ops.get(node), task, assignment?.person ? opts.people : undefined).assignment;
@@ -246,13 +209,13 @@ export function validateTimeline(
   }
   issues.push(...missingCleanings);
   const forced = new Map<string, number>();
-  const placed = placedOf(ops, timeline, stateful, pools);
-  issues.push(...itemStateIssues(timeline.tasks, opts.items, opts.equipment, placed));
+  issues.push(...scheduledItemIssues(ops, timeline.tasks, opts, placed));
   if (missing.length) return [...issues, ...missing, ...incompleteWorkIssues(ops, placed, windows, owners?.occupancy)];
   buildGroups(ops, forced, pools);
-  return [
-    ...issues,
+  issues.push(
     ...validate(ops, placed, forced, stateful, windows, owners?.occupancy),
     ...storageTimingIssues(kept, ops, timeline.tasks, lib),
-  ];
+  );
+  // An explicit use and the pooled lane can both identify the same vessel wait.
+  return batchLanes.size ? [...new Set(issues)] : issues;
 }

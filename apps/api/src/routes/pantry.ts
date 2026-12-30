@@ -11,6 +11,7 @@ import type { AppEnv } from "../context.ts";
 import { groceries } from "../groceries.ts";
 import { problem, problemResponses } from "../problems.ts";
 import { withMemberSync } from "./household.ts";
+import { skuActor, SkuBinding } from "./skus.ts";
 
 export const StockQuantity = z
   .string()
@@ -27,9 +28,13 @@ const change = balance.extend({
   }),
 });
 const pantry = z
-  .object({ stock: z.array(change.extend({ qty: StockQuantity.nullable() })) })
+  .object({
+    stock: z.array(change.extend({ qty: StockQuantity.nullable() })),
+    session: z.object({ accountId: z.string(), householdId: z.uuid(), binding: SkuBinding }).optional(),
+  })
   .openapi("HouseholdPantry");
 const edits = z.strictObject({
+  binding: SkuBinding.optional(),
   stock: z
     .array(change)
     .min(1)
@@ -44,8 +49,9 @@ const loadPantry = createRoute({
   operationId: "loadPantry",
   tags: ["household"],
   summary: "Load household balances for unchecked grocery Products",
-  description: "A null quantity means no balance has been recorded. Loading never changes the shopping list.",
-  request: { query },
+  description:
+    "A null quantity means no balance has been recorded. Loading never changes the shopping list. Set session=true for the signed-in account, household and package binding.",
+  request: { query: query.extend({ session: z.literal("true").optional() }) },
   responses: {
     200: { description: "Current balances.", content: { "application/json": { schema: pantry } } },
     ...problemResponses,
@@ -59,7 +65,7 @@ const savePantry = createRoute({
   tags: ["household"],
   summary: "Save current usable stock for selected Products",
   description:
-    "Send only changed items, once per Product. Zero records none on hand. A stale revision refuses the entire save with 409.",
+    "Send only changed items, once per Product. Zero records none on hand. A stale revision refuses the entire save with 409. Include the binding from the pantry or package read to reject a changed session with 403.",
   request: { query, body: { required: true, content: { "application/json": { schema: edits } } } },
   responses: {
     200: { description: "Saved balances and new revisions.", content: { "application/json": { schema: pantry } } },
@@ -108,45 +114,63 @@ async function currentStock(tx: Transaction, household: string, ids?: string[]) 
 
 export function registerPantry(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): void {
   app.openapi(loadPantry, async (c) => {
-    const user = c.var.ctx.user;
-    if (!user) return problem(c, "unauthorized");
-    const { household } = c.req.valid("query");
-    const current = await withMemberSync(db, user.id, household, (tx) => currentStock(tx, household));
+    const { household, session } = c.req.valid("query");
+    const actor = skuActor(c, household);
+    if (!actor) return problem(c, "unauthorized");
+    const current = await withMemberSync(
+      db,
+      actor.userId,
+      household,
+      (tx) => currentStock(tx, household),
+      actor.sessionId,
+    );
     if (!current) return problem(c, "not-found");
-    c.header("Cache-Control", "no-store");
-    return c.json({ stock: current.map(({ entry }) => entry) }, 200);
+    c.header("Cache-Control", "private, no-store");
+    const stock = current.map(({ entry }) => entry);
+    if (!session) return c.json({ stock }, 200);
+    return c.json({ stock, session: { accountId: actor.userId, householdId: household, binding: actor.bind() } }, 200);
   });
 
   app.openapi(savePantry, async (c) => {
-    const user = c.var.ctx.user;
-    if (!user) return problem(c, "unauthorized");
     const { household } = c.req.valid("query");
-    const { stock } = c.req.valid("json");
-    const result = await withMemberSync(db, user.id, household, async (tx, locked) => {
-      const current = await currentStock(
-        tx,
-        household,
-        stock.map(({ id }) => id),
-      );
-      const byId = new Map(current.map((item) => [item.entry.id, item]));
-      const writes = [];
-      for (const edit of stock) {
-        const item = byId.get(edit.id);
-        if (!item || item.entry.product !== edit.product) return "not-found" as const;
-        if (item.entry.revision !== edit.revision) return "conflict" as const;
-        writes.push({ rowId: item.rowId ?? randomUUID(), id: edit.id, product: item.entry.product, qty: edit.qty });
-      }
+    const actor = skuActor(c, household);
+    if (!actor) return problem(c, "unauthorized");
+    const { stock, binding } = c.req.valid("json");
+    // Older clients send stock alone. A bound edit must still have the login
+    // that loaded the balances, even if the cookie changed just before PATCH.
+    if (binding !== undefined && binding !== actor.bind()) return problem(c, "forbidden");
+    const result = await withMemberSync(
+      db,
+      actor.userId,
+      household,
+      async (tx, locked) => {
+        const current = await currentStock(
+          tx,
+          household,
+          stock.map(({ id }) => id),
+        );
+        const byId = new Map(current.map((item) => [item.entry.id, item]));
+        const writes = [];
+        for (const edit of stock) {
+          const item = byId.get(edit.id);
+          if (!item || item.entry.product !== edit.product) return "not-found" as const;
+          if (item.entry.revision !== edit.revision) return "conflict" as const;
+          writes.push({ rowId: item.rowId ?? randomUUID(), id: edit.id, product: item.entry.product, qty: edit.qty });
+        }
 
-      const saved = [];
-      for (const { rowId, id, product, qty } of writes) {
-        const fields = { product, qty };
-        if (!(await locked.apply({ type: "put", opId: randomUUID(), kind, rowId, fields })))
-          throw new Error("Pantry write failed");
-        saved.push({ id, ...fields, revision: locked.cursor });
-      }
-      return saved;
-    });
-    if (!result || typeof result === "string") return problem(c, result ?? "not-found");
+        const saved = [];
+        for (const { rowId, id, product, qty } of writes) {
+          const fields = { product, qty };
+          if (!(await locked.apply({ type: "put", opId: randomUUID(), kind, rowId, fields })))
+            throw new Error("Pantry write failed");
+          saved.push({ id, ...fields, revision: locked.cursor });
+        }
+        return saved;
+      },
+      actor.sessionId,
+    );
+    if (!result) return problem(c, binding === undefined ? "not-found" : "forbidden");
+    if (typeof result === "string") return problem(c, result);
     return c.json({ stock: result }, 200);
   });
 }

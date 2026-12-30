@@ -3,8 +3,7 @@ import { estimateStepTime, type Task } from "@honestonions/engines/schedule";
 import { isCanonicalQuantity } from "@honestonions/recipe-schema";
 import { collectTimingSamples, type TimingConsent, type TimingCook, type TimingEvent } from "./timing-samples.ts";
 
-// Synthetic bindings only. Stored CookEvents don't identify a person, and
-// cookSteps()'s display amounts cannot stand in for exact expanded quantities.
+// Bind using the expansion. cookSteps()'s display amounts lose precision.
 interface StepBinding {
   readonly node: string;
   readonly implementationId: string;
@@ -23,6 +22,11 @@ interface Target extends StepBinding {
   readonly equipment: readonly string[];
 }
 
+/** The equipment lanes of one stored task, independent of the cook's attention. */
+export function timingEquipment(task: Pick<Task, "resources">): string[] {
+  return task.resources.filter((resource) => resource !== "cook").sort(compareCodeUnits);
+}
+
 function matches(cook: BoundCook, target: Target, equipment: readonly string[]): boolean {
   if (cook.version !== target.version) return false;
   const [step, anotherStep] = cook.steps.filter(({ node }) => node === target.node);
@@ -30,12 +34,12 @@ function matches(cook: BoundCook, target: Target, equipment: readonly string[]):
     return false;
   const [task, anotherTask] = cook.timeline.tasks.filter(({ node }) => node === target.node);
   if (!task || anotherTask || task.kind !== "step") return false;
-  const used = task.resources.filter((resource) => resource !== "cook").sort(compareCodeUnits);
+  const used = timingEquipment(task);
   return used.length === equipment.length && used.every((resource, i) => resource === equipment[i]);
 }
 
 /**
- * Estimate one private step from attributed synthetic events and a caller-supplied prior.
+ * Estimate one private step from attributed events and a caller-supplied prior.
  * Rebuild the observations under current household permission on every call.
  */
 export function estimatePrivateStepTime(

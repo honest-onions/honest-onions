@@ -3,8 +3,10 @@ import {
   type OpNode,
   type StorageEntry,
   ONE,
+  ceil,
   eq,
   isNamedUnit,
+  mul,
   parsePer,
   parseQuantity,
   termToBase,
@@ -43,10 +45,15 @@ import {
   type Poll,
   type Op,
   type Placed,
+  slotPath,
+  slotScope,
+  sharesSlotScope,
   must,
   cmpStr,
 } from "./model.ts";
 import { interjects, lagOf, additionIssues } from "./interjections.ts";
+import { type BatchWant, batchSlots, cleaningItems, trackedItems, trackedSlots } from "./batch-items.ts";
+import { drawsFromSlot, outputVessel } from "./availability.ts";
 import { inRounds, shortage } from "./rounds.ts";
 
 export { storageFor };
@@ -61,6 +68,7 @@ interface BuiltOps {
   readonly pools: Pools;
   readonly untimed: readonly string[];
   readonly serviceIssues: readonly string[];
+  readonly batchIssues: readonly string[];
   readonly intermittent: readonly string[];
 }
 
@@ -192,7 +200,7 @@ export function pollTimes(
   return times;
 }
 
-const instance = (o: Op) => `${o.x.impl} ${o.x.path.slice(0, o.x.path.lastIndexOf("/") + 1)}`;
+const instance = (o: Op) => `${o.x.impl} ${slotScope(o.x.path)}`;
 
 // These rules use fixed identities even without a lexicon or a kitchen.
 const PREHEAT = "t-hj5jtmsvqtk";
@@ -291,8 +299,15 @@ export function buildOps(
 ): BuiltOps {
   const serviceIssues: string[] = [];
   const { expansion: exp, counts } = inRounds(recipe, lib, opts.equipment, serviceIssues);
+  const batchIssues: string[] = [];
+  const batches = batchSlots(recipe, lib, opts, stateful, counts, batchIssues);
+  const tracked = trackedItems(opts, stateful, batchIssues);
   const byPath = new Map(exp.nodes.map((n) => [n.path, n]));
+  // Op predecessors through non-op nodes (shared-batch portions, pass-throughs).
+  const opPreds = nearestOps(exp);
   const ops = new Map<string, Op>();
+  const clipped = new Set<Want>();
+  const ordinarySlots = new Set<Want>();
   const pools = poolsOf(opts.equipment);
   const intermittent: string[] = [];
   const untimed: string[] = [];
@@ -304,9 +319,54 @@ export function buildOps(
     const known = !t ? opts.lexicon?.techniques.get(x.node.technique)?.attention : undefined;
     const cls = !t ? (known ?? "active") : typeof t.attention === "string" ? t.attention : t.attention.class;
     if (cls === "intermittent" && !opts.lexicon) intermittent.push(x.path);
-    const { needs, heat } = opts.equipment
-      ? needsOf(x, lib, opts.equipment, pools, stateful, issues, counts.get(x.path))
+    const items = tracked.get(x.path);
+    // A shortage on a tracked operation also invalidates replay and validation.
+    const { needs: ordinary, heat } = opts.equipment
+      ? needsOf(
+          x,
+          lib,
+          opts.equipment,
+          pools,
+          stateful,
+          items ? batchIssues : issues,
+          counts.get(x.path),
+          batches.get(x.path),
+          batchIssues,
+          clipped,
+        )
       : { needs: [], heat: [] };
+    let needs = ordinary;
+    const hasBatch = ordinary.some((w) => w.batchItems);
+    // Only the batch slot depends on the checked fill assignments.
+    // Keep it unavailable to ordinary item claims even for a zero draw
+    // or an invalid plan. Other slots still carry their uses and effects.
+    if (opts.batchBindings && !counts.has(x.path)) {
+      const batch = opts.batchBindings.operations.get(x.path);
+      const reserved = new Set<string>();
+      for (const edge of x.inputs) {
+        const input = byPath.get(edge.from)?.perBatch;
+        if (input) reserved.add(slotPath(x.path, input.slot));
+      }
+      // The Cook supplies the batch slot only when the recipe has
+      // no declaration. A stale binding cannot claim a second slot.
+      if (!reserved.size && batch) reserved.add(slotPath(x.path, batch.slot));
+      for (const w of ordinary) if (!w.batchItems && !reserved.has(w.slot)) ordinarySlots.add(w);
+    }
+    if (items && counts.has(x.path))
+      batchIssues.push(`${x.path}: cannot reserve tracked items across separate recipe rounds`);
+    else if (items) {
+      const assigned = trackedSlots(x.path, ordinary, ordinarySlots, items, batchIssues, clipped);
+      if (assigned !== ordinary && !bindNeeds([], 0, 1, assigned, pools))
+        batchIssues.push(`${x.path}: cannot fit the other equipment slots alongside the tracked items`);
+      else needs = assigned;
+    }
+    const itemUnits = new Map<string, number>();
+    for (const want of needs) {
+      for (const id of want.batchItems ?? []) {
+        const holds = placesOf(opts.equipment, id);
+        if (holds !== undefined) itemUnits.set(id, holds);
+      }
+    }
     const { place, role, actor } = x.node;
     const people = opts.service?.people;
     const station = stationFor(x, lib, opts, serviceIssues);
@@ -319,6 +379,7 @@ export function buildOps(
     if (!r && lane) r = stateful.get(lane)!.preheat;
     if (!r) untimed.push(x.path);
     const dur = r?.typ ?? 0;
+    if (!dur && hasBatch) batchIssues.push(`${x.path}: need a duration to reserve batch items`);
     const { load, poll } = cookLoad(x.path, x.node, cls, dur, opts.lexicon, issues);
     // A step that takes no time can't hold an oven at a temperature.
     if (dur > 0 && heat.length) raw.set(x.path, heat);
@@ -335,9 +396,15 @@ export function buildOps(
       poll,
       ...(known !== undefined ? { defaulted: true as const } : {}),
       needs,
+      ...(hasBatch && { hasBatch: true as const }),
+      ...(itemUnits.size && { itemUnits }),
       heat: [],
       safe: leaveSafe(x, needs, heat, opts),
-      enters: x.inputs.flatMap((e) => (e.interject ? [{ from: nodeOfRef(e.from), interject: e.interject }] : [])),
+      enters: x.inputs.flatMap((e, index) => {
+        if (!e.interject) return [];
+        const from = nodeOfRef(e.from);
+        return [{ from, interject: e.interject, index, producers: opPreds(from) }];
+      }),
       preds: [],
       succs: [],
       control: [],
@@ -357,8 +424,6 @@ export function buildOps(
         : [{ kind: edge.type, op: at, offset: 0 }];
     });
   }
-  // Op predecessors through non-op nodes (shared-batch portions, pass-throughs).
-  const opPreds = nearestOps(exp);
   // A preheat makes no food, so nothing limits how long its heat waits.
   const limit = (p: string): Limit => {
     const op = ops.get(p)!;
@@ -379,11 +444,10 @@ export function buildOps(
       const drawn = op.x.inputs.filter((e) => opPreds(nodeOfRef(e.from)).includes(p));
       const orderOnly = drawn.length === 0;
       const l = limit(p);
-      // The food is needed only when it enters if every way the step draws on this producer interjects.
-      const enters =
-        drawn.length && drawn.every(interjects) && !op.x.after.some((a) => opPreds(a).includes(p))
-          ? drawn.filter(interjects).map((e) => ({ from: nodeOfRef(e.from), interject: e.interject }))
-          : undefined;
+      // Coalesce dependencies without losing an addition or inventing a draw for an ordering edge.
+      const enters = drawn.filter(interjects).map((e) => ({ from: nodeOfRef(e.from), interject: e.interject }));
+      const atStart =
+        enters.length < drawn.length ? "draw" : op.x.after.some((a) => opPreds(a).includes(p)) ? "after" : undefined;
       const requires = [...new Set(drawn.flatMap((e) => (e.requires ? statesOf(e.requires) : [])))].sort(cmpStr);
       const hotPan = l.imputed && l.max === AS_MADE_MAX && drawn.length > 0 && sameCookingSlot(must(ops, p), op, lib);
       const edge = (to: string): Edge => ({
@@ -392,12 +456,26 @@ export function buildOps(
         ...(l.imputed ? { imputed: true } : {}),
         ...(orderOnly ? { orderOnly: true } : {}),
         ...(hotPan ? { hotPan: true } : {}),
-        ...(enters ? { enters } : {}),
+        ...(enters.length ? { enters, ...(atStart && { atStart }) } : {}),
         ...(requires.length ? { requires } : {}),
       });
       op.preds.push(edge(p));
       ops.get(p)!.succs.push(edge(op.x.path));
     }
+  }
+  reserveSoleDraws(ops, pools, clipped, ordinarySlots, batchIssues);
+  if (opts.batchBindings && opts.equipment) {
+    reserveCleaningItems(ops, opts.equipment, pools, stateful, clipped, ordinarySlots, batchIssues);
+    // Validate the same draws used for holds and washing before placement,
+    // including ordinary inputs alongside the measured batch draw.
+    const vesselIssues = new Set<string>();
+    for (const consumer of ops.values()) {
+      for (const [index, { from }] of consumer.x.inputs.entries()) {
+        const source = ops.get(nodeOfRef(from));
+        if (source && (source.itemUnits || consumer.itemUnits)) outputVessel(source, consumer, index, vesselIssues);
+      }
+    }
+    batchIssues.push(...vesselIssues);
   }
   bridgeHeat(ops, raw, stateful, limit);
   for (const port of Object.keys(opts.serveBy ?? {}).sort(cmpStr))
@@ -417,7 +495,7 @@ export function buildOps(
   }
   for (const [p, at] of outputTimes) ops.get(p)!.deadline = { ...limit(p), at };
   applyPipelines(ops, perItems, outputTimes, pools, opPreds);
-  return { ops, pools, untimed, intermittent, serviceIssues };
+  return { ops, pools, untimed, intermittent, serviceIssues, batchIssues };
 }
 
 /**
@@ -470,22 +548,202 @@ function bridgeHeat(
   }
 }
 
-/**
- * The inferred cleaning steps (#348, Proposed in domain-model "Equipment state > Cleaning"): ops the scheduler adds
- * before placement, so the cook's load and the equipment account for them. When a recipe slot of a type with a `clean`
- * time needs an item that an earlier slot used (every never-used item is taken), a `clean@<type>` op sits between
- * the two slots, unless the later one draws residue or continues an explicit hold on the only item. Off without a kitchen.
+// When a physical assignment leaves just one possible vessel for an
+// ordinary draw from that slot, the draw already occupies that same item.
+// Apply only the direct draws of the checked producers, independent of
+// expansion order. No other ordinary use becomes exclusive.
+function reserveSoleDraws(
+  ops: Map<string, Op>,
+  pools: Pools,
+  clipped: ReadonlySet<Want>,
+  ordinarySlots: ReadonlySet<Want>,
+  issues: string[],
+) {
+  if (!ordinarySlots.size) return;
+  const updates = new Map<string, Op>();
+  for (const [path, op] of ops) {
+    if (!op.preds.some((e) => !e.orderOnly && ops.get(e.op)?.itemUnits)) continue;
+    const itemUnits = new Map(op.itemUnits);
+    const needs = op.needs.map((w) => {
+      const [lane, other] = w.lanes;
+      if (!ordinarySlots.has(w) || w.units !== 1 || clipped.has(w) || !lane || other || !pools.vessels.has(lane))
+        return w;
+      const [source, extra] = op.preds.filter(
+        (e) =>
+          !e.orderOnly && sharesSlotScope(must(ops, e.op), op) && must(ops, e.op).needs.some((s) => s.slot === w.slot),
+      );
+      if (!source || extra || !drawsFromSlot(op, must(ops, source.op), w.slot)) return w;
+      const producer = must(ops, source.op).needs.find((s) => s.slot === w.slot && s.lanes[0] === lane);
+      const [id, another] = producer?.batchItems ?? [];
+      if (!producer || !id || another || producer.units !== pools.capacity.get(lane)) return w;
+      itemUnits.set(id, producer.units);
+      return producer;
+    });
+    if (needs.every((w, i) => w === op.needs[i])) continue;
+    if (!bindNeeds([], 0, 1, needs, pools))
+      issues.push(`${path}: cannot fit the other equipment slots alongside the assigned vessel`);
+    else updates.set(path, { ...op, needs, itemUnits });
+  }
+  for (const [path, op] of updates) ops.set(path, op);
+}
 
- * @experimental
- */
-export function addCleanings(
-  base: ReadonlyMap<string, Op>,
-  opts: ScheduleOptions,
+// Assigned ids always refer to checked rows with finite capacity.
+function placesOf(equipment: ScheduleOptions["equipment"], id: string) {
+  const holds = equipment?.kitchen.items[Number(id.split("/")[0])]?.holds;
+  return typeof holds === "number" ? holds : undefined;
+}
+
+// A wash has to name the item the placer will use. Resolve ordinary
+// equipment only where different ordered slots can reuse a cleanable
+// tracked type or one of its substitutes. Other wants stay pooled.
+function reserveCleaningItems(
+  ops: Map<string, Op>,
+  equipment: NonNullable<ScheduleOptions["equipment"]>,
+  pools: Pools,
   stateful: StatefulLanes,
-): Map<string, Op> {
-  const ops = new Map([...base].map(([p, o]): [string, Op] => [p, { ...o, preds: [...o.preds], succs: [...o.succs] }]));
-  const equipment = opts.equipment;
-  if (!equipment) return ops;
+  clipped: ReadonlySet<Want>,
+  ordinarySlots: ReadonlySet<Want>,
+  issues: string[],
+) {
+  const wants = [...ops.values()].flatMap((op) => op.needs);
+  const fixed = wants.filter((w) => w.batchItems);
+  if (!fixed.length || fixed.length === wants.length) return;
+  const named = new Set(fixed.flatMap((w) => w.batchItems ?? []));
+  const lanes = new Set(fixed.flatMap((w) => w.lanes));
+  // A box slot can require a tub even when the only explicit
+  // assignments are boxes, and vice versa.
+  let size = 0;
+  while (size !== lanes.size) {
+    size = lanes.size;
+    for (const w of wants) if (w.lanes.some((l) => lanes.has(l))) for (const l of w.lanes) lanes.add(l);
+  }
+  for (const lane of lanes) if (!cleanTime(equipment, stateful, lane)) lanes.delete(lane);
+  if (!lanes.size) return;
+  const { rankOf, reaches } = cleaningOrder(ops);
+  const mayStore = [...ops.values()].some((op) => op.ahead);
+  const relevant = new Set<Want>();
+  const uses = [...ops].flatMap(([path, op]) => op.needs.map((want) => ({ path, want })));
+  for (const { path, want } of uses) {
+    if (want.batchItems) continue;
+    const shared = want.lanes.filter((l) => lanes.has(l));
+    if (!shared.length) continue;
+    for (const other of uses) {
+      if (
+        other.path === path ||
+        (other.want.slot === want.slot && slotScope(other.path) === slotScope(path)) ||
+        !shared.some((l) => other.want.lanes.includes(l))
+      )
+        continue;
+      const a = new Set([path]),
+        b = new Set([other.path]);
+      // A tie cannot admit a wash, except when storage may extend a
+      // no-wait edge in another placement variant.
+      const before = reaches(a, b);
+      const after = reaches(b, a);
+      if (before !== after || (before && mayStore)) {
+        relevant.add(want);
+        break;
+      }
+    }
+  }
+  if (!relevant.size) return;
+  const history = new Map<string, { scope: string; slot: string; step: number }>();
+  const order = [...ops.keys()].sort((a, b) => rankOf(a) - rankOf(b) || cmpStr(a, b));
+  for (const [step, path] of order.entries()) {
+    const op = must(ops, path);
+    const scope = slotScope(path);
+    const ordinary = op.needs
+      .filter((w) => relevant.has(w))
+      .sort((a, b) => a.lanes.length - b.lanes.length || cmpStr(a.slot, b.slot));
+    let needs = op.needs;
+    if (ordinary.length) {
+      const itemUnits = new Map(op.itemUnits);
+      const choices = new Map<Want, BatchWant[]>();
+      // Leave room for fixed assignments and the other simultaneous
+      // slots, even when none of those slots needs cleaning itself.
+      const others = op.needs.filter((w) => !relevant.has(w));
+      const room = new Map(pools.capacity);
+      for (const { lane, capacity, units } of bindNeeds([], 0, 1, others, pools) ?? [])
+        room.set(lane, capacity - units);
+      for (const w of ordinary) {
+        if (clipped.has(w) || !ordinarySlots.has(w)) break;
+        const picked = cleaningItems(w, scope, equipment, named, itemUnits, room, history);
+        if (!picked) break;
+        choices.set(w, picked.needs);
+        for (const { id, units } of picked.items) itemUnits.set(id, units);
+      }
+      const assigned = op.needs.flatMap((w) => choices.get(w) ?? [w]);
+      if (choices.size !== ordinary.length || !bindNeeds([], 0, 1, assigned, pools))
+        issues.push(
+          `${path}: cannot identify the items to wash for ${ordinary.map((w) => w.slot).join(", ")}, supply explicit item assignments`,
+        );
+      else {
+        needs = assigned;
+        ops.set(path, { ...op, needs, itemUnits, cleaningSpares: new Set(ordinary.map((w) => w.slot)) });
+      }
+    }
+    for (const w of needs) for (const id of w.batchItems ?? []) history.set(id, { scope, slot: w.slot, step });
+  }
+}
+
+function cleanTime(equipment: NonNullable<ScheduleOptions["equipment"]>, stateful: StatefulLanes, lane: string) {
+  const type = equipment.registry.types.get(lane);
+  if (!type || type.consumable || type.clean === undefined || stateful.has(lane)) return;
+  return span(type.clean);
+}
+
+interface CleaningSlot {
+  readonly scope: string;
+  readonly explicit: boolean;
+  readonly slot: string;
+  units: number;
+  readonly paths: Set<string>;
+  readonly items: Set<string>;
+  at: number;
+}
+
+// On tracked lanes the ordinary slots that can require washing already
+// have physical assignments. Never choose a second item for a wash.
+// Wholly pooled equipment keeps its ordinary fresh-first allocation.
+function priorUses(
+  slots: readonly CleaningSlot[],
+  total: number,
+  reaches: (from: ReadonlySet<string>, to: ReadonlySet<string>) => boolean,
+) {
+  const uses = new Map<string, CleaningSlot[]>();
+  const pool: { from?: CleaningSlot; available: number }[] = [{ available: total }];
+  return slots.map((slot) => {
+    const prior: { from: CleaningSlot; item?: string }[] = [];
+    if (!slot.items.size) {
+      let need = slot.units;
+      for (const source of pool) {
+        if (need <= 0) break;
+        const take = Math.min(need, source.available);
+        source.available -= take;
+        if (take && source.from) prior.push({ from: source.from });
+        need -= take;
+      }
+      pool.push({ from: slot, available: slot.units });
+    }
+    for (const id of slot.items) {
+      // An unrelated slot can come between two uses in rank order. Retain
+      // the nearest ordered use on each branch of the recipe dependency graph.
+      const history = uses.get(id) ?? [];
+      const nearer = new Set<string>();
+      for (const from of history.toReversed()) {
+        if (nearer.size && reaches(from.paths, nearer)) continue;
+        if (!reaches(from.paths, slot.paths) || reaches(slot.paths, from.paths)) continue;
+        prior.push({ from, item: id });
+        for (const p of from.paths) nearer.add(p);
+      }
+      history.push(slot);
+      uses.set(id, history);
+    }
+    return { slot, prior };
+  });
+}
+
+function cleaningOrder(ops: ReadonlyMap<string, Op>) {
   const rank = new Map<string, number>();
   const rankOf = (p: string): number => {
     const known = rank.get(p);
@@ -539,92 +797,149 @@ export function addCleanings(
     }
     return false;
   };
+  return { rankOf, joined, reaches };
+}
+
+/**
+ * The inferred cleaning steps (#348, Proposed in domain-model "Equipment state > Cleaning"): ops the scheduler adds
+ * before placement, so the cook's load and the equipment account for them. When a recipe slot of a type with a `clean`
+ * time needs an item that an earlier slot used, a `clean@<type>` op sits between
+ * the two slots, unless the later one draws residue or continues an explicit hold on that item. Off without a kitchen.
+
+ * @experimental
+ */
+export function addCleanings(
+  base: ReadonlyMap<string, Op>,
+  opts: ScheduleOptions,
+  stateful: StatefulLanes,
+): Map<string, Op> {
+  const ops = new Map([...base].map(([p, o]): [string, Op] => [p, { ...o, preds: [...o.preds], succs: [...o.succs] }]));
+  const equipment = opts.equipment;
+  if (!equipment) return ops;
+  const { rankOf, joined, reaches } = cleaningOrder(ops);
   const lanes = [...new Set(equipment.kitchen.items.map((i) => i.type))].sort(cmpStr);
   for (const lane of lanes) {
     const type = equipment.registry.types.get(lane);
-    const time = type === undefined || type.consumable || type.clean === undefined ? undefined : span(type.clean);
-    if (time === undefined || stateful.has(lane)) continue;
+    const time = cleanTime(equipment, stateful, lane);
+    if (time === undefined) continue;
     const total = equipment.kitchen.items.reduce((n, i) => (i.type === lane ? n + i.count : n), 0);
-    const slots = new Map<string, { units: number; paths: Set<string>; at: number }>();
+    const slots = new Map<string, CleaningSlot>();
+    const tracked = [...ops.values()].some((op) => op.needs.some((w) => w.lanes[0] === lane && w.batchItems));
     for (const [path, op] of [...ops]) {
-      for (const w of op.needs) {
-        if (w.lanes[0] !== lane) continue;
-        const s = slots.get(w.slot) ?? { units: w.units, paths: new Set<string>(), at: Infinity };
+      const needs = op.needs.filter((w) => w.lanes[0] === lane);
+      if (!needs.length) continue;
+      const scope = slotScope(path);
+      for (const w of needs) {
+        // A fixed item can force a different spare on the very same
+        // recipe slot next time. Keep both uses in dependency order.
+        const key = JSON.stringify([w.slot, tracked ? path : scope]);
+        const s = slots.get(key) ?? {
+          scope,
+          explicit: !!w.batchItems && !op.cleaningSpares?.has(w.slot),
+          slot: w.slot,
+          units: w.batchItems?.length ?? w.units,
+          paths: new Set<string>(),
+          items: new Set<string>(),
+          at: Infinity,
+        };
+        for (const item of w.batchItems ?? []) s.items.add(item);
+        s.units = Math.max(s.units, s.items.size);
         s.paths.add(path);
         s.at = Math.min(s.at, rankOf(path));
-        slots.set(w.slot, s);
+        slots.set(key, s);
       }
     }
-    const order = [...slots].sort(([a, x], [b, y]) => x.at - y.at || cmpStr(a, b));
-    let fresh = total;
-    const used: { paths: ReadonlySet<string>; units: number }[] = [];
+    // Keep a fixed item's wash id stable when a spare changes name.
+    const order = [...slots]
+      .sort(
+        ([a, x], [b, y]) =>
+          x.at - y.at || Number(y.explicit) - Number(x.explicit) || cmpStr(x.slot, y.slot) || cmpStr(a, b),
+      )
+      .map(([, slot]) => slot);
     let n = 0;
-    for (const [, s] of order) {
-      let need = s.units;
-      const take = Math.min(need, fresh);
-      fresh -= take;
-      need -= take;
-      const dirty: ReadonlySet<string>[] = [];
-      for (const u of used) {
-        if (need <= 0) break;
-        if (u.units <= 0) continue;
-        const got = Math.min(need, u.units);
-        u.units -= got;
-        need -= got;
-        const drawsResidue = [...s.paths].some((p) =>
-          must(ops, p).x.inputs.some((e) => residueOf(ops, e.from) && u.paths.has(nodeOfRef(e.from))),
+    for (const { slot: s, prior } of priorUses(order, total, reaches)) {
+      const dirty = new Map<string | undefined, Set<string>>();
+      for (const { from: u, item } of prior) {
+        // Continuing on the same slot needs no wash, but it still
+        // establishes the preceding use for the item's next slot.
+        if (u.slot === s.slot && u.scope === s.scope) continue;
+        // A step can dirty several items. Only the slot named by the
+        // output port can supply residue on a particular assigned item.
+        const assigned = opts.batchBindings && [...u.paths, ...s.paths].some((p) => must(ops, p).itemUnits);
+        const drawsResidue = [...s.paths].some((p) => {
+          const consumer = must(ops, p);
+          return consumer.x.inputs.some((e, index) => {
+            const by = nodeOfRef(e.from);
+            if (!u.paths.has(by) || (!assigned && e.from === by)) return false;
+            const vessel = outputVessel(must(ops, by), consumer, index);
+            return vessel !== undefined && (!assigned || vessel === u.slot);
+          });
+        });
+        const held = [...(opts.items ?? [])].some(
+          ([name, { type, uses }]) =>
+            ((total === 1 && s.units === 1) || name === item) &&
+            type === lane &&
+            [...u.paths].some((path) => {
+              const next = uses.get(path)?.holdUntil;
+              if (next === undefined || !s.paths.has(next)) return false;
+              // The checked batch assignment can supply the recipient's
+              // use even when there are no explicit effects on that step.
+              return (
+                uses.has(next) ||
+                (item !== undefined &&
+                  must(ops, next).needs.some((w) => w.slot === s.slot && w.batchItems?.includes(item)))
+              );
+            }),
         );
-        const held =
-          total === 1 &&
-          s.units === 1 &&
-          [...(opts.items?.values() ?? [])].some(
-            ({ type, uses }) =>
-              type === lane &&
-              [...u.paths].some((path) => {
-                const next = uses.get(path)?.holdUntil;
-                return next !== undefined && uses.has(next) && s.paths.has(next);
-              }),
-          );
         // Only where the recipe already puts the earlier slot first: choosing an order for two independent slots would
         // fix one the placer should find (the oven's states, the fixtures' windows).
         if (
           !held &&
           !drawsResidue &&
           !joined(s.paths, u.paths) &&
-          reaches(u.paths, s.paths) &&
-          !reaches(s.paths, u.paths)
-        )
-          dirty.push(u.paths);
+          (item !== undefined || (reaches(u.paths, s.paths) && !reaches(s.paths, u.paths)))
+        ) {
+          const before = dirty.get(item) ?? new Set<string>();
+          for (const path of u.paths) before.add(path);
+          dirty.set(item, before);
+        }
       }
-      used.push({ paths: s.paths, units: s.units });
-      if (!dirty.length) continue;
-      const before = new Set(dirty.flatMap((d) => [...d]));
-      const path = `clean@${lane}${++n > 1 ? `#${n}` : ""}`;
-      const node: OpNode = {
-        id: `clean-${lane}`,
-        kind: "op",
-        technique: CLEAN,
-        text: `Wash the ${type?.slug ?? lane}.`,
-      };
-      const x: XNode = { path, impl: "", node, factor: ONE, state: {}, inputs: [], after: [] };
-      const first = [...s.paths].filter((p) => !must(ops, p).preds.some((e) => s.paths.has(e.op)));
-      const last = [...before].filter((p) => !must(ops, p).succs.some((e) => before.has(e.op)));
-      const clean: Op = {
-        x,
-        dur: time.typ,
-        range: { min: time.min, max: time.max },
-        load: 100,
-        poll: undefined,
-        needs: [{ slot: path, lanes: [lane], units: 1 }],
-        heat: [],
-        safe: false,
-        enters: [],
-        preds: last.map((p) => ({ op: p, max: undefined })),
-        succs: first.map((p) => ({ op: p, max: undefined })),
-        control: [],
-        action: { kind: "clean", target: lane },
-      };
-      linkCleaning(ops, clean);
+      for (const [item, before] of dirty) {
+        // A known wash takes every place on the particular assigned item.
+        const path = `clean@${lane}${++n > 1 ? `#${n}` : ""}`;
+        const node: OpNode = {
+          id: `clean-${lane}`,
+          kind: "op",
+          technique: CLEAN,
+          text: `Wash the ${type?.slug ?? lane}.`,
+        };
+        const x: XNode = { path, impl: "", node, factor: ONE, state: {}, inputs: [], after: [] };
+        const first = [...s.paths].filter((p) => !must(ops, p).preds.some((e) => s.paths.has(e.op)));
+        const last = [...before].filter((p) => !must(ops, p).succs.some((e) => before.has(e.op)));
+        const clean: Op = {
+          x,
+          dur: time.typ,
+          range: { min: time.min, max: time.max },
+          load: 100,
+          poll: undefined,
+          needs: [
+            {
+              slot: path,
+              lanes: [lane],
+              units: item === undefined ? 1 : (placesOf(equipment, item) ?? 1),
+              ...(item && { batchItems: [item] }),
+            },
+          ],
+          heat: [],
+          safe: false,
+          enters: [],
+          preds: last.map((p) => ({ op: p, max: undefined })),
+          succs: first.map((p) => ({ op: p, max: undefined })),
+          control: [],
+          action: { kind: "clean", target: lane },
+        };
+        linkCleaning(ops, clean);
+      }
     }
   }
   return ops;
@@ -638,14 +953,6 @@ export function linkCleaning(ops: Map<string, Op>, clean: Op) {
   ops.set(path, clean);
   for (const prior of clean.preds) must(ops, prior.op).succs.push({ op: path, max: undefined });
   for (const next of clean.succs) must(ops, next.op).preds.push({ op: path, max: undefined });
-}
-
-/** Whether an input ref names an output port that leaves its residue in a vessel ("pour_off.residue"). */
-function residueOf(ops: ReadonlyMap<string, Op>, ref: string): boolean {
-  const node = ops.get(nodeOfRef(ref))?.x.node;
-  const port = ref.slice(ref.indexOf(".") + 1);
-  const out = node?.kind === "op" && ref.includes(".") ? node.out?.[port] : undefined;
-  return typeof out === "object" && "vessel" in out;
 }
 
 /** A per-item step's timing: its count, food time per item, and hands time per item. */
@@ -744,7 +1051,7 @@ function applyPipelines(
     }
     const lag = (pa.n - 1) * cycle;
     const slots = new Set(a.needs.map((n) => n.slot));
-    if (b.needs.some((n) => slots.has(n.slot))) continue;
+    if (b.needs.some((n) => slots.has(n.slot)) && sharesSlotScope(a, b)) continue;
     if (bindNeeds([], 0, lag, [...a.needs, ...b.needs], pools) === undefined) continue;
     const durA = lag + pa.food;
     const durB = lag + pb.food;
@@ -800,18 +1107,42 @@ function needsOf(
   stateful: StatefulLanes,
   issues: string[],
   roundCount: number | undefined,
+  batch: readonly BatchWant[] | undefined,
+  batchIssues: string[],
+  clipped: Set<Want>,
 ): { needs: Want[]; heat: RawHeat[] } {
   if (x.node.kind !== "op") return { needs: [], heat: [] };
   const node = x.node;
   const reg = equipment.registry;
   const attended = (type: string) => equipment.kitchen.items.some((i) => i.type === type && !i.unattended);
   const impl = lib.implementations.get(x.impl);
-  const prefix = x.path.slice(0, x.path.lastIndexOf("/") + 1);
+  const prefix = slotScope(x.path);
   const hot = new Map<string, { n: number; slots: string[] }>();
   const pooled = new Map<string, { lanes: readonly string[]; slots: [string, number][] }>();
+  const needs: Want[] = [];
+  const booked = new Map<string, number>();
   for (const slot of node.uses ?? []) {
     const spec = impl?.equipment?.[slot];
     if (!impl || !spec) continue;
+    // The checked physical substitute can be reusable even if every type
+    // named by the recipe is normally consumed.
+    const slotUnits = () =>
+      slot === x.rounds?.slot && roundCount !== undefined ? roundCount : slotCount(spec["count"], impl, x);
+    if (batch?.[0]?.slot === slot) {
+      const count = slotUnits();
+      const assigned = batch.reduce((n, w) => n + w.batchItems.length, 0);
+      if (node.uses?.filter((s) => s === slot).length !== 1)
+        batchIssues.push(`${x.path}: repeated batch slot ${slot} needs an unambiguous assignment`);
+      else if (assigned < count)
+        batchIssues.push(`${x.path}: ${slot} needs ${count} distinct items, only ${assigned} assigned`);
+      else {
+        for (const want of batch) {
+          needs.push({ ...want, slot: prefix + slot });
+          booked.set(want.lanes[0], want.units);
+        }
+        continue;
+      }
+    }
     const types = slotTypes(spec).filter((t) => reg.types.has(t));
     if (!types.length || types.every((t) => reg.types.get(t)!.consumable)) continue;
     const serving = [...pools.capacity.keys()].filter((have) => types.some((t) => canServe(reg, have, t)));
@@ -820,7 +1151,7 @@ function needsOf(
       issues.push(`${prefix}${slot}: the kitchen has no ${types.map((t) => reg.types.get(t)?.slug ?? t).join(" or ")}`);
       continue;
     }
-    const count = slot === x.rounds?.slot && roundCount !== undefined ? roundCount : slotCount(spec["count"], impl, x);
+    const count = slotUnits();
     if (stateful.has(first)) {
       const u = hot.get(first) ?? { n: 0, slots: [] };
       hot.set(first, { n: u.n + count, slots: [...u.slots, slot] });
@@ -832,13 +1163,12 @@ function needsOf(
     const slots = pooled.get(key)?.slots ?? [];
     pooled.set(key, { lanes, slots: [...slots, [prefix + slot, count]] });
   }
-  const needs: Want[] = [];
   const heat: RawHeat[] = [];
   for (const { lanes, slots } of pooled.values()) {
-    const capacity = lanes.reduce((s, l) => s + must(pools.capacity, l), 0);
+    const capacity = lanes.reduce((s, l) => s + must(pools.capacity, l) - (booked.get(l) ?? 0), 0);
     const n = slots.reduce((s, [, count]) => s + count, 0);
     if (n > capacity)
-      issues.push(
+      (lanes.some((lane) => booked.has(lane)) ? batchIssues : issues).push(
         shortage(
           slots.map(([s]) => s).join(", "),
           n,
@@ -850,8 +1180,18 @@ function needsOf(
     for (const [slot, count] of slots) {
       const units = Math.min(count, left);
       left -= units;
-      needs.push({ slot, lanes, units });
+      const want = { slot, lanes, units };
+      // Keep enough capacity for the diagnostic timeline. This smaller
+      // demand cannot stand in for the written count when binding items.
+      if (units < count) clipped.add(want);
+      needs.push(want);
     }
+  }
+  // Different slot choices can still compete for the same last substitute.
+  // Keep the ordinary diagnostic timeline if fixing the items prevents grouping.
+  if (booked.size && !bindNeeds([], 0, 1, needs, pools)) {
+    batchIssues.push(`${x.path}: cannot fit the other equipment slots alongside the assigned batch items`);
+    return needsOf(x, lib, equipment, pools, stateful, issues, roundCount, undefined, batchIssues, clipped);
   }
   for (const [lane, { n, slots }] of hot) {
     const holds = Math.max(...stateful.get(lane)!.items);
@@ -914,6 +1254,7 @@ export function bindNeeds(
   force = false,
 ): Need[] | undefined {
   const bound = new Map<string, { units: number; slots: Map<string, number> }>();
+  const reserved = new Map<string, readonly string[]>();
   const take = (lane: string, slot: string, units: number) => {
     const b = bound.get(lane) ?? { units: 0, slots: new Map<string, number>() };
     b.slots.set(slot, units);
@@ -921,6 +1262,13 @@ export function bindNeeds(
   };
   // The least flexible slots choose first.
   for (const want of [...wants].sort((a, b) => a.lanes.length - b.lanes.length)) {
+    const [lane] = want.lanes;
+    if (want.batchItems && lane) {
+      // Pipeline eligibility checks the combined wants of both operations.
+      const prior = reserved.get(lane);
+      if (prior?.some((id) => want.batchItems?.includes(id))) return undefined;
+      reserved.set(lane, prior ? [...prior, ...want.batchItems] : want.batchItems);
+    }
     const mine = prefer.get(want.slot);
     const rank = (lane: string) => (lane === mine ? 0 : avoid.has(lane) ? 2 : 1);
     const lanes = [...want.lanes].sort((a, b) => rank(a) - rank(b));
@@ -942,6 +1290,7 @@ export function bindNeeds(
     capacity: must(pools.capacity, lane),
     units,
     ...(pools.vessels.has(lane) ? { vessels: slots } : {}),
+    ...(reserved.has(lane) ? { batchItems: must(reserved, lane) } : {}),
   }));
 }
 
@@ -962,12 +1311,12 @@ function leaveSafe(x: XNode, needs: readonly Want[], heat: readonly RawHeat[], o
 function slotCount(count: unknown, impl: Implementation, x: XNode): number {
   if (typeof count !== "string") return 1;
   const per = parsePer(count);
-  if (!per) return Math.max(1, Math.ceil(num(parseQuantity(count).terms[0]!.lo)));
+  if (!per) return Math.max(1, num(ceil(parseQuantity(count).terms[0]!.lo)));
   const param = Object.values(impl.params).find(
     (p) => p.kind !== "state" && parseQuantity(p.default).terms[0]?.unit === per.per,
   );
-  const value = param ? num(parseQuantity(param.default).terms[0]!.lo) * num(x.factor) : 1;
-  return Math.max(1, Math.ceil(num(per.count) * value - 1e-9));
+  const value = param ? mul(parseQuantity(param.default).terms[0]!.lo, x.factor) : ONE;
+  return Math.max(1, num(ceil(mul(per.count, value))));
 }
 
 /** Longest chain of typical durations before each op starts.

@@ -6,7 +6,7 @@ import { withHouseholdSync, type LockedClock } from "@honestonions/household-syn
 import { EquipmentSnapshot, EquipmentType } from "@honestonions/recipe-schema";
 import { and, asc, eq } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
-import { createInvite } from "../auth.ts";
+import { createInvite, holdSession } from "../auth.ts";
 import type { AppEnv } from "../context.ts";
 import { loadKitchenProfile, saveKitchenProfile } from "../kitchen.ts";
 import { kitchenTemplate, registry } from "../references.ts";
@@ -124,6 +124,7 @@ export async function withMemberSync<T>(
   userId: string,
   householdId: string,
   work: (tx: Transaction, locked: LockedClock) => Promise<T>,
+  sessionId?: string,
 ) {
   if ((await membershipOf(db, userId))?.householdId !== householdId) return undefined;
   try {
@@ -136,7 +137,8 @@ export async function withMemberSync<T>(
         .from(member)
         .where(and(eq(member.userId, userId), eq(member.householdId, householdId)))
         .for("share");
-      if (!held) throw new MembershipChanged();
+      if (!held || (sessionId !== undefined && !(await holdSession(tx, userId, sessionId))))
+        throw new MembershipChanged();
       return work(tx, locked);
     });
   } catch (error) {

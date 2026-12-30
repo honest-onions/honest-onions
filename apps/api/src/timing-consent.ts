@@ -52,6 +52,41 @@ function withTimingMember<T>(
   });
 }
 
+export type TimingSession = Required<Actor>;
+
+const grantSince = sql`greatest(${householdTiming.since}, ${memberTiming.since})`.mapWith(memberTiming.since);
+
+/** Read under this session's current, uninterrupted pair of grants. Never initialize an off setting. */
+export async function withPersonalTiming<T>(
+  db: NodePgDatabase,
+  actor: TimingSession,
+  expected: string,
+  read: (
+    tx: Transaction,
+    grant: { namespaceId: string; userId: string; revision: string; since: Date },
+  ) => T | Promise<T>,
+): Promise<T | undefined> {
+  if (!actor.sessionId || !z.uuid().safeParse(actor.householdId).success || !z.uuid().safeParse(expected).success)
+    return undefined;
+  return withTimingMember(db, actor, "share", async (tx, { householdId: namespaceId, userId }) => {
+    const [grant] = await tx
+      .select({ revision: memberTiming.revision, since: grantSince })
+      .from(memberTiming)
+      .innerJoin(
+        householdTiming,
+        and(eq(householdTiming.namespaceId, namespaceId), eq(householdTiming.grantId, memberTiming.householdGrant)),
+      )
+      .where(
+        and(
+          eq(memberTiming.namespaceId, namespaceId),
+          eq(memberTiming.userId, userId),
+          eq(memberTiming.grantId, expected),
+        ),
+      );
+    return grant ? read(tx, { namespaceId, userId, ...grant }) : undefined;
+  });
+}
+
 async function settings(tx: Transaction, { householdId, userId }: Actor): Promise<Settings | undefined> {
   const [row] = await tx
     .select({
@@ -178,7 +213,6 @@ export function recordCookEvent(db: NodePgDatabase, actor: Actor, event: NewEven
     // (created_at) can predate a grant if the transaction waited for it.
     // As in collectTimingSamples, a retry cannot hide earlier progress.
     const prior = alias(cookEvents, "prior");
-    const since = sql`greatest(${householdTiming.since}, ${memberTiming.since})`;
     const earlier = tx
       .select({ id: prior.id })
       .from(prior)
@@ -188,7 +222,7 @@ export function recordCookEvent(db: NodePgDatabase, actor: Actor, event: NewEven
           eq(prior.cookId, cookId),
           eq(prior.node, node),
           inArray(prior.type, TIMING_EVENT_TYPES),
-          or(lt(prior.at, since), lt(prior.createdAt, since)),
+          or(lt(prior.at, grantSince), lt(prior.createdAt, grantSince)),
         ),
       );
     await tx.insert(timingAttributions).select(
@@ -210,8 +244,8 @@ export function recordCookEvent(db: NodePgDatabase, actor: Actor, event: NewEven
             eq(cookEvents.id, saved.id),
             isNotNull(memberTiming.grantId),
             expectedGrant === undefined ? undefined : eq(memberTiming.revision, expectedGrant),
-            gte(cookEvents.at, since),
-            gte(cookEvents.createdAt, since),
+            gte(cookEvents.at, grantSince),
+            gte(cookEvents.createdAt, grantSince),
             lte(cookEvents.at, sql`clock_timestamp()`),
             notExists(earlier),
           ),

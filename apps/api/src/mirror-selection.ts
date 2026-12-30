@@ -1,12 +1,18 @@
 import { schema, withNamespace } from "@honestonions/db";
 import { Ref, Version } from "@honestonions/recipe-schema";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
 import { dependenciesOf } from "./commit.ts";
 import { type HouseholdActor, withHouseholdMember } from "./household-member.ts";
-import { type MirrorPreview, type MirrorSnapshot, previewMirrorExport } from "./mirror-preview.ts";
-import { exportMirror, type MirrorFile } from "./mirror.ts";
+import {
+  type MirrorPreview,
+  type MirrorPreviewLimits,
+  MirrorPreviewTooLarge,
+  type MirrorSnapshot,
+  previewMirrorExport,
+} from "./mirror-preview.ts";
+import { exportMirror, InvalidMirrorSelection, MirrorConflict, type MirrorFile } from "./mirror.ts";
 import { listRefs, StoredRef } from "./objects.ts";
 
 /** Read the selected refs together, then follow only immutable local parents and Locks. */
@@ -14,6 +20,7 @@ async function readSnapshot(
   db: NodePgDatabase,
   householdId: string,
   selection: readonly Ref[],
+  maxVersions = Infinity,
 ): Promise<MirrorSnapshot> {
   return withNamespace(db, householdId, async (tx) => {
     const names = selection.map(({ name }) => name);
@@ -24,7 +31,7 @@ async function readSnapshot(
     const byName = new Map(heads.map((head) => [head.name, head]));
     const refs = selection.map((exported) => {
       const current = byName.get(exported.name);
-      if (!current) throw new Error("Missing mirror selection");
+      if (!current) throw new MirrorConflict("Missing mirror selection");
       return { exported, current };
     });
 
@@ -33,6 +40,9 @@ async function readSnapshot(
     let pending = [...seen];
     const objects: { id: string; version: Version }[] = [];
     while (pending.length) {
+      // Even a partial return can refer to a Lock on another selected head.
+      // Bound the complete history before reading the next batch of bodies.
+      if (seen.size > maxVersions) throw new MirrorPreviewTooLarge();
       const rows = await tx
         .select({ id: schema.objects.id, body: schema.objects.body })
         .from(schema.objects)
@@ -97,8 +107,8 @@ export async function exportHouseholdMirror(
 function checkNames(expected: readonly Ref[]) {
   const names = new Set<string>();
   for (const { name } of expected) {
-    if (name.startsWith("draft/")) throw new Error("Cannot mirror a draft ref");
-    if (names.has(name)) throw new Error("Duplicate mirror ref");
+    if (name.startsWith("draft/")) throw new InvalidMirrorSelection("Cannot mirror a draft ref");
+    if (names.has(name)) throw new InvalidMirrorSelection("Duplicate mirror ref");
     names.add(name);
   }
 }
@@ -106,13 +116,13 @@ function checkNames(expected: readonly Ref[]) {
 async function exportSelection(db: NodePgDatabase, householdId: string, expected: readonly Ref[]) {
   checkNames(expected);
   const heads = await listRefs(db, householdId, expected);
-  if (heads.length !== expected.length) throw new Error("Missing or stale mirror selection");
+  if (heads.length !== expected.length) throw new MirrorConflict("Missing or stale mirror selection");
 
   const selected = new Map<string, string>();
   const objects = new Map<string, Version>();
   for (const { ref, version } of heads) {
     const implementation = version.implementation.id;
-    if (selected.has(implementation)) throw new Error("Duplicate mirror Implementation");
+    if (selected.has(implementation)) throw new InvalidMirrorSelection("Duplicate mirror Implementation");
     selected.set(implementation, ref.target);
     objects.set(ref.target, version);
   }
@@ -142,9 +152,35 @@ export async function createMirrorRecord(db: NodePgDatabase, actor: HouseholdAct
   });
 }
 
+const PAGE_SIZE = 25;
+
+function savedSelection(raw: unknown) {
+  const refs = StoredRef.array().min(1).parse(raw);
+  checkNames(refs);
+  return refs;
+}
+
+/** Find an earlier export by its exact heads, without reading any recipe bodies. */
+export async function listMirrorRecords(db: NodePgDatabase, actor: HouseholdActor, after?: string) {
+  return withHouseholdMember(db, actor, async (tx, namespaceId) => {
+    const { id, refs } = mirrorExports;
+    const rows = await tx
+      .select({ id, refs })
+      .from(mirrorExports)
+      .where(and(eq(mirrorExports.namespaceId, namespaceId), after === undefined ? undefined : gt(id, after)))
+      .orderBy(id)
+      .limit(PAGE_SIZE + 1);
+    const records = rows.slice(0, PAGE_SIZE).map((row) => ({ id: row.id, refs: savedSelection(row.refs) }));
+    return { records, next: rows.length > PAGE_SIZE ? (records.at(-1)?.id ?? null) : null };
+  });
+}
+
 function recordKey(namespaceId: string, id: string) {
   return and(eq(mirrorExports.namespaceId, namespaceId), eq(mirrorExports.id, id));
 }
+
+/** A returned document failed mirror validation. Its diagnostics may contain private text. */
+export class InvalidMirrorFiles extends Error {}
 
 /** Reopen only the stored selection. Absent, foreign and inaccessible records all return undefined. */
 export async function previewMirrorRecord(
@@ -152,6 +188,7 @@ export async function previewMirrorRecord(
   actor: HouseholdActor,
   id: string,
   files: readonly MirrorFile[],
+  limits?: MirrorPreviewLimits & { readonly maxHistoryVersions?: number },
 ): Promise<MirrorPreview[] | undefined> {
   if (!z.uuidv4().safeParse(id).success) return undefined;
   const incoming = copyFiles(files);
@@ -161,9 +198,14 @@ export async function previewMirrorRecord(
       .from(mirrorExports)
       .where(recordKey(namespaceId, id));
     if (!record) return undefined;
-    const refs = StoredRef.array().min(1).parse(record.refs);
-    checkNames(refs);
-    return previewMirrorExport(incoming, await readSnapshot(tx, namespaceId, refs));
+    const snapshot = await readSnapshot(tx, namespaceId, savedSelection(record.refs), limits?.maxHistoryVersions);
+    try {
+      return previewMirrorExport(incoming, snapshot, limits);
+    } catch (error) {
+      if (!(error instanceof Error) || error instanceof MirrorConflict || error instanceof MirrorPreviewTooLarge)
+        throw error;
+      throw new InvalidMirrorFiles(error.message, { cause: error });
+    }
   });
 }
 

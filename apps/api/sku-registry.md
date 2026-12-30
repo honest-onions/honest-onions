@@ -2,10 +2,17 @@
 
 The operator chose a shared SKU registry with private household overrides.
 The shopper confirms the barcode and package on every scan.
-The [shared registry](src/sku-registry.ts) stays in memory. The [household store](src/sku-store.ts)
-persists private corrections and reviewed Product links in PostgreSQL.
-The [examples](test/sku-registry.test.ts) use synthetic data from the [#647 comparison](test/barcode-comparison.test.ts).
-There is no route, catalog download or shared editing authority here.
+Maintainers add, update and retire [shared packages](shared-skus.md) through
+reviewed pull requests. The [API](src/shared-sku-registry.ts) validates the
+shipped [repository snapshot](shared-skus.json) once at startup and keeps it
+in memory. The [household store](src/sku-store.ts) persists private corrections
+and reviewed Product links in PostgreSQL. The [household routes](src/routes/skus.ts)
+cannot edit shared packages or download a catalog.
+
+The [examples](test/sku-registry.test.ts) use synthetic data from the
+[#647 comparison](test/barcode-comparison.test.ts). Tests can supply
+`createApp` with a `skuRegistry` function that returns a synthetic snapshot
+from `buildSkuRegistry`.
 
 ## Identity and corrections
 
@@ -49,12 +56,54 @@ private corrections invalidate the supplied view.
    An existing `buy.sku` remains opaque. Lookup leaves pins, locks and Version
    hashes untouched.
 
+## Household API
+
+All four operations require a signed-in household member and return
+`Cache-Control: private, no-store`. Use JSON bodies so barcodes stay out of
+URLs. The server derives the account and household from the current session
+and membership, then checks both again inside the database transaction.
+
+1. `GET /api/v1/household/skus` loads `accountId`, `householdId`, `binding`,
+   `revision` and `snapshot`. Check the account and household against the
+   open view. Keep the opaque binding with that view.
+2. To save a reviewed edit, `PUT /api/v1/household/skus` with
+   `{ binding, reviewed: true, expected, snapshot }`. Set `expected` to the
+   loaded revision, including null on first use. Send the whole private
+   snapshot as described below. The response contains the new `revision`
+   and `snapshot` with assigned IDs. A request can include up to 256 links
+   and 256 overrides, with up to 16 aliases per override. Both the request
+   and the complete next edit must fit in 1 MiB. Before saving, the server
+   measures the next edit as compact UTF-8 JSON, including escaped characters,
+   the binding, all assigned private SKU IDs and the new revision. If either
+   body exceeds the limit, the server returns 413 and leaves the snapshot
+   unchanged.
+3. `POST /api/v1/household/skus/lookup` with
+   `{ binding, barcode, requestedProduct }`. The response contains the
+   current storage `revision` and `result`. Only `review` and `ambiguous`
+   include `scan`, `scanBinding`, a package review `revision` and
+   `candidates`. Each lookup receives a fresh server-generated scan ID.
+4. After an explicit selection, `POST /api/v1/household/skus/confirm` with
+   `{ scan, scanBinding, expected, choice }`. Return the exact scan and
+   scan binding from that result. Use the outer storage revision for
+   `expected` and the package revision in `choice` as described above.
+   The scan binding ties both revisions to this session. Tabs may review
+   different scans independently. Confirmation repeats the lookup with
+   current data and returns the confirmed `pack`, scan, household ID and
+   any attribution. It never changes the pantry or records a scan history.
+
+If a binding, session or review has changed, a conflict (409) requires a
+fresh review. A missing session returns 401. A missing membership or
+sign-out while waiting for the household returns 404. Invalid input or an
+unusable snapshot returns 422. See the [HTTP tests](test/sku-routes.test.ts).
+
 ## Private storage
 
 Pass the authenticated account and the household the action was prepared for
-as `actor`. The [membership check](src/household-member.ts) holds both rows
-through commit. All three operations return `undefined` without a current
-membership. The `household_skus` table enforces tenant isolation, including
+as `actor`. HTTP requests also supply the current session ID internally.
+The [membership check](src/household-member.ts) holds the membership,
+household and any supplied session through commit. All three operations
+return `undefined` if membership or the supplied session is no longer current.
+The `household_skus` table enforces tenant isolation, including
 for the table owner. It keeps one snapshot per household so that an alias
 can move between packages in a single checked edit.
 
@@ -80,12 +129,22 @@ can move between packages in a single checked edit.
 See the [storage tests](test/sku-store.test.ts) for concurrent edits, changed
 membership, exact aliases and a catalog refresh.
 
-## Boundaries for follow-up work
+## Saving the usable amount
 
-A future API must bind the active scan to the authenticated session and
-check the current pantry revision on a separate, explicit balance save for
-the confirmed Product. Shared ID allocation, retirement, review and write
-permissions remain separate operational decisions.
+The [web client](../web/src/ui/pantry-barcode.tsx) offers an explicit package
+review in **Check pantry**. Accepting a suggested total fills the amount for
+the package’s own Product. Saving remains a separate shopper action.
+
+For an editable balance, request `GET /api/v1/household/pantry` with the
+displayed `household` and `session=true`. The response includes `session`
+with the same account, household and binding as a package read. Check these
+against the open visit. Send that binding alongside `stock` in the
+[pantry PATCH](src/routes/pantry.ts). A bound edit returns 403 if the
+session or membership changed. A stale balance revision returns 409.
+The server holds membership and the session through commit. Earlier clients
+can still load and save with the original stock-only format.
+
+## Boundaries for follow-up work
 
 Under [ADR-011](../../docs/technical-design.md#adr-011-nutrition-and-food-data-settled-2026-10-11),
 linked evidence stays separate. The optional input carries only reviewed

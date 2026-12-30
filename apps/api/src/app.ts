@@ -20,9 +20,12 @@ import { registerHousehold } from "./routes/household.ts";
 import { registerImports } from "./routes/imports.ts";
 import { registerLibrary } from "./routes/library.ts";
 import { registerMe } from "./routes/me.ts";
+import { registerMirror } from "./routes/mirror.ts";
 import { registerPantry } from "./routes/pantry.ts";
+import { registerSkus, SKU_PATH } from "./routes/skus.ts";
 import { registerSync, syncScope } from "./routes/sync.ts";
 import { registerTimingConsent } from "./routes/timing-consent.ts";
+import { sharedSkuRegistry } from "./shared-sku-registry.ts";
 import { serveWeb } from "./web.ts";
 
 /** 1 MiB, applied before any parsing. */
@@ -56,6 +59,15 @@ export function createApp(deps: AppDeps): OpenAPIHono<AppEnv> {
     c.set("ctx", { requestId });
     await next();
     c.res.headers.set("X-Request-Id", requestId);
+  });
+  // Include validation and authentication failures as well as private snapshots and scans.
+  app.use(`${SKU_PATH}/*`, async (c, next) => {
+    c.header("Cache-Control", "private, no-store");
+    await next();
+  });
+  app.use("/api/v1/mirror/*", async (c, next) => {
+    c.header("Cache-Control", "private, no-store");
+    await next();
   });
   // The global limit runs before any route, so an upload's larger limit is a branch here, not a second
   // middleware inside the route: the first bodyLimit would already have refused the archive.
@@ -97,6 +109,7 @@ export function createApp(deps: AppDeps): OpenAPIHono<AppEnv> {
       registerHousehold(app, deps.db);
       registerLibrary(app, deps.db, deps.nutrition);
       registerForks(app, deps.db);
+      registerMirror(app, deps.db, MAX_BODY_BYTES);
       registerCooks(app, deps.db);
       registerCookEvents(app, deps.db);
       registerTimingConsent(app, deps.db);
@@ -104,6 +117,7 @@ export function createApp(deps: AppDeps): OpenAPIHono<AppEnv> {
       registerGrocery(app, deps.db);
       registerGrocerySync(app, deps.db);
       registerPantry(app, deps.db);
+      registerSkus(app, deps.db, deps.skuRegistry ?? (() => sharedSkuRegistry), MAX_BODY_BYTES);
       registerImports(app, deps.db, deps.localPageExtractor);
       registerConversions(app, deps.db, deps.conversionModel);
       registerDrafts(app, deps.db);

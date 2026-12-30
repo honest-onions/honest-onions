@@ -48,24 +48,33 @@ export const HouseholdSkus = z.strictObject({
   links: z.array(z.strictObject({ householdId: identifier, sharedProduct: ProductId, product: ProductId })),
   overrides: z.array(pack.extend({ householdId: identifier, barcodes: z.array(identifier).min(1) })),
 });
-const scan = z.strictObject({ scanId: identifier, barcode: identifier, requestedProduct: ProductId });
-const confirmation = z.strictObject({
+export const BarcodeScan = z.strictObject({ scanId: identifier, barcode: identifier, requestedProduct: ProductId });
+export const PackageConfirmation = z.strictObject({
   confirmed: z.literal(true),
   revision: identifier,
   scope: z.enum(["household", "shared"]),
   sku: identifier,
 });
 
-export type SharedSku = z.infer<typeof pack>;
+export const SharedSku = pack;
+export type SharedSku = z.infer<typeof SharedSku>;
 export type LinkedBarcodes = z.infer<typeof catalog>;
 export type HouseholdSkus = z.infer<typeof HouseholdSkus>;
-export type BarcodeScan = z.infer<typeof scan>;
-export type PackageConfirmation = z.infer<typeof confirmation>;
+export type BarcodeScan = z.infer<typeof BarcodeScan>;
+export type PackageConfirmation = z.infer<typeof PackageConfirmation>;
 
-type Candidate = Omit<SharedSku, "barcodes"> & ({ scope: "shared"; sharedProduct: string } | { scope: "household" });
+const details = pack.omit({ barcodes: true });
+export const SkuCandidate = z.union([
+  details.extend({ scope: z.literal("shared"), sharedProduct: ProductId }),
+  details.extend({ scope: z.literal("household") }),
+]);
+type Candidate = z.infer<typeof SkuCandidate>;
+export const BarcodeAttribution = catalog.pick({ source: true, link: true });
 
-export type BarcodeResult = { attribution?: Pick<LinkedBarcodes, "source" | "link"> } & (
-  | { status: "invalid-scan" | "unknown" | "wrong-product" | "needs-mapping" | "stale" | "unconfirmed" }
+export type BarcodeResult = { attribution?: z.infer<typeof BarcodeAttribution> } & (
+  | { status: "invalid-scan" }
+  | { status: "unconfirmed" }
+  | { status: "unknown" | "wrong-product" | "needs-mapping" | "stale" }
   | { status: "review" | "ambiguous"; scan: BarcodeScan; revision: string; candidates: Candidate[] }
   | { status: "confirmed"; scan: BarcodeScan; householdId: string; pack: Candidate }
 );
@@ -130,7 +139,7 @@ export function buildSkuRegistry(entries: readonly SharedSku[], evidence?: Linke
     decision?: PackageConfirmation,
   ): BarcodeResult {
     const { links, overrides } = indexHouseholdSkus(householdId, view) ?? invalid();
-    const parsed = scan.safeParse(input);
+    const parsed = BarcodeScan.safeParse(input);
     if (!parsed.success) return { status: "invalid-scan" };
     const { barcode, requestedProduct } = parsed.data;
     const matches = external.get(barcode);
@@ -163,7 +172,7 @@ export function buildSkuRegistry(entries: readonly SharedSku[], evidence?: Linke
       const status = candidates.length === 1 ? "review" : "ambiguous";
       return { status, scan: parsed.data, revision, candidates, ...credit };
     }
-    const action = confirmation.safeParse(decision);
+    const action = PackageConfirmation.safeParse(decision);
     if (!action.success) return { status: "unconfirmed", ...credit };
     const selected = candidates.find(({ scope, sku }) => action.data.scope === scope && action.data.sku === sku);
     if (!selected || action.data.revision !== revision) return { status: "stale", ...credit };
