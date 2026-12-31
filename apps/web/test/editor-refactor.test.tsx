@@ -137,6 +137,24 @@ describe("inlining from the editor", () => {
     expect(view.inlined).toEqual([{ expected: HEAD, node: "butter" }]);
   });
 
+  test("a successful inline leaves newer typing visible for recovery, even before blur", async () => {
+    const pending = Promise.withResolvers<Response>();
+    const view = renderAt("/recipes/toast/edit", {
+      ...fake().routes,
+      "POST /api/v1/recipes/toast/inline": () => pending.promise,
+    });
+    await view.user.click(await button("Inline butter"));
+    const step = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Step 1 (toast)" });
+    await view.user.type(step, " Well.");
+    expect(step.value).toBe("Toast the bread. Well.");
+    pending.resolve(json({ id: HEAD, seq: 2 }, 201));
+    expect((await screen.findByRole("alert")).textContent).toContain("Copy your edits");
+    expect(view.router.state.location.pathname).toBe("/recipes/toast/edit");
+    expect(step.value).toBe("Toast the bread. Well.");
+    await view.user.tab();
+    expect((await button("Save")).disabled).toBe(true);
+  });
+
   test("says when the sub-recipe can't be inlined", async () => {
     const view = await open(422);
     await view.user.click(await button("Inline butter"));

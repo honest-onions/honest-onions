@@ -22,7 +22,7 @@ import { registerLibrary } from "./routes/library.ts";
 import { registerMe } from "./routes/me.ts";
 import { registerMirror } from "./routes/mirror.ts";
 import { registerPantry } from "./routes/pantry.ts";
-import { registerSkus, SKU_PATH } from "./routes/skus.ts";
+import { registerSkus } from "./routes/skus.ts";
 import { registerSync, syncScope } from "./routes/sync.ts";
 import { registerTimingConsent } from "./routes/timing-consent.ts";
 import { sharedSkuRegistry } from "./shared-sku-registry.ts";
@@ -60,13 +60,9 @@ export function createApp(deps: AppDeps): OpenAPIHono<AppEnv> {
     await next();
     c.res.headers.set("X-Request-Id", requestId);
   });
-  // Include validation and authentication failures as well as private snapshots and scans.
-  app.use(`${SKU_PATH}/*`, async (c, next) => {
-    c.header("Cache-Control", "private, no-store");
-    await next();
-  });
-  app.use("/api/v1/mirror/*", async (c, next) => {
-    c.header("Cache-Control", "private, no-store");
+  // A URL alone cannot identify the viewer or household. Cover early failures too.
+  app.use("/api/v1/*", async (c, next) => {
+    if (!OPEN_PATHS.has(c.req.path)) c.header("Cache-Control", "private, no-store");
     await next();
   });
   // The global limit runs before any route, so an upload's larger limit is a branch here, not a second
@@ -90,7 +86,7 @@ export function createApp(deps: AppDeps): OpenAPIHono<AppEnv> {
     const auth = deps.auth;
     // Better Auth owns its own routes, sign-up included, under the base path it defaults to.
     app.on(["GET", "POST"], "/api/auth/*", (c) => auth.handler(c.req.raw));
-    // Include session failures so a later sign-in always reaches the server.
+    // Native clients require exactly no-store when opening the device cache.
     app.use(syncScope.getRoutingPath(), async (c, next) => {
       c.header("Cache-Control", "no-store");
       await next();

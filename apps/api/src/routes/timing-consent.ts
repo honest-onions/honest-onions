@@ -77,7 +77,6 @@ export function registerTimingConsent(app: OpenAPIHono<AppEnv>, db: NodePgDataba
     if (!actor) return problem(c, "unauthorized");
     const settings = await getTimingConsent(db, actor);
     if (!settings) return problem(c, "not-found");
-    c.header("Cache-Control", "private, no-store");
     return c.json(
       {
         accountId: actor.userId,
@@ -98,7 +97,6 @@ export function registerTimingConsent(app: OpenAPIHono<AppEnv>, db: NodePgDataba
     const saved = await setTimingConsent(db, actor, change);
     if (!saved) return problem(c, "not-found");
     if (!saved.ok) return problem(c, saved.reason === "invalid" ? "validation-failed" : saved.reason);
-    c.header("Cache-Control", "private, no-store");
     return c.json({ revision: saved.revision }, 200);
   });
 }

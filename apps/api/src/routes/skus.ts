@@ -9,7 +9,7 @@ import { invalidField, requireHousehold } from "../request.ts";
 import { BarcodeAttribution, BarcodeScan, HouseholdSkus, PackageConfirmation, SkuCandidate } from "../sku-registry.ts";
 import { HouseholdSkuChange, loadHouseholdSkus, lookupHouseholdSku, saveHouseholdSkus } from "../sku-store.ts";
 
-export const SKU_PATH = "/api/v1/household/skus";
+const SKU_PATH = "/api/v1/household/skus";
 export const SkuBinding = z.string().regex(/^[a-f0-9]{64}$/);
 
 // The binding prevents a stale tab from sending its work under another login.
