@@ -125,7 +125,6 @@ export function registerPantry(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): vo
       actor.sessionId,
     );
     if (!current) return problem(c, "not-found");
-    c.header("Cache-Control", "private, no-store");
     const stock = current.map(({ entry }) => entry);
     if (!session) return c.json({ stock }, 200);
     return c.json({ stock, session: { accountId: actor.userId, householdId: household, binding: actor.bind() } }, 200);

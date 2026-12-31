@@ -52,6 +52,7 @@ describe("sign-up is by invite only", () => {
     expect(res.status).toBe(200);
     const mine = await me(cookies(res));
     expect(mine.status).toBe(200);
+    expect(mine.headers.get("Cache-Control")).toBe("private, no-store");
     expect(await mine.json()).toEqual({ id: expect.any(String), email: "cook@example.com", name: "Cook" });
   });
 
@@ -141,6 +142,7 @@ describe("the API knows who is calling", () => {
     for (const path of ["/api/v1/me", "/api/v1/anything"]) {
       const res = await app.request(path);
       expect(res.status).toBe(401);
+      expect(res.headers.get("Cache-Control")).toBe("private, no-store");
       expect(res.headers.get("content-type")).toBe("application/problem+json");
       expect(await res.json()).toMatchObject({ type: "https://honestonions.org/problems/unauthorized" });
     }
