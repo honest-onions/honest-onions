@@ -1,11 +1,10 @@
 import { graphIssues } from "@honestonions/engines/core";
 import { Version, type Node } from "@honestonions/recipe-schema";
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useBlocker, useNavigate, useParams } from "react-router";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { useParams } from "react-router";
 import type { Schemas } from "../api/client.ts";
 import { useApi } from "../api/context.ts";
 import { useLoad } from "../api/useLoad.ts";
-import { recipePath } from "../recipe-path.ts";
 import {
   amountOf,
   canConnect,
@@ -31,6 +30,7 @@ import { editorSteps } from "../ui/editor-step.tsx";
 import { Loaded } from "../ui/loaded.tsx";
 import { Page } from "../ui/page.tsx";
 import { DraftGraph } from "../ui/recipe-graph.tsx";
+import { useEditorWrite } from "../ui/useEditorWrite.ts";
 import { useWrite } from "../ui/useWrite.ts";
 
 type Match = Schemas["ProductMatch"];
@@ -98,14 +98,15 @@ export function Editor(props: {
 }) {
   const { head, target, recipeRef, review } = props;
   const api = useApi();
-  const navigate = useNavigate();
   const [draft, setDraft] = useState(() => draftOn(head, target));
   const [past, setPast] = useState<readonly Version[]>([]);
   const [settled, setSettled] = useState(0);
   const [bad, setBad] = useState<Readonly<Record<string, boolean>>>({});
   const [knownNames, setKnownNames] = useState<Readonly<Record<string, string>>>({});
   const [matches, setMatches] = useState<Readonly<Record<string, readonly Match[]>>>({});
-  const { saving, message, write } = useWrite();
+  const request = useWrite();
+  const { saving, message } = request;
+  const { writeAndReturn, edited, locked, stale } = useEditorWrite(recipeRef, request);
   const [ticked, setTicked] = useState<ReadonlySet<string>>(() => new Set());
   const [newName, setNewName] = useState("");
   // Each node's latest search, so a response that arrives after a newer one is dropped.
@@ -126,6 +127,7 @@ export function Editor(props: {
 
   /** Product names belong to their IDs. Keep them when a change invalidates the check's diagnostics. */
   const changeDraft = (next: Version) => {
+    edited();
     if (checked?.productNames) setKnownNames((previous) => ({ ...previous, ...checked.productNames }));
     setDraft(next);
   };
@@ -204,7 +206,7 @@ export function Editor(props: {
   /** Feeds one node into another when the format allows it, as one undo step. */
   const connect = (from: string, to: string) => {
     // The disabled fieldset stops form controls, but the recipe graph also accepts SVG drags.
-    if (saving || !canConnect(draft, from, to)) return;
+    if (locked || !canConnect(draft, from, to)) return;
     commit(withEdge(draft, from, to));
   };
 
@@ -220,31 +222,9 @@ export function Editor(props: {
     commit(withoutNode(draft, id));
   };
 
-  // A late write must not pull the cook out of another editor, even on a quick trip away and back.
-  const returnToRecipe = useRef(false);
-  useBlocker(({ currentLocation, nextLocation }) => {
-    if (currentLocation.pathname !== nextLocation.pathname) returnToRecipe.current = false;
-    return false;
-  });
-  useLayoutEffect(
-    () => () => {
-      returnToRecipe.current = false;
-    },
-    [],
-  );
-
-  function writeAndReturn(send: () => Promise<string | undefined>, failed = "Couldn't save. Try again.") {
-    returnToRecipe.current = true;
-    return write(async () => {
-      const refusal = await send();
-      if (refusal === undefined && returnToRecipe.current) void navigate(recipePath(recipeRef));
-      return refusal;
-    }, failed);
-  }
-
   /** Stores the draft as a new Version on top of the head, then shows the recipe it became. */
   const save = () =>
-    writeAndReturn(async () => {
+    writeAndReturn("draft", async () => {
       const { response } = await api.POST("/api/v1/recipes/{ref}/versions", {
         params: { path: { ref: recipeRef } },
         body: draft,
@@ -255,15 +235,19 @@ export function Editor(props: {
 
   /** Discards the draft the review was opened on, then shows the recipe it left. */
   const reject = (expected: string) =>
-    writeAndReturn(async () => {
-      const { response } = await api.DELETE("/api/v1/recipes/{ref}/draft", {
-        params: { path: { ref: recipeRef }, query: { expected } },
-      });
-      if (response.status === 204) return undefined;
-      if (response.status === 404 || response.status === 409)
-        return "This draft is out of date. Reload to check for a new draft.";
-      return REJECT_FAILED;
-    }, REJECT_FAILED);
+    writeAndReturn(
+      "draft",
+      async () => {
+        const { response } = await api.DELETE("/api/v1/recipes/{ref}/draft", {
+          params: { path: { ref: recipeRef }, query: { expected } },
+        });
+        if (response.status === 204) return undefined;
+        if (response.status === 404 || response.status === 409)
+          return "This draft is out of date. Reload to check for a new draft.";
+        return REJECT_FAILED;
+      },
+      REJECT_FAILED,
+    );
 
   /** Ticks or unticks one node to move into a new recipe. */
   const toggle = (id: string) => {
@@ -275,7 +259,7 @@ export function Editor(props: {
 
   /** Moves the ticked nodes, in the recipe's order, into a new recipe that this one then uses. */
   const extract = () =>
-    writeAndReturn(async () => {
+    writeAndReturn("refactor", async () => {
       const { response } = await api.POST("/api/v1/recipes/{ref}/extract", {
         params: { path: { ref: recipeRef } },
         body: {
@@ -292,7 +276,7 @@ export function Editor(props: {
 
   /** Puts one pinned sub-recipe's nodes in place of its use. */
   const inline = (node: string) =>
-    writeAndReturn(async () => {
+    writeAndReturn("refactor", async () => {
       const { response } = await api.POST("/api/v1/recipes/{ref}/inline", {
         params: { path: { ref: recipeRef } },
         body: { expected: target, node },
@@ -314,13 +298,13 @@ export function Editor(props: {
   const blocking = live.some((issue) => !headIssues.has(issue));
   const anyBad = nodes.some((node) => bad[node.id] === true);
   const findingsOf = (id: string) => findings.filter((finding) => findingAt(finding, impl.id, id));
-  const refactorDisabled = anyBad || past.length > 0 || saving;
+  const refactorDisabled = stale || anyBad || past.length > 0 || saving;
   const extractDisabled = refactorDisabled || ticked.size === 0 || newName.trim() === "";
   // A review accepts the draft as it stands, so no edits of the reviewer's own are needed to save it.
-  const saveDisabled = anyBad || saving || blocking || (review === undefined && past.length === 0);
+  const saveDisabled = stale || anyBad || saving || blocking || (review === undefined && past.length === 0);
 
   return (
-    <fieldset className="editor-draft" disabled={saving} aria-label="Recipe draft">
+    <fieldset className="editor-draft" disabled={locked} onInputCapture={edited} aria-label="Recipe draft">
       <div className="editor-actions">
         <button type="button" disabled={past.length === 0} onClick={undo}>
           Undo
