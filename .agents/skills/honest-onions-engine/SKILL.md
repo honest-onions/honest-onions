@@ -28,7 +28,11 @@ Read `.agents/skills/honest-onions-domain/SKILL.md` first. Then:
 | Library build and its checks; subtypes; inherited facts and storage | `packages/engines/src/core/library.ts` |
 | Graph structure checks, topological order | `packages/engines/src/core/graph.ts` |
 | Shopping list, purchase units, pan-area scale | `packages/engines/src/scale/index.ts` |
-| Scheduler, goals, hard-constraint validation | `packages/engines/src/schedule/index.ts`; text in `schedule/text.ts`, `schedule/fmt.ts` |
+| Scheduling and timeline validation entry points | `packages/engines/src/schedule/index.ts` |
+| Problem preparation, placement and replay | `packages/engines/src/schedule/problem.ts`, `packages/engines/src/schedule/placement.ts` |
+| Goal measurement and hard constraints | `packages/engines/src/schedule/validation.ts` (`measure()`, `validate()`) |
+| Goal comparison | `packages/engines/src/schedule/model.ts` (`compareGoals()`) |
+| Timeline text | `packages/engines/src/schedule/text.ts`, `packages/engines/src/schedule/fmt.ts` |
 | Lint rules | `packages/engines/src/lint/index.ts` (skill `honest-onions-lint`) |
 | Cards, expansions, reviews | `packages/engines/src/render/index.ts` |
 | CLI (`pnpm hon`) | `packages/engines/src/cli.ts` |

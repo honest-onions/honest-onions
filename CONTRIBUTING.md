@@ -29,9 +29,16 @@ The separate [data contributor terms](docs/legal/data-contributor-terms.md) rema
 
 | Command | What it does |
 |---|---|
-| `pnpm hon <command>` | Inspects recipe files: `check`, `show`, `diff`, `expand`, `review`, `lint`, `metrics`, `deps`, `schedule`, and `schema`. `pnpm hon help` lists every option. For example: `pnpm hon schedule <impl> --serve-by 18:30`. |
+| `pnpm hon <command>` | Use `pnpm hon help` for commands and options. Try `pnpm hon schedule spaghetti-carbonara-bacon --serve-by 18:30`. |
 | `pnpm reference-id <kind> <slug>` | Propose a new [shared reference ID](registry/README.md) in the ledger. |
 | `pnpm schema` | Regenerates and formats the published JSON Schema (`packages/recipe-schema/schema/`) after a format change. |
+
+Use these `pnpm hon` commands to work with recipes.
+
+- Validate fixtures with `check` or generate the JSON Schema with `schema`.
+- Inspect recipes with `show`, `diff`, `lint`, `metrics` and `deps`.
+- Follow pinned sub-recipes with `expand` and `review`. Use `trim` to suggest smaller batches without changing the recipe.
+- Use `print` for grouped ingredients and numbered steps, `schedule` for a timeline or `focus` for guided steps with timers.
 
 ### Export a scheduling problem
 
