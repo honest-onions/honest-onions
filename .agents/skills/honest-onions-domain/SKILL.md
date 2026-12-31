@@ -34,6 +34,7 @@ Engines import `@honestonions/recipe-schema` by name and their own folders by re
 | A Product's conversion facts / storage, inherited through `is_a` | `conversionsOf()`, `storageOf()` | same |
 | Which output port of an Implementation makes a Product | `portFor()` | same |
 | Recipes that depend on a Product (through pins only) | `dependents()` | same |
+| Storage for a producer, looking first at its step, then the output, then the Product | `storageFor()` | same |
 | A pin's label (`buy`, `buy:<sku>`, or an Implementation id) | `pinLabel()` | same |
 | Structural problems in one Implementation (cycles, refs, slots, polling) | `graphIssues()` | `engines/src/core/graph.ts` |
 | Order nodes so each comes after what it draws | `topoOrder()`; a node's sources: `dependencies()`, `refOf()`, `nodeOfRef()` | same |
@@ -44,11 +45,18 @@ Engines import `@honestonions/recipe-schema` by name and their own folders by re
 | Equipment types: registry, "can X serve Y", a slot's types, a kitchen | `buildEquipmentRegistry()`, `canServe()`, `slotTypes()`, `resolveEquipment()`, `equipmentIssues()` | `engines/src/core/equipment.ts` |
 | Shopping list, purchase units | `shoppingList(exp, lib)` | `engines/src/scale/index.ts` |
 | Pan-area scale suggestion | `panAreaScale()` | same |
+| Suggested sub-recipe batch sizes | `trimBatches()` | same |
 | Lint rules | `RULES`, `lintImplementation()`; maturity hints: `maturitySuggestions()` | `engines/src/lint/index.ts` |
-| A timeline, its goals, and its hard-constraint check | `schedule()`, `compareGoals()`, `validateTimeline()` | `engines/src/schedule/index.ts` |
-| Text output: cards, expansions, reviews, timelines | `renderImplementation()`, `renderExpansion()`, `renderShopping()`, `renderReview()`, `renderTimeline()` | `engines/src/render/index.ts`, `schedule/text.ts` |
+| Default storage maximum for a condition | `imputedStorageMax()` | `engines/src/core/storage.ts` |
+| One storage entry's limit and a duration's range in seconds | `limitOfEntry()`, `durationSpan()` | `engines/src/core/amounts.ts` |
+| Typical seconds and time remaining after a shared batch splits | `durationSeconds()`, `remainingDuration()` | `engines/src/core/timing.ts` |
+| Schedule and check a timeline | `schedule()`, `validateTimeline()` | `engines/src/schedule/index.ts` |
+| Compare scheduling goals | `compareGoals()` | `engines/src/schedule/model.ts` |
+| Text output for cards, expansions, shopping lists and reviews | `renderImplementation()`, `renderExpansion()`, `renderShopping()`, `renderReview()` | `engines/src/render/index.ts` |
+| Printable recipes and guided steps | `renderPrint()`, `focusSteps()`, `renderFocus()` | `engines/src/render/index.ts`, `engines/src/render/focus.ts` |
+| Timeline text | `renderTimeline()` | `engines/src/schedule/text.ts` |
 
-Inside `schedule/index.ts`, imputed storage limits (`IMPUTED`, `limitOf()`, `storageFor()`) and durations (`durationOf()`, `span()`) are private helpers: change them there, never copy them.
+Within the scheduler, `limitOf()` in `engines/src/schedule/storage.ts` uses the as-made entry when present and otherwise takes the longest limit among the entries. The scheduler imports `durationSpan` as `span` and `durationSeconds` as `seconds` through `engines/src/schedule/duration.ts`.
 
 ## Vocabulary
 
