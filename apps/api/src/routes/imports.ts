@@ -292,7 +292,6 @@ export function registerImports(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, ex
   const pages = createPageImports(db);
 
   app.post(capturePage.getRoutingPath(), async (c): RouteResult<typeof capturePage> => {
-    c.header("Cache-Control", "private, no-store");
     const namespaceId = await householdOf(c, db);
     if (typeof namespaceId !== "string") return namespaceId;
     if (!extract) return problem(c, "conflict", { detail: "no local page extractor is configured" });
@@ -325,7 +324,6 @@ export function registerImports(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, ex
   app.get(listPageReviews.getRoutingPath(), async (c): RouteResult<typeof listPageReviews> => {
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
-    c.header("Cache-Control", "private, no-store");
     const pending = await pages.pending(householdId);
     if (extract) c.header(CAPTURE_HEADER, pageScope(c.var.ctx.user?.id, householdId));
     return c.json(pending, 200);
@@ -334,7 +332,6 @@ export function registerImports(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, ex
   app.get(getPageReview.getRoutingPath(), async (c): RouteResult<typeof getPageReview> => {
     const namespaceId = await householdOf(c, db);
     if (typeof namespaceId !== "string") return namespaceId;
-    c.header("Cache-Control", "private, no-store");
     const review = await pages.review({ namespaceId, importId: c.req.param("id") });
     if (!review) return problem(c, "not-found");
     c.header(REVIEW_HEADER, pageScope(c.var.ctx.user?.id, namespaceId));
@@ -344,7 +341,6 @@ export function registerImports(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, ex
   app.post(acceptPageReview.getRoutingPath(), async (c): RouteResult<typeof acceptPageReview> => {
     const namespaceId = await householdOf(c, db);
     if (typeof namespaceId !== "string") return namespaceId;
-    c.header("Cache-Control", "private, no-store");
     const expected = c.req.header(REVIEW_HEADER);
     if (expected !== undefined && expected !== pageScope(c.var.ctx.user?.id, namespaceId)) {
       return problem(c, "conflict");
