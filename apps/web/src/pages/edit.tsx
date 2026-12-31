@@ -1,7 +1,7 @@
 import { graphIssues } from "@honestonions/engines/core";
 import { Version, type Node } from "@honestonions/recipe-schema";
-import { useCallback, useMemo, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useBlocker, useNavigate, useParams } from "react-router";
 import type { Schemas } from "../api/client.ts";
 import { useApi } from "../api/context.ts";
 import { useLoad } from "../api/useLoad.ts";
@@ -203,7 +203,8 @@ export function Editor(props: {
 
   /** Feeds one node into another when the format allows it, as one undo step. */
   const connect = (from: string, to: string) => {
-    if (!canConnect(draft, from, to)) return;
+    // The disabled fieldset stops form controls, but the recipe graph also accepts SVG drags.
+    if (saving || !canConnect(draft, from, to)) return;
     commit(withEdge(draft, from, to));
   };
 
@@ -219,30 +220,46 @@ export function Editor(props: {
     commit(withoutNode(draft, id));
   };
 
+  // A late write must not pull the cook out of another editor, even on a quick trip away and back.
+  const returnToRecipe = useRef(false);
+  useBlocker(({ currentLocation, nextLocation }) => {
+    if (currentLocation.pathname !== nextLocation.pathname) returnToRecipe.current = false;
+    return false;
+  });
+  useLayoutEffect(
+    () => () => {
+      returnToRecipe.current = false;
+    },
+    [],
+  );
+
+  function writeAndReturn(send: () => Promise<string | undefined>, failed = "Couldn't save. Try again.") {
+    returnToRecipe.current = true;
+    return write(async () => {
+      const refusal = await send();
+      if (refusal === undefined && returnToRecipe.current) void navigate(recipePath(recipeRef));
+      return refusal;
+    }, failed);
+  }
+
   /** Stores the draft as a new Version on top of the head, then shows the recipe it became. */
   const save = () =>
-    write(async () => {
+    writeAndReturn(async () => {
       const { response } = await api.POST("/api/v1/recipes/{ref}/versions", {
         params: { path: { ref: recipeRef } },
         body: draft,
       });
-      if (response.status === 201) {
-        void navigate(recipePath(recipeRef));
-        return undefined;
-      }
+      if (response.status === 201) return undefined;
       return failedMessage(response.status);
-    }, "Couldn't save. Try again.");
+    });
 
   /** Discards the draft the review was opened on, then shows the recipe it left. */
   const reject = (expected: string) =>
-    write(async () => {
+    writeAndReturn(async () => {
       const { response } = await api.DELETE("/api/v1/recipes/{ref}/draft", {
         params: { path: { ref: recipeRef }, query: { expected } },
       });
-      if (response.status === 204) {
-        void navigate(recipePath(recipeRef));
-        return undefined;
-      }
+      if (response.status === 204) return undefined;
       if (response.status === 404 || response.status === 409)
         return "This draft is out of date. Reload to check for a new draft.";
       return REJECT_FAILED;
@@ -258,7 +275,7 @@ export function Editor(props: {
 
   /** Moves the ticked nodes, in the recipe's order, into a new recipe that this one then uses. */
   const extract = () =>
-    write(async () => {
+    writeAndReturn(async () => {
       const { response } = await api.POST("/api/v1/recipes/{ref}/extract", {
         params: { path: { ref: recipeRef } },
         body: {
@@ -267,28 +284,22 @@ export function Editor(props: {
           product: newName,
         },
       });
-      if (response.status === 201) {
-        void navigate(recipePath(recipeRef));
-        return undefined;
-      }
+      if (response.status === 201) return undefined;
       return response.status === 422
         ? "Those steps can't become a recipe of their own."
         : failedMessage(response.status);
-    }, "Couldn't save. Try again.");
+    });
 
   /** Puts one pinned sub-recipe's nodes in place of its use. */
   const inline = (node: string) =>
-    write(async () => {
+    writeAndReturn(async () => {
       const { response } = await api.POST("/api/v1/recipes/{ref}/inline", {
         params: { path: { ref: recipeRef } },
         body: { expected: target, node },
       });
-      if (response.status === 201) {
-        void navigate(recipePath(recipeRef));
-        return undefined;
-      }
+      if (response.status === 201) return undefined;
       return response.status === 422 ? "That sub-recipe can't be inlined." : failedMessage(response.status);
-    }, "Couldn't save. Try again.");
+    });
 
   const impl = draft.implementation;
   const nodes = impl.nodes;
@@ -309,7 +320,7 @@ export function Editor(props: {
   const saveDisabled = anyBad || saving || blocking || (review === undefined && past.length === 0);
 
   return (
-    <>
+    <fieldset className="editor-draft" disabled={saving} aria-label="Recipe draft">
       <div className="editor-actions">
         <button type="button" disabled={past.length === 0} onClick={undo}>
           Undo
@@ -387,6 +398,6 @@ export function Editor(props: {
         />
       ))}
       <EditorProblems problems={problems} findings={otherFindings} />
-    </>
+    </fieldset>
   );
 }

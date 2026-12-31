@@ -1,7 +1,7 @@
 // Target: apps/web/test/editor.test.tsx
 // @vitest-environment jsdom
 import { localReferenceId, Version } from "@honestonions/recipe-schema";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
 import { withAmount, withNode } from "../src/ui/draft.ts";
 import { json, renderAt, type FakeApi } from "./render.tsx";
@@ -663,6 +663,56 @@ describe("the editor", () => {
     expect((await box("Step 1 (toast)")).value).toBe("Toast the bread.");
     expect((await button("Undo")).disabled).toBe(true);
     expect((await button("Save")).disabled).toBe(true);
+  });
+
+  async function savingToast() {
+    const pending = Promise.withResolvers<Response>();
+    const view = renderAt("/recipes/toast/edit", {
+      ...fake().routes,
+      "POST /api/v1/recipes/toast/versions": () => pending.promise,
+    });
+    await view.user.click(await button("Add a step"));
+    await view.user.click(await button("Save"));
+    expect(view.requests).toContain("POST /api/v1/recipes/toast/versions");
+    return { ...view, pending };
+  }
+
+  test("locks the submitted draft until a refused save returns it for editing", async () => {
+    const { pending, user } = await savingToast();
+    const step = await box("Step 1 (toast)");
+    expect(step.matches(":disabled")).toBe(true);
+    expect((await button("Undo")).matches(":disabled")).toBe(true);
+    expect((await button("Add a step")).matches(":disabled")).toBe(true);
+
+    const graph = await part("Recipe graph");
+    const source = within(graph).getByRole("button", { name: "Butter it." });
+    const target = within(graph).getByRole("button", { name: "New step" });
+    const connect = () =>
+      user.pointer([{ keys: "[MouseLeft>]", target: source }, { target }, { keys: "[/MouseLeft]", target }]);
+    const connection = () => graph.querySelector('[data-from="spread"][data-to="step"]');
+    await connect();
+    expect(connection()).toBeNull();
+
+    pending.resolve(json({ status: 409 }, 409));
+    await screen.findByRole("alert");
+    expect(step.matches(":disabled")).toBe(false);
+    expect((await button("Undo")).matches(":disabled")).toBe(false);
+    await connect();
+    expect(connection()).not.toBeNull();
+  });
+
+  test("a late save cannot take the cook away from a reopened editor", async () => {
+    const { pending, router, user } = await savingToast();
+    await act(() => router.navigate("/library"));
+    await act(() => router.navigate(-1));
+    const step = await box("Step 1 (toast)");
+    await user.type(step, " Again.");
+    await act(async () => {
+      pending.resolve(json({ id: CHILD, seq: 2 }, 201));
+      await pending.promise;
+    });
+    expect(router.state.location.pathname).toBe("/recipes/toast/edit");
+    expect((await box("Step 1 (toast)")).value).toBe("Toast the bread. Again.");
   });
 
   test("saves a new Version on top of the head, then shows the recipe", async () => {
