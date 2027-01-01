@@ -17,6 +17,7 @@ import {
   parseRate,
   termToBase,
 } from "@honestonions/recipe-schema";
+import { bindingsOf } from "./bindings.ts";
 
 type Time = NonNullable<OpNode["time"]>;
 
@@ -134,20 +135,20 @@ export function stepPlaceholderPattern(): RegExp {
   return /\{([a-z0-9_-]+)\}/g;
 }
 
-/** @experimental */
-export function dependencies(node: Node): string[] {
+/** Input and ordering edges. Bindings get separate diagnostics naming the child input. */
+function directDependencies(node: Node): string[] {
   const deps: string[] = [];
   if ("in" in node && node.in) deps.push(...node.in.map((i) => nodeOfRef(refOf(i))));
   if (node.kind === "op" && node.after) deps.push(...node.after);
   if (node.kind === "op")
     deps.push(...(node.control ?? []).flatMap((edge) => (edge.type === "start-when" ? [edge.from] : [])));
-  const binds =
-    node.kind === "use"
-      ? [node.bind]
-      : node.kind === "choice"
-        ? Object.values(node.options).map((o) => ("bind" in o ? o.bind : undefined))
-        : [];
-  for (const b of binds.flatMap((x) => Object.values(x ?? {}))) if (b.from) deps.push(nodeOfRef(b.from));
+  return deps;
+}
+
+/** @experimental */
+export function dependencies(node: Node): string[] {
+  const deps = directDependencies(node);
+  for (const [, binding] of bindingsOf(node)) if (binding.from) deps.push(nodeOfRef(binding.from));
   return deps;
 }
 
@@ -307,11 +308,7 @@ function nodeChecks(impl: Implementation, paramUnits: ReadonlySet<string>, mode:
         if (n.kind !== "op") at(n, "only an op's input can interject");
         else for (const m of interjectionIssues(i.interject, n)) at(n, m);
       }
-    if (n.kind === "use" || n.kind === "choice") {
-      const binds =
-        n.kind === "use" ? [n.bind] : Object.values(n.options).map((o) => ("bind" in o ? o.bind : undefined));
-      for (const b of binds.flatMap((x) => Object.values(x ?? {}))) rateOk(n, b.qty);
-    }
+    for (const [, binding] of bindingsOf(n)) rateOk(n, binding.qty);
   }
   for (const n of nodes) {
     const issue = nodeParamIssue(impl, n);
@@ -323,16 +320,7 @@ function nodeChecks(impl: Implementation, paramUnits: ReadonlySet<string>, mode:
       if (issue !== undefined) unusable(n, issue);
       continue;
     }
-    const bindSources = new Set(
-      (n.kind === "use"
-        ? [n.bind]
-        : n.kind === "choice"
-          ? Object.values(n.options).map((o) => ("bind" in o ? o.bind : undefined))
-          : []
-      ).flatMap((x) => Object.values(x ?? {}).flatMap((b) => (b.from ? [nodeOfRef(b.from)] : []))),
-    );
-    for (const d of dependencies(n))
-      if (!ids.has(d) && !bindSources.has(d)) at(n, `unknown dependency ${JSON.stringify(d)}`);
+    for (const d of directDependencies(n)) if (!ids.has(d)) at(n, `unknown dependency ${JSON.stringify(d)}`);
     if (n.kind === "choice" && issue !== undefined) at(n, issue);
     if (n.kind === "op") {
       for (const issue of placementIssues(n)) at(n, issue);
@@ -353,13 +341,9 @@ function nodeChecks(impl: Implementation, paramUnits: ReadonlySet<string>, mode:
           at(n, `start-when offset ${edge.offset} is not a duration`);
       }
     }
-    if (n.kind === "use" || n.kind === "choice") {
-      const binds =
-        n.kind === "use" ? [n.bind] : Object.values(n.options).map((o) => ("bind" in o ? o.bind : undefined));
-      for (const [k, b] of binds.flatMap((x) => Object.entries(x ?? {}))) {
-        if (b.from && !ids.has(nodeOfRef(b.from))) at(n, `bind ${k} from unknown node ${b.from}`);
-        if (!b.from && !b.product) at(n, `bind ${k} needs 'from' or 'product'`);
-      }
+    for (const [k, b] of bindingsOf(n)) {
+      if (b.from && !ids.has(nodeOfRef(b.from))) at(n, `bind ${k} from unknown node ${b.from}`);
+      if (!b.from && !b.product) at(n, `bind ${k} needs 'from' or 'product'`);
     }
     if (n.kind !== "choice" && issue !== undefined) at(n, issue);
     if (n.kind === "input" && n.open && n.qty) at(n, "open inputs take their quantity from the parent's bind");

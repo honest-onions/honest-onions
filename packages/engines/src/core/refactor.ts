@@ -17,6 +17,7 @@ import {
   parseRate,
   quantityRatio,
 } from "@honestonions/recipe-schema";
+import { bindingsOf } from "./bindings.ts";
 import { dependencies, graphIssues, nodeOfRef, refOf, stepPlaceholderPattern } from "./graph.ts";
 import type { Library } from "./library.ts";
 import { type Scaling, scaled } from "./scaling.ts";
@@ -87,13 +88,7 @@ function checkDetailStates(child: Implementation, states: ReadonlySet<string>, a
 function rawRefs(node: Node): string[] {
   const refs: string[] = [];
   if ("in" in node && node.in) refs.push(...node.in.map(refOf));
-  const binds =
-    node.kind === "use"
-      ? [node.bind]
-      : node.kind === "choice"
-        ? Object.values(node.options).map((o) => ("bind" in o ? o.bind : undefined))
-        : [];
-  for (const bind of binds) for (const b of Object.values(bind ?? {})) if (b.from) refs.push(b.from);
+  for (const [, binding] of bindingsOf(node)) if (binding.from) refs.push(binding.from);
   return refs;
 }
 
@@ -274,11 +269,11 @@ export function extractSubRecipe(
     moved.add(id);
     queue.push(...dependencies(node));
   }
+  const movedNodes = nodes.filter((n) => moved.has(n.id));
   const stays = nodes.filter((n) => !moved.has(n.id));
   const outputs = Object.values(impl.outputs);
-  const drawn = (id: string) =>
-    stays.some((n) => dependencies(n).includes(id)) || outputs.some((o) => nodeOfRef(o.from) === id);
-  const results = nodes.filter((n) => moved.has(n.id) && drawn(n.id)).map((n) => n.id);
+  const drawn = new Set([...stays.flatMap(dependencies), ...outputs.map((o) => nodeOfRef(o.from))]);
+  const results = movedNodes.filter((n) => drawn.has(n.id)).map((n) => n.id);
   const [result, ...others] = results;
   if (result === undefined) throw new Error("extract: nothing outside the sub-recipe draws the chosen nodes");
   if (others.length > 0) throw new Error(`extract: ${results.join(", ")} are all drawn outside the sub-recipe`);
@@ -291,9 +286,9 @@ export function extractSubRecipe(
     if (losesReference) throw new Error(`extract: ${step} would lose the reference {${key}}`);
   }
   // The use that replaces the branch has one port, so nothing may ask for a port of the result.
-  for (const ref of [...stays.flatMap((n) => rawRefs(n)), ...outputs.map((o) => o.from)])
+  for (const ref of [...stays.flatMap(rawRefs), ...outputs.map((o) => o.from)])
     if (nodeOfRef(ref) === result && ref !== result) throw new Error(`extract: ${ref} draws the result through a port`);
-  const slots = slotsOf(nodes.filter((n) => moved.has(n.id)));
+  const slots = slotsOf(movedNodes);
   const equipment = Object.fromEntries(Object.entries(impl.equipment ?? {}).filter(([slot]) => slots.has(slot)));
   const child: Implementation = {
     id: childId,
@@ -301,14 +296,13 @@ export function extractSubRecipe(
     produces: [{ port: "out", product }],
     params: { batch: { kind: "scale", default: "1 {recipe}" } },
     ...(Object.keys(equipment).length ? { equipment } : {}),
-    nodes: nodes.filter((n) => moved.has(n.id)),
+    nodes: movedNodes,
     outputs: { out: { from: result } },
   };
   const childIssues = graphIssues(child);
   if (childIssues.length) throw new Error(`extract: the sub-recipe is not a recipe: ${childIssues.join("; ")}`);
   checkDetailStates(child, states, "extract");
-  const keep = nodes.filter((n) => !moved.has(n.id));
-  const stillUsed = slotsOf(keep);
+  const stillUsed = slotsOf(stays);
   const parentEquipment = Object.fromEntries(
     Object.entries(impl.equipment ?? {}).filter(([slot]) => !(slots.has(slot) && !stillUsed.has(slot))),
   );
@@ -320,12 +314,9 @@ export function extractSubRecipe(
     measured: "after",
     select: { implementation: childId },
   };
-  const at = nodes.findIndex((n) => n.id === result);
-  const before = nodes.slice(0, at < 0 ? 0 : at).filter((n) => !moved.has(n.id)).length;
   const parent: Implementation = {
     ...impl,
-    nodes: [...keep.slice(0, before), use, ...keep.slice(before)],
-    outputs: impl.outputs,
+    nodes: nodes.filter((n) => n.id === result || !moved.has(n.id)).map((n) => (n.id === result ? use : n)),
   };
   if (Object.keys(parentEquipment).length) parent.equipment = parentEquipment;
   else delete parent.equipment;

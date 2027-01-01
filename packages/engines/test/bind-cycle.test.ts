@@ -2,7 +2,7 @@
 import { productId, techniqueId } from "./references.ts";
 import { describe, expect, it } from "vitest";
 import { Implementation } from "@honestonions/recipe-schema";
-import { extractSubRecipe, graphIssues } from "../src/core/index.ts";
+import { dependencies, extractSubRecipe, graphIssues } from "../src/core/index.ts";
 
 // #490: a `bind`'s `from` is a data edge of the recipe graph, on a use and on a choice option.
 
@@ -68,4 +68,17 @@ describe.each([
     expect(graphIssues(child)).toEqual([]);
     expect(graphIssues(parent)).toEqual([]);
   });
+});
+
+it("checks each option binding in order, even when both name the same child input", () => {
+  const node = choice("missing.out");
+  const impl = recipe(
+    [{ ...node, options: { ...node.options, plain: { qty: "10 g" }, other: choice("absent.stock").options.made } }],
+    "u",
+  );
+  expect(dependencies(impl.nodes[0]!)).toEqual(["missing", "absent"]);
+  expect(graphIssues(impl)).toEqual([
+    "dish/u: bind base from unknown node missing.out",
+    "dish/u: bind base from unknown node absent.stock",
+  ]);
 });
