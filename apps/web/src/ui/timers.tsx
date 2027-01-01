@@ -6,7 +6,7 @@ type Task = Pick<Schemas["CookTask"], "node" | "range">;
 type Step = Pick<Schemas["CookStep"], "node" | "text">;
 
 /** The part of a recorded event a timer reads: its type, the step it names, and when it happened. */
-export type RecordedEvent = Pick<Schemas["CookEvent"], "type" | "node" | "at">;
+type RecordedEvent = Pick<Schemas["CookEvent"], "type" | "node" | "at">;
 
 /** A timer that is running: the step it times, the range it counts, and when it began (ms since the epoch). */
 export type Timer = {
@@ -18,7 +18,7 @@ export type Timer = {
 };
 
 /** A range a timer counts through, in seconds; `max` is absent unless it's above `min`. */
-export type TimerRange = { min: number; max: number | undefined };
+type TimerRange = { min: number; max: number | undefined };
 
 /**
  * The seconds a step's task runs, or none when the step is untimed: no task for it (an L0 recipe's op), or a

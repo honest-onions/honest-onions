@@ -2,7 +2,7 @@ import { isCanonicalQuantity } from "@honestonions/recipe-schema";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 
 /** A synthetic source line paired with its extraction. Null means unreadable. */
-export interface PageReviewLine {
+interface PageReviewLine {
   readonly source: string | null;
   readonly text: string | null;
   readonly amount?: string | null;
@@ -15,7 +15,7 @@ export interface PageReviewSource {
 }
 
 /** A corrected extraction with its original page and one-based line number. */
-export interface ReviewedLine {
+interface ReviewedLine {
   readonly pageId: string;
   readonly line: number;
   readonly text: string;
