@@ -40,6 +40,14 @@ export async function loadDraft(db: NodePgDatabase, namespaceId: string, version
   return loadLibrary(db, namespaceId, version, versionId(version));
 }
 
+/** Household Products used by recipe loading, extraction and search. */
+export async function loadProducts(db: NodePgDatabase, namespaceId: string) {
+  const rows = await withNamespace(db, namespaceId, (tx) =>
+    tx.select({ body: schema.products.body }).from(schema.products).where(eq(schema.products.namespaceId, namespaceId)),
+  );
+  return rows.map((row) => Product.parse(row.body));
+}
+
 /**
  * Builds the Library around one root Version: breadth-first every Version its Lock names and theirs, never a
  * ref's head, plus every row of the household's `products`.
@@ -75,16 +83,14 @@ async function loadLibrary(
     }
   }
 
-  const rows = await withNamespace(db, namespaceId, (tx) =>
-    tx.select({ body: schema.products.body }).from(schema.products).where(eq(schema.products.namespaceId, namespaceId)),
-  );
+  const products = await loadProducts(db, namespaceId);
   const bundles: Bundle[] = [...kept.values()].map(({ version: held }) => ({
     format: held.format,
     implementations: [held.implementation],
   }));
   bundles.push({
     format: FORMAT,
-    products: rows.map((row) => Product.parse(row.body)),
+    products,
     implementations: [],
   });
 

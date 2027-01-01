@@ -3,13 +3,12 @@ import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import { syncScopeSchema } from "@honestonions/household-sync/grocery";
 import { Ref } from "@honestonions/recipe-schema";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
-import type { Context } from "hono";
 import { holdSession } from "../auth.ts";
 import type { AppEnv } from "../context.ts";
 import { commitVersions } from "../commit.ts";
-import { problem, problemResponses, toValidationErrors } from "../problems.ts";
+import { problem, problemResponses } from "../problems.ts";
 import { fetchObjects, storeObjects, SYNC_BATCH } from "../sync.ts";
-import { householdOf, jsonOf, type RouteResult } from "../request.ts";
+import { bodyOf, householdOf, type RouteResult } from "../request.ts";
 import { membershipOf } from "./household.ts";
 
 /** The most ids a fetch's `want` or `have`, or refs a push, may list. */
@@ -35,11 +34,11 @@ export const SyncFetchBodySchema = z
   })
   .openapi("SyncFetchBody", { description: "What the client wants and what it has." });
 
-export const SyncRefSchema = z
+const SyncRefSchema = z
   .object({ name: z.string(), target: z.string(), seq: z.number().int() })
   .openapi("SyncRef", { description: "A ref, its target, and its display counter." });
 
-export const SyncFetchedSchema = z
+const SyncFetchedSchema = z
   .object({
     refs: z.array(SyncRefSchema),
     objects: z.array(z.object({ id: z.string(), body: z.record(z.string(), z.unknown()) })),
@@ -50,7 +49,7 @@ export const SyncFetchedSchema = z
   })
   .openapi("SyncFetched", { description: "Every ref, and a batch of objects the client lacks." });
 
-export const SyncPushBodySchema = z
+const SyncPushBodySchema = z
   .strictObject({
     objects: z
       .array(z.strictObject({ id: ContentId, body: z.record(z.string(), z.unknown()) }))
@@ -69,7 +68,7 @@ export const SyncPushBodySchema = z
   })
   .openapi("SyncPushBody", { description: "Objects to store and refs to move." });
 
-export const SyncPushedSchema = z
+const SyncPushedSchema = z
   .object({
     refs: z.array(
       z.object({
@@ -103,7 +102,7 @@ export const syncScope = createRoute({
   },
 });
 
-export const syncFetch = createRoute({
+const syncFetch = createRoute({
   method: "post",
   path: "/api/v1/sync/fetch",
   operationId: "syncFetch",
@@ -117,7 +116,7 @@ export const syncFetch = createRoute({
   },
 });
 
-export const syncPush = createRoute({
+const syncPush = createRoute({
   method: "post",
   path: "/api/v1/sync/push",
   operationId: "syncPush",
@@ -133,16 +132,6 @@ export const syncPush = createRoute({
     ...problemResponses,
   },
 });
-
-/** The request's JSON body as `schema` reads it, or the problem response that answers instead. */
-async function bodyOf<T>(c: Context<AppEnv>, schema: z.ZodType<T>) {
-  const json = await jsonOf(c);
-  if (json instanceof Response) return json;
-  const { body } = json;
-  const parsed = schema.safeParse(body);
-  if (!parsed.success) return problem(c, "validation-failed", { errors: toValidationErrors("json", parsed.error) });
-  return { data: parsed.data };
-}
 
 /** Register the sync routes. */
 export function registerSync(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): void {
@@ -167,11 +156,11 @@ export function registerSync(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): void
     const body = await bodyOf(c, SyncFetchBodySchema);
     if (body instanceof Response) return body;
     // The session selects the namespace. A device can only narrow the request.
-    const { scope } = body.data;
+    const { scope } = body;
     if (scope && (scope.account !== c.var.ctx.user?.id || scope.household !== householdId)) {
       return problem(c, "not-found");
     }
-    const page = await fetchObjects(db, householdId, body.data, scope?.account);
+    const page = await fetchObjects(db, householdId, body, scope?.account);
     return page ? c.json(page, 200) : problem(c, "not-found");
   });
 
@@ -181,13 +170,13 @@ export function registerSync(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): void
     const body = await bodyOf(c, SyncPushBodySchema);
     if (body instanceof Response) return body;
 
-    const refused = await storeObjects(db, householdId, body.data.objects);
+    const refused = await storeObjects(db, householdId, body.objects);
     if (refused.length > 0) {
       const errors = refused.map(({ path, code }) => ({ pointer: `/body/objects/${path.join("/")}`, code }));
       return problem(c, "validation-failed", { errors });
     }
     const refs: z.infer<typeof SyncPushedSchema>["refs"] = [];
-    for (const move of body.data.refs) {
+    for (const move of body.refs) {
       // One commit per move: the protocol moves each ref on its own (docs/sync-protocol.md).
       const moved = await commitVersions(db, householdId, { moves: [move] });
       if (moved.ok) refs.push({ name: move.name, status: "moved", seq: moved.seqs[0] });

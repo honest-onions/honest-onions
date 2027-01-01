@@ -7,7 +7,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { moveRefIn } from "./objects.ts";
 
 /** The upstream head the caller observed and the new ref to create. */
-export interface ForkRequest {
+interface ForkRequest {
   upstream: string;
   expected: string;
   fork: string;
@@ -21,7 +21,7 @@ export interface ForkLineage {
 }
 
 /** A newly created fork, or the reason creation made no changes. */
-export type ForkResult =
+type ForkResult =
   { ok: true; lineage: ForkLineage } | { ok: false; reason: "not-found" | "conflict" | "missing-object" };
 
 /**

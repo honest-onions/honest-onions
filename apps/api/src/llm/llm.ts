@@ -39,7 +39,7 @@ export class LlmCapExceededError extends Error {}
 export class LlmUnknownModelError extends Error {}
 
 /** The conversion pipeline owns parsing and repairs. The adapter returns each priced reply. */
-export interface Llm {
+interface Llm {
   text(request: {
     namespace: string;
     model: string;
@@ -83,45 +83,30 @@ export function createLlm(options: {
     });
   }
 
-  /** Price and log a single provider call after checking the monthly cap. */
-  async function ask(
-    target: { provider: LlmProvider; model: string },
-    request: { namespace: string; model: string; system: string },
-    messages: readonly LlmMessage[],
-  ): Promise<ProviderResponse> {
-    const at = options.now();
-    if ((await spentMicroUsd(request.namespace, at)) >= options.monthlyCapMicroUsd) {
-      throw new LlmCapExceededError(`namespace ${request.namespace} has spent its monthly cap`);
-    }
-    const response = await target.provider.complete({
-      model: target.model,
-      system: request.system,
-      messages,
-    });
-    await withNamespace(options.db, request.namespace, async (tx) => {
-      await tx.insert(schema.llmCalls).values({
-        namespaceId: request.namespace,
-        model: request.model,
-        inputTokens: response.inputTokens,
-        outputTokens: response.outputTokens,
-        costMicroUsd: response.costMicroUsd,
-        createdAt: at,
-      });
-    });
-    return response;
-  }
-
   return {
-    async text(request: {
-      namespace: string;
-      model: string;
-      system: string;
-      messages: readonly LlmMessage[];
-    }): Promise<{ text: string; costMicroUsd: number }> {
+    async text(request) {
       const target = route(options.providers, request.model);
       if (target === undefined) throw new LlmUnknownModelError(`no provider is configured for model ${request.model}`);
 
-      const response = await ask(target, request, request.messages);
+      const at = options.now();
+      if ((await spentMicroUsd(request.namespace, at)) >= options.monthlyCapMicroUsd) {
+        throw new LlmCapExceededError(`namespace ${request.namespace} has spent its monthly cap`);
+      }
+      const response = await target.provider.complete({
+        model: target.model,
+        system: request.system,
+        messages: request.messages,
+      });
+      await withNamespace(options.db, request.namespace, async (tx) => {
+        await tx.insert(schema.llmCalls).values({
+          namespaceId: request.namespace,
+          model: request.model,
+          inputTokens: response.inputTokens,
+          outputTokens: response.outputTokens,
+          costMicroUsd: response.costMicroUsd,
+          createdAt: at,
+        });
+      });
       return { text: response.text, costMicroUsd: response.costMicroUsd };
     },
   };

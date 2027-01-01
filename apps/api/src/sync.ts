@@ -42,7 +42,7 @@ export function closureOf(
 }
 
 /** What a fetch answers: every ref, a batch of the objects the client lacks, and whether there are more. */
-export interface Fetched {
+interface Fetched {
   refs: StoredRef[];
   objects: { id: string; body: Version }[];
   more: boolean;
@@ -113,7 +113,7 @@ export async function fetchObjects(
 }
 
 /** Why a pushed object is refused, as the path to it under the request's `objects`. */
-export type PushError = { path: (string | number)[]; code: string };
+type PushError = { path: (string | number)[]; code: string };
 
 /**
  * Stores every object, or none: each body must be a Version under its own content id, and everything it needs

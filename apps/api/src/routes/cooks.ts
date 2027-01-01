@@ -42,13 +42,13 @@ import { readCookInstant, StoredCookInstant } from "../cook-time.ts";
 import { invalidRecipeMap } from "../jsonb.ts";
 import { loadKitchenProfile, storedCookKitchen } from "../kitchen.ts";
 import { getRef, getVersion } from "../objects.ts";
-import { problem, problemResponses, toValidationErrors } from "../problems.ts";
+import { problem, problemResponses } from "../problems.ts";
 import { type LoadedRecipe, loadRecipe } from "../recipes.ts";
-import { firstQueryValue, householdOf, invalidField, jsonOf, requireHousehold, type RouteResult } from "../request.ts";
+import { bodyOf, firstQueryValue, householdOf, invalidField, requireHousehold, type RouteResult } from "../request.ts";
 import { paramFits, unusableRecipeIssues } from "./library.ts";
 import { registry, kitchen as templateKitchen, lexicon, stations, labels } from "../references.ts";
 
-export const CookModeSchema = z
+const CookModeSchema = z
   .enum(["jit", "relaxed"])
   .openapi("CookMode", { description: "How a Cook works back from its serve-by time." });
 
@@ -124,14 +124,14 @@ export const CookTimelineSchema = z
   })
   .openapi("CookTimeline", { description: "A Cook's timeline: its tasks in time order, its goals, and its issues." });
 
-export const CookStepIngredientSchema = z
+const CookStepIngredientSchema = z
   .object({
     name: z.string(),
     amount: z.string().nullable().openapi({ description: "As the cook reads it, or null when the recipe gives none." }),
   })
   .openapi("CookStepIngredient", { description: "What a step takes from the pantry, and how much." });
 
-export const CookStepAdditionSchema = z
+const CookStepAdditionSchema = z
   .object({
     from: z.string().openapi({ description: "The source node, as the task's additions name it." }),
     name: z.string(),
@@ -139,7 +139,7 @@ export const CookStepAdditionSchema = z
   })
   .openapi("CookStepAddition", { description: "What is added to a step while it runs, and how much." });
 
-export const CookStepSchema = z
+const CookStepSchema = z
   .object({
     node: z.string().openapi({ description: "The expanded node path, as the timeline names it." }),
     text: z.string().openapi({ description: "What the cook reads for this step." }),
@@ -156,7 +156,7 @@ export const CookStepSchema = z
   })
   .openapi("CookStep", { description: "One step of a Cook, as the cook reads it." });
 
-export const CookEventSchema = z
+const CookEventSchema = z
   .object({
     id: z.string(),
     type: CookEventTypeSchema,
@@ -184,7 +184,7 @@ export const CookSchema = z
   })
   .openapi("Cook", { description: "One Cook: the recipe, its deadline, its timeline, and what happened." });
 
-export const CookMoveSchema = z
+const CookMoveSchema = z
   .object({
     node: z.string(),
     start: z.number().int(),
@@ -253,7 +253,7 @@ export const AgendaQuery = z
     message: "The end must be after the start.",
   });
 
-export const AgendaCookSchema = z
+const AgendaCookSchema = z
   .object({
     id: CookSchema.shape.id,
     ref: CookSchema.shape.ref,
@@ -268,9 +268,9 @@ export const AgendaCookSchema = z
     description: "A scheduled Cook with its original Version and selections.",
   });
 
-export const AgendaSchema = z.object({ cooks: z.array(AgendaCookSchema) }).openapi("Agenda");
+const AgendaSchema = z.object({ cooks: z.array(AgendaCookSchema) }).openapi("Agenda");
 
-export const listCooks = createRoute({
+const listCooks = createRoute({
   method: "get",
   path: "/api/v1/cooks",
   operationId: "listCooks",
@@ -296,7 +296,7 @@ function agendaAmounts(params: Record<string, string>): Record<string, string> {
   );
 }
 
-export const createCook = createRoute({
+const createCook = createRoute({
   method: "post",
   path: "/api/v1/cooks",
   operationId: "createCook",
@@ -310,7 +310,7 @@ export const createCook = createRoute({
   },
 });
 
-export const getCook = createRoute({
+const getCook = createRoute({
   method: "get",
   path: "/api/v1/cooks/{id}",
   operationId: "getCook",
@@ -344,7 +344,7 @@ const rescheduleCook = createRoute({
   responses: { 204: { description: "Serving time saved." }, ...problemResponses },
 });
 
-export const replanCook = createRoute({
+const replanCook = createRoute({
   method: "get",
   path: "/api/v1/cooks/{id}/replan",
   operationId: "replanCook",
@@ -599,18 +599,13 @@ export function registerCooks(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): voi
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
 
-    const json = await jsonOf(c);
-    if (json instanceof Response) return json;
-    const { body } = json;
-    const invalidMap = invalidRecipeMap(body);
-    if (invalidMap) return invalidField(c, invalidMap);
-    const parsed = NewCookSchema.safeParse(body);
-    if (!parsed.success) return problem(c, "validation-failed", { errors: toValidationErrors("json", parsed.error) });
+    const body = await bodyOf(c, NewCookSchema, invalidRecipeMap);
+    if (body instanceof Response) return body;
 
-    const params = parsed.data.params ?? {};
-    const choose = parsed.data.choose ?? {};
-    const mode = parsed.data.mode ?? "jit";
-    const ref = await getRef(db, householdId, parsed.data.ref);
+    const params = body.params ?? {};
+    const choose = body.choose ?? {};
+    const mode = body.mode ?? "jit";
+    const ref = await getRef(db, householdId, body.ref);
     if (ref === undefined) return problem(c, "not-found");
     const loaded = await loadRecipe(db, householdId, ref.target);
     if (loaded === undefined) return problem(c, "not-found");
@@ -645,7 +640,7 @@ export function registerCooks(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): voi
           version: ref.target,
           params,
           choose,
-          serveBy: new Date(parsed.data.serveBy),
+          serveBy: new Date(body.serveBy),
           mode,
           kitchen: kitchen.id,
           timeline: stored,
@@ -801,12 +796,10 @@ export function registerCooks(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): voi
     if (typeof householdId !== "string") return householdId;
     const id = c.req.param("id");
     if (!z.uuid().safeParse(id).success) return problem(c, "not-found");
-    const json = await jsonOf(c);
-    if (json instanceof Response) return json;
-    const parsed = ServeTime.safeParse(json.body);
-    if (!parsed.success) return problem(c, "validation-failed", { errors: toValidationErrors("json", parsed.error) });
+    const body = await bodyOf(c, ServeTime);
+    if (body instanceof Response) return body;
 
-    const { expected, serveBy } = parsed.data;
+    const { expected, serveBy } = body;
     const failure = await withNamespace(db, householdId, async (tx) => {
       const match = and(eq(schema.cooks.namespaceId, householdId), eq(schema.cooks.id, id));
       // Lock before checking events. Their foreign key also locks this row on insert.

@@ -1,4 +1,4 @@
-export const DEFAULT_PORT = 8080;
+const DEFAULT_PORT = 8080;
 
 /** `PORT` from the environment (Cloud Run sets it): unset means 8080. Throws on anything but 1 to 65535. */
 export function parsePort(value: string | undefined): number {

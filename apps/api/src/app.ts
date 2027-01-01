@@ -7,6 +7,7 @@ import { MAX_IMPORT_BYTES } from "./imports.ts";
 import { openApiDocument } from "./openapi.ts";
 import { MAX_CAPTURE_BYTES } from "./page-import.ts";
 import { problem, ProblemSchema, toValidationErrors, type ProblemSlug } from "./problems.ts";
+import { mediaTypeOf } from "./request.ts";
 import { registerConversions } from "./routes/conversions.ts";
 import { registerCookBatches } from "./routes/cook-batches.ts";
 import { registerCookEvents } from "./routes/cook-events.ts";
@@ -46,8 +47,8 @@ export function createApp(deps: AppDeps): OpenAPIHono<AppEnv> {
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       // JSON operations accept only application/json; the library lets an untyped empty body through.
-      const type = c.req.header("content-type")?.split(";")[0]?.trim().toLowerCase();
-      if (result.target === "json" && type !== "application/json") return problem(c, "unsupported-media-type");
+      if (result.target === "json" && mediaTypeOf(c) !== "application/json")
+        return problem(c, "unsupported-media-type");
       if (!result.success)
         return problem(c, "validation-failed", { errors: toValidationErrors(result.target, result.error) });
       return undefined;

@@ -6,7 +6,7 @@ export interface ContentReview {
   readonly prose?: "reviewed-original" | "reviewed-paraphrased" | "verbatim" | "unreviewed";
 }
 
-export interface MediaReview {
+interface MediaReview {
   readonly rights?: "confirmed" | "missing";
   readonly attribution?: "confirmed" | "missing" | "not-required";
 }
@@ -51,13 +51,13 @@ type Reason =
   | "unclassified-maturity"
   | "maturity-policy-unresolved";
 
-export interface SharingFinding {
+interface SharingFinding {
   readonly at: Location;
   readonly reason: Reason;
 }
 
 /** Compare the declared level alone. Null means the Version is unclassified. */
-export interface MaturityComparison {
+interface MaturityComparison {
   readonly at: Location;
   readonly declared: MaturityLevel | null;
   readonly meetsL2: boolean | null;

@@ -54,6 +54,11 @@ function inviteOf(context: unknown): string | undefined {
   return typeof body.invite === "string" ? body.invite : undefined;
 }
 
+/** Both owner and cook invites last a week. */
+export function inviteExpiry(): Date {
+  return new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+}
+
 /**
  * Writes a single-use invite and returns its raw token. Only its SHA-256, in hex, is stored in
  * `invite.token_hash`. An invite with a `householdId` joins the person who uses it as `role` (a cook by

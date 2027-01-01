@@ -25,7 +25,7 @@ export type TimingEvent = Readonly<
 >;
 
 /** One observed elapsed duration, private to the household that requested it. */
-export interface TimingSample {
+interface TimingSample {
   readonly version: string;
   readonly node: string;
   readonly elapsedMs: number;

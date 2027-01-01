@@ -16,13 +16,13 @@ import {
   type LocalPageExtractor,
 } from "../page-import.ts";
 import { problem, problemResponses, toValidationErrors } from "../problems.ts";
-import { householdOf, jsonOf, type RouteResult } from "../request.ts";
+import { householdOf, invalidField, jsonOf, mediaTypeOf, type RouteResult } from "../request.ts";
 
-export const ImportStatusSchema = z.enum(["queued", "running", "done", "failed"]).openapi("ImportStatus", {
+const ImportStatusSchema = z.enum(["queued", "running", "done", "failed"]).openapi("ImportStatus", {
   description: "What an import is doing.",
 });
 
-export const ImportFailureSchema = z
+const ImportFailureSchema = z
   .object({
     index: z.number().int().openapi({ description: "The recipe's place among the archive's entries." }),
     name: z.string().optional().openapi({ description: "The recipe's name, when the archive gave one." }),
@@ -30,14 +30,14 @@ export const ImportFailureSchema = z
   })
   .openapi("ImportFailure", { description: "One recipe an import couldn't convert." });
 
-export const ImportRecipeSchema = z
+const ImportRecipeSchema = z
   .object({
     ref: z.string().openapi({ description: "The ref that now names the imported recipe." }),
     title: z.string().openapi({ description: "The recipe's title." }),
   })
   .openapi("ImportRecipe", { description: "One recipe an import added." });
 
-export const ImportSchema = z
+const ImportSchema = z
   .object({
     id: z.string(),
     status: ImportStatusSchema,
@@ -50,19 +50,19 @@ export const ImportSchema = z
   })
   .openapi("Import", { description: "One upload and what the job did with it." });
 
-export const CreatedImportSchema = z
+const CreatedImportSchema = z
   .object({ id: z.string() })
   .openapi("CreatedImport", { description: "A queued import's id." });
 
 /** The upload's one field: the household's `.paprikarecipes` archive. */
-export const ImportUploadSchema = z
+const ImportUploadSchema = z
   .object({
     file: z.string().openapi({ type: "string", format: "binary", description: "A Paprika `.paprikarecipes` archive." }),
   })
   .openapi("ImportUpload");
 
 /** A URL import's one field: the public page the household wants read. */
-export const UrlImportSchema = z
+const UrlImportSchema = z
   .object({
     url: z
       .string()
@@ -70,7 +70,7 @@ export const UrlImportSchema = z
   })
   .openapi("UrlImport");
 
-export const createImport = createRoute({
+const createImport = createRoute({
   method: "post",
   path: "/api/v1/imports",
   operationId: "createImport",
@@ -89,7 +89,7 @@ export const createImport = createRoute({
   },
 });
 
-export const createUrlImport = createRoute({
+const createUrlImport = createRoute({
   method: "post",
   path: "/api/v1/imports/url",
   operationId: "createUrlImport",
@@ -111,7 +111,7 @@ export const createUrlImport = createRoute({
 
 const ImportIdParams = z.object({ id: z.string() });
 
-export const getImport = createRoute({
+const getImport = createRoute({
   method: "get",
   path: "/api/v1/imports/{id}",
   operationId: "getImport",
@@ -260,11 +260,6 @@ const acceptPageReview = createRoute({
   },
 });
 
-/** The upload's bytes as base64 text, so the queued row is all the job needs. */
-function archiveOf(file: File): Promise<string> {
-  return file.arrayBuffer().then((bytes) => Buffer.from(bytes).toString("base64"));
-}
-
 /** The page's normalized URL when a household may have it read, else `undefined`. */
 function pageUrlOf(body: unknown): string | undefined {
   const parsed = UrlImportSchema.safeParse(body);
@@ -277,6 +272,21 @@ function pageUrlOf(body: unknown): string | undefined {
   }
   const page = (url.protocol === "http:" || url.protocol === "https:") && url.username === "" && url.password === "";
   return page ? url.href : undefined;
+}
+
+/** Queue the job and create its row atomically. Only Paprika uploads store an archive. */
+function queueImport(db: NodePgDatabase, namespaceId: string, source: { archive: string } | { url: string }) {
+  return withNamespace(db, namespaceId, async (tx) => {
+    const [row] = await tx
+      .insert(schema.imports)
+      .values({ namespaceId, status: "queued", archive: "archive" in source ? source.archive : undefined })
+      .returning({ id: schema.imports.id });
+    if (row === undefined) throw new Error("import was not stored");
+    const job = { namespaceId, importId: row.id };
+    if ("url" in source) await enqueueJob(tx, "import.url", { ...job, url: source.url });
+    else await enqueueJob(tx, "import.paprika", job);
+    return row.id;
+  });
 }
 
 /** Register the imports routes. */
@@ -307,17 +317,14 @@ export function registerImports(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, ex
     if (!bytes?.length) return problem(c, "malformed-request");
     // The global middleware can short-circuit on Content-Length. Check the actual bytes too.
     if (bytes.length > MAX_CAPTURE_BYTES) return problem(c, "payload-too-large");
-    const type = c.req.header("content-type")?.split(";")[0]?.trim().toLowerCase();
-    const file = localPageProvider(type, bytes, extract);
+    const file = localPageProvider(mediaTypeOf(c), bytes, extract);
     if (!file) return problem(c, "unsupported-media-type");
 
     const importId = params.data.id;
     const retrieved = new Date().toISOString().slice(0, 10);
     const result = await pages.capture({ namespaceId, importId, retrieved, kind: file.kind }, file.provider);
     if (result === "done") return c.json({ id: importId }, 200);
-    if (result === "invalid-response") {
-      return problem(c, "validation-failed", { errors: [{ pointer: "/body", code: "custom" }] });
-    }
+    if (result === "invalid-response") return invalidField(c);
     return problem(c, "internal-error");
   });
 
@@ -353,7 +360,7 @@ export function registerImports(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, ex
       if (!(error instanceof PageReviewError)) throw error;
       if (error.reason === "missing") return problem(c, "not-found");
       if (error.reason === "conflict") return problem(c, "conflict");
-      return problem(c, "validation-failed", { errors: [{ pointer: "/body", code: "custom" }] });
+      return invalidField(c);
     }
   });
 
@@ -361,8 +368,7 @@ export function registerImports(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, ex
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
 
-    const type = c.req.header("content-type")?.split(";")[0]?.trim().toLowerCase();
-    if (type !== "multipart/form-data") return problem(c, "unsupported-media-type");
+    if (mediaTypeOf(c) !== "multipart/form-data") return problem(c, "unsupported-media-type");
 
     let form: FormData;
     try {
@@ -371,20 +377,10 @@ export function registerImports(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, ex
       return problem(c, "malformed-request");
     }
     const file = form.get("file");
-    if (!(file instanceof File)) {
-      return problem(c, "validation-failed", { errors: [{ pointer: "/body/file", code: "custom" }] });
-    }
+    if (!(file instanceof File)) return invalidField(c, "file");
 
-    const archive = await archiveOf(file);
-    const id = await withNamespace(db, householdId, async (tx) => {
-      const [row] = await tx
-        .insert(schema.imports)
-        .values({ namespaceId: householdId, status: "queued", archive })
-        .returning({ id: schema.imports.id });
-      if (row === undefined) throw new Error("import was not stored");
-      await enqueueJob(tx, "import.paprika", { namespaceId: householdId, importId: row.id });
-      return row.id;
-    });
+    const archive = Buffer.from(await file.arrayBuffer()).toString("base64");
+    const id = await queueImport(db, householdId, { archive });
     return c.json({ id }, 202);
   });
 
@@ -394,21 +390,10 @@ export function registerImports(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, ex
 
     const json = await jsonOf(c);
     if (json instanceof Response) return json;
-    const { body } = json;
-    const url = pageUrlOf(body);
-    if (url === undefined) {
-      return problem(c, "validation-failed", { errors: [{ pointer: "/body/url", code: "custom" }] });
-    }
+    const url = pageUrlOf(json.body);
+    if (url === undefined) return invalidField(c, "url");
 
-    const id = await withNamespace(db, householdId, async (tx) => {
-      const [row] = await tx
-        .insert(schema.imports)
-        .values({ namespaceId: householdId, status: "queued" })
-        .returning({ id: schema.imports.id });
-      if (row === undefined) throw new Error("import was not stored");
-      await enqueueJob(tx, "import.url", { namespaceId: householdId, importId: row.id, url });
-      return row.id;
-    });
+    const id = await queueImport(db, householdId, { url });
     return c.json({ id }, 202);
   });
 

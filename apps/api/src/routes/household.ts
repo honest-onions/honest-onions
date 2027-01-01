@@ -6,24 +6,21 @@ import { withHouseholdSync, type LockedClock } from "@honestonions/household-syn
 import { EquipmentSnapshot, EquipmentType } from "@honestonions/recipe-schema";
 import { and, asc, eq } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
-import { createInvite, holdSession } from "../auth.ts";
+import { createInvite, holdSession, inviteExpiry } from "../auth.ts";
 import type { AppEnv } from "../context.ts";
 import { loadKitchenProfile, saveKitchenProfile } from "../kitchen.ts";
 import { kitchenTemplate, registry } from "../references.ts";
 import { problem, problemResponses } from "../problems.ts";
 
-/** An invite expires a week after it is made. */
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
-
-export const MemberRoleSchema = z.enum(["owner", "cook"]).openapi("MemberRole", {
+const MemberRoleSchema = z.enum(["owner", "cook"]).openapi("MemberRole", {
   description: "What a member may do: an owner invites, a cook does not.",
 });
 
-export const MemberSchema = z
+const MemberSchema = z
   .object({ userId: z.string(), name: z.string(), email: z.string(), role: MemberRoleSchema })
   .openapi("Member", { description: "One person in a household." });
 
-export const HouseholdSchema = z
+const HouseholdSchema = z
   .object({
     id: z.string(),
     name: z.string(),
@@ -32,11 +29,11 @@ export const HouseholdSchema = z
   })
   .openapi("Household", { description: "A household, its members by email, and the caller's role." });
 
-export const HouseholdInviteSchema = z
+const HouseholdInviteSchema = z
   .object({ token: z.string(), expiresAt: z.string() })
   .openapi("HouseholdInvite", { description: "A single-use sign-up invite that joins the household as a cook." });
 
-export const getHousehold = createRoute({
+const getHousehold = createRoute({
   method: "get",
   path: "/api/v1/household",
   operationId: "getHousehold",
@@ -49,7 +46,7 @@ export const getHousehold = createRoute({
   },
 });
 
-export const createHouseholdInvite = createRoute({
+const createHouseholdInvite = createRoute({
   method: "post",
   path: "/api/v1/household/invites",
   operationId: "createHouseholdInvite",
@@ -209,7 +206,7 @@ export function registerHousehold(app: OpenAPIHono<AppEnv>, db: NodePgDatabase):
     const membership = await membershipOf(db, user.id);
     if (membership === undefined) return problem(c, "not-found");
     if (membership.role !== "owner") return problem(c, "forbidden");
-    const expiresAt = new Date(Date.now() + WEEK_MS);
+    const expiresAt = inviteExpiry();
     const token = await createInvite(db, { expiresAt, householdId: membership.householdId, role: "cook" });
     return c.json({ token, expiresAt: expiresAt.toISOString() }, 201);
   });
