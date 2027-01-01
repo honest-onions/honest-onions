@@ -1,5 +1,5 @@
 // The entities a Version decomposes into, shared by diff and merge. Not part of the public API.
-import { Implementation, canonicalForm, canonicalJson } from "@honestonions/recipe-schema";
+import { Implementation, canonicalForm, canonicalJson, type StorageEntry } from "@honestonions/recipe-schema";
 import type { Entity, EntityType, OrderList, Recipe } from "./diff.ts";
 import { refOf } from "./graph.ts";
 
@@ -33,11 +33,6 @@ export const isRecord = (v: unknown): v is Record<string, unknown> =>
  * @experimental
  */
 export const record = (v: unknown): Record<string, unknown> => (isRecord(v) ? v : {});
-/**
- * The value if it is an array, else an empty one.
- * @experimental
- */
-export const array = (v: unknown): readonly unknown[] => (Array.isArray(v) ? v : []);
 
 /** The members of `value` but the named ones. */
 const without = (value: object, ...names: string[]): Record<string, unknown> =>
@@ -66,14 +61,9 @@ export function decompose(recipe: Recipe): Parts {
   const listed = (list: OrderList, keys: string[]) => {
     if (keys.length) lists.set(canonicalJson(list), { list, keys });
   };
-  const storage = (owner: Pick<Entity, "node" | "kind" | "port">, entries: unknown) => {
-    for (const entry of array(entries)) {
-      const e = record(entry);
-      const condition = e["condition"];
-      add(
-        { type: "storage", ...owner, ...(typeof condition === "string" ? { key: condition } : {}) },
-        without(e, "condition"),
-      );
+  const storage = (owner: Pick<Entity, "node" | "kind" | "port">, entries: readonly StorageEntry[] | undefined) => {
+    for (const { condition, ...fields } of entries ?? []) {
+      add({ type: "storage", ...owner, ...(condition === undefined ? {} : { key: condition }) }, fields);
     }
   };
   /** A pin and its Lock entry are one field: a merge never pairs one side's pin with the other's Lock. */
