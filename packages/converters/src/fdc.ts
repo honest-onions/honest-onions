@@ -1,6 +1,6 @@
 // USDA FoodData Central portions → proposed Product conversion facts (technical-design ADR-011).
 // FDC data is public domain (CC0). This only proposes: a person picks what goes into a Product.
-import { formatQuantity, parseLooseNumber, type Rational } from "@honestonions/recipe-schema";
+import { formatQuantity, parseLooseNumber } from "@honestonions/recipe-schema";
 import { isRecord } from "./record.ts";
 
 /** One household measure of a food and its weight. */
@@ -47,30 +47,32 @@ const VOLUME_UNITS: readonly (readonly [RegExp, string])[] = [
   [/^fl\.? oz\b/, "[foz_us]"],
 ];
 
-const COUNTED: Readonly<Record<string, string>> = {
-  clove: "clove",
-  cloves: "clove",
-  stick: "stick",
-  pat: "pat",
-  stalk: "stalk",
-  stalks: "stalk",
-  sprig: "sprig",
-  sprigs: "sprig",
-  leaf: "leaf",
-  leaves: "leaf",
-  envelope: "envelope",
-  cracker: "cracker",
-};
+const COUNTED = new Map([
+  ["clove", "clove"],
+  ["cloves", "clove"],
+  ["stick", "stick"],
+  ["pat", "pat"],
+  ["stalk", "stalk"],
+  ["stalks", "stalk"],
+  ["sprig", "sprig"],
+  ["sprigs", "sprig"],
+  ["leaf", "leaf"],
+  ["leaves", "leaf"],
+  ["envelope", "envelope"],
+  ["cracker", "cracker"],
+]);
 
 const SIZE = /^(extra large|small|medium|large|jumbo)\b/;
 
 /** A JSON number as an exact rational (FDC writes short decimals). */
-const exact = (n: number): Rational => parseLooseNumber(String(n));
-
-const quantity = (n: number, unit: string) => formatQuantity({ terms: [{ approx: false, lo: exact(n), unit }] });
+const quantity = (n: number, unit: string) =>
+  formatQuantity({ terms: [{ approx: false, lo: parseLooseNumber(String(n)), unit }] });
 
 /** What a portion's modifier measures, or undefined when it names nothing a Product can use. */
-function measureOf(modifier: string, hints: FdcHints): Omit<PortionFact, "fact"> & { readonly unit: string } {
+function measureOf(
+  modifier: string,
+  hints: FdcHints,
+): (Omit<PortionFact, "fact"> & { readonly unit: string }) | undefined {
   const text = modifier.toLowerCase().trim();
   for (const [pattern, unit] of VOLUME_UNITS) {
     const m = pattern.exec(text);
@@ -85,9 +87,9 @@ function measureOf(modifier: string, hints: FdcHints): Omit<PortionFact, "fact">
   }
   const size = SIZE.exec(text)?.[1];
   if (size && hints.noun) return { kind: "count", unit: `{${size.replace(" ", "-")}-${hints.noun}}`, descriptor: "" };
-  const counted = COUNTED[/^[a-z]+/.exec(text)?.[0] ?? ""];
+  const counted = COUNTED.get(/^[a-z]+/.exec(text)?.[0] ?? "");
   if (counted) return { kind: "count", unit: `{${counted}}`, descriptor: "" };
-  return { kind: "count", unit: "", descriptor: "" };
+  return undefined;
 }
 
 /** Every usable portion of a food as a fact, in FDC's order; the rest are named in `skipped`. */
@@ -95,12 +97,13 @@ export function fdcPortionFacts(food: FdcFood, hints: FdcHints = {}): { facts: P
   const facts: PortionFact[] = [];
   const skipped: string[] = [];
   for (const p of food.portions) {
-    const { kind, unit, descriptor } = measureOf(p.modifier, hints);
+    const measure = measureOf(p.modifier, hints);
     const said = `${String(p.amount)} ${p.modifier} = ${String(p.gramWeight)} g`;
-    if (!unit || !(p.amount > 0) || !(p.gramWeight > 0)) {
+    if (!measure || !(p.amount > 0) || !(p.gramWeight > 0)) {
       skipped.push(said);
       continue;
     }
+    const { kind, unit, descriptor } = measure;
     facts.push({
       kind,
       descriptor,
@@ -133,12 +136,13 @@ export function fdcPropose(food: FdcFood, hints: FdcHints = {}) {
   const density = volumes.filter((f) => f.descriptor === wanted).sort((a, b) => unitRank(a) - unitRank(b))[0];
   const counts = new Map<string, PortionFact>();
   for (const f of facts) {
+    if (f.kind !== "count") continue;
     const unit = f.fact.qty.slice(f.fact.qty.indexOf(" ") + 1);
-    if (f.kind === "count" && !counts.has(unit)) counts.set(unit, f);
+    if (!counts.has(unit)) counts.set(unit, f);
   }
   return {
     facts: [...(density ? [density] : []), ...counts.values()].map((f) => f.fact),
-    alternatives: volumes.filter((f) => f.descriptor !== (density?.descriptor ?? wanted)),
+    alternatives: volumes.filter((f) => f.descriptor !== wanted),
     skipped,
   };
 }

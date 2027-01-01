@@ -71,3 +71,10 @@ export function slugOf(name: string): string {
   if (slug === "") return "recipe";
   return ReferenceSlug.safeParse(slug).success ? slug : "recipe-" + slug;
 }
+
+/** The first stem no recipe has used yet: the one given, else `-2`, `-3`, … after it. */
+export function nextFree(taken: Pick<ReadonlySet<string>, "has">, stem: string): string {
+  let candidate = stem;
+  for (let n = 2; taken.has(candidate); n += 1) candidate = `${stem}-${n}`;
+  return candidate;
+}

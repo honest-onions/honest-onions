@@ -23,6 +23,13 @@ describe("fdcPortionFacts", () => {
     expect(fdcPortionFacts(onion).skipped).toEqual(['1 medium (2-1/2" dia) = 110 g']);
   });
 
+  test("skips an unknown measure even when its name is an inherited property", () => {
+    expect(fdcPortionFacts(food([1, "constructor", 28]))).toEqual({
+      facts: [],
+      skipped: ["1 constructor = 28 g"],
+    });
+  });
+
   test("skips servings and weights", () => {
     expect(fdcPortionFacts(food([1, "NLEA serving", 148], [1, "oz", 28.35])).facts).toEqual([]);
   });

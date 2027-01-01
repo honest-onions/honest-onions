@@ -1,5 +1,7 @@
 // The unit words Cooklang recipes write, and the UCUM codes they stand for.
 
+import { isNamedUnit } from "@honestonions/recipe-schema";
+
 /** UCUM code -> the word export writes. */
 export const COOKLANG_UNITS: ReadonlyMap<string, string> = new Map([
   ["mL", "ml"],
@@ -34,45 +36,45 @@ export const COOKLANG_UNITS: ReadonlyMap<string, string> = new Map([
   ["%", "percent"],
 ]);
 
-/** Other spellings import accepts, lowercased. */
-const ALIASES: Readonly<Record<string, string>> = {
-  cups: "[cup_us]",
-  tablespoon: "[tbs_us]",
-  tablespoons: "[tbs_us]",
-  tbs: "[tbs_us]",
-  teaspoon: "[tsp_us]",
-  teaspoons: "[tsp_us]",
-  pound: "[lb_av]",
-  pounds: "[lb_av]",
-  lbs: "[lb_av]",
-  ounce: "[oz_av]",
-  ounces: "[oz_av]",
-  gram: "g",
-  grams: "g",
-  liter: "L",
-  liters: "L",
-  milliliter: "mL",
-  milliliters: "mL",
-  sec: "s",
-  secs: "s",
-  second: "s",
-  min: "min",
-  mins: "min",
-  minute: "min",
-  hr: "h",
-  hrs: "h",
-  hour: "h",
-  day: "d",
-  month: "mo",
-  inches: "[in_i]",
-};
+/** Import accepts aliases and the words written by the exporter, ignoring case. */
+const UNIT_CODES = new Map([
+  ["cups", "[cup_us]"],
+  ["tablespoon", "[tbs_us]"],
+  ["tablespoons", "[tbs_us]"],
+  ["tbs", "[tbs_us]"],
+  ["teaspoon", "[tsp_us]"],
+  ["teaspoons", "[tsp_us]"],
+  ["pound", "[lb_av]"],
+  ["pounds", "[lb_av]"],
+  ["lbs", "[lb_av]"],
+  ["ounce", "[oz_av]"],
+  ["ounces", "[oz_av]"],
+  ["gram", "g"],
+  ["grams", "g"],
+  ["liter", "L"],
+  ["liters", "L"],
+  ["milliliter", "mL"],
+  ["milliliters", "mL"],
+  ["sec", "s"],
+  ["secs", "s"],
+  ["second", "s"],
+  ["min", "min"],
+  ["mins", "min"],
+  ["minute", "min"],
+  ["hr", "h"],
+  ["hrs", "h"],
+  ["hour", "h"],
+  ["day", "d"],
+  ["month", "mo"],
+  ["inches", "[in_i]"],
+]);
+for (const [code, name] of COOKLANG_UNITS) UNIT_CODES.set(name.toLowerCase(), code);
 
 /** The UCUM code (or named unit) a Cooklang unit word stands for, or undefined when it names none. */
 export function unitCodeOf(word: string): string | undefined {
   const lower = word.trim().toLowerCase();
-  for (const [code, name] of COOKLANG_UNITS) if (name.toLowerCase() === lower) return code;
-  const alias = ALIASES[lower];
-  if (alias !== undefined) return alias;
-  const named = lower.replace(/s$/, "");
-  return /^[a-z][a-z0-9-]*$/.test(named) ? `{${named}}` : undefined;
+  const code = UNIT_CODES.get(lower);
+  if (code !== undefined) return code;
+  const named = `{${lower.replace(/s$/, "")}}`;
+  return isNamedUnit(named) ? named : undefined;
 }

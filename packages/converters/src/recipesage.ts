@@ -1,16 +1,9 @@
 // A RecipeSage JSON-LD export to L0: one bundle per Recipe it holds, built on the schema.org converter
 // (ADR-014: interoperate through data only; never copy their code). The export is read for its recipes.
 import type { Bundle } from "@honestonions/recipe-schema";
-import { isRecord, textField } from "./record.ts";
-import { findRecipes, fromSchemaOrg, nameOf, type SchemaOrgSource } from "./schema-org.ts";
+import { isRecord, skippedRecipe, textField, type SkippedRecipe } from "./record.ts";
+import { findRecipes, fromSchemaOrg, nameOf, withNotes, type SchemaOrgSource } from "./schema-org.ts";
 import { textPieces } from "./text.ts";
-
-/** A recipe the export holds that the schema.org converter refused, and why. */
-export interface SkippedRecipe {
-  readonly index: number; // position among the recipes found, in document order
-  readonly name?: string; // the cleaned name, when it has one
-  readonly reason: string; // the converter's error message
-}
 
 /** Every comment's text (a string, or an object's `text`), split and cleaned, in order. */
 function commentNotes(value: unknown): string[] {
@@ -25,14 +18,6 @@ function commentNotes(value: unknown): string[] {
 function forConversion(recipe: Record<string, unknown>, credit: string): Record<string, unknown> {
   if (credit === "" || nameOf(recipe.publisher) !== undefined || nameOf(recipe.author) !== undefined) return recipe;
   return { ...recipe, publisher: credit };
-}
-
-/** The bundle with the recipe's comments after the converter's own notes. */
-function withCommentNotes(bundle: Bundle, notes: readonly string[]): Bundle {
-  const [implementation, ...rest] = bundle.implementations;
-  if (notes.length === 0 || implementation === undefined) return bundle;
-  const merged = { ...implementation, notes: [...(implementation.notes ?? []), ...notes] };
-  return { ...bundle, implementations: [merged, ...rest] };
 }
 
 /** One L0 bundle per Recipe in a RecipeSage JSON-LD export, plus the recipes it couldn't convert. */
@@ -50,10 +35,9 @@ export function fromRecipeSage(
     const convertedSource: SchemaOrgSource = basedOn === "" ? source : { ...source, url: basedOn };
     try {
       const bundle = fromSchemaOrg(forConversion(recipe, textField(recipe.creditText)), convertedSource);
-      bundles.push(withCommentNotes(bundle, commentNotes(recipe.comment)));
+      bundles.push(withNotes(bundle, commentNotes(recipe.comment)));
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
-      skipped.push({ index, ...(name === undefined ? {} : { name }), reason });
+      skipped.push(skippedRecipe(index, name, error));
     }
   }
   return { bundles, skipped };

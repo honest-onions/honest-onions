@@ -3,10 +3,9 @@
 // private-source provenance; photos and every field not listed here are dropped.
 import { privateProductId, type Bundle } from "@honestonions/recipe-schema";
 import { Gunzip, strFromU8, unzipSync } from "fflate";
-import { isRecord, textField } from "./record.ts";
-import type { SkippedRecipe } from "./recipesage.ts";
+import { isRecord, skippedRecipe, textField, type SkippedRecipe } from "./record.ts";
 import { fromSchemaOrg, idStemOf, nameOf, withNotes } from "./schema-org.ts";
-import { textPieces } from "./text.ts";
+import { nextFree, textPieces } from "./text.ts";
 
 /** What the import says it is, for the source's `via`. */
 const VIA = "Paprika export";
@@ -41,11 +40,6 @@ function linesOf(value: unknown): string[] {
   return typeof value === "string" ? textPieces(value) : [];
 }
 
-/** Entry-name order by UTF-16 code unit, the same on every host (the engines' own order is MPL and unimportable here). */
-function byCodeUnits(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
-}
-
 /** The recipe as the schema.org converter should see it: the fields L0 keeps, and nothing else. */
 function forConversion(recipe: Record<string, unknown>): Record<string, unknown> {
   const name = nameOf(recipe.name);
@@ -71,13 +65,6 @@ function notesOf(recipe: Record<string, unknown>): string[] {
     return value === "" ? [] : [`${label}: ${value}`];
   });
   return [...times, ...linesOf(recipe.description), ...linesOf(recipe.notes)];
-}
-
-/** The first stem no recipe has used yet: the one given, else `-2`, `-3`, … after it. */
-export function nextFree(taken: Pick<ReadonlySet<string>, "has">, stem: string): string {
-  let candidate = stem;
-  for (let n = 2; taken.has(candidate); n += 1) candidate = `${stem}-${n}`;
-  return candidate;
 }
 
 /** The bytes one gzipped entry decompresses to, throwing `ArchiveTooLargeError` past `maxBytes`. */
@@ -137,10 +124,8 @@ export function fromPaprika(
       return true;
     },
   });
-  const entries = Object.entries(archive)
-    .filter(([name]) => name.endsWith(ENTRY))
-    .sort(([a], [b]) => byCodeUnits(a, b))
-    .map(([, entry]) => entry);
+  // unzipSync already filtered the entries. Order by filename in UTF-16 code units.
+  const entries = Object.entries(archive).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   if (entries.length === 0) throw new Error("no Paprika recipe found");
   const bundles: Bundle[] = [];
   const uids: (string | undefined)[] = [];
@@ -154,7 +139,7 @@ export function fromPaprika(
   const skip = new Set<string>(source.skipUids ?? []);
   let duplicates = 0;
   let gunzippedTotal = 0;
-  for (const [index, entry] of entries.entries()) {
+  for (const [index, [, entry]] of entries.entries()) {
     let name: string | undefined;
     try {
       const decoded = gunzipLimited(entry, Math.min(limits.entryBytes, limits.totalBytes - gunzippedTotal));
@@ -197,8 +182,7 @@ export function fromPaprika(
       uids.push(uid);
     } catch (error) {
       if (error instanceof ArchiveTooLargeError) throw error;
-      const reason = error instanceof Error ? error.message : String(error);
-      skipped.push({ index, ...(name === undefined ? {} : { name }), reason });
+      skipped.push(skippedRecipe(index, name, error));
     }
   }
   return { bundles, uids, skipped, duplicates };
