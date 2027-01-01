@@ -1,7 +1,8 @@
-// The composition root: the only place the environment is read and the real logger is made.
+// Start the API server and optional background worker.
 import { serve } from "@hono/node-server";
 import { startWorker } from "@honestonions/db";
 import { drizzle } from "drizzle-orm/node-postgres";
+import { requiredEnv } from "./env.ts";
 import { createApp } from "./app.ts";
 import { createAuth } from "./auth.ts";
 import { conversionFromEnv } from "./conversion-setup.ts";
@@ -15,18 +16,11 @@ const logger = {
   },
 };
 
-/** A required environment variable, named in the error when it is missing. */
-function required(name: string): string {
-  const value = process.env[name];
-  if (value === undefined || value === "") throw new Error(`${name} must be set`);
-  return value;
-}
-
-const db = drizzle(required("DATABASE_URL"));
+const db = drizzle(requiredEnv("DATABASE_URL"));
 const auth = createAuth({
   db,
-  secret: required("BETTER_AUTH_SECRET"),
-  baseURL: required("BASE_URL"),
+  secret: requiredEnv("BETTER_AUTH_SECRET"),
+  baseURL: requiredEnv("BASE_URL"),
 });
 
 // Set in production, where the API also serves the built web client (`pnpm build`).
