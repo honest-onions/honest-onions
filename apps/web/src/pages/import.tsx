@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import type { Schemas } from "../api/client.ts";
 import { useApi } from "../api/context.ts";
-import type { Load } from "../api/useLoad.ts";
+import { watch, type Load } from "../api/useLoad.ts";
 import { recipePath } from "../recipe-path.ts";
 import { Page } from "../ui/page.tsx";
 import { useWrite } from "../ui/useWrite.ts";
@@ -30,37 +30,20 @@ function Progress({ id }: { id: string }) {
   const api = useApi();
   const [load, setLoad] = useState<Load<Schemas["Import"]>>({ state: "loading" });
 
-  useEffect(() => {
-    const abort = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const poll = async () => {
-      let finished = false;
-      try {
-        const { data, response } = await api.GET("/api/v1/imports/{id}", {
-          params: { path: { id } },
-          signal: abort.signal,
-        });
-        if (abort.signal.aborted) return;
-        if (!response.ok || data === undefined) {
-          setLoad({ state: "failed", status: response.status });
-        } else {
-          setLoad({ state: "ready", data });
-          // A finished import is asked about no more; anything else gets another look in a second.
-          if (data.status === "done" || data.status === "failed") finished = true;
-        }
-      } catch {
-        if (abort.signal.aborted) return;
-        setLoad({ state: "failed", status: 0 });
-      }
-      // A failed request keeps asking in a second; only a finished import stops.
-      if (!finished) timer = setTimeout(() => void poll(), 1000);
-    };
-    void poll();
-    return () => {
-      abort.abort();
-      if (timer !== undefined) clearTimeout(timer);
-    };
-  }, [api, id]);
+  useEffect(
+    () =>
+      watch(
+        (signal) => api.GET("/api/v1/imports/{id}", { params: { path: { id } }, signal }),
+        (result) => {
+          setLoad(result);
+          // A failed request still retries. Only a finished import stops.
+          if (result.state === "ready" && (result.data.status === "done" || result.data.status === "failed"))
+            return undefined;
+          return 1000;
+        },
+      ),
+    [api, id],
+  );
 
   if (load.state === "loading") return <p role="status">Importing…</p>;
   if (load.state === "failed") return <p role="alert">Couldn't check the import. Try again.</p>;
