@@ -16,7 +16,6 @@ import {
   Version,
 } from "@honestonions/recipe-schema";
 import { loadLexicon } from "@honestonions/techniques";
-import { focusSteps, renderFocus } from "./render/index.ts";
 import {
   type Preferences,
   type Recipe,
@@ -48,8 +47,10 @@ import {
 
 import { shoppingList, trimBatches } from "./scale/index.ts";
 import {
+  focusSteps,
   renderDependents,
   renderExpansion,
+  renderFocus,
   renderImplementation,
   renderPrint,
   renderReview,
@@ -122,7 +123,7 @@ function main(argv: string[]): number {
     reference: "packages/reference-data",
     serveBy: [] as string[],
     start: undefined as string | undefined,
-    mode: "jit" as string,
+    mode: "jit",
     equipment: undefined as string | undefined,
     set: {} as Record<string, string>,
     select: {} as Record<string, string>,
@@ -206,10 +207,12 @@ function main(argv: string[]): number {
   // Only check can use a partial library to report more problems in the remaining fixtures.
   if (cmd !== "check" && problems.length) return reportProblems();
   const lib = buildLibrary(bundles);
-  problems.push(...lib.issues);
-  for (const impl of lib.implementations.values()) problems.push(...graphIssues(impl));
   const lexicon = loadLexicon();
-  problems.push(...techniqueIssues(lib, lexicon.techniques));
+  if (cmd === "check") {
+    problems.push(...lib.issues);
+    for (const impl of lib.implementations.values()) problems.push(...graphIssues(impl));
+    problems.push(...techniqueIssues(lib, lexicon.techniques));
+  }
   const ref = loadReference(resolve(opts.reference), problems);
   const labels = referenceLabels(lexicon, ref.registry);
   const resolveProducts = (pins: Readonly<Record<string, string>>) => {
@@ -230,7 +233,6 @@ function main(argv: string[]): number {
     console.error((error as Error).message);
     return 1;
   }
-  for (const impl of lib.implementations.values()) problems.push(...equipmentIssues(impl, ref.registry));
   // Lint findings fail the check unless a fixture records them in expect.lint as intended.
   const expected = new Set(
     bundles.flatMap((b) =>
@@ -239,10 +241,7 @@ function main(argv: string[]): number {
   );
   const lintOf = (impl: Implementation) =>
     lintImplementation(impl, lib).map((s) => ({ ...s, expected: expected.has(`${s.rule} ${s.at}`) }));
-  for (const impl of lib.implementations.values()) {
-    for (const s of lintOf(impl)) if (!s.expected) problems.push(`${s.at}: [${s.severity} ${s.rule}] ${s.message}`);
-  }
-  /** show/expand/review print lint findings as warnings; only `check` fails on them. */
+  /** show, expand, review and print report lint findings as warnings. */
   const lintSection = (ids: Iterable<string>) => {
     const found = [...new Set(ids)].flatMap((id) => {
       const impl = lib.implementations.get(id);
@@ -251,10 +250,21 @@ function main(argv: string[]): number {
     return found.length ? "\n\nlint:\n" + found.map((s) => `  ${formatSuggestion(s, s.expected)}`).join("\n") : "";
   };
 
+  const expansionOptions = {
+    params: opts.set,
+    select: opts.select,
+    choose: opts.choose,
+    includeOptional: opts.optional,
+    ...(opts.prefs ? { prefs: opts.prefs } : {}),
+  };
+
   switch (cmd) {
     case "check": {
-      for (const impl of lib.implementations.values())
+      for (const impl of lib.implementations.values()) problems.push(...equipmentIssues(impl, ref.registry));
+      for (const impl of lib.implementations.values()) {
+        for (const s of lintOf(impl)) if (!s.expected) problems.push(`${s.at}: [${s.severity} ${s.rule}] ${s.message}`);
         console.log(`${implementationId(lib.formats.get(impl.id) ?? FORMAT, impl)}  ${impl.id}`);
+      }
       if (problems.length) return reportProblems();
       console.log(
         `\n${files.length} fixture file(s), ${lib.implementations.size} implementations, ${ref.registry.types.size} equipment types, ${ref.kitchens} kitchen(s): OK`,
@@ -270,13 +280,7 @@ function main(argv: string[]): number {
     case "print":
     case "expand":
     case "review": {
-      const exp = expand(lib, opts.args[0] ?? "", {
-        params: opts.set,
-        select: opts.select,
-        choose: opts.choose,
-        includeOptional: opts.optional,
-        ...(opts.prefs ? { prefs: opts.prefs } : {}),
-      });
+      const exp = expand(lib, opts.args[0] ?? "", expansionOptions);
       const lints = lintSection([exp.root, ...exp.selections.flatMap((s) => (s.impl ? [s.impl] : []))]);
       if (cmd === "print") {
         console.log(renderPrint(exp, lib));
@@ -302,13 +306,7 @@ function main(argv: string[]): number {
     case "trim": {
       const id = opts.args[0] ?? "";
       if (!lib.implementations.has(id)) return (console.error(`unknown implementation ${id}`), 1);
-      const result = trimBatches(lib, id, {
-        params: opts.set,
-        select: opts.select,
-        choose: opts.choose,
-        includeOptional: opts.optional,
-        ...(opts.prefs ? { prefs: opts.prefs } : {}),
-      });
+      const result = trimBatches(lib, id, expansionOptions);
       console.log(renderTrim(result, lib));
       return result.issues.length ? 1 : 0;
     }
@@ -341,13 +339,7 @@ function main(argv: string[]): number {
               .sort()
           : [one];
       const groups = ids.map((id) => {
-        const exp = expand(lib, id, {
-          params: opts.set,
-          select: opts.select,
-          choose: opts.choose,
-          includeOptional: opts.optional,
-          ...(opts.prefs ? { prefs: opts.prefs } : {}),
-        });
+        const exp = expand(lib, id, expansionOptions);
         const notes: string[] = [];
         const critical = criticalPath(exp, lib, notes);
         return { impl: id, structure: structureMetrics(exp), critical, issues: exp.issues, notes };
@@ -364,7 +356,6 @@ function main(argv: string[]): number {
           .join("\n\n"),
       );
       return groups.some((g) => g.issues.length) ? 1 : 0;
-      return 0;
     }
     case "deps": {
       const product = lib.productsByName.get(opts.args[0] ?? "")?.id;
@@ -408,40 +399,28 @@ function main(argv: string[]): number {
       const stations = stationDataOf(
         parseStrictJson(readFileSync(join(resolve(opts.reference), "stations.json"), "utf8")),
       );
-      const exp = expand(lib, opts.args[0] ?? "", {
-        params: opts.set,
-        select: opts.select,
-        choose: opts.choose,
-        includeOptional: opts.optional,
-        ...(opts.prefs ? { prefs: opts.prefs } : {}),
-      });
+      const exp = expand(lib, opts.args[0] ?? "", expansionOptions);
       const outputServeBy: Record<string, number> = {};
       for (const [port, at] of named) outputServeBy[port] = (at - serveBy) * 60;
       if (plain !== undefined)
         for (const port of Object.keys(exp.outputs)) if (!named.has(port)) outputServeBy[port] = (plain - serveBy) * 60;
       // The cook's window opens at --start; a start after the deadline's clock time means the day before.
-      const start =
-        opts.start === undefined
-          ? undefined
-          : (() => {
-              const s = minutes(opts.start) - serveBy;
-              return (s > 0 ? s - 1440 : s) * 60;
-            })();
+      const start = opts.start === undefined ? undefined : minutes(opts.start);
+      const startOffset = start === undefined ? undefined : (start - serveBy - (start > serveBy ? 1440 : 0)) * 60;
       const options: ScheduleOptions = {
         mode,
         equipment: { kitchen, registry: ref.registry },
         lexicon,
         stations,
         serveBy: outputServeBy,
-        ...(start !== undefined ? { available: [[start, 0]] } : {}),
+        ...(startOffset !== undefined ? { available: [[startOffset, 0]] } : {}),
       };
       if (opts.exportProblem) {
         console.log(JSON.stringify(scheduleProblem(exp, lib, options)));
         return 0;
       }
       const tl = schedule(exp, lib, options);
-      const extra = [...exp.issues, ...kitchen.issues];
-      const issues = [...extra, ...tl.issues];
+      const issues = [...exp.issues, ...kitchen.issues, ...tl.issues];
 
       if (cmd === "focus") {
         const steps = focusSteps(tl, exp, lib, labels);

@@ -10,3 +10,15 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 export function textField(value: unknown): string {
   return typeof value === "string" ? cleanText(value) : "";
 }
+
+/** A recipe the importer could not convert, and why. */
+export interface SkippedRecipe {
+  readonly index: number; // position in the import order
+  readonly name?: string; // the cleaned name, when it has one
+  readonly reason: string; // the converter's error message
+}
+
+export function skippedRecipe(index: number, name: string | undefined, error: unknown): SkippedRecipe {
+  const reason = error instanceof Error ? error.message : String(error);
+  return { index, ...(name === undefined ? {} : { name }), reason };
+}

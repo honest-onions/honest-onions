@@ -118,6 +118,11 @@ Serve @./sauces/jam{} to taste, @salt{a pinch}.
     expect(twice.nodes.find((n) => n.id === "step-3")).toMatchObject({ after: ["step-1", "step-2"] });
   });
 
+  it("treats a named unit matching an inherited property as ordinary text", () => {
+    const { impl } = imported("Stir in @salt{1%constructor}.");
+    expect(impl.nodes.find((node) => node.kind === "input")).toMatchObject({ qty: "1 {constructor}" });
+  });
+
   it("refuses a file with no steps", () => {
     expect(() => fromCooklang("---\ntitle: x\n---\n", source)).toThrow("no steps");
   });

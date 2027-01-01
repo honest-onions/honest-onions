@@ -52,11 +52,6 @@ export function findRecipes(value: unknown): Record<string, unknown>[] {
   return Object.values(value).flatMap((item) => findRecipes(item));
 }
 
-/** The first Recipe in the document, its arrays, or its `@graph`. */
-function findRecipe(value: unknown): Record<string, unknown> | undefined {
-  return findRecipes(value)[0];
-}
-
 /** A name from a string, an object's `name`, or the first named item of an array. */
 export function nameOf(value: unknown): string | undefined {
   if (typeof value === "string") {
@@ -174,7 +169,7 @@ export function withNotes(bundle: Bundle, notes: readonly string[]): Bundle {
 
 /** A parsed schema.org JSON-LD document as a canonical L0 bundle, with private-source provenance. */
 export function fromSchemaOrg(jsonld: unknown, source: SchemaOrgSource): Bundle {
-  const recipe = findRecipe(jsonld);
+  const [recipe] = findRecipes(jsonld);
   if (!recipe) throw new Error("no schema.org Recipe found");
   const recipeName = nameOf(recipe.name);
   const name = recipeName ?? UNTITLED;

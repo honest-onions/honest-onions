@@ -19,8 +19,7 @@ import {
 } from "@honestonions/recipe-schema";
 import equipmentData from "@honestonions/reference-data/equipment-types.json" with { type: "json" };
 import { unitCodeOf } from "./cooklang-units.ts";
-import { nextFree } from "./paprika.ts";
-import { slugOf } from "./text.ts";
+import { nextFree, slugOf } from "./text.ts";
 
 export const defaultEquipmentTypes = EquipmentTypes.parse(equipmentData).equipment_types;
 
@@ -58,8 +57,7 @@ function quantityOf(braces: string): string | undefined {
   if (unitWord?.trim() && unit === undefined) return undefined;
   // A range that runs backwards ("3-2") is not a quantity.
   if (range.hi && cmp(range.hi, range.lo) <= 0) return undefined;
-  const text = formatQuantity({ terms: [{ approx: false, ...range, ...(unit === undefined ? {} : { unit }) }] });
-  return text;
+  return formatQuantity({ terms: [{ approx: false, ...range, ...(unit === undefined ? {} : { unit }) }] });
 }
 
 /** Text a step can hold: braces would read as node references. */

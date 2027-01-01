@@ -9,6 +9,7 @@
     "THIRD_PARTY.md",
     "src/core/allergens.ts",
     "src/core/amounts.ts",
+    "src/core/bindings.ts",
     "src/core/capacity.ts",
     "src/core/choice-branches.ts",
     "src/core/diff.ts",
