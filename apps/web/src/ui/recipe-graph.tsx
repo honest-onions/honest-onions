@@ -1,5 +1,5 @@
 import { Graph, layout, type EdgeLabel, type GraphLabel, type NodeLabel } from "@dagrejs/dagre";
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useRef, useState } from "react";
 import type { Schemas } from "../api/client.ts";
 
 type GraphView = NonNullable<Schemas["RecipeView"]["graph"]>;
@@ -13,40 +13,16 @@ const RANK_SEPARATION = 48;
 const MARGIN = 16;
 
 /** A sub-recipe: the first path segment its nodes share, and that Implementation's name. */
-interface Group {
-  readonly path: string;
-  readonly name: string;
-}
+type Group = NonNullable<ViewNode["group"]>;
 
 /** A node as the graph draws it: a collapsed group's node takes the group's path and name. */
 interface DrawnNode {
-  readonly path: string;
-  readonly label: string;
-}
-
-/** One node as the editor draws the draft: its id, and the words a person reads for it. */
-export interface DraftNode {
   readonly id: string;
   readonly label: string;
 }
 
-/**
- * One dependency as the editor draws the draft: the node it comes from, the node it feeds, and, in review, whether
- * it carries the same food on or shares it.
- */
-export interface DraftEdge {
-  readonly from: string;
-  readonly to: string;
-  readonly identity?: boolean;
-}
-
-/** Where dagre puts each node, and the curve it draws between two. */
-interface Placement {
-  readonly width: number;
-  readonly height: number;
-  readonly at: (id: string) => { readonly x?: number; readonly y?: number };
-  readonly pathOf: (from: string, to: string) => string;
-}
+/** In review, identity marks a dependency that carries the same food on or shares it. */
+export type DrawnEdge = Readonly<ViewEdge> & { readonly identity?: boolean };
 
 /** The node a path belongs to once `collapsed` groups are folded: the group's path when inside one. */
 function ownerOf(path: string, collapsed: ReadonlySet<string>): string {
@@ -71,8 +47,8 @@ function drawnOf(
 ): { nodes: DrawnNode[]; edges: ViewEdge[] } {
   const drawn: DrawnNode[] = nodes
     .filter((node) => ownerOf(node.path, collapsed) === node.path)
-    .map((node) => ({ path: node.path, label: node.label }));
-  for (const group of groups) if (collapsed.has(group.path)) drawn.push({ path: group.path, label: group.name });
+    .map((node) => ({ id: node.path, label: node.label }));
+  for (const group of groups) if (collapsed.has(group.path)) drawn.push({ id: group.path, label: group.name });
   const seen = new Set<string>();
   const kept: ViewEdge[] = [];
   for (const edge of edges) {
@@ -87,10 +63,7 @@ function drawnOf(
 }
 
 /** dagre's placement of these nodes and edges, top to bottom, with a curve for each edge. */
-function layoutOf(
-  nodes: readonly string[],
-  edges: readonly { readonly from: string; readonly to: string }[],
-): Placement {
+function layoutOf(nodes: readonly DrawnNode[], edges: readonly DrawnEdge[]) {
   const laid = new Graph<GraphLabel, NodeLabel, EdgeLabel>();
   laid.setGraph({
     rankdir: "TB",
@@ -100,7 +73,7 @@ function layoutOf(
     marginy: MARGIN,
   });
   laid.setDefaultEdgeLabel(() => ({}));
-  for (const id of nodes) laid.setNode(id, { width: NODE_WIDTH, height: NODE_HEIGHT });
+  for (const { id } of nodes) laid.setNode(id, { width: NODE_WIDTH, height: NODE_HEIGHT });
   for (const edge of edges) laid.setEdge(edge.from, edge.to);
   layout(laid);
   const width = laid.graph().width ?? 0;
@@ -136,18 +109,7 @@ export function RecipeGraph({ graph }: { graph: GraphView }) {
       return next;
     });
   };
-  const selectWhen = (event: KeyboardEvent<SVGGElement>, path: string) => {
-    if (event.key !== "Enter" && event.key !== " ") return;
-    event.preventDefault();
-    setSelected(path);
-  };
-
-  const placed = layoutOf(
-    drawn.nodes.map((node) => node.path),
-    drawn.edges,
-  );
-  const pressed = (path: string) =>
-    selected === path || (collapsed.has(path) && selected !== undefined && selected.startsWith(`${path}/`));
+  const highlighted = selected === undefined ? undefined : ownerOf(selected, collapsed);
 
   return (
     <>
@@ -186,49 +148,13 @@ export function RecipeGraph({ graph }: { graph: GraphView }) {
             ))}
           </div>
         )}
-        <svg
-          className="recipe-graph"
-          viewBox={`0 0 ${placed.width} ${placed.height}`}
-          width={placed.width}
-          height={placed.height}
-          role="group"
-          aria-label="The expansion's graph"
-        >
-          {drawn.edges.map((edge) => (
-            <path
-              key={`${edge.from} ${edge.to}`}
-              className="recipe-graph-edge"
-              data-from={edge.from}
-              data-to={edge.to}
-              d={placed.pathOf(edge.from, edge.to)}
-            />
-          ))}
-          {drawn.nodes.map((node) => {
-            const at = placed.at(node.path);
-            return (
-              <g
-                key={node.path}
-                className="recipe-graph-node"
-                role="button"
-                tabIndex={0}
-                aria-label={node.label}
-                aria-pressed={pressed(node.path)}
-                transform={`translate(${at.x ?? 0}, ${at.y ?? 0})`}
-                onClick={() => {
-                  setSelected(node.path);
-                }}
-                onKeyDown={(event) => {
-                  selectWhen(event, node.path);
-                }}
-              >
-                <rect x={-NODE_WIDTH / 2} y={-NODE_HEIGHT / 2} width={NODE_WIDTH} height={NODE_HEIGHT} rx={8} />
-                <text textAnchor="middle" dominantBaseline="central">
-                  {node.label}
-                </text>
-              </g>
-            );
-          })}
-        </svg>
+        <Drawing
+          label="The expansion's graph"
+          nodes={drawn.nodes}
+          edges={drawn.edges}
+          selected={highlighted}
+          onSelect={setSelected}
+        />
       </section>
     </>
   );
@@ -240,89 +166,96 @@ export function RecipeGraph({ graph }: { graph: GraphView }) {
  * one node selects it.
  */
 export function DraftGraph(props: {
-  readonly nodes: readonly DraftNode[];
-  readonly edges: readonly DraftEdge[];
+  readonly nodes: readonly DrawnNode[];
+  readonly edges: readonly DrawnEdge[];
   readonly onConnect: (from: string, to: string) => void;
 }) {
-  const { nodes, edges, onConnect } = props;
   const [selected, setSelected] = useState<string>();
-  // The node the pointer went down on, so the one it comes up on knows where the drag began.
-  const dragging = useRef<string | undefined>(undefined);
-  const placed = layoutOf(
-    nodes.map((node) => node.id),
-    edges,
-  );
-  const selectWhen = (event: KeyboardEvent<SVGGElement>, id: string) => {
-    if (event.key !== "Enter" && event.key !== " ") return;
-    event.preventDefault();
-    setSelected(id);
-  };
-
   return (
     <section aria-label="Recipe graph">
       <h2>Recipe graph</h2>
-      <svg
-        className="recipe-graph"
-        viewBox={`0 0 ${placed.width} ${placed.height}`}
-        width={placed.width}
-        height={placed.height}
-        role="group"
-        aria-label="The draft's graph"
-        onPointerDownCapture={() => {
-          dragging.current = undefined;
-        }}
-        onPointerUp={() => {
-          dragging.current = undefined;
-        }}
-      >
-        {edges.map((edge) => (
-          <path
-            key={`${edge.from} ${edge.to}`}
-            className={edge.identity === true ? "recipe-graph-edge recipe-graph-edge-identity" : "recipe-graph-edge"}
-            data-from={edge.from}
-            data-to={edge.to}
-            data-identity={edge.identity === true ? "true" : undefined}
-            d={placed.pathOf(edge.from, edge.to)}
-          />
-        ))}
-        {nodes.map((node) => {
-          const at = placed.at(node.id);
-          return (
-            <g
-              key={node.id}
-              className="recipe-graph-node"
-              role="button"
-              tabIndex={0}
-              aria-label={node.label}
-              aria-pressed={selected === node.id}
-              transform={`translate(${at.x ?? 0}, ${at.y ?? 0})`}
-              onClick={() => {
-                setSelected(node.id);
-              }}
-              onKeyDown={(event) => {
-                selectWhen(event, node.id);
-              }}
-              onPointerDown={(event) => {
-                // A touch browser captures the pointer on the node it went down on; let it go, so the release
-                // lands on the node under the finger.
-                if (event.pointerType === "touch") event.currentTarget.releasePointerCapture(event.pointerId);
-                dragging.current = node.id;
-              }}
-              onPointerUp={() => {
-                const from = dragging.current;
-                dragging.current = undefined;
-                if (from === undefined || from === node.id) return;
-                onConnect(from, node.id);
-              }}
-            >
-              <rect x={-NODE_WIDTH / 2} y={-NODE_HEIGHT / 2} width={NODE_WIDTH} height={NODE_HEIGHT} rx={8} />
-              <text textAnchor="middle" dominantBaseline="central">
-                {node.label}
-              </text>
-            </g>
-          );
-        })}
-      </svg>
+      <Drawing {...props} label="The draft's graph" selected={selected} onSelect={setSelected} />
     </section>
+  );
+}
+
+/** Both views select nodes by pointer or keyboard. Only the editor connects nodes by dragging. */
+function Drawing(props: {
+  readonly label: string;
+  readonly nodes: readonly DrawnNode[];
+  readonly edges: readonly DrawnEdge[];
+  readonly selected: string | undefined;
+  readonly onSelect: (id: string) => void;
+  readonly onConnect?: (from: string, to: string) => void;
+}) {
+  const { label, nodes, edges, selected, onSelect, onConnect } = props;
+  const placed = layoutOf(nodes, edges);
+  const dragging = useRef<string | undefined>(undefined);
+  return (
+    <svg
+      className="recipe-graph"
+      viewBox={`0 0 ${placed.width} ${placed.height}`}
+      width={placed.width}
+      height={placed.height}
+      role="group"
+      aria-label={label}
+      onPointerDownCapture={() => {
+        dragging.current = undefined;
+      }}
+      onPointerUp={() => {
+        dragging.current = undefined;
+      }}
+    >
+      {edges.map((edge) => (
+        <path
+          key={`${edge.from} ${edge.to}`}
+          className={edge.identity === true ? "recipe-graph-edge recipe-graph-edge-identity" : "recipe-graph-edge"}
+          data-from={edge.from}
+          data-to={edge.to}
+          data-identity={edge.identity === true ? "true" : undefined}
+          d={placed.pathOf(edge.from, edge.to)}
+        />
+      ))}
+      {nodes.map((node) => {
+        const at = placed.at(node.id);
+        return (
+          <g
+            key={node.id}
+            className="recipe-graph-node"
+            role="button"
+            tabIndex={0}
+            aria-label={node.label}
+            aria-pressed={selected === node.id}
+            transform={`translate(${at.x ?? 0}, ${at.y ?? 0})`}
+            onClick={() => {
+              onSelect(node.id);
+            }}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" && event.key !== " ") return;
+              event.preventDefault();
+              onSelect(node.id);
+            }}
+            onPointerDown={(event) => {
+              if (!onConnect) return;
+              // A touch browser captures the pointer on the node it went down on; let it go, so the release
+              // lands on the node under the finger.
+              if (event.pointerType === "touch") event.currentTarget.releasePointerCapture(event.pointerId);
+              dragging.current = node.id;
+            }}
+            onPointerUp={() => {
+              const from = dragging.current;
+              dragging.current = undefined;
+              if (from === undefined || from === node.id) return;
+              onConnect?.(from, node.id);
+            }}
+          >
+            <rect x={-NODE_WIDTH / 2} y={-NODE_HEIGHT / 2} width={NODE_WIDTH} height={NODE_HEIGHT} rx={8} />
+            <text textAnchor="middle" dominantBaseline="central">
+              {node.label}
+            </text>
+          </g>
+        );
+      })}
+    </svg>
   );
 }

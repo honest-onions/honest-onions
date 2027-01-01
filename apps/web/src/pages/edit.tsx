@@ -7,7 +7,6 @@ import { useApi } from "../api/context.ts";
 import { useLoad } from "../api/useLoad.ts";
 import {
   amountOf,
-  canConnect,
   draftOn,
   findingAt,
   labelOf,
@@ -206,8 +205,9 @@ export function Editor(props: {
   /** Feeds one node into another when the format allows it, as one undo step. */
   const connect = (from: string, to: string) => {
     // The disabled fieldset stops form controls, but the recipe graph also accepts SVG drags.
-    if (locked || !canConnect(draft, from, to)) return;
-    commit(withEdge(draft, from, to));
+    if (locked) return;
+    const next = withEdge(draft, from, to);
+    if (next !== draft) commit(next);
   };
 
   /** Drops the edge from one node into another, as one undo step. */

@@ -1,12 +1,5 @@
 import { dependencies, nodeOfRef, refOf } from "@honestonions/engines/core";
-import {
-  Node,
-  type ControlEdge,
-  type Implementation,
-  type OpNode,
-  type UseNode,
-  type Version,
-} from "@honestonions/recipe-schema";
+import { Node, type Implementation, type OpNode, type UseNode, type Version } from "@honestonions/recipe-schema";
 import { loadLexicon } from "@honestonions/techniques";
 import type { Schemas } from "../api/client.ts";
 
@@ -84,25 +77,20 @@ export function withNode(version: Version, node: Node): Version {
   };
 }
 
-/** Whether `to` can take `from` as a new input. L0 steps have only their fixed ordering. */
-export function canConnect(version: Version, from: string, to: string): boolean {
-  if (version.implementation.maturity === "L0") return false;
-  const nodes = version.implementation.nodes;
-  const target = nodes.find((node) => node.id === to);
-  if (from === to || target === undefined || !nodes.some((node) => node.id === from)) return false;
-  if (target.kind !== "op" && target.kind !== "discard") return false;
-  return !dependencies(target).includes(from);
-}
-
 /**
- * The same Version with `from` feeding `to`, and, when nothing else depends on `to` yet, the output that drew
- * from `from` drawing from the new step instead.
+ * Add one new input to a step or discard. A refused connection returns the original draft so it leaves
+ * undo untouched. L0 steps have only their fixed ordering.
  */
 export function withEdge(version: Version, from: string, to: string): Version {
   const impl = version.implementation;
-  const nodes = impl.nodes.map((node) => (node.id === to ? withInput(node, from) : node));
-  const target = nodes.find((node) => node.id === to);
-  const carries = target?.kind === "op" && !nodes.some((node) => node.id !== to && dependencies(node).includes(to));
+  if (impl.maturity === "L0" || from === to || !impl.nodes.some((node) => node.id === from)) return version;
+  const target = impl.nodes.find((node) => node.id === to);
+  if (!target || (target.kind !== "op" && target.kind !== "discard") || dependencies(target).includes(from))
+    return version;
+
+  const nodes = impl.nodes.map((node) => (node === target ? { ...target, in: [...(target.in ?? []), from] } : node));
+  // Only a new last step takes over the output of the step it draws from.
+  const carries = target.kind === "op" && !nodes.some((node) => node.id !== to && dependencies(node).includes(to));
   return {
     ...version,
     implementation: { ...impl, nodes, outputs: carries ? outputsMoved(impl.outputs, from, to) : impl.outputs },
@@ -111,11 +99,7 @@ export function withEdge(version: Version, from: string, to: string): Version {
 
 /** The same Version without the edge from `from` to `to`: its input, its `bind`, its ordering, and its `start-when` edge. */
 export function withoutEdge(version: Version, from: string, to: string): Version {
-  return editNode(version, to, (node) => {
-    const unlinked = withoutBinding(withoutInput(node, from), from);
-    if (unlinked.kind !== "op") return unlinked;
-    return withoutStart(withoutAfter(unlinked, from), from);
-  });
+  return editNode(version, to, (node) => withoutReferences(node, from, "edge"));
 }
 
 /**
@@ -131,18 +115,13 @@ export function withoutNode(version: Version, id: string): Version {
   const nodes = impl.nodes
     .filter((node) => node.id !== id)
     .map((node) => {
-      const unlinked = withoutReferences(node, id);
+      const unlinked = withoutReferences(node, id, "node");
       if (previous !== undefined && node.kind === "op" && node.after?.[0] === id) {
         return { ...unlinked, after: [previous] };
       }
       return unlinked;
     });
-  const outputs = Object.fromEntries(
-    Object.entries(impl.outputs).map(([port, out]) => [
-      port,
-      next !== undefined && nodeOfRef(out.from) === id ? { ...out, from: next } : out,
-    ]),
-  );
+  const outputs = next === undefined ? impl.outputs : outputsMoved(impl.outputs, id, next);
   const lock = Object.fromEntries(
     Object.entries(version.lock).filter(([key]) => key !== id && !key.startsWith(`${id}:`)),
   );
@@ -155,20 +134,10 @@ export function findingAt(finding: Finding, impl: string, id: string): boolean {
   return finding.at === prefix || finding.at.startsWith(`${prefix}.`);
 }
 
-/** The same node with `id` added to its inputs; other kinds take none. */
-function withInput(node: Node, id: string): Node {
-  if (node.kind === "op") return { ...node, in: [...(node.in ?? []), id] };
-  if (node.kind === "discard") return { ...node, in: [...node.in, id] };
-  return node;
-}
-
 /** The same node without the inputs `id` feeds; an `in` list stays, even empty. */
 function withoutInput(node: Node, id: string): Node {
-  if (node.kind === "op" && node.in !== undefined) {
-    return { ...node, in: node.in.filter((item) => nodeOfRef(refOf(item)) !== id) };
-  }
-  if (node.kind === "discard") return { ...node, in: node.in.filter((item) => nodeOfRef(refOf(item)) !== id) };
-  return node;
+  if ((node.kind !== "op" && node.kind !== "discard") || node.in === undefined) return node;
+  return { ...node, in: node.in.filter((item) => nodeOfRef(refOf(item)) !== id) };
 }
 
 /** The same op without `id` in its `after`; the array goes when it empties. */
@@ -177,20 +146,6 @@ function withoutAfter(node: OpNode, id: string): OpNode {
   const after = node.after.filter((dep) => dep !== id);
   if (after.length > 0) return { ...node, after };
   const { after: _dropped, ...rest } = node;
-  return rest;
-}
-
-/** The same op without its `start-when` edge from `id`; the array goes when it empties. */
-function withoutStart(node: OpNode, id: string): OpNode {
-  return withoutControl(node, (edge) => edge.type === "start-when" && edge.from === id);
-}
-
-/** The same op without the control edges `drop` picks out; the array goes when it empties. */
-function withoutControl(node: OpNode, drop: (edge: ControlEdge) => boolean): OpNode {
-  if (node.control === undefined) return node;
-  const control = node.control.filter((edge) => !drop(edge));
-  if (control.length > 0) return { ...node, control };
-  const { control: _dropped, ...rest } = node;
   return rest;
 }
 
@@ -216,13 +171,18 @@ function withoutBinds(bind: NonNullable<UseNode["bind"]>, id: string): NonNullab
   );
 }
 
-/** The same node with every edge and `bind` entry that named `id` dropped. */
-function withoutReferences(node: Node, id: string): Node {
+/** Removing a dependency leaves peers synchronized. Removing the node also drops links to it as a peer. */
+function withoutReferences(node: Node, id: string, remove: "edge" | "node"): Node {
   const unlinked = withoutBinding(withoutInput(node, id), id);
   if (unlinked.kind !== "op") return unlinked;
-  return withoutControl(withoutAfter(unlinked, id), (edge) =>
-    edge.type === "start-when" ? edge.from === id : edge.with === id,
+  const op = withoutAfter(unlinked, id);
+  if (!op.control) return op;
+  const control = op.control.filter((edge) =>
+    edge.type === "start-when" ? edge.from !== id : remove === "edge" || edge.with !== id,
   );
+  if (control.length > 0) return { ...op, control };
+  const { control: _dropped, ...rest } = op;
+  return rest;
 }
 
 /** The last input reference supplied by an `op`, including its port when named. */
