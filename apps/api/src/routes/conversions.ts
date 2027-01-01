@@ -9,7 +9,7 @@ import type { AppEnv } from "../context.ts";
 import { queueConversion } from "../conversion.ts";
 import { getRef, getVersion } from "../objects.ts";
 import { problem, problemResponses } from "../problems.ts";
-import { householdOf, jsonOf, requireHousehold, type RouteResult } from "../request.ts";
+import { householdOf, invalidField, jsonOf, requireHousehold, type RouteResult } from "../request.ts";
 
 /** One reply that failed the pipeline's checks: the stage it answered, and what was wrong with it. */
 const ConversionFailureSchema = z.object({
@@ -84,11 +84,8 @@ export function registerConversions(app: OpenAPIHono<AppEnv>, db: NodePgDatabase
 
     const json = await jsonOf(c);
     if (json instanceof Response) return json;
-    const { body } = json;
-    const request = CreateConversionBody.safeParse(body);
-    if (!request.success) {
-      return problem(c, "validation-failed", { errors: [{ pointer: "/body/ref", code: "custom" }] });
-    }
+    const request = CreateConversionBody.safeParse(json.body);
+    if (!request.success) return invalidField(c, "ref");
 
     if (model === undefined) return problem(c, "conflict", { detail: "no conversion model is configured" });
 

@@ -218,6 +218,21 @@ describe("library API", () => {
     expect(bad).toMatchObject({ errors: [{ pointer: "/path/ref" }] });
   });
 
+  test("recipe writes and checks decode JSON before validating the ref, then validate the body", async () => {
+    const { app, mine } = await setup();
+    for (const route of ["versions", "check", "extract", "inline"]) {
+      const send = (body: string) =>
+        app.request(`/api/v1/recipes/Not%20A%20Name/${route}`, {
+          method: "POST",
+          headers: { Cookie: mine, Origin: ORIGIN, "Content-Type": "application/json" },
+          body,
+        });
+      await problemOf(await send("{"), 400, "malformed-request");
+      const bad = await problemOf(await send("{}"), 422, "validation-failed");
+      expect(bad).toMatchObject({ errors: [{ pointer: "/path/ref" }] });
+    }
+  });
+
   test("an unknown recipe or object is not found", async () => {
     const { get } = await setup();
     await problemOf(await get("/recipes/nothing"), 404, "not-found");

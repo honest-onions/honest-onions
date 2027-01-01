@@ -5,7 +5,7 @@ import type { AppEnv } from "../context.ts";
 import { previewFork } from "../fork-preview.ts";
 import { createFork, getForkLineage } from "../forks.ts";
 import { problem, problemResponses, toValidationErrors } from "../problems.ts";
-import { householdOf, jsonOf, requireHousehold, type RouteResult } from "../request.ts";
+import { bodyOf, householdOf, requireHousehold, type RouteResult } from "../request.ts";
 import { RecipeVersionSchema } from "./library.ts";
 
 // Pending conversions are temporary refs. Recording either end of a fork would prevent draft deletion.
@@ -128,13 +128,10 @@ export function registerForks(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): voi
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
 
-    const json = await jsonOf(c);
-    if (json instanceof Response) return json;
+    const body = await bodyOf(c, ForkBodySchema);
+    if (body instanceof Response) return body;
 
-    const parsed = ForkBodySchema.safeParse(json.body);
-    if (!parsed.success) return problem(c, "validation-failed", { errors: toValidationErrors("json", parsed.error) });
-
-    const result = await createFork(db, householdId, parsed.data);
+    const result = await createFork(db, householdId, body);
     if (!result.ok) {
       if (result.reason === "not-found") return problem(c, "not-found");
       if (result.reason === "conflict") return problem(c, "conflict");

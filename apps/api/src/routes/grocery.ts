@@ -4,7 +4,14 @@
 import { randomUUID } from "node:crypto";
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import { schema, withNamespace } from "@honestonions/db";
-import { type CookBatchBindings, type Expansion, type Library, expand, productName } from "@honestonions/engines/core";
+import {
+  type CookBatchBindings,
+  type Expansion,
+  type Library,
+  compareCodeUnits,
+  expand,
+  productName,
+} from "@honestonions/engines/core";
 import { type ShoppingCook, shoppingList, shoppingListForCooks } from "@honestonions/engines/scale";
 import { ProductId, Ref, type Quantity, displayQuantity, parseQuantity } from "@honestonions/recipe-schema";
 import { withHouseholdSync } from "@honestonions/household-sync";
@@ -24,9 +31,9 @@ import {
 } from "../groceries.ts";
 import { containsInvalidJsonbText, invalidRecipeMap } from "../jsonb.ts";
 import { getRef } from "../objects.ts";
-import { problem, problemResponses, toValidationErrors } from "../problems.ts";
+import { problem, problemResponses } from "../problems.ts";
 import { loadRecipe } from "../recipes.ts";
-import { householdOf, invalidField, jsonOf, type RouteResult } from "../request.ts";
+import { bodyOf, householdOf, invalidField, type RouteResult } from "../request.ts";
 import { paramFits, unusableRecipeIssues } from "./library.ts";
 import { StockQuantity } from "./pantry.ts";
 
@@ -232,9 +239,7 @@ export const clearCheckedGroceryItems = createRoute({
 /** A source's params and choices as a key, so one Version at that source is expanded once per request. */
 function sourceKey(source: GrocerySource): string {
   const pairs = (record: Readonly<Record<string, string>>) =>
-    Object.entries(record)
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-      .map(([name, value]) => [name, value]);
+    Object.entries(record).sort(([a], [b]) => compareCodeUnits(a, b));
   return JSON.stringify([source.version, pairs(source.params), pairs(source.choose)]);
 }
 
@@ -365,13 +370,11 @@ export function registerGrocery(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
   app.post(previewGrocery.getRoutingPath(), async (c): RouteResult<typeof previewGrocery> => {
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
-    const json = await jsonOf(c);
-    if (json instanceof Response) return json;
-    const parsed = StockSchema.safeParse(json.body);
-    if (!parsed.success) return problem(c, "validation-failed", { errors: toValidationErrors("json", parsed.error) });
-    if (parsed.data.household !== undefined && parsed.data.household !== householdId) return problem(c, "not-found");
+    const body = await bodyOf(c, StockSchema);
+    if (body instanceof Response) return body;
+    if (body.household !== undefined && body.household !== householdId) return problem(c, "not-found");
     const stock = new Map<string, Quantity>();
-    for (const [index, entry] of parsed.data.stock.entries()) {
+    for (const [index, entry] of body.stock.entries()) {
       const id = entry.id.toLowerCase();
       if (stock.has(id)) return invalidField(c, `stock/${String(index)}/id`);
       stock.set(id, parseQuantity(entry.qty));
@@ -397,12 +400,9 @@ export function registerGrocery(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
 
-    const json = await jsonOf(c);
-    if (json instanceof Response) return json;
-    const { body } = json;
-    const parsed = NewGroceryItemSchema.safeParse(body);
-    if (!parsed.success) return problem(c, "validation-failed", { errors: toValidationErrors("json", parsed.error) });
-    const text = parsed.data.text.trim();
+    const body = await bodyOf(c, NewGroceryItemSchema);
+    if (body instanceof Response) return body;
+    const text = body.text.trim();
     if (text === "" || containsInvalidJsonbText(text)) return invalidField(c, "text");
 
     const id = randomUUID();
@@ -417,15 +417,10 @@ export function registerGrocery(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
 
-    const json = await jsonOf(c);
-    if (json instanceof Response) return json;
-    const { body } = json;
-    const invalidMap = invalidRecipeMap(body);
-    if (invalidMap) return invalidField(c, invalidMap);
-    const parsed = FromRecipeSchema.safeParse(body);
-    if (!parsed.success) return problem(c, "validation-failed", { errors: toValidationErrors("json", parsed.error) });
+    const body = await bodyOf(c, FromRecipeSchema, invalidRecipeMap);
+    if (body instanceof Response) return body;
 
-    const ref = await getRef(db, householdId, parsed.data.ref);
+    const ref = await getRef(db, householdId, body.ref);
     if (ref === undefined) return problem(c, "not-found");
     return addSource(
       c,
@@ -433,8 +428,8 @@ export function registerGrocery(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
       {
         ref: ref.name,
         version: ref.target,
-        params: parsed.data.params ?? {},
-        choose: parsed.data.choose ?? {},
+        params: body.params ?? {},
+        choose: body.choose ?? {},
       },
       "ref",
     );
@@ -444,10 +439,8 @@ export function registerGrocery(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
   app.post(addCookToGroceryList.getRoutingPath(), async (c): RouteResult<typeof addCookToGroceryList> => {
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
-    const json = await jsonOf(c);
-    if (json instanceof Response) return json;
-    const parsed = FromCookSchema.safeParse(json.body);
-    if (!parsed.success) return problem(c, "validation-failed", { errors: toValidationErrors("json", parsed.error) });
+    const body = await bodyOf(c, FromCookSchema);
+    if (body instanceof Response) return body;
 
     const { cooks } = schema;
     const [cook] = await withNamespace(db, householdId, (tx) =>
@@ -461,7 +454,7 @@ export function registerGrocery(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
           timeline: cooks.timeline,
         })
         .from(cooks)
-        .where(and(eq(cooks.namespaceId, householdId), eq(cooks.id, parsed.data.cook)))
+        .where(and(eq(cooks.namespaceId, householdId), eq(cooks.id, body.cook)))
         .limit(1),
     );
     if (cook === undefined) return problem(c, "not-found");
@@ -527,14 +520,11 @@ export function registerGrocery(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
     // A non-uuid id never reaches Postgres, where it would be a type error rather than a missing row.
     if (!z.uuid().safeParse(itemId).success) return problem(c, "not-found");
 
-    const json = await jsonOf(c);
-    if (json instanceof Response) return json;
-    const { body } = json;
-    const parsed = CheckGroceryItemSchema.safeParse(body);
-    if (!parsed.success) return problem(c, "validation-failed", { errors: toValidationErrors("json", parsed.error) });
+    const body = await bodyOf(c, CheckGroceryItemSchema);
+    if (body instanceof Response) return body;
 
     const updated = await withHouseholdSync(db, householdId, (tx, locked) =>
-      editGrocery(tx, householdId, locked, putGrocery(itemId, parsed.data), "web"),
+      editGrocery(tx, householdId, locked, putGrocery(itemId, body), "web"),
     );
     if (!updated) return problem(c, "not-found");
     return c.body(null, 204);

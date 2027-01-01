@@ -6,8 +6,8 @@ import type { AppEnv } from "../context.ts";
 import { StoredCookInstant } from "../cook-time.ts";
 import { containsInvalidJsonbText } from "../jsonb.ts";
 import { getVersion } from "../objects.ts";
-import { problem, problemResponses, toValidationErrors } from "../problems.ts";
-import { householdOf, invalidField, jsonOf, type RouteResult } from "../request.ts";
+import { problem, problemResponses } from "../problems.ts";
+import { bodyOf, householdOf, invalidField, type RouteResult } from "../request.ts";
 import { recordCookEvent } from "../timing-consent.ts";
 import { CookEventTypeSchema, eventNodes, StoredTimeline } from "./cooks.ts";
 import { timingActor, TimingBinding } from "./timing-consent.ts";
@@ -65,17 +65,13 @@ export function registerCookEvents(app: OpenAPIHono<AppEnv>, db: NodePgDatabase)
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
 
-    const json = await jsonOf(c);
-    if (json instanceof Response) return json;
-    const { body } = json;
-    const parsed = NewCookEventSchema.safeParse(body);
-    if (!parsed.success) return problem(c, "validation-failed", { errors: toValidationErrors("json", parsed.error) });
+    const event = await bodyOf(c, NewCookEventSchema);
+    if (event instanceof Response) return event;
 
     const id = c.req.param("id");
     if (!z.uuid().safeParse(id).success) return problem(c, "not-found");
     const actor = timingActor(c, householdId);
     if (!actor) return problem(c, "unauthorized");
-    const event = parsed.data;
     if (event.timing && event.timing.binding !== actor.binding) return problem(c, "conflict");
     const [cook] = await withNamespace(db, householdId, (tx) =>
       tx

@@ -15,7 +15,7 @@ import {
 import { InvalidMirrorSelection, MirrorConflict } from "../mirror.ts";
 import { StoredRef } from "../objects.ts";
 import { problem, problemResponses, toValidationErrors } from "../problems.ts";
-import { householdOf, invalidField, type RouteResult } from "../request.ts";
+import { householdOf, invalidField, mediaTypeOf, type RouteResult } from "../request.ts";
 
 const MAX_FILES = 100;
 const previewLimits = {
@@ -185,8 +185,7 @@ export function registerMirror(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, max
   async function read<T extends { scope: z.infer<typeof scope> }>(c: Context<AppEnv>, schema: z.ZodType<T>) {
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
-    const type = c.req.header("content-type")?.split(";")[0]?.trim().toLowerCase();
-    if (type !== "application/json") return problem(c, "unsupported-media-type");
+    if (mediaTypeOf(c) !== "application/json") return problem(c, "unsupported-media-type");
     let body: unknown;
     try {
       const bytes = await c.req.raw.bytes();

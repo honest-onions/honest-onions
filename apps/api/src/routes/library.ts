@@ -27,7 +27,6 @@ import {
   EquipmentTypeId,
   type Implementation,
   MaturityLevel,
-  Product,
   ProductId,
   ReferenceSlug,
   privateProductId,
@@ -48,10 +47,10 @@ import { type CommitResult, commitVersions } from "../commit.ts";
 import { containsInvalidJsonbText } from "../jsonb.ts";
 import { getRef, getVersion, listRefs } from "../objects.ts";
 import { problem, problemResponses, toValidationErrors } from "../problems.ts";
-import { type LoadedRecipe, loadDraft, loadRecipe } from "../recipes.ts";
+import { type LoadedRecipe, loadDraft, loadProducts, loadRecipe } from "../recipes.ts";
 import { labels } from "../references.ts";
 import { optionalChoices } from "../optional-choices.ts";
-import { firstQueryValue, householdOf, jsonOf, requireHousehold, type RouteResult } from "../request.ts";
+import { firstQueryValue, householdOf, invalidField, jsonOf, requireHousehold, type RouteResult } from "../request.ts";
 
 /**
  * A Version as the document shows it: an opaque object, because a client only stores one and passes it back.
@@ -422,9 +421,59 @@ function productSlugOf(name: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
-/** The answer for a Version that has no canonical form, or that a server-built commit can't store. */
-const unstorable = (c: Context<AppEnv>, pointer = "/body") =>
-  problem(c, "validation-failed", { errors: [{ pointer, code: "custom" }] });
+/** Preserve the error order shared by recipe writes and checks. JSON decoding precedes ref validation. */
+async function recipeInput(c: Context<AppEnv>, db: NodePgDatabase) {
+  const householdId = await householdOf(c, db);
+  if (typeof householdId !== "string") return householdId;
+  const json = await jsonOf(c);
+  if (json instanceof Response) return json;
+  const params = RefParams.safeParse({ ref: c.req.param("ref") });
+  if (!params.success) return problem(c, "validation-failed", { errors: toValidationErrors("param", params.error) });
+  return { householdId, ref: params.data.ref, body: json.body };
+}
+
+/** Saving and checking a Version report just the first issue at each pointer. */
+async function versionInput(c: Context<AppEnv>, db: NodePgDatabase) {
+  const input = await recipeInput(c, db);
+  if (input instanceof Response) return input;
+  const parsed = Version.safeParse(input.body);
+  if (!parsed.success) {
+    const seen = new Set<string>();
+    const errors = toValidationErrors("json", parsed.error).filter(({ pointer }) => {
+      if (seen.has(pointer)) return false;
+      seen.add(pointer);
+      return true;
+    });
+    return problem(c, "validation-failed", { errors });
+  }
+  return { householdId: input.householdId, ref: input.ref, version: parsed.data };
+}
+
+/** Both extraction and inlining operate on the expected head, checked again at commit. */
+async function refactorInput<T extends { expected: string }>(
+  c: Context<AppEnv>,
+  db: NodePgDatabase,
+  schema: z.ZodType<T>,
+) {
+  const input = await recipeInput(c, db);
+  if (input instanceof Response) return input;
+  const parsed = schema.safeParse(input.body);
+  if (!parsed.success) return problem(c, "validation-failed", { errors: toValidationErrors("json", parsed.error) });
+  const ref = await getRef(db, input.householdId, input.ref);
+  if (!ref) return problem(c, "not-found");
+  if (ref.target !== parsed.data.expected) return problem(c, "conflict");
+  return { householdId: input.householdId, ref, body: parsed.data };
+}
+
+/** Point canonical-form refusals at the submitted Version or the field used to build it. */
+function checkedVersionId(c: Context<AppEnv>, version: Version, field?: string) {
+  try {
+    return versionId(version);
+  } catch (error) {
+    if (!(error instanceof CanonicalError)) throw error;
+    return invalidField(c, field);
+  }
+}
 
 /**
  * The problem response for a refused commit: a lost race is a conflict, and a refused Version is `invalid`,
@@ -433,7 +482,7 @@ const unstorable = (c: Context<AppEnv>, pointer = "/body") =>
 function refusedCommit(c: Context<AppEnv>, result: Exclude<CommitResult, { ok: true }>, sent: boolean) {
   if (result.reason === "conflict") return problem(c, "conflict");
   if (result.reason === "missing-object") return problem(c, "internal-error");
-  if (!sent) return unstorable(c);
+  if (!sent) return invalidField(c);
   const errors = result.refusals.map(({ path, code }) => ({ pointer: `/${path.join("/")}`, code }));
   return problem(c, "validation-failed", { errors });
 }
@@ -453,10 +502,7 @@ function lockNodeOf(key: string): string {
 
 /** Reuse the household's stored identity, even after a rename. Avoid reissuing an ID for a different Product. */
 async function extractionProduct(db: NodePgDatabase, householdId: string, slug: string, name: string) {
-  const rows = await withNamespace(db, householdId, (tx) =>
-    tx.select({ body: schema.products.body }).from(schema.products).where(eq(schema.products.namespaceId, householdId)),
-  );
-  const products = rows.map((row) => Product.parse(row.body));
+  const products = await loadProducts(db, householdId);
   const wanted = name.toLowerCase();
   const matches = products.filter(
     (product) => product.slug === slug || product.name.toLowerCase() === wanted || product.aliases?.includes(slug),
@@ -641,36 +687,16 @@ export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, nu
 
   app.openAPIRegistry.registerPath(saveRecipeVersion);
   app.post(saveRecipeVersion.getRoutingPath(), async (c): RouteResult<typeof saveRecipeVersion> => {
-    const householdId = await householdOf(c, db);
-    if (typeof householdId !== "string") return householdId;
-    const json = await jsonOf(c);
-    if (json instanceof Response) return json;
-    const { body } = json;
+    const input = await versionInput(c, db);
+    if (input instanceof Response) return input;
+    const { householdId, ref, version } = input;
 
-    const params = RefParams.safeParse({ ref: c.req.param("ref") });
-    if (!params.success) return problem(c, "validation-failed", { errors: toValidationErrors("param", params.error) });
-
-    const parsed = Version.safeParse(body);
-    if (!parsed.success) {
-      // One error per pointer: Zod reports a bad type and a bad length for one wrong field.
-      const errors = toValidationErrors("json", parsed.error).filter(
-        (error, index, all) => all.findIndex((other) => other.pointer === error.pointer) === index,
-      );
-      return problem(c, "validation-failed", { errors });
-    }
-    const version = parsed.data;
-
-    let id: string;
-    try {
-      id = versionId(version);
-    } catch (error) {
-      if (!(error instanceof CanonicalError)) throw error;
-      return unstorable(c);
-    }
+    const id = checkedVersionId(c, version);
+    if (typeof id !== "string") return id;
     // A first parent is what the ref must hold.
     const saved = await commitVersions(db, householdId, {
       versions: [{ body: version }],
-      moves: [{ name: params.data.ref, expected: version.parents[0] ?? null, target: id }],
+      moves: [{ name: ref, expected: version.parents[0] ?? null, target: id }],
     });
     // `path` starts with `body`, so the pointers are the request's.
     if (!saved.ok) return refusedCommit(c, saved, true);
@@ -817,35 +843,20 @@ export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, nu
 
   app.openAPIRegistry.registerPath(checkRecipeDraft);
   app.post(checkRecipeDraft.getRoutingPath(), async (c): RouteResult<typeof checkRecipeDraft> => {
-    const householdId = await householdOf(c, db);
-    if (typeof householdId !== "string") return householdId;
-    const json = await jsonOf(c);
-    if (json instanceof Response) return json;
-    const { body } = json;
-
-    const params = RefParams.safeParse({ ref: c.req.param("ref") });
-    if (!params.success) return problem(c, "validation-failed", { errors: toValidationErrors("param", params.error) });
-
-    const parsed = Version.safeParse(body);
-    if (!parsed.success) {
-      // One error per pointer: Zod reports a bad type and a bad length for one wrong field.
-      const errors = toValidationErrors("json", parsed.error).filter(
-        (error, index, all) => all.findIndex((other) => other.pointer === error.pointer) === index,
-      );
-      return problem(c, "validation-failed", { errors });
-    }
-    const version = parsed.data;
+    const input = await versionInput(c, db);
+    if (input instanceof Response) return input;
+    const { householdId, ref, version } = input;
 
     // A draft belongs to a recipe the household holds; checking it stores nothing and moves no ref.
-    if ((await getRef(db, householdId, params.data.ref)) === undefined) return problem(c, "not-found");
+    if ((await getRef(db, householdId, ref)) === undefined) return problem(c, "not-found");
 
-    if (containsInvalidJsonbText(version)) return unstorable(c);
+    if (containsInvalidJsonbText(version)) return invalidField(c);
     let loaded: LoadedRecipe;
     try {
       loaded = await loadDraft(db, householdId, version);
     } catch (error) {
       if (!(error instanceof CanonicalError)) throw error;
-      return problem(c, "validation-failed", { errors: [{ pointer: "/body", code: "custom" }] });
+      return invalidField(c);
     }
     const impl = version.implementation;
     const issues = [...loaded.issues, ...graphIssues(impl), ...lockedRecipeIssues(loaded)];
@@ -875,40 +886,27 @@ export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, nu
 
   app.openAPIRegistry.registerPath(extractSubRecipeRoute);
   app.post(extractSubRecipeRoute.getRoutingPath(), async (c): RouteResult<typeof extractSubRecipeRoute> => {
-    const householdId = await householdOf(c, db);
-    if (typeof householdId !== "string") return householdId;
-    const json = await jsonOf(c);
-    if (json instanceof Response) return json;
-    const { body } = json;
+    const input = await refactorInput(c, db, ExtractRecipeBodySchema);
+    if (input instanceof Response) return input;
+    const { householdId, ref, body } = input;
+    const { expected, nodes, product } = body;
 
-    const params = RefParams.safeParse({ ref: c.req.param("ref") });
-    if (!params.success) return problem(c, "validation-failed", { errors: toValidationErrors("param", params.error) });
-
-    const parsed = ExtractRecipeBodySchema.safeParse(body);
-    if (!parsed.success) return problem(c, "validation-failed", { errors: toValidationErrors("json", parsed.error) });
-    const { expected, nodes, product } = parsed.data;
-
-    const ref = await getRef(db, householdId, params.data.ref);
-    if (ref === undefined) return problem(c, "not-found");
-    if (ref.target !== expected) return problem(c, "conflict");
-
-    if (containsInvalidJsonbText(product)) return unstorable(c, "/body/product");
+    if (containsInvalidJsonbText(product)) return invalidField(c, "product");
     const name = product.trim();
     const slug = productSlugOf(name);
-    if (!ReferenceSlug.safeParse(slug).success)
-      return problem(c, "validation-failed", { errors: [{ pointer: "/body/product", code: "custom" }] });
+    if (!ReferenceSlug.safeParse(slug).success) return invalidField(c, "product");
 
     const match = await extractionProduct(db, householdId, slug, name);
-    if (!match) return unstorable(c, "/body/product");
+    if (!match) return invalidField(c, "product");
     const head = await getVersion(db, householdId, ref.target);
     if (head === undefined) return problem(c, "not-found");
 
     const childId = await freeNameOf(db, householdId, match.product.slug);
-    let made: { parent: Implementation; child: Implementation; lineage: Version["lineage"] } | undefined;
+    let made: ReturnType<typeof extractSubRecipe>;
     try {
       made = extractSubRecipe(head.implementation, nodes, match.product.id, childId);
     } catch {
-      return problem(c, "validation-failed", { errors: [{ pointer: "/body/nodes", code: "custom" }] });
+      return invalidField(c, "nodes");
     }
     const child: Implementation = { ...made.child, name };
 
@@ -916,13 +914,8 @@ export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, nu
     const childNodes = new Set(child.nodes.map((node) => node.id));
     const childLock = Object.fromEntries(Object.entries(head.lock).filter(([key]) => childNodes.has(lockNodeOf(key))));
     const childVersion: Version = { format: head.format, implementation: child, parents: [], lock: childLock };
-    let childVersionId: string;
-    try {
-      childVersionId = versionId(childVersion);
-    } catch (error) {
-      if (!(error instanceof CanonicalError)) throw error;
-      return problem(c, "validation-failed", { errors: [{ pointer: "/body/product", code: "custom" }] });
-    }
+    const childVersionId = checkedVersionId(c, childVersion, "product");
+    if (typeof childVersionId !== "string") return childVersionId;
     const useNode = made.parent.nodes.find(
       (node) => node.kind === "use" && "implementation" in node.select && node.select.implementation === childId,
     );
@@ -937,13 +930,8 @@ export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, nu
       lock: { ...parentLock, [useNode.id]: childVersionId },
       lineage: made.lineage,
     };
-    let parentId: string;
-    try {
-      parentId = versionId(parentVersion);
-    } catch (error) {
-      if (!(error instanceof CanonicalError)) throw error;
-      return problem(c, "validation-failed", { errors: [{ pointer: "/body/product", code: "custom" }] });
-    }
+    const parentId = checkedVersionId(c, parentVersion, "product");
+    if (typeof parentId !== "string") return parentId;
 
     const saved = await commitVersions(db, householdId, {
       versions: [{ body: parentVersion }, { body: childVersion }],
@@ -959,32 +947,20 @@ export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, nu
 
   app.openAPIRegistry.registerPath(inlineSubRecipeRoute);
   app.post(inlineSubRecipeRoute.getRoutingPath(), async (c): RouteResult<typeof inlineSubRecipeRoute> => {
-    const householdId = await householdOf(c, db);
-    if (typeof householdId !== "string") return householdId;
-    const json = await jsonOf(c);
-    if (json instanceof Response) return json;
-    const { body } = json;
-
-    const params = RefParams.safeParse({ ref: c.req.param("ref") });
-    if (!params.success) return problem(c, "validation-failed", { errors: toValidationErrors("param", params.error) });
-
-    const parsed = InlineRecipeBodySchema.safeParse(body);
-    if (!parsed.success) return problem(c, "validation-failed", { errors: toValidationErrors("json", parsed.error) });
-    const { expected, node } = parsed.data;
-
-    const ref = await getRef(db, householdId, params.data.ref);
-    if (ref === undefined) return problem(c, "not-found");
-    if (ref.target !== expected) return problem(c, "conflict");
+    const input = await refactorInput(c, db, InlineRecipeBodySchema);
+    if (input instanceof Response) return input;
+    const { householdId, ref, body } = input;
+    const { expected, node } = body;
 
     const loaded = await loadRecipe(db, householdId, ref.target);
     if (loaded === undefined) return problem(c, "not-found");
     const head = loaded.version;
 
-    let inlined: { implementation: Implementation; lineage: Version["lineage"] } | undefined;
+    let inlined: ReturnType<typeof inlineWithLineage>;
     try {
       inlined = inlineWithLineage(head.implementation, node, loaded.library);
     } catch {
-      return problem(c, "validation-failed", { errors: [{ pointer: "/body/node", code: "custom" }] });
+      return invalidField(c, "node");
     }
 
     const heldLock = head.lock[node];
@@ -993,14 +969,13 @@ export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, nu
     if (held === undefined) return problem(c, "not-found");
 
     // The child's Lock entries move up, keyed by the ids the lineage record says the nodes took.
-    const record = inlined.lineage?.find((entry) => entry.kind === "inline");
+    const record = inlined.lineage.find((entry) => entry.kind === "inline");
     const renamed = record?.renamed ?? {};
     const lock: Record<string, string> = {};
     for (const [key, id] of Object.entries(head.lock)) if (key !== node) lock[key] = id;
     for (const [key, id] of Object.entries(held.lock)) {
-      const at = key.indexOf(":");
-      const named = at < 0 ? key : key.slice(0, at);
-      const suffix = at < 0 ? "" : key.slice(at);
+      const named = lockNodeOf(key);
+      const suffix = key.slice(named.length);
       const moved = Object.hasOwn(renamed, named) ? renamed[named] : undefined;
       lock[`${moved ?? named}${suffix}`] = id;
     }
@@ -1012,13 +987,8 @@ export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, nu
       lock,
       lineage: inlined.lineage,
     };
-    let id: string;
-    try {
-      id = versionId(version);
-    } catch (error) {
-      if (!(error instanceof CanonicalError)) throw error;
-      return unstorable(c, "/body/node");
-    }
+    const id = checkedVersionId(c, version, "node");
+    if (typeof id !== "string") return id;
     const saved = await commitVersions(db, householdId, {
       versions: [{ body: version }],
       moves: [{ name: ref.name, expected, target: id }],
@@ -1030,14 +1000,7 @@ export function registerLibrary(app: OpenAPIHono<AppEnv>, db: NodePgDatabase, nu
   app.openapi({ ...searchProducts, middleware }, async (c) => {
     const { householdId } = c.var;
     const needle = (c.req.valid("query").q ?? "").toLowerCase();
-    const rows = await withNamespace(db, householdId, (tx) =>
-      tx
-        .select({ body: schema.products.body })
-        .from(schema.products)
-        .where(eq(schema.products.namespaceId, householdId)),
-    );
-    const products = rows
-      .map((row) => Product.parse(row.body))
+    const products = (await loadProducts(db, householdId))
       .filter((product) =>
         [product.id, product.slug, product.name, ...(product.aliases ?? [])].some((text) =>
           text.toLowerCase().includes(needle),

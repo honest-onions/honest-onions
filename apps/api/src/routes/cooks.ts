@@ -42,9 +42,9 @@ import { readCookInstant, StoredCookInstant } from "../cook-time.ts";
 import { invalidRecipeMap } from "../jsonb.ts";
 import { loadKitchenProfile, storedCookKitchen } from "../kitchen.ts";
 import { getRef, getVersion } from "../objects.ts";
-import { problem, problemResponses, toValidationErrors } from "../problems.ts";
+import { problem, problemResponses } from "../problems.ts";
 import { type LoadedRecipe, loadRecipe } from "../recipes.ts";
-import { firstQueryValue, householdOf, invalidField, jsonOf, requireHousehold, type RouteResult } from "../request.ts";
+import { bodyOf, firstQueryValue, householdOf, invalidField, requireHousehold, type RouteResult } from "../request.ts";
 import { paramFits, unusableRecipeIssues } from "./library.ts";
 import { registry, kitchen as templateKitchen, lexicon, stations, labels } from "../references.ts";
 
@@ -599,18 +599,13 @@ export function registerCooks(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): voi
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
 
-    const json = await jsonOf(c);
-    if (json instanceof Response) return json;
-    const { body } = json;
-    const invalidMap = invalidRecipeMap(body);
-    if (invalidMap) return invalidField(c, invalidMap);
-    const parsed = NewCookSchema.safeParse(body);
-    if (!parsed.success) return problem(c, "validation-failed", { errors: toValidationErrors("json", parsed.error) });
+    const body = await bodyOf(c, NewCookSchema, invalidRecipeMap);
+    if (body instanceof Response) return body;
 
-    const params = parsed.data.params ?? {};
-    const choose = parsed.data.choose ?? {};
-    const mode = parsed.data.mode ?? "jit";
-    const ref = await getRef(db, householdId, parsed.data.ref);
+    const params = body.params ?? {};
+    const choose = body.choose ?? {};
+    const mode = body.mode ?? "jit";
+    const ref = await getRef(db, householdId, body.ref);
     if (ref === undefined) return problem(c, "not-found");
     const loaded = await loadRecipe(db, householdId, ref.target);
     if (loaded === undefined) return problem(c, "not-found");
@@ -645,7 +640,7 @@ export function registerCooks(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): voi
           version: ref.target,
           params,
           choose,
-          serveBy: new Date(parsed.data.serveBy),
+          serveBy: new Date(body.serveBy),
           mode,
           kitchen: kitchen.id,
           timeline: stored,
@@ -801,12 +796,10 @@ export function registerCooks(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): voi
     if (typeof householdId !== "string") return householdId;
     const id = c.req.param("id");
     if (!z.uuid().safeParse(id).success) return problem(c, "not-found");
-    const json = await jsonOf(c);
-    if (json instanceof Response) return json;
-    const parsed = ServeTime.safeParse(json.body);
-    if (!parsed.success) return problem(c, "validation-failed", { errors: toValidationErrors("json", parsed.error) });
+    const body = await bodyOf(c, ServeTime);
+    if (body instanceof Response) return body;
 
-    const { expected, serveBy } = parsed.data;
+    const { expected, serveBy } = body;
     const failure = await withNamespace(db, householdId, async (tx) => {
       const match = and(eq(schema.cooks.namespaceId, householdId), eq(schema.cooks.id, id));
       // Lock before checking events. Their foreign key also locks this row on insert.
