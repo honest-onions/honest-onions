@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import type { Schemas } from "../api/client.ts";
 import { useApi } from "../api/context.ts";
-import { useLoad } from "../api/useLoad.ts";
+import { useLoad, watch } from "../api/useLoad.ts";
 import { recipePath } from "../recipe-path.ts";
 import { useWrite } from "./useWrite.ts";
 
@@ -87,44 +87,28 @@ function Follow(props: { readonly ref: string; readonly id: string; readonly but
   const api = useApi();
   const [seen, setSeen] = useState<Conversion | "unknown" | "mismatch">();
 
-  useEffect(() => {
-    const abort = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const look = async () => {
-      try {
-        const { data, response } = await api.GET("/api/v1/conversions/{id}", {
-          params: { path: { id } },
-          signal: abort.signal,
-        });
-        if (abort.signal.aborted) return;
-        // An id the server doesn't know names no conversion here, so the button is offered again.
-        if (response.status === 404) {
-          setSeen("unknown");
-          return;
-        }
-        if (!response.ok || data === undefined) {
-          timer = setTimeout(() => void look(), AGAIN_MS);
-          return;
-        }
-        if (data.ref !== ref) {
-          setSeen("mismatch");
-          return;
-        }
-        setSeen(data);
-        // A conversion still going is looked at again; one that is done or failed is not.
-        if (data.status === "queued" || data.status === "running") timer = setTimeout(() => void look(), AGAIN_MS);
-      } catch {
-        if (abort.signal.aborted) return;
-        // A read that failed otherwise keeps what is shown and asks again.
-        timer = setTimeout(() => void look(), AGAIN_MS);
-      }
-    };
-    void look();
-    return () => {
-      abort.abort();
-      if (timer !== undefined) clearTimeout(timer);
-    };
-  }, [api, id, ref]);
+  useEffect(
+    () =>
+      watch(
+        (signal) => api.GET("/api/v1/conversions/{id}", { params: { path: { id } }, signal }),
+        (result) => {
+          if (result.state === "failed") {
+            // A transient failure keeps the last progress. A missing id offers conversion again.
+            if (result.status !== 404) return AGAIN_MS;
+            setSeen("unknown");
+            return undefined;
+          }
+          const { data } = result;
+          if (data.ref !== ref) {
+            setSeen("mismatch");
+            return undefined;
+          }
+          setSeen(data);
+          return data.status === "queued" || data.status === "running" ? AGAIN_MS : undefined;
+        },
+      ),
+    [api, id, ref],
+  );
 
   if (seen === "unknown") return <>{button}</>;
   if (seen === "mismatch") return <Start ref={ref} button={button} />;

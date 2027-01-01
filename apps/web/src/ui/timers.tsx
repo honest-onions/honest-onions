@@ -6,7 +6,7 @@ type Task = Pick<Schemas["CookTask"], "node" | "range">;
 type Step = Pick<Schemas["CookStep"], "node" | "text">;
 
 /** The part of a recorded event a timer reads: its type, the step it names, and when it happened. */
-export type RecordedEvent = Pick<Schemas["CookEvent"], "type" | "node" | "at">;
+type RecordedEvent = Pick<Schemas["CookEvent"], "type" | "node" | "at">;
 
 /** A timer that is running: the step it times, the range it counts, and when it began (ms since the epoch). */
 export type Timer = {
@@ -18,7 +18,7 @@ export type Timer = {
 };
 
 /** A range a timer counts through, in seconds; `max` is absent unless it's above `min`. */
-export type TimerRange = { min: number; max: number | undefined };
+type TimerRange = { min: number; max: number | undefined };
 
 /**
  * The seconds a step's task runs, or none when the step is untimed: no task for it (an L0 recipe's op), or a
@@ -41,35 +41,24 @@ export function runningTimers(
   events: readonly RecordedEvent[],
 ): Timer[] {
   const startedAt = new Map<string, number>();
-  const order: string[] = [];
-  for (const event of events) {
-    const node = event.node;
-    if (node === null) continue;
-    if (event.type === "timer-start") {
-      const at = order.indexOf(node);
-      if (at !== -1) order.splice(at, 1);
-      order.push(node);
-      startedAt.set(node, Date.parse(event.at));
-    } else if (event.type === "timer-stop") {
-      startedAt.delete(node);
-      const at = order.indexOf(node);
-      if (at !== -1) order.splice(at, 1);
-    }
+  for (const { type, node, at } of events) {
+    if (node === null || (type !== "timer-start" && type !== "timer-stop")) continue;
+    // Deleting before reinsertion moves a restarted timer to the end of the Map.
+    startedAt.delete(node);
+    if (type === "timer-start") startedAt.set(node, Date.parse(at));
   }
   const timers: Timer[] = [];
-  for (const node of order) {
-    const began = startedAt.get(node);
+  for (const [node, began] of startedAt) {
     const step = steps.find((candidate) => candidate.node === node);
     const range = rangeOf(tasks, node);
-    if (began === undefined || step === undefined || range === undefined) continue;
-    timers.push({ node, text: step.text, startedAt: began, min: range.min, max: range.max });
+    if (step === undefined || range === undefined) continue;
+    timers.push({ node, text: step.text, startedAt: began, ...range });
   }
   return timers;
 }
 
 /** Seconds as a clock: `M:SS`, or `H:MM:SS` from an hour. */
-function clockOf(seconds: number): string {
-  const whole = Math.max(0, Math.ceil(seconds));
+function clockOf(whole: number): string {
   const hours = Math.floor(whole / 3600);
   const minutes = Math.floor((whole % 3600) / 60);
   const rest = String(whole % 60).padStart(2, "0");

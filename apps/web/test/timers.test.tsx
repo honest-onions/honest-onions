@@ -207,6 +207,19 @@ describe("focus mode timers", () => {
     expect(second).toContain("Cool the cake.");
   });
 
+  test("restarting a timer moves it behind timers started earlier and keeps only its latest start", async () => {
+    const events = [
+      event("timer-start", "bake", 240),
+      event("timer-start", "cool", 60),
+      event("timer-start", "bake", 0),
+    ];
+    renderAt("/cooks/c1", cookApi(cook(events)).fake);
+    expect(await rows()).toEqual([
+      expect.stringContaining("Cool the cake."),
+      expect.stringMatching(/Bake the cake\.(10:00|9:59) left/),
+    ]);
+  });
+
   test("a running step can start its timer later", async () => {
     const events = [event("step-start", "bake", 30)];
     const api = cookApi(cook(events));

@@ -79,7 +79,7 @@ function sharedProgress(
  * The Cook's service.people roster names the owners of ordinary and inferred tasks
  * throughout the supplied history, even when the original timeline has stale labels.
  */
-export type SharedCookPlan = Omit<SharedTimeline, "tasks" | "issues"> & {
+type SharedCookPlan = Omit<SharedTimeline, "tasks" | "issues"> & {
   expansion: Expansion;
   library: Library;
   timeline: Timeline;

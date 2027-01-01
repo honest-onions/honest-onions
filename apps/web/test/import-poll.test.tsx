@@ -18,6 +18,7 @@ const done = {
 describe("the import screen after a failed request", () => {
   test.each([
     ["the server fails", () => json({ status: 500 }, 500)],
+    ["the server returns null", () => json(null)],
     [
       "the network drops",
       (): Response => {
