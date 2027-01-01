@@ -24,9 +24,6 @@ type EventType = Schemas["CookEventType"];
 /** The part of a recorded event a visit reads: its id, its type, the step it names, and when it happened. */
 type Recorded = Pick<Schemas["CookEvent"], "id" | "type" | "node" | "at">;
 
-/** Where a step is, read from the events that name it. */
-type StepState = "done" | "running" | "waiting";
-
 /** The words for a Cook that can't be shown; anything else keeps `Loaded`'s default. */
 function failureOf(status: number): string | undefined {
   if (status === 404) return "We couldn't find that cook.";
@@ -34,42 +31,35 @@ function failureOf(status: number): string | undefined {
 }
 
 /**
- * Where each step is: done when an event names it done, running when one started it and none finished it,
- * and waiting otherwise. Other event types say nothing about a step.
+ * Only step-start puts a step in Running. A timer also starts the overrun clock, even if it's stopped
+ * later. Step-done ends both, regardless of the order the events arrived.
  */
-function stepStates(steps: readonly Step[], events: readonly Recorded[]): StepState[] {
-  const named = (type: EventType) =>
-    new Set(events.filter((event) => event.type === type && event.node !== null).map((event) => event.node));
-  const done = named("step-done");
-  const started = named("step-start");
-  return steps.map((step) => (done.has(step.node) ? "done" : started.has(step.node) ? "running" : "waiting"));
-}
-
-/**
- * When each running step started, by its node: its earliest `step-start` or `timer-start`, unless a
- * `step-done` names it. Events on nodes this Cook has no step for are ignored.
- */
-function runningFrom(events: readonly Recorded[], steps: readonly Step[]): Map<string, number> {
+function stepProgress(steps: readonly Step[], events: readonly Recorded[]) {
   const nodes = new Set(steps.map((step) => step.node));
-  const done = new Set(
-    events.filter((event) => event.type === "step-done" && event.node !== null).map((event) => event.node),
-  );
-  const started = new Map<string, number>();
-  for (const event of events) {
-    const node = event.node;
+  const done = new Set<string>();
+  const started = new Set<string>();
+  const startedAt = new Map<string, number>();
+  for (const { node, type, at } of events) {
     if (node === null || !nodes.has(node) || done.has(node)) continue;
-    if (event.type !== "step-start" && event.type !== "timer-start") continue;
-    const at = Date.parse(event.at);
-    const first = started.get(node);
-    if (first === undefined || at < first) started.set(node, at);
+    if (type === "step-done") {
+      done.add(node);
+      startedAt.delete(node);
+      continue;
+    }
+    if (type !== "step-start" && type !== "timer-start") continue;
+    if (type === "step-start") started.add(node);
+    const time = Date.parse(at);
+    const first = startedAt.get(node);
+    if (first === undefined || time < first) startedAt.set(node, time);
   }
-  return started;
-}
-
-/** How long a step may run before it is overrunning: the longest of its timer range, else its shortest. */
-function overrunAfter(tasks: readonly Task[], node: string): number | undefined {
-  const range = rangeOf(tasks, node);
-  return range === undefined ? undefined : (range.max ?? range.min);
+  const waiting: Step[] = [];
+  const running: Step[] = [];
+  for (const step of steps) {
+    if (done.has(step.node)) continue;
+    if (started.has(step.node)) running.push(step);
+    else waiting.push(step);
+  }
+  return { waiting, running, startedAt };
 }
 
 /** A moment as the cook reads it, in their own time zone. */
@@ -92,15 +82,15 @@ function mergeEvents(server: readonly Recorded[], visit: readonly Recorded[]): R
 }
 
 /** Waiting steps sorted by their task's start in the latest replan, else the stored timeline (stable). */
-function orderWaiting(waiting: readonly Step[], replan: Replan | undefined, tasks: readonly Task[]): Step[] {
-  if (replan === undefined || replan.tasks.length === 0) return [...waiting];
+function orderWaiting(waiting: readonly Step[], replan: Replan | undefined, tasks: readonly Task[]): readonly Step[] {
+  if (replan === undefined || replan.tasks.length === 0) return waiting;
   const startOf = (node: string): number =>
     replan.tasks.find((task) => task.node === node)?.start ??
     tasks.find((task) => task.node === node)?.start ??
     Number.POSITIVE_INFINITY;
   return waiting
-    .map((step, index) => ({ step, index, start: startOf(step.node) }))
-    .sort((left, right) => (left.start === right.start ? left.index - right.index : left.start - right.start))
+    .map((step) => ({ step, start: startOf(step.node) }))
+    .sort((left, right) => left.start - right.start)
     .map((entry) => entry.step);
 }
 
@@ -121,13 +111,15 @@ function Additions({
 }) {
   if (task?.additions === undefined || task.additions.length === 0) return null;
   const start = started ?? Date.parse(serveBy) + task.start * 1000;
-  const parts = (from: string) => task.additions?.filter((addition) => addition.from === from).length ?? 0;
+  const parts = new Map<string, number>();
+  for (const { from } of task.additions) parts.set(from, (parts.get(from) ?? 0) + 1);
   return (
     <ul aria-label="Additions">
       {task.additions.map((addition) => {
         const source = step.additions?.find((candidate) => candidate.from === addition.from);
         const amount = typeof source?.amount === "string" ? ` (${source.amount})` : "";
-        const split = parts(addition.from) > 1 ? `, in ${String(parts(addition.from))} parts` : "";
+        const count = parts.get(addition.from) ?? 1;
+        const split = count > 1 ? `, in ${String(count)} parts` : "";
         return (
           <li key={`${addition.from}@${String(addition.at)}`}>
             {timeOf(new Date(start + (addition.at - task.start) * 1000))}: add {source?.name ?? addition.from}
@@ -176,13 +168,8 @@ function Focus({ cook }: { cook: Cook }) {
   // The steps already replanned on their own, so one that overruns asks once, not on every tick.
   const autoReplanned = useRef(new Set<string>());
 
-  const states = stepStates(cook.steps, events);
-  const stepsIn = (state: StepState) => cook.steps.filter((_step, index) => states[index] === state);
-  const waiting = orderWaiting(stepsIn("waiting"), replan, cook.timeline.tasks);
-  const current = waiting[0];
-  const coming = waiting.slice(1);
-  const running = stepsIn("running");
-  const startedAt = useMemo(() => runningFrom(events, cook.steps), [events, cook.steps]);
+  const { waiting, running, startedAt } = useMemo(() => stepProgress(cook.steps, events), [cook.steps, events]);
+  const [current, ...coming] = orderWaiting(waiting, replan, cook.timeline.tasks);
   const additionsFor = (step: Step) => (
     <Additions
       step={step}
@@ -246,14 +233,16 @@ function Focus({ cook }: { cook: Cook }) {
 
   // A timer can outlast its step, and stopping a timer leaves the step running until step-done.
   // Keep the clock ticking for both countdowns and overruns.
-  const timers = runningTimers(cook.steps, cook.timeline.tasks, events);
+  const timers = useMemo(
+    () => runningTimers(cook.steps, cook.timeline.tasks, events),
+    [cook.steps, cook.timeline.tasks, events],
+  );
   const { now: deviceNow, setNow: setDeviceNow } = useNow(timers.length > 0 || startedAt.size > 0);
   const [offset, setOffset] = useState(() => offsetOf(cook.now, deviceNow));
 
   // Fetches the Cook every ten seconds while the page is open, one request at a time, so another device's
   // events and serving time changes show here. The stored timeline stays relative to the deadline.
   useEffect(() => {
-    let alive = true;
     let inFlight = false;
     const abort = new AbortController();
     const refresh = async () => {
@@ -264,7 +253,7 @@ function Focus({ cook }: { cook: Cook }) {
           params: { path: { id: cook.id } },
           signal: abort.signal,
         });
-        if (!alive || !response.ok || data === undefined) return;
+        if (abort.signal.aborted || !response.ok || data === undefined) return;
         // Replace the last tick alongside the events, even if the device clock moved backward while idle.
         // The first render sees the server's time and subsequent ticks use the same offset.
         const device = Date.now();
@@ -289,7 +278,6 @@ function Focus({ cook }: { cook: Cook }) {
       void refresh();
     }, 10_000);
     return () => {
-      alive = false;
       abort.abort();
       clearInterval(tick);
     };
@@ -301,15 +289,15 @@ function Focus({ cook }: { cook: Cook }) {
   // Replans once each time a running step passes its longest time, so the cook sees the new serve time.
   useEffect(() => {
     for (const [node, started] of startedAt) {
-      const over = overrunAfter(cook.timeline.tasks, node);
-      if (over === undefined || autoReplanned.current.has(node)) continue;
-      if (now - started < over * 1000) continue;
+      if (autoReplanned.current.has(node)) continue;
+      const range = rangeOf(cook.timeline.tasks, node);
+      if (!range || now - started < (range.max ?? range.min) * 1000) continue;
       autoReplanned.current.add(node);
       void askReplan();
     }
   }, [now, startedAt, cook.timeline.tasks, askReplan]);
-  const timed = (step: Step) => rangeOf(cook.timeline.tasks, step.node) !== undefined;
-  const offerTimer = (step: Step) => timed(step) && !timers.some((timer) => timer.node === step.node);
+  const offerTimer = (step: Step) =>
+    rangeOf(cook.timeline.tasks, step.node) !== undefined && !timers.some((timer) => timer.node === step.node);
   const startTimer = (step: Step) => {
     // Sound is blocked until a tap, so the tap that starts the timer is also the one that readies it.
     armSound();
