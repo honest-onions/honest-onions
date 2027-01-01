@@ -28,7 +28,9 @@ export function watch<T>(
     try {
       const { data, response } = await read(abort.signal);
       result =
-        response.ok && data !== undefined ? { state: "ready", data } : { state: "failed", status: response.status };
+        response.ok && data !== undefined && data !== null
+          ? { state: "ready", data }
+          : { state: "failed", status: response.status };
     } catch {
       result = { state: "failed", status: 0 };
     }
