@@ -4,11 +4,11 @@
 // and counts leave research/data/ (ADR-016). Needs OPENROUTER_API_KEY.
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
-import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
-import { Bundle, parseStrictJson } from "@honestonions/recipe-schema";
+import { Bundle } from "@honestonions/recipe-schema";
 import * as z from "zod";
+import { DATA, fixtureProducts, PRODUCTS, researchModel } from "./cli-data.ts";
 import {
   baseOf,
   candidates,
@@ -23,12 +23,7 @@ import {
   rankedCsv,
   singletonShare,
 } from "./intermediates.ts";
-import { openRouter } from "./openrouter.ts";
-import { meter, SpendLimitError } from "./spend.ts";
-
-const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
-const DATA = `${ROOT}research/data/`;
-const LEDGER = `${DATA}spend.jsonl`;
+import { SpendLimitError } from "./spend.ts";
 
 const { values } = parseArgs({
   args: process.argv.slice(2).filter((arg) => arg !== "--"),
@@ -46,26 +41,9 @@ if (values.model === undefined || values.conversions === undefined || apiKey ===
   throw new Error("need --model, --conversions, and OPENROUTER_API_KEY");
 }
 
-const spent = existsSync(LEDGER)
-  ? (await readFile(LEDGER, "utf8"))
-      .split("\n")
-      .filter((line) => line !== "")
-      .reduce((sum, line) => sum + z.object({ costUsd: z.number() }).parse(JSON.parse(line)).costUsd, 0)
-  : 0;
-const model = values.model;
-const complete = meter(openRouter({ apiKey, model, fetch }), {
-  spentUsd: spent,
-  record: (costUsd) =>
-    appendFile(LEDGER, `${JSON.stringify({ at: new Date().toISOString(), model, costUsd })}\n`, "utf8"),
-  warn: (total) => process.stderr.write(`WARNING: conversion spend has reached $${total.toFixed(2)}\n`),
-});
+const complete = await researchModel({ apiKey, model: values.model, fetch });
 
-const fixtureProducts = await Promise.all(
-  readdirSync(`${ROOT}fixtures/recipes`)
-    .filter((file) => file.endsWith(".json"))
-    .map(async (file) => Bundle.parse(parseStrictJson(await readFile(`${ROOT}fixtures/recipes/${file}`, "utf8")))),
-);
-const bases = [...new Set(fixtureProducts.flatMap((b) => (b.products ?? []).map((p) => p.slug)))].sort();
+const bases = [...new Set((await fixtureProducts()).map((product) => product.slug))].sort();
 
 const source = conversionsDirectory(DATA, values.conversions, values.prompt);
 const out = `${DATA}intermediates/${values.conversions}`;
@@ -111,11 +89,10 @@ await Promise.all(Array.from({ length: Math.max(1, Number(values.concurrency)) }
 // In file order, not the order the replies came back, so the split below is the same on every run.
 const recipes = [...named].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, names]) => names);
 const ranked = rank(recipes);
-const products = `${ROOT}research/products/`;
-await mkdir(products, { recursive: true });
+await mkdir(PRODUCTS, { recursive: true });
 if (values.limit === undefined) {
-  await writeFile(`${products}candidates.csv`, rankedCsv(ranked));
-  await writeFile(`${products}coverage.svg`, coverageSvg(ranked));
+  await writeFile(`${PRODUCTS}candidates.csv`, rankedCsv(ranked));
+  await writeFile(`${PRODUCTS}coverage.svg`, coverageSvg(ranked));
 }
 
 const fit = fitZipf(ranked);
