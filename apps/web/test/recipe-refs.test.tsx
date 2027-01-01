@@ -309,16 +309,26 @@ function edited(text: string) {
   });
 }
 
-async function previewFork(local: Version, upstream: Version, check?: FakeApi[string]) {
+async function previewFork(
+  local: Version,
+  upstream: Version,
+  check?: FakeApi[string],
+  recheck?: (origin: Schemas["ForkLineage"], request: Request) => Response | Promise<Response>,
+) {
   const origin = {
     base: target,
-    fork: { name: ref, target: versionId(local) },
-    upstream: { name: "bread/toast", target: versionId(upstream) },
+    fork: { name: ref, target: versionId(local), seq: 1 },
+    upstream: { name: "bread/toast", target: versionId(upstream), seq: 2 },
   };
+  let loaded = false;
   const { user, requests } = renderAt(path, {
     ...(check && { [`POST ${api}/check`]: check }),
     [`GET ${api}/view`]: () => json({ ...view, target: origin.fork.target }),
-    "GET /api/v1/forks/lineage": () => json(origin),
+    "GET /api/v1/forks/lineage": (request) => {
+      if (loaded && recheck) return recheck(origin, request);
+      loaded = true;
+      return json(origin);
+    },
     "GET /api/v1/forks/preview": (request) => {
       expect(Object.fromEntries(new URL(request.url).searchParams)).toEqual({
         fork: ref,
@@ -411,6 +421,55 @@ test("checks a trial pin and Lock on the fork ref with both saved heads as paren
   expect(screen.queryByText(cleanCheck)).toBeNull();
   expect(screen.getByText(/still need validation/)).toBeTruthy();
   expect(requests.filter((request) => !request.startsWith("GET "))).toEqual([`POST ${api}/check`]);
+});
+
+test.each(["fork", "upstream", "upstream sequence", "base"])(
+  "a changed %s invalidates a clean combined recipe check",
+  async (change) => {
+    const { user, requests } = await previewFork(
+      version,
+      edited("Toast both sides."),
+      () => json(clean),
+      (origin) => {
+        const current = structuredClone(origin);
+        const other = versionId(edited("Toast longer."));
+        if (change === "upstream sequence") current.upstream.seq = 4;
+        else if (change === "base") current.base = other;
+        else if (change === "fork") current.fork.target = other;
+        else current.upstream.target = other;
+        return json(current);
+      },
+    );
+    await user.click(checkButton());
+    await screen.findByText(/Reload to check the latest recipes/);
+    expect(screen.queryByText(cleanCheck)).toBeNull();
+    expect(requests.slice(-2)).toEqual([`POST ${api}/check`, "GET /api/v1/forks/lineage"]);
+  },
+);
+
+test("a failed lineage recheck hides the result and a pending retry stops on dismissal", async () => {
+  const pending = Promise.withResolvers<Response>();
+  const signals: AbortSignal[] = [];
+  const { user } = await previewFork(
+    version,
+    edited("Toast both sides."),
+    () => json(clean),
+    (_origin, request) => {
+      signals.push(request.signal);
+      return signals.length === 1 ? json({}, 403) : pending.promise;
+    },
+  );
+  await user.click(checkButton());
+  await screen.findByText(/Couldn’t check the combined recipe/);
+  expect(screen.queryByText(cleanCheck)).toBeNull();
+  await user.click(checkButton());
+  await user.click(await button("Dismiss preview"));
+  expect(signals[1]?.aborted).toBe(true);
+  await act(async () => {
+    pending.resolve(json({}));
+    await pending.promise;
+  });
+  expect(screen.queryByText(/Reload to check the latest recipes/)).toBeNull();
 });
 
 test("a late check cannot replace issues or lint findings for a different choice or outlive dismissal", async () => {

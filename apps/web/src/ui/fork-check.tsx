@@ -1,6 +1,6 @@
-import type { Version } from "@honestonions/recipe-schema";
+import { canonicalJson, type Version } from "@honestonions/recipe-schema";
 import { useEffect, useRef, useState } from "react";
-import type { Schemas } from "../api/client.ts";
+import { privateRequest, type Schemas } from "../api/client.ts";
 import { useApi } from "../api/context.ts";
 import type { ApiResult } from "../api/useLoad.ts";
 
@@ -35,7 +35,7 @@ function reportFor({ data, response, error }: ApiResult<Schemas["CheckedDraft"]>
 }
 
 /** The preview remounts this check for each new choice or pair of saved heads. */
-export function ForkCheck({ recipeRef, draft }: { recipeRef: string; draft: Version }) {
+export function ForkCheck({ origin, draft }: { origin: Schemas["ForkLineage"]; draft: Version }) {
   const api = useApi();
   const [report, setReport] = useState<Report | "checking">();
   const pending = useRef<AbortController | null>(null);
@@ -48,11 +48,28 @@ export function ForkCheck({ recipeRef, draft }: { recipeRef: string; draft: Vers
     setReport("checking");
     try {
       const result = await api.POST("/api/v1/recipes/{ref}/check", {
-        params: { path: { ref: recipeRef } },
+        ...privateRequest,
+        params: { path: { ref: origin.fork.name } },
         body: draft,
         signal: request.signal,
       });
-      if (!request.signal.aborted) setReport(reportFor(result));
+      request.signal.throwIfAborted();
+      const report = reportFor(result);
+      if (report.failed) {
+        setReport(report);
+        return;
+      }
+      // Draft validation checks the submitted content. Either saved head may have moved during review.
+      const { data, response } = await api.GET("/api/v1/forks/lineage", {
+        ...privateRequest,
+        params: { query: { fork: origin.fork.name } },
+        signal: request.signal,
+      });
+      request.signal.throwIfAborted();
+      if (response.status !== 200 || !data) setReport(failed);
+      else if (canonicalJson(data) !== canonicalJson(origin))
+        setReport({ summary: "This fork or its upstream changed. Reload to check the latest recipes.", failed: true });
+      else setReport(report);
     } catch {
       if (!request.signal.aborted) setReport(failed);
     } finally {
