@@ -59,7 +59,7 @@ export type PrivatePageDraft = Readonly<{
 }>;
 
 export type PageTranscription = z.infer<typeof ProviderResponse>;
-export type PageProvider = () => Promise<unknown>;
+type PageProvider = () => Promise<unknown>;
 
 /**
  * Atomically save at most one private draft per namespace and import.
@@ -72,7 +72,7 @@ export type SavePageDraftOnce = (
   prepare: (takenStems: readonly string[]) => Promise<PrivatePageDraft>,
 ) => Promise<void>;
 
-export type PageDraftResult = "done" | "invalid-request" | "invalid-response" | "provider-failed" | "save-failed";
+type PageDraftResult = "done" | "invalid-request" | "invalid-response" | "provider-failed" | "save-failed";
 
 class PreparationError extends Error {
   readonly reason: "invalid-response" | "provider-failed";

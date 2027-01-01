@@ -19,10 +19,10 @@ export const problemTypes = {
 
 export type ProblemSlug = keyof typeof problemTypes;
 
-export const PROBLEM_TYPE_BASE = "https://honestonions.org/problems/";
-export const PROBLEM_CONTENT_TYPE = "application/problem+json";
+const PROBLEM_TYPE_BASE = "https://honestonions.org/problems/";
+const PROBLEM_CONTENT_TYPE = "application/problem+json";
 
-export const ValidationErrorSchema = z.object({
+const ValidationErrorSchema = z.object({
   pointer: z.string().openapi({ description: "RFC 6901 pointer under /body, /query, /path, or /headers." }),
   code: z.string().openapi({ description: "The Zod issue code, e.g. invalid_type." }),
 });
@@ -38,8 +38,8 @@ export const ProblemSchema = z
   })
   .openapi("Problem");
 
-export type Problem = z.infer<typeof ProblemSchema>;
-export type ValidationError = z.infer<typeof ValidationErrorSchema>;
+type Problem = z.infer<typeof ProblemSchema>;
+type ValidationError = z.infer<typeof ValidationErrorSchema>;
 
 const problemContent = { [PROBLEM_CONTENT_TYPE]: { schema: ProblemSchema } } as const;
 

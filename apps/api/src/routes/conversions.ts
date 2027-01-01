@@ -17,7 +17,7 @@ const ConversionFailureSchema = z.object({
   problems: z.array(z.string()).readonly().openapi({ description: "What about the reply did not match the checks." }),
 });
 
-export const ConversionSchema = z
+const ConversionSchema = z
   .object({
     id: z.string(),
     ref: z.string().openapi({ description: "The recipe ref the conversion reads." }),
@@ -30,7 +30,7 @@ export const ConversionSchema = z
   })
   .openapi("Conversion", { description: "One conversion of an L0 recipe, and what the job did with it." });
 
-export const CreatedConversionSchema = z
+const CreatedConversionSchema = z
   .object({ id: z.string() })
   .openapi("CreatedConversion", { description: "A queued conversion's id." });
 
@@ -39,7 +39,7 @@ const CreateConversionBody = z.object({
   ref: z.string().openapi({ description: "The ref that names the household's L0 recipe." }),
 });
 
-export const createConversion = createRoute({
+const createConversion = createRoute({
   method: "post",
   path: "/api/v1/conversions",
   operationId: "createConversion",
@@ -61,7 +61,7 @@ export const createConversion = createRoute({
 
 const ConversionIdParams = z.object({ id: z.string() });
 
-export const getConversion = createRoute({
+const getConversion = createRoute({
   method: "get",
   path: "/api/v1/conversions/{id}",
   operationId: "getConversion",

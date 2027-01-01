@@ -39,7 +39,7 @@ export class LlmCapExceededError extends Error {}
 export class LlmUnknownModelError extends Error {}
 
 /** The conversion pipeline owns parsing and repairs. The adapter returns each priced reply. */
-export interface Llm {
+interface Llm {
   text(request: {
     namespace: string;
     model: string;

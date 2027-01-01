@@ -17,7 +17,7 @@ export function dependenciesOf(version: Pick<Version, "parents" | "lock">): stri
 }
 
 /** A reason a Version can't be stored or used: a pointer under its body, its code, and whether it's a missing dependency. */
-export interface VersionProblem {
+interface VersionProblem {
   pointer: string;
   code: string;
   /** True when the Version's parent or Lock names an id the household doesn't hold. */
@@ -27,7 +27,7 @@ export interface VersionProblem {
 const escapePointer = (key: string) => key.replaceAll("~", "~0").replaceAll("/", "~1");
 
 /** Reports an unusable recipe, missing parents, and each invalid Lock key. */
-export function versionProblems(
+function versionProblems(
   version: Pick<Version, "implementation" | "parents" | "lock">,
   held: ReadonlySet<string>,
   versions: ReadonlyMap<string, Version>,
@@ -56,19 +56,19 @@ export function versionProblems(
 }
 
 /** A Version to store. `id` is what its sender claims it is; without one the server names it. */
-export interface NewVersion {
+interface NewVersion {
   id?: string;
   body: unknown;
 }
 
 /** A compare-and-swap ref move; `expected: null` creates the ref. */
-export interface RefMove {
+interface RefMove {
   name: string;
   expected: string | null;
   target: string;
 }
 
-export interface Commit {
+interface Commit {
   versions?: readonly NewVersion[];
   moves?: readonly RefMove[];
   /** Added when the household lacks them; one it already has is left as it is. */
@@ -79,7 +79,7 @@ export interface Commit {
  * Why a Version was refused: its place in `Commit.versions`, and the path under its sender's object (`id`, or
  * `body` and on), as JSON pointer segments.
  */
-export interface Refusal {
+interface Refusal {
   index: number;
   path: (string | number)[];
   code: string;

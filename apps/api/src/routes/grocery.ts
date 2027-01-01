@@ -37,7 +37,7 @@ import { bodyOf, householdOf, invalidField, type RouteResult } from "../request.
 import { paramFits, unusableRecipeIssues } from "./library.ts";
 import { StockQuantity } from "./pantry.ts";
 
-export const GroceryItemSchema = z
+const GroceryItemSchema = z
   .object({
     id: z.string(),
     product: ProductId.nullable().openapi({ description: "The Product the item buys; null for a manual item." }),
@@ -55,15 +55,15 @@ export const GroceryListSchema = z
   .object({ household: z.uuid(), items: z.array(GroceryItemSchema) })
   .openapi("GroceryList", { description: "A household's grocery list, in the order items were added." });
 
-export const NewGroceryItemSchema = z
+const NewGroceryItemSchema = z
   .object({ text: z.string().openapi({ description: "What to buy, in words." }) })
   .openapi("NewGroceryItem", { description: "A free-text item to add to the list." });
 
-export const CreatedGroceryItemSchema = z
+const CreatedGroceryItemSchema = z
   .object({ id: z.string() })
   .openapi("CreatedGroceryItem", { description: "An added item's id." });
 
-export const FromRecipeSchema = z
+const FromRecipeSchema = z
   .object({
     // The ref rule comes from the schema, so an invalid name is refused with a pointer to `/body/ref`.
     ref: Ref.shape.name,
@@ -82,17 +82,17 @@ const FromCookSchema = z.strictObject({ cook: z.uuid() }).openapi("GroceryFromCo
   description: "The id of a Cook in this household.",
 });
 
-export const AddedGroceryItemsSchema = z
+const AddedGroceryItemsSchema = z
   .object({ ids: z.array(z.string()) })
   .openapi("AddedGroceryItems", { description: "The items inserted or added to." });
 
-export const CheckGroceryItemSchema = z
+const CheckGroceryItemSchema = z
   .object({ checked: z.boolean() })
   .openapi("CheckGroceryItem", { description: "Whether the item is ticked off." });
 
 const IdParams = z.object({ id: z.string() });
 
-export const getGroceryList = createRoute({
+const getGroceryList = createRoute({
   method: "get",
   path: "/api/v1/grocery",
   operationId: "getGroceryList",
@@ -125,7 +125,7 @@ export const addGroceryItem = createRoute({
   },
 });
 
-export const addRecipeToGroceryList = createRoute({
+const addRecipeToGroceryList = createRoute({
   method: "post",
   path: "/api/v1/grocery/from-recipe",
   operationId: "addRecipeToGroceryList",
@@ -143,7 +143,7 @@ export const addRecipeToGroceryList = createRoute({
   },
 });
 
-export const addCookToGroceryList = createRoute({
+const addCookToGroceryList = createRoute({
   method: "post",
   path: "/api/v1/grocery/from-cook",
   operationId: "addCookToGroceryList",
@@ -201,7 +201,7 @@ const previewGrocery = createRoute({
   },
 });
 
-export const checkGroceryItem = createRoute({
+const checkGroceryItem = createRoute({
   method: "patch",
   path: "/api/v1/grocery/{id}",
   operationId: "checkGroceryItem",
@@ -226,7 +226,7 @@ export const deleteGroceryItem = createRoute({
   responses: { 204: { description: "The item was deleted." }, ...problemResponses },
 });
 
-export const clearCheckedGroceryItems = createRoute({
+const clearCheckedGroceryItems = createRoute({
   method: "post",
   path: "/api/v1/grocery/clear-checked",
   operationId: "clearCheckedGroceryItems",

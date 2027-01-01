@@ -2,11 +2,11 @@ import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import type { AppEnv } from "../context.ts";
 import { problem, problemResponses } from "../problems.ts";
 
-export const MeSchema = z
+const MeSchema = z
   .object({ id: z.string(), email: z.string(), name: z.string() })
   .openapi("Me", { description: "The signed-in user." });
 
-export const getMe = createRoute({
+const getMe = createRoute({
   method: "get",
   path: "/api/v1/me",
   operationId: "getMe",

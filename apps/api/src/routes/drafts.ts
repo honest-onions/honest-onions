@@ -14,7 +14,7 @@ import { problem, problemResponses } from "../problems.ts";
 import { householdOf, requireHousehold, type RouteResult } from "../request.ts";
 import { RecipeVersionSchema } from "./library.ts";
 
-export const RecipeDraftSchema = z
+const RecipeDraftSchema = z
   .object({
     ref: z.string().openapi({ description: "The recipe the draft waits on." }),
     target: z.string().openapi({ description: "The recipe's head id, which the draft's first parent is." }),
@@ -32,7 +32,7 @@ export const RecipeDraftSchema = z
 // The ref rule comes from the schema, so an invalid name is refused with a pointer to `/path/ref`.
 const RefParams = z.object({ ref: Ref.shape.name });
 
-export const getRecipeDraft = createRoute({
+const getRecipeDraft = createRoute({
   method: "get",
   path: "/api/v1/recipes/{ref}/draft",
   operationId: "getRecipeDraft",
@@ -53,7 +53,7 @@ const RejectQuery = z.strictObject({
   expected: Ref.shape.target.optional().openapi({ description: "The draft Version id returned when review began." }),
 });
 
-export const rejectRecipeDraft = createRoute({
+const rejectRecipeDraft = createRoute({
   method: "delete",
   path: "/api/v1/recipes/{ref}/draft",
   operationId: "rejectRecipeDraft",

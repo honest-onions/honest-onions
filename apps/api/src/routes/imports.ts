@@ -18,11 +18,11 @@ import {
 import { problem, problemResponses, toValidationErrors } from "../problems.ts";
 import { householdOf, invalidField, jsonOf, mediaTypeOf, type RouteResult } from "../request.ts";
 
-export const ImportStatusSchema = z.enum(["queued", "running", "done", "failed"]).openapi("ImportStatus", {
+const ImportStatusSchema = z.enum(["queued", "running", "done", "failed"]).openapi("ImportStatus", {
   description: "What an import is doing.",
 });
 
-export const ImportFailureSchema = z
+const ImportFailureSchema = z
   .object({
     index: z.number().int().openapi({ description: "The recipe's place among the archive's entries." }),
     name: z.string().optional().openapi({ description: "The recipe's name, when the archive gave one." }),
@@ -30,14 +30,14 @@ export const ImportFailureSchema = z
   })
   .openapi("ImportFailure", { description: "One recipe an import couldn't convert." });
 
-export const ImportRecipeSchema = z
+const ImportRecipeSchema = z
   .object({
     ref: z.string().openapi({ description: "The ref that now names the imported recipe." }),
     title: z.string().openapi({ description: "The recipe's title." }),
   })
   .openapi("ImportRecipe", { description: "One recipe an import added." });
 
-export const ImportSchema = z
+const ImportSchema = z
   .object({
     id: z.string(),
     status: ImportStatusSchema,
@@ -50,19 +50,19 @@ export const ImportSchema = z
   })
   .openapi("Import", { description: "One upload and what the job did with it." });
 
-export const CreatedImportSchema = z
+const CreatedImportSchema = z
   .object({ id: z.string() })
   .openapi("CreatedImport", { description: "A queued import's id." });
 
 /** The upload's one field: the household's `.paprikarecipes` archive. */
-export const ImportUploadSchema = z
+const ImportUploadSchema = z
   .object({
     file: z.string().openapi({ type: "string", format: "binary", description: "A Paprika `.paprikarecipes` archive." }),
   })
   .openapi("ImportUpload");
 
 /** A URL import's one field: the public page the household wants read. */
-export const UrlImportSchema = z
+const UrlImportSchema = z
   .object({
     url: z
       .string()
@@ -70,7 +70,7 @@ export const UrlImportSchema = z
   })
   .openapi("UrlImport");
 
-export const createImport = createRoute({
+const createImport = createRoute({
   method: "post",
   path: "/api/v1/imports",
   operationId: "createImport",
@@ -89,7 +89,7 @@ export const createImport = createRoute({
   },
 });
 
-export const createUrlImport = createRoute({
+const createUrlImport = createRoute({
   method: "post",
   path: "/api/v1/imports/url",
   operationId: "createUrlImport",
@@ -111,7 +111,7 @@ export const createUrlImport = createRoute({
 
 const ImportIdParams = z.object({ id: z.string() });
 
-export const getImport = createRoute({
+const getImport = createRoute({
   method: "get",
   path: "/api/v1/imports/{id}",
   operationId: "getImport",

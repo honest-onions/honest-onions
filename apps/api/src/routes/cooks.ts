@@ -48,7 +48,7 @@ import { bodyOf, firstQueryValue, householdOf, invalidField, requireHousehold, t
 import { paramFits, unusableRecipeIssues } from "./library.ts";
 import { registry, kitchen as templateKitchen, lexicon, stations, labels } from "../references.ts";
 
-export const CookModeSchema = z
+const CookModeSchema = z
   .enum(["jit", "relaxed"])
   .openapi("CookMode", { description: "How a Cook works back from its serve-by time." });
 
@@ -124,14 +124,14 @@ export const CookTimelineSchema = z
   })
   .openapi("CookTimeline", { description: "A Cook's timeline: its tasks in time order, its goals, and its issues." });
 
-export const CookStepIngredientSchema = z
+const CookStepIngredientSchema = z
   .object({
     name: z.string(),
     amount: z.string().nullable().openapi({ description: "As the cook reads it, or null when the recipe gives none." }),
   })
   .openapi("CookStepIngredient", { description: "What a step takes from the pantry, and how much." });
 
-export const CookStepAdditionSchema = z
+const CookStepAdditionSchema = z
   .object({
     from: z.string().openapi({ description: "The source node, as the task's additions name it." }),
     name: z.string(),
@@ -139,7 +139,7 @@ export const CookStepAdditionSchema = z
   })
   .openapi("CookStepAddition", { description: "What is added to a step while it runs, and how much." });
 
-export const CookStepSchema = z
+const CookStepSchema = z
   .object({
     node: z.string().openapi({ description: "The expanded node path, as the timeline names it." }),
     text: z.string().openapi({ description: "What the cook reads for this step." }),
@@ -156,7 +156,7 @@ export const CookStepSchema = z
   })
   .openapi("CookStep", { description: "One step of a Cook, as the cook reads it." });
 
-export const CookEventSchema = z
+const CookEventSchema = z
   .object({
     id: z.string(),
     type: CookEventTypeSchema,
@@ -184,7 +184,7 @@ export const CookSchema = z
   })
   .openapi("Cook", { description: "One Cook: the recipe, its deadline, its timeline, and what happened." });
 
-export const CookMoveSchema = z
+const CookMoveSchema = z
   .object({
     node: z.string(),
     start: z.number().int(),
@@ -253,7 +253,7 @@ export const AgendaQuery = z
     message: "The end must be after the start.",
   });
 
-export const AgendaCookSchema = z
+const AgendaCookSchema = z
   .object({
     id: CookSchema.shape.id,
     ref: CookSchema.shape.ref,
@@ -268,9 +268,9 @@ export const AgendaCookSchema = z
     description: "A scheduled Cook with its original Version and selections.",
   });
 
-export const AgendaSchema = z.object({ cooks: z.array(AgendaCookSchema) }).openapi("Agenda");
+const AgendaSchema = z.object({ cooks: z.array(AgendaCookSchema) }).openapi("Agenda");
 
-export const listCooks = createRoute({
+const listCooks = createRoute({
   method: "get",
   path: "/api/v1/cooks",
   operationId: "listCooks",
@@ -296,7 +296,7 @@ function agendaAmounts(params: Record<string, string>): Record<string, string> {
   );
 }
 
-export const createCook = createRoute({
+const createCook = createRoute({
   method: "post",
   path: "/api/v1/cooks",
   operationId: "createCook",
@@ -310,7 +310,7 @@ export const createCook = createRoute({
   },
 });
 
-export const getCook = createRoute({
+const getCook = createRoute({
   method: "get",
   path: "/api/v1/cooks/{id}",
   operationId: "getCook",
@@ -344,7 +344,7 @@ const rescheduleCook = createRoute({
   responses: { 204: { description: "Serving time saved." }, ...problemResponses },
 });
 
-export const replanCook = createRoute({
+const replanCook = createRoute({
   method: "get",
   path: "/api/v1/cooks/{id}/replan",
   operationId: "replanCook",

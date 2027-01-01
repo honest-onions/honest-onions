@@ -34,11 +34,11 @@ export const SyncFetchBodySchema = z
   })
   .openapi("SyncFetchBody", { description: "What the client wants and what it has." });
 
-export const SyncRefSchema = z
+const SyncRefSchema = z
   .object({ name: z.string(), target: z.string(), seq: z.number().int() })
   .openapi("SyncRef", { description: "A ref, its target, and its display counter." });
 
-export const SyncFetchedSchema = z
+const SyncFetchedSchema = z
   .object({
     refs: z.array(SyncRefSchema),
     objects: z.array(z.object({ id: z.string(), body: z.record(z.string(), z.unknown()) })),
@@ -49,7 +49,7 @@ export const SyncFetchedSchema = z
   })
   .openapi("SyncFetched", { description: "Every ref, and a batch of objects the client lacks." });
 
-export const SyncPushBodySchema = z
+const SyncPushBodySchema = z
   .strictObject({
     objects: z
       .array(z.strictObject({ id: ContentId, body: z.record(z.string(), z.unknown()) }))
@@ -68,7 +68,7 @@ export const SyncPushBodySchema = z
   })
   .openapi("SyncPushBody", { description: "Objects to store and refs to move." });
 
-export const SyncPushedSchema = z
+const SyncPushedSchema = z
   .object({
     refs: z.array(
       z.object({
@@ -102,7 +102,7 @@ export const syncScope = createRoute({
   },
 });
 
-export const syncFetch = createRoute({
+const syncFetch = createRoute({
   method: "post",
   path: "/api/v1/sync/fetch",
   operationId: "syncFetch",
@@ -116,7 +116,7 @@ export const syncFetch = createRoute({
   },
 });
 
-export const syncPush = createRoute({
+const syncPush = createRoute({
   method: "post",
   path: "/api/v1/sync/push",
   operationId: "syncPush",

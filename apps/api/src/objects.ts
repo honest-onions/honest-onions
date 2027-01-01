@@ -10,10 +10,10 @@ import type { z } from "zod";
 export type Transaction = Parameters<Parameters<NodePgDatabase["transaction"]>[0]>[0];
 
 /** A Version's id when it's stored, or the id its body actually has when the claimed one is wrong. */
-export type PutResult = { ok: true; id: string } | { ok: false; reason: "mismatch"; id: string };
+type PutResult = { ok: true; id: string } | { ok: false; reason: "mismatch"; id: string };
 
 /** A ref move's new `seq`, or why it didn't happen: a stale `expected`, or a `target` the namespace lacks. */
-export type MoveResult =
+type MoveResult =
   | { ok: true; seq: number }
   | { ok: false; reason: "conflict"; current: string | null }
   | { ok: false; reason: "missing-object" };
@@ -124,7 +124,7 @@ export const StoredRef = Ref.required({ seq: true });
 export type StoredRef = z.infer<typeof StoredRef>;
 
 /** One ref the namespace holds, the Version it points at, and when it last moved. */
-export type HeldRef = { ref: StoredRef; version: Version; updatedAt: Date };
+type HeldRef = { ref: StoredRef; version: Version; updatedAt: Date };
 
 /**
  * Refs and their Versions in one statement snapshot, ordered by ref name.

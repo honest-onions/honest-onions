@@ -12,15 +12,15 @@ import { loadKitchenProfile, saveKitchenProfile } from "../kitchen.ts";
 import { kitchenTemplate, registry } from "../references.ts";
 import { problem, problemResponses } from "../problems.ts";
 
-export const MemberRoleSchema = z.enum(["owner", "cook"]).openapi("MemberRole", {
+const MemberRoleSchema = z.enum(["owner", "cook"]).openapi("MemberRole", {
   description: "What a member may do: an owner invites, a cook does not.",
 });
 
-export const MemberSchema = z
+const MemberSchema = z
   .object({ userId: z.string(), name: z.string(), email: z.string(), role: MemberRoleSchema })
   .openapi("Member", { description: "One person in a household." });
 
-export const HouseholdSchema = z
+const HouseholdSchema = z
   .object({
     id: z.string(),
     name: z.string(),
@@ -29,11 +29,11 @@ export const HouseholdSchema = z
   })
   .openapi("Household", { description: "A household, its members by email, and the caller's role." });
 
-export const HouseholdInviteSchema = z
+const HouseholdInviteSchema = z
   .object({ token: z.string(), expiresAt: z.string() })
   .openapi("HouseholdInvite", { description: "A single-use sign-up invite that joins the household as a cook." });
 
-export const getHousehold = createRoute({
+const getHousehold = createRoute({
   method: "get",
   path: "/api/v1/household",
   operationId: "getHousehold",
@@ -46,7 +46,7 @@ export const getHousehold = createRoute({
   },
 });
 
-export const createHouseholdInvite = createRoute({
+const createHouseholdInvite = createRoute({
   method: "post",
   path: "/api/v1/household/invites",
   operationId: "createHouseholdInvite",

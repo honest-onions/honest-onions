@@ -12,14 +12,14 @@ import { recordCookEvent } from "../timing-consent.ts";
 import { CookEventTypeSchema, eventNodes, StoredTimeline } from "./cooks.ts";
 import { timingActor, TimingBinding } from "./timing-consent.ts";
 
-export const CreatedCookEventSchema = z
+const CreatedCookEventSchema = z
   .object({
     id: z.string(),
     at: z.string().openapi({ description: "When the event was stored, as an ISO date-time." }),
   })
   .openapi("CreatedCookEvent", { description: "A recorded event's id and stored time." });
 
-export const NewCookEventSchema = z
+const NewCookEventSchema = z
   .object({
     type: CookEventTypeSchema,
     timing: z.strictObject({ binding: TimingBinding, expected: z.uuid().nullable() }).optional().openapi({
@@ -36,7 +36,7 @@ export const NewCookEventSchema = z
   })
   .openapi("NewCookEvent", { description: "A Cook event to record." });
 
-export const addCookEvent = createRoute({
+const addCookEvent = createRoute({
   method: "post",
   path: "/api/v1/cooks/{id}/events",
   operationId: "addCookEvent",

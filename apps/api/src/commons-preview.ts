@@ -9,7 +9,7 @@ export interface CommonsSample {
   readonly components: ReadonlyMap<string, PublicComponent>;
 }
 
-export type CommonsPreview =
+type CommonsPreview =
   | { readonly status: "withheld" | "sample-mismatch" | "sample-unavailable"; readonly sharing: SharingPreview }
   | { readonly status: "preview"; readonly sharing: SharingPreview; readonly page: Response };
 

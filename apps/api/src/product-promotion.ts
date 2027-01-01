@@ -67,9 +67,9 @@ const promotionIntent = z.discriminatedUnion("kind", [
 ]);
 
 export type PromotionView = z.infer<typeof promotionView>;
-export type PromotionIntent = z.infer<typeof promotionIntent>;
+type PromotionIntent = z.infer<typeof promotionIntent>;
 
-export type PublicProposal = { kind: "link"; globalProductId: string } | { kind: "propose"; label: string };
+type PublicProposal = { kind: "link"; globalProductId: string } | { kind: "propose"; label: string };
 
 function reject(): never {
   throw new Error("Invalid promotion preview");

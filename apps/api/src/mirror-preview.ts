@@ -24,7 +24,7 @@ export interface MirrorSnapshot {
  * Synthetic mirror envelope. The editable Version retains its exported parents.
  * Only the Implementation and Lock are editable. A proposed hash is optional.
  */
-export interface MirrorFile {
+interface MirrorFile {
   readonly base: Ref;
   readonly version: Version;
   readonly proposedId?: string;

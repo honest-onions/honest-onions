@@ -60,7 +60,7 @@ export const RecipeVersionSchema = z
   .record(z.string(), z.unknown())
   .openapi("RecipeVersion", { description: "One immutable recipe Version, as stored." });
 
-export const LibraryEntrySchema = z
+const LibraryEntrySchema = z
   .object({
     ref: z.string(),
     target: z.string(),
@@ -71,11 +71,11 @@ export const LibraryEntrySchema = z
   })
   .openapi("LibraryEntry", { description: "One recipe the household holds." });
 
-export const LibrarySchema = z
+const LibrarySchema = z
   .object({ recipes: z.array(LibraryEntrySchema) })
   .openapi("Library", { description: "The household's recipes, ordered by ref." });
 
-export const RecipeSchema = z
+const RecipeSchema = z
   .object({
     ref: z.string(),
     target: z.string(),
@@ -85,15 +85,15 @@ export const RecipeSchema = z
   })
   .openapi("Recipe", { description: "A recipe's head: its ref, the Version it names, and that Version itself." });
 
-export const SavedVersionSchema = z
+const SavedVersionSchema = z
   .object({ id: z.string(), seq: z.number().int() })
   .openapi("SavedVersion", { description: "A stored Version's content id and the ref's new seq." });
 
-export const RecipeHistorySchema = z
+const RecipeHistorySchema = z
   .object({ versions: z.array(z.object({ id: z.string(), version: RecipeVersionSchema })) })
   .openapi("RecipeHistory", { description: "A recipe's Version chain from the head along `parents[0]`." });
 
-export const CheckedDraftSchema = z
+const CheckedDraftSchema = z
   .object({
     issues: z.array(z.string()),
     productNames: z
@@ -112,11 +112,11 @@ export const CheckedDraftSchema = z
     description: "A draft Version's library, lock, and expansion issues, and its recipe lint findings.",
   });
 
-export const ProductMatchSchema = z
+const ProductMatchSchema = z
   .object({ id: ProductId, slug: ReferenceSlug, name: z.string() })
   .openapi("ProductMatch", { description: "One of the household's Products." });
 
-export const ProductMatchesSchema = z
+const ProductMatchesSchema = z
   .object({ products: z.array(ProductMatchSchema) })
   .openapi("ProductMatches", { description: "The household's Products that match a search, by name then id." });
 
@@ -191,7 +191,7 @@ export const RecipeViewSchema = z
 const RefParams = z.object({ ref: Ref.shape.name });
 const ObjectIdParams = z.object({ id: z.string() });
 
-export const listLibrary = createRoute({
+const listLibrary = createRoute({
   method: "get",
   path: "/api/v1/library",
   operationId: "listLibrary",
@@ -207,7 +207,7 @@ export const listLibrary = createRoute({
   },
 });
 
-export const getRecipe = createRoute({
+const getRecipe = createRoute({
   method: "get",
   path: "/api/v1/recipes/{ref}",
   operationId: "getRecipe",
@@ -221,7 +221,7 @@ export const getRecipe = createRoute({
   },
 });
 
-export const getObject = createRoute({
+const getObject = createRoute({
   method: "get",
   path: "/api/v1/objects/{id}",
   operationId: "getObject",
@@ -235,7 +235,7 @@ export const getObject = createRoute({
   },
 });
 
-export const saveRecipeVersion = createRoute({
+const saveRecipeVersion = createRoute({
   method: "post",
   path: "/api/v1/recipes/{ref}/versions",
   operationId: "saveRecipeVersion",
@@ -256,7 +256,7 @@ export const saveRecipeVersion = createRoute({
   },
 });
 
-export const checkRecipeDraft = createRoute({
+const checkRecipeDraft = createRoute({
   method: "post",
   path: "/api/v1/recipes/{ref}/check",
   operationId: "checkRecipeDraft",
@@ -276,7 +276,7 @@ export const checkRecipeDraft = createRoute({
   },
 });
 
-export const ExtractRecipeBodySchema = z
+const ExtractRecipeBodySchema = z
   .object({
     expected: z.string().openapi({ description: "The head's content id, so a stale head is refused." }),
     nodes: z.array(z.string()).min(1).openapi({ description: "The ids of the nodes to move, at least one." }),
@@ -284,14 +284,14 @@ export const ExtractRecipeBodySchema = z
   })
   .openapi("ExtractRecipeBody", { description: "Which steps to move into a new recipe, and what it makes." });
 
-export const InlineRecipeBodySchema = z
+const InlineRecipeBodySchema = z
   .object({
     expected: z.string().openapi({ description: "The head's content id, so a stale head is refused." }),
     node: z.string().openapi({ description: "The id of the `use` to replace with the recipe it pins." }),
   })
   .openapi("InlineRecipeBody", { description: "Which sub-recipe to put in place of its `use`." });
 
-export const ExtractedRecipeSchema = z
+const ExtractedRecipeSchema = z
   .object({
     ref: z.string().openapi({ description: "The new recipe's ref." }),
     id: z.string().openapi({ description: "The parent's new Version." }),
@@ -299,7 +299,7 @@ export const ExtractedRecipeSchema = z
   })
   .openapi("ExtractedRecipe", { description: "The new recipe and the new Version of the recipe it came from." });
 
-export const extractSubRecipeRoute = createRoute({
+const extractSubRecipeRoute = createRoute({
   method: "post",
   path: "/api/v1/recipes/{ref}/extract",
   operationId: "extractSubRecipe",
@@ -320,7 +320,7 @@ export const extractSubRecipeRoute = createRoute({
   },
 });
 
-export const inlineSubRecipeRoute = createRoute({
+const inlineSubRecipeRoute = createRoute({
   method: "post",
   path: "/api/v1/recipes/{ref}/inline",
   operationId: "inlineSubRecipe",
@@ -347,7 +347,7 @@ const ProductQuery = z.object({
   }),
 });
 
-export const searchProducts = createRoute({
+const searchProducts = createRoute({
   method: "get",
   path: "/api/v1/products",
   operationId: "searchProducts",
@@ -376,7 +376,7 @@ const ViewQuery = z.object({
     .openapi({ description: "The cook's pick among a choice's options as `path=option`, repeated for each." }),
 });
 
-export const viewRecipe = createRoute({
+const viewRecipe = createRoute({
   method: "get",
   path: "/api/v1/recipes/{ref}/view",
   operationId: "viewRecipe",
@@ -394,7 +394,7 @@ export const viewRecipe = createRoute({
   },
 });
 
-export const getRecipeHistory = createRoute({
+const getRecipeHistory = createRoute({
   method: "get",
   path: "/api/v1/recipes/{ref}/history",
   operationId: "getRecipeHistory",
