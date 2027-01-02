@@ -319,6 +319,52 @@ describe("import API", () => {
     expect((await library()).map((r) => r.ref)).toEqual(["jam", "toast"]);
   });
 
+  test("a Paprika source URL counts as a duplicate only in the household that imported it", async () => {
+    const { app, database, imported, mine, theirs, get } = await setup();
+    const url = "https://recipes.example.com/toast";
+    const directions = "Spread the household's jam.";
+    expect(await imported(archive(recipe("Toast", "u1", { source_url: url, directions })))).toMatchObject({
+      status: "done",
+      imported: 1,
+    });
+
+    const html = `<article itemscope itemtype="https://schema.org/Recipe">
+      <h1 itemprop=name>Toast</h1>
+      <p itemprop=recipeIngredient>1 slice bread</p>
+      <p itemprop=recipeInstructions>Warm the bread.</p>
+    </article>`;
+    const fetchPage = vi.fn(() => Promise.resolve(html));
+    const fromUrl = async (session: string): Promise<unknown> => {
+      const response = await app.request("/api/v1/imports/url", {
+        method: "POST",
+        headers: { Cookie: session, Origin: ORIGIN, "Content-Type": "application/json" },
+        body: JSON.stringify({ url }),
+      });
+      expect(response.status).toBe(202);
+      const { id } = (await response.json()) as { id: string };
+      await runDueJobs(database.migratorUrl, importTasks(database.db, { fetchPage }));
+      return (await get(`/imports/${id}`, session)).json();
+    };
+
+    expect(await fromUrl(mine.session)).toMatchObject({ status: "done", imported: 0, duplicates: 1, recipes: [] });
+    expect(fetchPage).not.toHaveBeenCalled();
+    await problemOf(await get("/recipes/toast", theirs.session), 404, "not-found");
+    expect(await fromUrl(theirs.session)).toMatchObject({
+      status: "done",
+      imported: 1,
+      duplicates: 0,
+      recipes: [{ ref: "toast", title: "Toast" }],
+    });
+    expect(fetchPage).toHaveBeenCalledExactlyOnceWith(url);
+
+    const sources = (id: string) => withNamespace(database.db, id, (tx) => tx.select().from(schema.sources));
+    expect(await sources(mine.id)).toMatchObject([{ paprikaUid: "u1", body: { directions: [directions] } }]);
+    expect(await sources(theirs.id)).toMatchObject([{ paprikaUid: null, body: { directions: ["Warm the bread."] } }]);
+    expect(await (await get("/recipes/toast", theirs.session)).json()).toMatchObject({
+      version: { implementation: { nodes: [{ text: "Warm the bread." }] } },
+    });
+  });
+
   test("an unknown import, or an id that is not a uuid, is not found", async () => {
     const { get } = await setup();
     await problemOf(await get("/imports/00000000-0000-4000-8000-000000000000"), 404, "not-found");
