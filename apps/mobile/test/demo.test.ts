@@ -3,6 +3,9 @@ import { expect, it, vi } from "vitest";
 import { createDemo, renderDemo } from "../App.tsx";
 import { FakeServer, fixture } from "../src/fakes.ts";
 import { Library } from "../src/library.ts";
+import { renderGroceries, type GroceryPanelState } from "../src/grocery-panel.tsx";
+import type { SessionTransport } from "../src/expo-store.native.ts";
+import { expoStores } from "./expo-fixture.ts";
 import { refusePut } from "./grocery-refusal.ts";
 
 // Inspect the props sent to native controls. No native renderer or network runs in Vitest.
@@ -12,6 +15,7 @@ vi.mock("react-native", () => ({
   ScrollView: "ScrollView",
   StyleSheet: { create: (styles: unknown) => styles },
   Text: "Text",
+  TextInput: "TextInput",
   View: "View",
 }));
 
@@ -23,10 +27,15 @@ interface Props {
   accessibilityState?: { checked: boolean };
   accessibilityLabel?: string;
   onPress?: () => void;
+  onChangeText?: (value: string) => void;
+  value?: string;
   disabled?: boolean;
 }
 
-function screen(demo = createDemo()) {
+function controlsFor<T extends object>(
+  state: T,
+  render: (state: T, redraw: (changes?: Partial<T>) => void) => ReactNode,
+) {
   const controls = new Map<string, Props>();
   const text: string[] = [];
   const announcements: string[] = [];
@@ -39,23 +48,22 @@ function screen(demo = createDemo()) {
       announcements.push(props.children);
     }
     const label = props.accessibilityLabel ?? props.title;
-    if (label && props.onPress) controls.set(label, props);
+    if (label && (props.onPress || props.onChangeText)) controls.set(label, props);
     Children.forEach(props.children, visit);
   }
 
-  function redraw(changes?: Partial<typeof demo>) {
-    demo = { ...demo, ...changes };
+  function redraw(changes?: Partial<T>) {
+    state = { ...state, ...changes };
     controls.clear();
     text.length = 0;
     announcements.length = 0;
-    visit(renderDemo(demo, redraw));
+    visit(render(state, redraw));
   }
   redraw();
   return {
     controls,
     text,
     announcements,
-    server: demo.server,
     press: (label: string) => {
       const props = controls.get(label);
       if (!props?.onPress || props.disabled) throw new Error(`Missing or disabled control: ${label}`);
@@ -63,6 +71,89 @@ function screen(demo = createDemo()) {
     },
   };
 }
+
+function screen(demo = createDemo()) {
+  return { ...controlsFor(demo, renderDemo), server: demo.server };
+}
+
+it("edits a device-unlocked grocery list and sends those edits only after signing in and requesting sync", async () => {
+  const { open, signIn } = expoStores();
+  const home = { account: "Alex", household: "00000000-0000-4000-8000-000000000001" };
+  const rowId = "00000000-0000-4000-8000-000000000002";
+  const row = { kind: "grocery", rowId, fields: { text: "Onions", checked: true }, deleted: false };
+  const send = vi.fn<SessionTransport>(() =>
+    Promise.resolve({ status: 200, text: () => Promise.resolve(JSON.stringify({ cursor: 2, rows: [row] })) }),
+  );
+  let id = 1;
+  const nextId = () => `00000000-0000-4000-8000-${String(++id).padStart(12, "0")}`;
+  const panel = (session: Awaited<ReturnType<typeof signIn>>) =>
+    controlsFor<GroceryPanelState>({ syncing: false, notice: "", draft: "" }, (state, redraw) =>
+      renderGroceries({ session, nextId }, state, redraw),
+    );
+  const initial = open();
+  await signIn(initial, home, send);
+  initial.close();
+  const store = open();
+  const offline = panel(await store.unlock());
+  expect(offline.controls.get("Sync groceries")?.disabled).toBe(true);
+  expect(offline.controls.has("Add Milk")).toBe(false);
+  const type = offline.controls.get("Grocery item")!.onChangeText!;
+  type("   ");
+  expect(offline.controls.get("Add item")?.disabled).toBe(true);
+  type("Onions");
+  offline.press("Add item");
+  expect(offline.controls.get("Grocery item")?.value).toBe("");
+  type("Rice");
+  offline.press("1. Onions");
+  expect(offline.controls.get("Grocery item")?.value).toBe("Rice");
+  expect(offline.text).toContain("2 pending edits");
+  const oldDelete = offline.controls.get("Delete 1. Onions")!.onPress!;
+  store.close();
+
+  const online = panel(await signIn(open(), home, send));
+  oldDelete();
+  expect(online.controls.get("1. Onions")?.accessibilityState?.checked).toBe(true);
+  expect(online.text).toContain("2 pending edits");
+  expect(send).not.toHaveBeenCalled();
+  online.press("Sync groceries");
+  await expect.poll(() => online.text).toContain("0 pending edits");
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(send.mock.calls[0]![0]).toBe("/api/v1/grocery/sync");
+  expect(JSON.parse(send.mock.calls[0]![1].body)).toEqual({
+    ...home,
+    cursor: 0,
+    ops: [
+      { type: "put", kind: "grocery", rowId, opId: expect.any(String), fields: { text: "Onions", checked: false } },
+      { type: "put", kind: "grocery", rowId, opId: expect.any(String), fields: { checked: true } },
+    ],
+  });
+});
+
+it("keeps an unsaved item visible when the API would refuse it or the device cannot save", () => {
+  const { device, server, nextId } = createDemo();
+  const library = new Library(device, { account: "Alex", household: "Home" }, server.fetch);
+  const session = { library, canSync: false, syncGroceries: () => library.groceries.sync(server.exchange) };
+  const { controls, press, text } = controlsFor<GroceryPanelState>(
+    { syncing: false, notice: "", draft: "" },
+    (state, redraw) => renderGroceries({ session, nextId }, state, redraw),
+  );
+  const type = controls.get("Grocery item")!.onChangeText!;
+  type("x".repeat(1025));
+  press("Add item");
+  expect(text).toContain("0 pending edits");
+  expect(controls.get("Grocery item")?.value).toBe("x".repeat(1025));
+  type("Onions");
+  vi.spyOn(device.cache, "set").mockImplementationOnce(() => {
+    throw new Error("Private storage message");
+  });
+  press("Add item");
+  expect(text.join(" ")).not.toContain("Private");
+  expect(text).toContain("0 pending edits");
+  expect(controls.get("Grocery item")?.value).toBe("Onions");
+  press("Add item");
+  expect(text).toContain("1 pending edit");
+  expect(controls.get("Grocery item")?.value).toBe("");
+});
 
 it("distinguishes an offline restart without saved recipes from a saved empty library", async () => {
   const { press, controls, text, server } = screen();
