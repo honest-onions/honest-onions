@@ -346,6 +346,10 @@ importers:
       zod:
         specifier: ^4.6.5
         version: 4.6.7
+    devDependencies:
+      ingredient-parser-typescript:
+        specifier: 0.3.0
+        version: 0.3.0
 
   packages/converters:
     dependencies:
@@ -3412,6 +3416,10 @@ packages:
   index-to-position@1.2.0:
     resolution: {integrity: sha512-Yg7+ztRkqslMAS2iFaU+Oa4KTSidr63OsFGlOrJoW981kIYO3CGCS3wA95P1mUi/IVSJkn0D479KTJpVpvFNuw==}
     engines: {node: '>=18'}
+
+  ingredient-parser-typescript@0.3.0:
+    resolution: {integrity: sha512-fzdJCP3GnifMGGJ+ycbG4TJFX0iep1NHkrtzu3FTCzzTC/5tgg2bQQ2ACefQSoniUHYpVV3ytU3+lBNDpNh62w==}
+    engines: {node: '>=20'}
 
   inherits@2.0.4:
     resolution: {integrity: sha512-k/vGaX4/Yla3WzyMCvTQOXYeIHvqOKtnqBduzTHpzpQZzAskKMhZ2K+EnBiSM9zGSoIFeMpXKxa4dYeZIQqewQ==}
@@ -7586,6 +7594,8 @@ snapshots:
   imurmurhash@0.1.4: {}
 
   index-to-position@1.2.0: {}
+
+  ingredient-parser-typescript@0.3.0: {}
 
   inherits@2.0.4: {}
 

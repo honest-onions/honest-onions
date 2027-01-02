@@ -118,6 +118,7 @@ Startup rejects malformed configuration, duplicate household, food or nutrient I
 | `pnpm --filter @honestonions/corpora fdc` | Proposes Product conversion facts from USDA data, in `research/fdc/report.md`. Edits no fixture. |
 | `pnpm --filter @honestonions/conversion start` | Converts a corpus with a model. **Spends money** ([guide](docs/research/conversion-spike.md#running-it)). |
 | `pnpm --filter @honestonions/conversion eval` | Scores the conversions, with no model calls ([guide](docs/research/conversion-spike.md#eval-harness-53)). |
+| `pnpm --filter @honestonions/conversion experiment --demo <dir>` | Compares synthetic conversions and creates a [private review](#comparing-conversion-variants) offline. |
 | `pnpm --filter @honestonions/conversion prepare-gold --gold <dir>` | Copies the [private gold sources](#reviewing-the-private-gold-set) to a fresh run outside the checkout. No model calls. |
 | `pnpm --filter @honestonions/conversion review-gold --gold <dir>` | Checks the [private gold set](#reviewing-the-private-gold-set) and writes local reports with timelines. No model calls. |
 | `pnpm --filter @honestonions/conversion intermediates` | Names the conversions' intermediate Products. **Spends money** ([guide](docs/research/conversion-spike.md#running-it)). |
@@ -147,3 +148,30 @@ Open the new `review-*/index.md` under that directory. Each run leaves old revie
 Spot-check at least the five marked recipes against the source before using the set for evaluation. Check prep and optional ingredients, seasoning and split quantities, step boundaries, shared-pan order and oven temperatures. A successful run still needs the operator’s judgment.
 
 After operator acceptance, `pnpm --filter @honestonions/conversion eval --gold-run "$run"` scores the private cache offline against those 20 separate bundles. The report includes any model that helped draft the references. Account for that when comparing models. Neither command accepts `--corpus` alongside `--gold-run`, and `eval` also rejects a separate `--gold` in this mode.
+
+### Comparing conversion variants
+
+For an offline demonstration, give the command an existing absolute directory outside the checkout. This creates a fresh synthetic run. The two scripted models use the same original example as the prompts. One build changes a quantity and inference corrects it. No API key or private recipe is needed.
+
+```sh
+demo=$(mktemp -d)
+pnpm --silent --filter @honestonions/conversion experiment --demo "$demo"
+```
+
+For an operator-reviewed run, first follow [the private gold workflow](#reviewing-the-private-gold-set). Set `run` to that run's absolute path and supply the exact OpenRouter model IDs. This command prepares the comparison and scores existing results offline.
+
+```sh
+pnpm --silent --filter @honestonions/conversion experiment --gold-run "$run" \
+  --model "$sonnet" --model "$haiku" --model "$deepseek"
+```
+
+Open the reported directory under `experiments/v1/`. Only `summary.md` is intended for sharing. Keep the plan, caches, HTML and `judgments.md` private. The latter maps numbered models to exact IDs and records the plan ID and separate reference revision. Use each recipe's page to compare the cited source, reference, build and final timeline. Record any consequential error, acceptable alternative, reference problem, alignment problem or unresolved judgment in the notes. Another run creates a new review and leaves earlier notes untouched.
+
+**Paid execution is separate.** After #160 acceptance and explicit #945 approval for the provider, models, source disclosure and spend, the operator can repeat the planning command with `--execute <plan-id>` and the existing OpenRouter key. This sends recipe text and spends money. A mismatched plan ID stops execution. Run only one research writer at a time. The existing shared ledger warns at $50 and stops starting calls at $80. It records replies after each call, so leave room for in-flight charges and any tighter approved ceiling.
+
+Each model has a baseline and a variant that adds [parser suggestions](packages/conversion/THIRD_PARTY.md) to the first prompt. All subsequent stages use the original recipe and the model's own analysis. Three models and twenty recipes give up to 120 conversions, each with multiple calls. The validated build before inference supplies the comparison for stage 3. The inference breakdown reports only the extra work. Never add that cost to the total again.
+
+- The private plan binds model, settings, prompt version, repair limit, Product context, source revisions and parser options. Reuse requires a matching record and validated evidence. Legacy `eval` remains available for older caches whose settings cannot be verified. The experiment excludes them.
+- Rerunning with the same plan skips complete records, including failed conversions and inference fallbacks. Missing records run again. Inspect unreadable files before resuming. Interrupted requests may have cost money even when no complete record exists. Reconcile those against the ledger. Correcting a reference only requires offline rescoring.
+- Compare matched rows before drawing conclusions from the overall averages. Failures count for validity and cost. Quality comparisons require both predictions to score. A missing metric contributes no win or loss. Paired averages include only recipes timed on both sides. Timings cover conversion and validation, excluding local parser preparation and offline scoring.
+- The parser uses English, US customary volume, string units, upstream quirks and no foundation food matching. A partial parse can still supply suggestions. If a recipe has no suggestions, the runner skips the assisted conversion and counts the exclusion separately. Flags compare cited amounts, recognized units and explicit measurement order. Verify these and preparation against the whole recipe. An absent flag does not establish correctness.

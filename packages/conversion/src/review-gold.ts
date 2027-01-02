@@ -26,6 +26,7 @@ export interface GoldReview {
   /** Only the status may appear in the terminal. The report can contain private source text. */
   readonly status: "invalid" | "inspect findings" | "ready for review";
   readonly report: string;
+  readonly sections?: ReadonlyMap<string, string>;
 }
 
 /** Keep even Markdown and embedded HTML in the source or validation messages inside a literal block. */
@@ -84,15 +85,16 @@ export function reviewGold(id: string, sourceValue: unknown, raw: unknown): Gold
   const timeline = schedule(exp, library, { equipment: { kitchen, registry }, lexicon, stations });
   const problems = [...exp.issues, ...kitchen.issues, ...timeline.issues];
   const findings = [...warnings, ...exp.warnings];
-  const parts = [
-    section("Source", renderSource(source.data)),
-    section("Recipe", renderImplementation(impl, library, [], labels)),
-    section("Recipe graph and citations", nodes(impl, library, sourceLines(source.data))),
-    section("Timeline", renderTimeline({ ...timeline, issues: problems }, exp, 18 * 60, labels)),
-  ];
-  if (findings.length) parts.push(section("Warnings", findings.join("\n")));
+  const sections = new Map([
+    ["Source", renderSource(source.data)],
+    ["Recipe", renderImplementation(impl, library, [], labels)],
+    ["Recipe graph and citations", nodes(impl, library, sourceLines(source.data))],
+    ["Timeline", renderTimeline({ ...timeline, issues: problems }, exp, 18 * 60, labels)],
+  ]);
+  if (findings.length) sections.set("Warnings", findings.join("\n"));
   return {
     status: problems.length || findings.length ? "inspect findings" : "ready for review",
-    report: parts.join("\n"),
+    sections,
+    report: [...sections].map(([title, text]) => section(title, text)).join("\n"),
   };
 }
