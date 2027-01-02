@@ -1,5 +1,5 @@
-// Renders the whole client at a path, against a fake API. The pattern for every screen's test; the test
-// file needs `// @vitest-environment jsdom` on its first line.
+// Render the whole client against a table of fake routes or an in-process API.
+// Install jsdom before importing this module so Testing Library can bind its screen.
 import { cleanup, configure, render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter } from "react-router";
@@ -24,12 +24,13 @@ export function json(body: unknown, status = 200): Response {
 }
 
 /** Renders the client at `path`. `requests` collects each "METHOD /path" the client asked for. */
-export function renderAt(path: string, fake: FakeApi = {}) {
+export function renderAt(path: string, handlers: FakeApi | FakeApi[string] = {}) {
   const requests: string[] = [];
   const api = createApiClient(async (request) => {
     const key = `${request.method} ${new URL(request.url).pathname}`;
     requests.push(key);
-    return (await fake[key]?.(request)) ?? json({ title: "Not found", status: 404 }, 404);
+    if (typeof handlers === "function") return handlers(request);
+    return (await handlers[key]?.(request)) ?? json({ title: "Not found", status: 404 }, 404);
   });
   const router = createMemoryRouter(routes, { initialEntries: [path] });
   const view = render(<App api={api} router={router} />);
