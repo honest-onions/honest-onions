@@ -151,12 +151,20 @@ function setup(local: Version, upstreams: readonly FollowedUpstream[], parents: 
 const source = (name: string) => within(screen.getByRole("article", { name }));
 const dismiss = () => screen.getByRole("button", { name: "Dismiss preview" });
 
-function forkPreview(base: Version, local: Version, upstream: Version, recipeRef?: string) {
+function forkOrigin(base: Version, local: Version, upstream: Version) {
+  return {
+    base: versionId(base),
+    fork: { name: "weekend/sauce", target: versionId(local) },
+    upstream: { name: "sauce", target: versionId(upstream) },
+  };
+}
+
+function forkPreview(base: Version, local: Version, upstream: Version, saved = false) {
   return (
     <UpstreamPreview
       name="Alice"
       fork={{
-        ...(recipeRef && { recipeRef }),
+        ...(saved && { origin: forkOrigin(base, local, upstream) }),
         base,
         local,
         upstream,
@@ -245,12 +253,13 @@ describe("trying resolutions in a household fork", () => {
     const pending = Promise.withResolvers<Response>();
     const signals: AbortSignal[] = [];
     const api = createApiClient((request) => {
+      if (request.method === "GET") return Promise.resolve(Response.json(forkOrigin(base, base, upstream)));
       signals.push(request.signal);
       if (signals.length === 1) return Promise.resolve(Response.json({ issues: ["Missing milk."], findings: [] }));
       return pending.promise;
     });
     const preview = (local: Version, incoming: Version) => (
-      <ApiContext.Provider value={api}>{forkPreview(base, local, incoming, "weekend/sauce")}</ApiContext.Provider>
+      <ApiContext.Provider value={api}>{forkPreview(base, local, incoming, true)}</ApiContext.Provider>
     );
     const user = userEvent.setup();
     const check = () => user.click(screen.getByRole("button", { name: "Check combined recipe" }));
