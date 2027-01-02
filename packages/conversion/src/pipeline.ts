@@ -37,7 +37,26 @@ export interface Conversion {
 
 /** Converts one recipe in three stages, repairing what fails the checks; a failed stage 3 keeps stage 2's draft. */
 export async function convert(source: ConversionSource, options: ConvertOptions): Promise<Conversion> {
-  const maxRepairs = options.maxRepairs ?? 2;
+  return runPipeline(source, options);
+}
+
+export const DEFAULT_REPAIRS = 2;
+
+/** Research hooks stay outside the public conversion API. No raw replies are passed to observers. */
+interface Experiment {
+  hints: string;
+  infer: boolean;
+  built: (bundle: Bundle) => void;
+  attempt: (repair: boolean) => void;
+  inferred: (bundle: Bundle) => void;
+}
+
+export async function runPipeline(
+  source: ConversionSource,
+  options: ConvertOptions,
+  experiment?: Experiment,
+): Promise<Conversion> {
+  const maxRepairs = options.maxRepairs ?? DEFAULT_REPAIRS;
   const failures: Conversion["failures"][number][] = [];
   let calls = 0;
   let costUsd = 0;
@@ -59,6 +78,7 @@ export async function convert(source: ConversionSource, options: ConvertOptions)
     for (let repairs = 0; ; repairs += 1) {
       let text: string;
       try {
+        experiment?.attempt(repairs > 0);
         text = await ask(messages);
       } catch (error) {
         // Stage 2's draft still stands without stage 3.
@@ -74,10 +94,13 @@ export async function convert(source: ConversionSource, options: ConvertOptions)
     }
   };
 
-  const analysis = jsonOf(await ask(analyzePrompt(source, options.knownProducts ?? [])));
+  const prompt = analyzePrompt(source, options.knownProducts ?? [], experiment?.hints);
+  const analysis = jsonOf(await ask(prompt));
   const built = await checked("build", buildPrompt(source, analysis));
   if (built === undefined) return { warnings: [], failures, calls, costUsd };
-  const inferred = await checked("infer", inferPrompt(source, built.draft));
+  experiment?.built(built.bundle);
+  const inferred = experiment?.infer === false ? undefined : await checked("infer", inferPrompt(source, built.draft));
+  if (inferred) experiment?.inferred(inferred.bundle);
   const { bundle, warnings } = inferred ?? built;
   return { bundle, warnings, failures, calls, costUsd };
 }

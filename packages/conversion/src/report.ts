@@ -17,6 +17,8 @@ export interface EvalRun {
   readonly records: readonly EvalRecord[];
   /** Matching files that could not supply a conversion record. */
   readonly unusable?: number;
+  /** Planned assisted conversions without parser suggestions. */
+  readonly skipped?: number;
 }
 
 function percent({ hit, total: all }: Count): string {
@@ -40,59 +42,66 @@ function mean(values: readonly number[]): number | undefined {
 }
 
 /** A markdown table of the runs, a column each. Edge metrics cover the valid conversions that have gold. */
-export function resultsTable(runs: readonly EvalRun[], expected?: number): string {
+export function resultsTable(runs: readonly EvalRun[], expected?: number, pairedGold = false): string {
+  const rate = pairedGold ? labelled : percent;
   const rows: [string, (run: EvalRun) => string][] = [
     ["Recipes", (run) => String(run.records.length)],
     ["Failed conversions", (run) => String(run.records.filter((r) => !r.valid).length)],
     ["Scored recipes", (run) => String(run.records.filter((r) => r.score !== undefined).length)],
-    ["Valid", (run) => percent({ hit: run.records.filter((r) => r.valid).length, total: run.records.length })],
+    ["Valid", (run) => rate({ hit: run.records.filter((r) => r.valid).length, total: run.records.length })],
     [
       "Valid on the first try",
-      (run) => percent({ hit: run.records.filter((r) => r.firstTry).length, total: run.records.length }),
+      (run) => rate({ hit: run.records.filter((r) => r.firstTry).length, total: run.records.length }),
     ],
     ["Model calls per recipe", (run) => mean(run.records.map((r) => r.calls))?.toFixed(1) ?? "n/a"],
     ["Cost per recipe (USD)", (run) => mean(run.records.map((r) => r.costUsd))?.toFixed(4) ?? "n/a"],
     ["Timed recipes", (run) => String(run.records.filter((r) => r.seconds !== undefined).length)],
     [
       "Seconds per recipe",
-      (run) => mean(run.records.flatMap((r) => (r.seconds === undefined ? [] : [r.seconds])))?.toFixed(0) ?? "n/a",
+      (run) =>
+        mean(run.records.flatMap((r) => (r.seconds === undefined ? [] : [r.seconds])))?.toFixed(pairedGold ? 3 : 0) ??
+        "n/a",
     ],
   ];
   if (expected !== undefined) {
+    if (runs.some((run) => run.skipped)) rows.unshift(["Skipped for lack of hints", (run) => String(run.skipped ?? 0)]);
     rows.unshift(
       ["Gold recipes", () => String(expected)],
-      ["Missing conversions", (run) => String(expected - run.records.length - (run.unusable ?? 0))],
+      [
+        "Missing conversions",
+        (run) => String(expected - run.records.length - (run.unusable ?? 0) - (run.skipped ?? 0)),
+      ],
       ["Unusable cache files", (run) => String(run.unusable ?? 0)],
     );
   }
   const scored: [string, (s: Score) => string][] = [
-    ["Gold steps matched", (s) => percent(s.ops)],
-    ["Gold ingredients matched", (s) => percent(s.ingredients)],
-    ["Data edge precision", (s) => percent(s.dataPrecision)],
-    ["Data edge recall", (s) => percent(s.dataRecall)],
+    ["Gold steps matched", (s) => rate(s.ops)],
+    ["Gold ingredients matched", (s) => rate(s.ingredients)],
+    ["Data edge precision", (s) => rate(s.dataPrecision)],
+    ["Data edge recall", (s) => rate(s.dataRecall)],
     ["Data edge F1", (s) => f1(s.dataPrecision, s.dataRecall)],
-    ["Recall: direct", (s) => percent(s.directRecall)],
-    ["Recall: identity (eq)", (s) => percent(s.eqRecall)],
-    ["Recall: part of", (s) => percent(s.partRecall)],
-    ["Recall: set", (s) => percent(s.setRecall)],
-    ["Precision: ingredient to step", (s) => percent(s.ingredientEdgePrecision)],
-    ["Recall: ingredient to step", (s) => percent(s.ingredientEdgeRecall)],
+    ["Recall: direct", (s) => (pairedGold ? "n/a" : rate(s.directRecall))],
+    ["Recall: identity (eq)", (s) => rate(s.eqRecall)],
+    ["Recall: part of", (s) => rate(s.partRecall)],
+    ["Recall: set", (s) => rate(s.setRecall)],
+    ["Precision: ingredient to step", (s) => rate(s.ingredientEdgePrecision)],
+    ["Recall: ingredient to step", (s) => rate(s.ingredientEdgeRecall)],
     ["F1: ingredient to step", (s) => f1(s.ingredientEdgePrecision, s.ingredientEdgeRecall)],
-    ["Precision: step to step", (s) => percent(s.stepEdgePrecision)],
-    ["Recall: step to step", (s) => percent(s.stepEdgeRecall)],
+    ["Precision: step to step", (s) => rate(s.stepEdgePrecision)],
+    ["Recall: step to step", (s) => rate(s.stepEdgeRecall)],
     ["F1: step to step", (s) => f1(s.stepEdgePrecision, s.stepEdgeRecall)],
-    ["After edge precision / recall", (s) => `${percent(s.afterPrecision)} / ${percent(s.afterRecall)}`],
+    ["After edge precision / recall", (s) => `${rate(s.afterPrecision)} / ${rate(s.afterRecall)}`],
     ["After edge F1", (s) => f1(s.afterPrecision, s.afterRecall)],
-    ["Order (partial) precision", (s) => percent(s.orderPrecision)],
-    ["Order (partial) recall", (s) => percent(s.orderRecall)],
+    ["Order (partial) precision", (s) => rate(s.orderPrecision)],
+    ["Order (partial) recall", (s) => rate(s.orderRecall)],
     ["Gold edges inside one step", (s) => String(s.merged)],
-    ["Quantity accuracy", (s) => percent(s.quantity)],
-    ["Unit accuracy", (s) => percent(s.unit)],
+    ["Quantity accuracy", (s) => rate(s.quantity)],
+    ["Unit accuracy", (s) => rate(s.unit)],
     ["Measurement order accuracy", (s) => labelled(s.measurementOrder)],
     ["Divided amount accuracy", (s) => labelled(s.dividedAmount)],
-    ["Product resolution", (s) => percent(s.product)],
-    ["Optional precision / recall", (s) => `${percent(s.optionalPrecision)} / ${percent(s.optionalRecall)}`],
-    ["Plausible step times", (s) => percent(s.time)],
+    ["Product resolution", (s) => rate(s.product)],
+    ["Optional precision / recall", (s) => `${rate(s.optionalPrecision)} / ${rate(s.optionalRecall)}`],
+    ["Plausible step times", (s) => rate(s.time)],
   ];
   const sums = runs.map((run) => total(run.records.flatMap((r) => (r.score === undefined ? [] : [r.score]))));
   const line = (cells: readonly string[]): string => `| ${cells.join(" | ")} |`;

@@ -118,7 +118,7 @@ ${OPTIONAL}`;
 const EXAMPLE = `Example source:\n${renderSource(EXAMPLE_SOURCE)}\n\nExample reply:\n${JSON.stringify(EXAMPLE_BUNDLE)}`;
 
 /** Stage 1: atomic steps with coreference resolved, and each ingredient as a Product and a quantity. */
-export function analyzePrompt(source: ConversionSource, knownProducts: readonly string[]): Message[] {
+export function analyzePrompt(source: ConversionSource, knownProducts: readonly string[], hints = ""): Message[] {
   return [
     { role: "system", content: SYSTEM },
     {
@@ -133,7 +133,7 @@ ${OPTIONAL}
 
 Name Products generically. Reuse these slugs where they fit: ${knownProducts.join(", ") || "(none)"}.
 
-${renderSource(source)}`,
+${renderSource(source)}${hints}`,
     },
   ];
 }

@@ -10,7 +10,12 @@ const responseSchema = z.object({
  * Output tokens a reply may use, its reasoning included. Conversion replies have needed 27,000, and a model that
  * reasons past the limit answers nothing (#566).
  */
-const MAX_TOKENS = 64_000;
+export const routerSettings = {
+  temperature: 0,
+  max_tokens: 64_000,
+  response_format: { type: "json_object" },
+  usage: { include: true },
+} as const;
 
 /** A model on OpenRouter (any id it lists). `fetch` is passed in so tests don't touch the network. */
 export function openRouter(options: { apiKey: string; model: string; fetch: typeof globalThis.fetch }): Complete {
@@ -21,10 +26,7 @@ export function openRouter(options: { apiKey: string; model: string; fetch: type
       body: JSON.stringify({
         model: options.model,
         messages,
-        temperature: 0,
-        max_tokens: MAX_TOKENS,
-        response_format: { type: "json_object" },
-        usage: { include: true },
+        ...routerSettings,
       }),
     });
     if (!response.ok) {
