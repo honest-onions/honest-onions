@@ -59,9 +59,9 @@ function Origin({ name, target }: Head) {
 
 function ForkSuggestion({ origin }: { origin: Schemas["ForkLineage"] }) {
   const api = useApi();
-  const { fork, upstream, base } = origin;
   const load = useCallback(
     async (signal: AbortSignal) => {
+      const { fork, upstream, base } = origin;
       const { data, response } = await api.GET("/api/v1/forks/preview", {
         params: {
           query: {
@@ -83,7 +83,7 @@ function ForkSuggestion({ origin }: { origin: Schemas["ForkLineage"] }) {
       return {
         response,
         data: {
-          recipeRef: fork.name,
+          origin,
           base: Version.parse(review.base),
           local,
           upstream: incoming,
@@ -97,7 +97,7 @@ function ForkSuggestion({ origin }: { origin: Schemas["ForkLineage"] }) {
         },
       };
     },
-    [api, fork, upstream, base],
+    [api, origin],
   );
   const preview = useLoad(load);
   if (preview.state === "loading") return <p role="status">Checking upstream changes…</p>;
@@ -110,7 +110,7 @@ function ForkSuggestion({ origin }: { origin: Schemas["ForkLineage"] }) {
       </p>
     );
   if (!preview.data) return <p>This fork already includes the upstream version.</p>;
-  return <UpstreamPreview name={upstream.name} fork={preview.data} />;
+  return <UpstreamPreview name={origin.upstream.name} fork={preview.data} />;
 }
 
 function ForkControls({ name, target }: Head) {

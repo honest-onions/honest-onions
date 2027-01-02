@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { actionOf } from "./draft.ts";
+import type { Schemas } from "../api/client.ts";
 import { ForkCheck } from "./fork-check.tsx";
 import {
   compareCodeUnits,
@@ -243,7 +244,7 @@ function ProposedEdits({ local, draft }: { local: Version; draft: Recipe }) {
 
 interface ReviewProps {
   /** Only a household fork loaded from the API can check a draft against a saved ref. */
-  readonly recipeRef?: string;
+  readonly origin?: Schemas["ForkLineage"];
   readonly base: Version;
   readonly local: Version;
   readonly upstream: Version;
@@ -298,7 +299,7 @@ function Review({
   compatibility,
   uses,
   fork,
-  recipeRef,
+  origin,
 }: ReviewProps & { fork?: boolean }) {
   const [choices, setChoices] = useState(() => new Map<string, Side>());
   const original = useMemo(() => merge(base, local, upstream, options), [base, local, upstream, options]);
@@ -336,7 +337,7 @@ function Review({
           <>
             <strong>Merge conflicts</strong> ({result.conflicts.length})
           </>
-        ) : recipeRef ? (
+        ) : origin ? (
           <strong>No structural conflicts.</strong>
         ) : (
           <>
@@ -424,10 +425,10 @@ function Review({
         (result.conflicts.length === 0 ? (
           <>
             <ProposedEdits local={local} draft={result.draft} />
-            {recipeRef && (
+            {origin && (
               <ForkCheck
-                key={canonicalJson([recipeRef, ...choices])}
-                recipeRef={recipeRef}
+                key={canonicalJson([...choices])}
+                origin={origin}
                 draft={{ ...result.draft, format: local.format, parents: [versionId(local), versionId(upstream)] }}
               />
             )}
@@ -492,6 +493,7 @@ export function UpstreamPreview(
           <Review
             key={canonicalJson([
               props.name,
+              props.fork.origin ?? {},
               versionId(props.fork.base),
               versionId(props.fork.local),
               versionId(props.fork.upstream),
