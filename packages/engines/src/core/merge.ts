@@ -155,7 +155,7 @@ function compareBlocks(a: readonly string[], b: readonly string[]): number {
   return a.length - b.length;
 }
 
-/** One ordered list's merged sequence of entity keys, or `undefined` when both sides reordered it differently. */
+/** One ordered list's merged sequence of entity keys, or `undefined` when placements disagree. */
 function mergeOrder(
   base: readonly string[],
   ours: readonly string[],
@@ -193,22 +193,13 @@ function mergeOrder(
   const kept = seq.filter(keep);
 
   // A side's new keys follow the surviving key they followed there.
-  const anchorOf = (previous: string | undefined): string | undefined => {
-    for (let j = previous === undefined ? -1 : base.indexOf(previous); j >= 0; j--) {
-      const k = base[j];
-      if (k !== undefined && kept.includes(k)) return k;
-    }
-    return undefined;
-  };
   const blocks = (side: readonly string[]) => {
     const byAnchor = new Map<string | undefined, string[]>();
-    let previous: string | undefined;
+    let anchor: string | undefined;
     for (const k of side) {
-      if (baseSet.has(k)) previous = k;
-      else if (keep(k)) {
-        const anchor = anchorOf(previous);
-        byAnchor.set(anchor, [...(byAnchor.get(anchor) ?? []), k]);
-      }
+      if (!keep(k)) continue;
+      if (baseSet.has(k)) anchor = k;
+      else byAnchor.set(anchor, [...(byAnchor.get(anchor) ?? []), k]);
     }
     return byAnchor;
   };
@@ -221,7 +212,10 @@ function mergeOrder(
     const ordered = [a, b].sort(compareBlocks);
     added.set(anchor, [...new Set(ordered.flat())]);
   }
-  return [...(added.get(undefined) ?? []), ...kept.flatMap((k) => [k, ...(added.get(k) ?? [])])];
+  const merged = [...(added.get(undefined) ?? []), ...kept.flatMap((k) => [k, ...(added.get(k) ?? [])])];
+  // The same addition under different anchors has two competing positions.
+  // Intentional repeated draws already have distinct occurrence keys.
+  return new Set(merged).size === merged.length ? merged : undefined;
 }
 
 /** The node ids a draft refers to that aren't in it. */

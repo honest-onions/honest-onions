@@ -1024,7 +1024,7 @@ A refactor that moves or mints node ids says so in the Version it produces: an o
 | `edit-edit` | both changed a field differently. A UI may group these by field: quantity, pin, text, time. |
 | `edit-delete` | one side removed an entity, the other changed something in it |
 | `add-add` | both added the same key with different content (identical additions merge) |
-| `order` | both reordered `base`'s keys, differently |
+| `order` | both sides reordered existing keys differently or placed the same new key after different surviving predecessors. A key placed first on one side and after a surviving key on the other also conflicts. |
 | `lock` | both moved a pin or its Lock differently, and neither Version descends from the other |
 | `refactor` | one side's lineage moves a node (extract, inline, split, merge) that the other side changed. v0 doesn't replay the edit onto the new nodes; the lineage tells the UI where they went. |
 | `dangling-ref` | the draft refers to a node, port, option, param, or slot that isn't there (one side removed it, the other added the reference) |

@@ -3,7 +3,14 @@
 import { productId, techniqueId } from "./references.ts";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { Bundle, Implementation, canonicalForm, canonicalJson, parseStrictJson } from "@honestonions/recipe-schema";
+import {
+  Bundle,
+  Implementation,
+  type InItem,
+  canonicalForm,
+  canonicalJson,
+  parseStrictJson,
+} from "@honestonions/recipe-schema";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { type Recipe, buildLibrary, graphIssues, merge, wrapLibrary } from "../src/core/index.ts";
@@ -28,7 +35,7 @@ interface Parts {
   technique: string;
   max: string;
   extra: Record<string, unknown>[];
-  into: string[];
+  into: InItem[];
 }
 const BASE: Parts = {
   flour: "500 g",
@@ -106,6 +113,15 @@ describe("merge: clean cases", () => {
     }
   });
 
+  it("keeps two intentional draws from the same new ingredient at different positions", () => {
+    const draws = set({ into: [{ from: "milk", qty: "4 g" }, "flour", "water", { from: "milk", qty: "6 g" }] });
+    const first = make(add("milk"), draws);
+    const second = make(add("milk"), draws, set({ flour: "550 g" }));
+    const result = merge(base, first, second);
+    expect(result.conflicts).toEqual([]);
+    expect(content(result.draft)).toBe(content(second));
+  });
+
   it("merges text line by line when the edits don't overlap", () => {
     const ours = make(set({ text: "Combine well.\nKnead.\nRest." }));
     const theirs = make(set({ text: "Combine.\nKnead.\nRest overnight." }));
@@ -154,6 +170,39 @@ describe("merge: conflicts", () => {
     );
     expect(classes(r)).toEqual(["order"]);
     expect(content(r.draft)).toBe(content(three(["flour", "water", "salt"])));
+  });
+
+  it("reports an order conflict when the same new draw follows different inputs", () => {
+    const first = make(add("milk"), set({ into: ["milk", "flour", "water"] }));
+    const last = make(add("milk"));
+    const edge = (key: string) => ({ type: "edge", node: "mix", kind: "op", key });
+    const original = ["flour", "water"].map(edge);
+    const before = [edge("milk"), ...original];
+    const after = [...original, edge("milk")];
+    for (const [ours, theirs, left, right] of [
+      [first, last, before, after],
+      [last, first, after, before],
+    ] as const) {
+      const result = merge(base, ours, theirs);
+      expect(result.conflicts).toEqual([
+        { class: "order", field: "order of in mix", base: original, ours: left, theirs: right },
+      ]);
+      expect(result.draft.implementation.nodes.at(-1)).toMatchObject({ in: ["flour", "water"] });
+    }
+  });
+
+  it.each([
+    { position: "first", into: ["milk", "water", "salt"], conflict: true },
+    { position: "after water", into: ["water", "milk", "salt"], conflict: false },
+  ])("uses the surviving predecessor in each side's own order when milk is $position", ({ into, conflict }) => {
+    const original = make(add("salt"));
+    const withMilk = (inputs: string[]) => make(add("salt"), add("milk"), set({ into: inputs }));
+    const reordered = withMilk(["water", "flour", "milk", "salt"]);
+    const removed = withMilk(into);
+    for (const result of [merge(original, reordered, removed), merge(original, removed, reordered)]) {
+      expect(classes(result)).toEqual(conflict ? ["order"] : []);
+      expect(result.draft.implementation.nodes.at(-1)).toMatchObject({ in: conflict ? ["water", "salt"] : into });
+    }
   });
 
   it("dangling-ref: one side removed a node that the other started drawing", () => {
