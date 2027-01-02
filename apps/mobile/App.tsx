@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { Button, Pressable, ScrollView, Text, View } from "react-native";
+import { Button, ScrollView, Text, View } from "react-native";
 import { renderGroceries, type GroceryPanelState } from "./src/grocery-panel.tsx";
+import { renderRecipes, refreshRecipes, type ReaderState } from "./src/recipe-reader.tsx";
 import { styles } from "./src/styles.ts";
 import { Library } from "./src/library.ts";
 import type { Device, Scope } from "./src/library.ts";
@@ -12,12 +13,11 @@ const garden = { account: "Sam", household: "Garden" };
 const homeRecipes = fixture("Home");
 const gardenRecipes = fixture("Garden");
 
-interface Demo extends GroceryPanelState {
+interface Demo extends GroceryPanelState, ReaderState {
   device: Device;
   server: FakeServer;
   nextId: () => string;
   library: Library | undefined;
-  path: string[];
 }
 
 const signedOut = { library: undefined, path: [], syncing: false, notice: "", draft: "" };
@@ -42,21 +42,12 @@ export default function App() {
 }
 
 export function renderDemo(demo: Demo, redraw: (changes?: Partial<Demo>) => void) {
-  const { device, server, nextId, library, path, notice } = demo;
+  const { device, server, nextId, library, notice } = demo;
 
-  function refresh(reader: Library) {
-    const request = reader.refresh();
-    redraw();
-    void request.then((published) => {
-      if (!reader.active) return;
-      redraw(published ? { path: [] } : undefined);
-    });
-  }
-
-  function signIn(scope: Scope, fetch = true) {
+  function signIn(scope: Scope) {
     const reader = new Library(device, scope, server.fetch);
     redraw({ ...signedOut, library: reader });
-    if (fetch) refresh(reader);
+    refreshRecipes({ library: reader, canSync: server.online }, redraw);
   }
 
   function logout() {
@@ -75,12 +66,6 @@ export function renderDemo(demo: Demo, redraw: (changes?: Partial<Demo>) => void
     redraw(signedOut);
   }
 
-  function open(id: string) {
-    if (library?.open(id)) redraw({ path: [...path, id] });
-  }
-
-  const id = path.at(-1);
-  const recipe = id === undefined ? undefined : library?.open(id);
   return (
     <ScrollView contentContainerStyle={styles.page}>
       <Text style={styles.title}>Honest Onions</Text>
@@ -121,18 +106,11 @@ export function renderDemo(demo: Demo, redraw: (changes?: Partial<Demo>) => void
 
           <View style={styles.controls}>
             <Button
-              title="Refresh recipes"
-              disabled={library.status === "refreshing"}
-              onPress={() => {
-                refresh(library);
-              }}
-            />
-            <Button
               title="Restart offline"
               onPress={() => {
                 if (!library.active) return;
                 server.online = false;
-                signIn(library.scope, false);
+                signIn(library.scope);
               }}
             />
             <Button title="Sign out" onPress={logout} />
@@ -152,76 +130,7 @@ export function renderDemo(demo: Demo, redraw: (changes?: Partial<Demo>) => void
             true,
           )}
 
-          <Text accessibilityRole="header" style={styles.heading}>
-            Recipes
-          </Text>
-          {library.status === "refreshing" && <Text accessibilityLiveRegion="polite">Refreshing…</Text>}
-
-          {(library.status === "empty" || library.status === "unavailable") && (
-            <Text accessibilityLiveRegion="polite" style={styles.message}>
-              {library.hasSnapshot
-                ? "Refresh unavailable. Showing the last complete library."
-                : "No saved library. Connect and refresh recipes to get started."}
-            </Text>
-          )}
-
-          {recipe !== undefined && id !== undefined ? (
-            <View style={styles.card}>
-              <Button
-                title="Back"
-                onPress={() => {
-                  if (library.active) redraw({ path: path.slice(0, -1) });
-                }}
-              />
-              <Text style={styles.heading}>{recipe.meta?.message ?? recipe.implementation.id}</Text>
-              <Text selectable style={styles.muted}>
-                {id}
-              </Text>
-
-              <Text style={styles.label}>Recipe inputs</Text>
-              {recipe.implementation.nodes.map((node) => (
-                <Text key={node.id} style={styles.body}>
-                  {node.id} · {node.kind}
-                </Text>
-              ))}
-
-              {Object.entries(recipe.lock).map(([name, target]) => (
-                <Pressable
-                  accessibilityRole="button"
-                  key={name}
-                  style={styles.link}
-                  onPress={() => {
-                    open(target);
-                  }}
-                >
-                  <Text style={styles.label}>Open pinned {name} →</Text>
-                  <Text style={styles.muted}>{library.open(target)?.meta?.message ?? target}</Text>
-                </Pressable>
-              ))}
-            </View>
-          ) : (
-            <>
-              {library.hasSnapshot && library.refs.length === 0 && (
-                <Text style={styles.message}>This household has no recipes yet.</Text>
-              )}
-
-              {library.refs.map((ref) => (
-                <Pressable
-                  accessibilityRole="button"
-                  key={ref.name}
-                  style={styles.card}
-                  onPress={() => {
-                    open(ref.target);
-                  }}
-                >
-                  <Text style={styles.label}>{library.open(ref.target)?.meta?.message ?? ref.name}</Text>
-                  <Text style={styles.muted}>
-                    {ref.name} · Revision {ref.seq}
-                  </Text>
-                </Pressable>
-              ))}
-            </>
-          )}
+          {renderRecipes({ library, canSync: server.online }, demo, redraw)}
 
           <View style={styles.demo}>
             <Text style={styles.muted}>Development controls</Text>
@@ -231,7 +140,7 @@ export function renderDemo(demo: Demo, redraw: (changes?: Partial<Demo>) => void
                 if (!library.active) return;
                 const recipes = library.scope.household === home.household ? homeRecipes : gardenRecipes;
                 server.publish(library.scope, recipes.updated);
-                refresh(library);
+                refreshRecipes({ library, canSync: server.online }, redraw);
               }}
             />
           </View>

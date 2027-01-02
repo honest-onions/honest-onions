@@ -53,15 +53,22 @@ const items = offline.library.groceries.items;
 - `unlock()` requires a fresh, successful system authentication, with the device credential available as a fallback where supported. Cancellation, unavailable authentication, and missing or invalid saved permission leave the store locked. Try the prompt again or sign in online. Offline edits stay queued. The session's refresh and sync return `false` without a network request. Use a fresh `signIn()` to reconnect.
 - `close()` revokes live access and releases SQLite while keeping saved permission and data. If closing throws, access stays revoked. Retry `close()` before reopening the file. If setup and cleanup both fail before you receive a store, `openExpoStore()` reports both errors. The next open for that key retries cleanup before creating another connection.
 
-### Shopping with a verified session
+### Reading recipes and shopping with a verified session
 
-A host app can give the [grocery panel](src/grocery-panel.tsx) the session from `store.signIn()` or `store.unlock()` and a function that supplies a fresh UUID for each row and edit. Keep the panel inside a scrollable view. The demo shares its controls and supplies preset items and a disposable server.
+A host app can give the [grocery panel](src/grocery-panel.tsx) and [recipe reader](src/recipe-reader.tsx) the same session from `store.signIn()` or `store.unlock()`. Supply a fresh UUID for each grocery row and edit. The demo shares these controls and supplies preset items and a disposable server.
 
 ```tsx
-<GroceryPanel session={session} nextId={newUuid} />
+<ScrollView>
+  <GroceryPanel session={session} nextId={newUuid} />
+  <RecipeReader session={session} />
+</ScrollView>
 ```
 
-The host owns sign-in, device unlock and sign-out. Remove the panel as soon as authentication changes or access ends. Pass a fresh session after verifying the account and household again. The panel can add a typed item, check it or delete it while offline. A device-unlocked session disables **Sync groceries**. Sign in online and tap that button to exchange queued edits. The input clears after a successful add. Only saved edits survive restart.
+The host owns sign-in, device unlock and sign-out. Remove both components as soon as authentication changes or access ends. Pass a fresh session after verifying the account and household again.
+
+Tap **Refresh recipes** after signing in online. A successful refresh returns to the recipe list. A failed refresh leaves the last complete library and open recipe in place. After a device unlock, you can browse the saved recipes offline. Open a pinned recipe to see the exact Version its parent uses. Tap **Back** to return to that parent. Signing in again resets navigation and enables refresh.
+
+The panel can add a typed item, check it or delete it while offline. A device-unlocked session disables **Sync groceries**. Sign in online and tap that button to exchange queued edits. The input clears after a successful add. Only saved edits survive restart.
 
 ### Sign-out and recovery
 

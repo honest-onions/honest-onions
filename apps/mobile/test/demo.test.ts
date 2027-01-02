@@ -1,10 +1,12 @@
+import { localReferenceId, versionId, Version } from "@honestonions/recipe-schema";
 import { Children, isValidElement, type ReactNode } from "react";
 import { expect, it, vi } from "vitest";
 import { createDemo, renderDemo } from "../App.tsx";
-import { FakeServer, fixture } from "../src/fakes.ts";
+import { FakeServer, fixture, type Feed } from "../src/fakes.ts";
 import { Library } from "../src/library.ts";
 import { renderGroceries, type GroceryPanelState } from "../src/grocery-panel.tsx";
 import type { SessionTransport } from "../src/expo-store.native.ts";
+import { renderRecipes, type ReaderState } from "../src/recipe-reader.tsx";
 import { expoStores } from "./expo-fixture.ts";
 import { refusePut } from "./grocery-refusal.ts";
 
@@ -76,9 +78,125 @@ function screen(demo = createDemo()) {
   return { ...controlsFor(demo, renderDemo), server: demo.server };
 }
 
+const home = { account: "Alex", household: "00000000-0000-4000-8000-000000000001" };
+
+function reader(session: Parameters<typeof renderRecipes>[0]) {
+  return controlsFor<ReaderState>({ path: [] }, (state, redraw) => renderRecipes(session, state, redraw));
+}
+
+function recipeReply(feed: Feed) {
+  return { status: 200, text: () => Promise.resolve(JSON.stringify({ ...feed, more: false })) };
+}
+
+it("follows a saved Lock through a device restart even when the child ref has advanced", async () => {
+  const { open, signIn } = expoStores();
+  const versions = fixture("Home");
+  const send = vi.fn<SessionTransport>(() => Promise.resolve(recipeReply(versions.updated)));
+  const initial = open();
+  const online = reader(await signIn(initial, home, send));
+  expect(send).not.toHaveBeenCalled();
+  online.press("Refresh recipes");
+  await expect.poll(() => online.text).toContain("Home · Rich broth");
+  expect(send).toHaveBeenCalledExactlyOnceWith("/api/v1/sync/fetch", expect.objectContaining({ method: "POST" }));
+  expect(JSON.parse(send.mock.calls[0]![1].body)).toEqual({ scope: home, have: [] });
+  initial.close();
+
+  const restarted = open();
+  const session = await restarted.unlock();
+  const offline = reader(session);
+  const refresh = vi.spyOn(session.library, "refresh");
+  const control = offline.controls.get("Refresh recipes")!;
+  expect(control.disabled).toBe(true);
+  control.onPress!();
+  expect(refresh).not.toHaveBeenCalled();
+  offline.press("Open soup");
+  expect(offline.text).toContain(versions.revisedSoup.id);
+  offline.press("Open pinned broth");
+  expect(offline.text).toContain(versions.broth.id);
+  expect(offline.text).not.toContain(versions.revisedBroth.id);
+  offline.press("Back");
+  expect(offline.text).toContain(versions.revisedSoup.id);
+  offline.press("Back");
+  offline.press("Open broth");
+  expect(offline.text).toContain(versions.revisedBroth.id);
+  expect(send).toHaveBeenCalledTimes(1);
+});
+
+it("keeps an imported recipe open when a refresh fails and returns to the library after a retry", async () => {
+  const { open, signIn } = expoStores();
+  const { body: sample } = fixture("Demo").broth;
+  const body = Version.parse({
+    ...sample,
+    implementation: {
+      ...sample.implementation,
+      name: "Fresh broth",
+      maturity: "L0",
+      raw_ingredients: ["One onion"],
+      nodes: [{ kind: "op", id: "cook", technique: localReferenceId("t", "simmer"), text: "Simmer the onion." }],
+      outputs: { out: { from: "cook" } },
+    },
+  });
+  const id = versionId(body);
+  const refs = [{ name: "broth", target: id, seq: 1 }];
+  const send = vi
+    .fn<SessionTransport>()
+    .mockResolvedValueOnce(recipeReply({ refs, objects: [{ id, body }] }))
+    .mockRejectedValueOnce(new Error("Private response"))
+    .mockResolvedValueOnce(recipeReply({ refs, objects: [] }));
+  const { controls, text, press } = reader(await signIn(open(), home, send));
+  press("Refresh recipes");
+  await expect.poll(() => text).toContain("Fresh broth");
+  press("Open broth");
+  expect(text).toContain("One onion");
+  press("Refresh recipes");
+  await expect.poll(() => text).toContain("Refresh unavailable. Showing the last complete library.");
+  expect(text).toContain("Simmer the onion.");
+  expect(text.join(" ")).not.toContain("Private response");
+  press("Refresh recipes");
+  await expect.poll(() => controls.has("Open broth")).toBe(true);
+  expect(controls.has("Back")).toBe(false);
+  expect(text.join(" ")).not.toContain("Refresh unavailable");
+});
+
+it("ignores old refresh controls and a late reply after switching households and signing back in", async () => {
+  const { open, signIn } = expoStores();
+  const store = open();
+  const versions = fixture("Home");
+  const late = Promise.withResolvers<Awaited<ReturnType<SessionTransport>>>();
+  const send = vi
+    .fn<SessionTransport>(() => Promise.resolve(recipeReply(versions.initial)))
+    .mockImplementationOnce(() => late.promise);
+  const first = await signIn(store, home, send);
+  const refresh = vi.spyOn(first.library, "refresh");
+  const old = reader(first);
+  const retry = old.controls.get("Refresh recipes")!.onPress!;
+  old.press("Refresh recipes");
+  expect(old.controls.get("Refresh recipes")?.disabled).toBe(true);
+
+  const garden = { ...home, household: "00000000-0000-4000-8000-000000000003" };
+  const otherSend = vi.fn<SessionTransport>(() => Promise.resolve(recipeReply(fixture("Garden").initial)));
+  const current = reader(await signIn(store, garden, otherSend));
+  current.press("Refresh recipes");
+  await expect.poll(() => current.text).toContain("Garden · Soup");
+  current.press("Open soup");
+  retry();
+  expect(refresh).toHaveBeenCalledTimes(1);
+  expect(renderRecipes(first, { path: [] }, vi.fn())).toBeNull();
+  late.resolve(recipeReply(versions.updated));
+  expect(await refresh.mock.results[0]!.value).toBe(false);
+  expect(current.text).toContain("Garden · Soup");
+  expect(current.controls.has("Back")).toBe(true);
+
+  const back = reader(await signIn(store, home, send));
+  expect(back.controls.has("Open soup")).toBe(false);
+  back.press("Refresh recipes");
+  await expect.poll(() => back.text).toContain("Home · Soup");
+  expect(back.text.join(" ")).not.toMatch(/Garden|Supper soup/);
+  expect(send).toHaveBeenCalledTimes(2);
+});
+
 it("edits a device-unlocked grocery list and sends those edits only after signing in and requesting sync", async () => {
   const { open, signIn } = expoStores();
-  const home = { account: "Alex", household: "00000000-0000-4000-8000-000000000001" };
   const rowId = "00000000-0000-4000-8000-000000000002";
   const row = { kind: "grocery", rowId, fields: { text: "Onions", checked: true }, deleted: false };
   const send = vi.fn<SessionTransport>(() =>
