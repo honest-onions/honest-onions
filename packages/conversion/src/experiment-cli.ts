@@ -86,7 +86,7 @@ if (import.meta.main) {
   } catch (error) {
     process.stderr.write(
       error instanceof SpendLimitError
-        ? "Research spending limit reached.\n"
+        ? error.message + "\n"
         : "Experiment stopped. Check the prepared run, references, distinct models and private cache before resuming.\n",
     );
     process.exitCode = 1;

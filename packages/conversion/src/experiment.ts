@@ -116,7 +116,7 @@ function save(plan: Plan, cell: Cell, data: Evidence) {
 }
 
 /** Sequential execution. Open each metered model only after the previous model's charges reached the ledger. */
-export async function execute(plan: Plan, connect: (model: string) => Promise<Complete>, limit = Infinity) {
+export async function execute(plan: Plan, connect: (model: string) => Complete | Promise<Complete>, limit = Infinity) {
   const fresh = new Set<string>();
   for (const variant of plan.variants) {
     let complete: Complete | undefined;

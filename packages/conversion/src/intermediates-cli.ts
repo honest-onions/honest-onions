@@ -41,7 +41,7 @@ if (values.model === undefined || values.conversions === undefined || apiKey ===
   throw new Error("need --model, --conversions, and OPENROUTER_API_KEY");
 }
 
-const complete = await researchModel({ apiKey, model: values.model, fetch });
+const complete = researchModel({ apiKey, model: values.model, fetch });
 
 const bases = [...new Set((await fixtureProducts()).map((product) => product.slug))].sort();
 
