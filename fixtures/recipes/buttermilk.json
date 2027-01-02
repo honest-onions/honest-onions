@@ -1545,7 +1545,7 @@
       { "rule": "unquantified-input", "at": "pancakes-dairy-free/pan_oil" }
     ],
     "resolved": [
-      "Operator 2027-01-02 (#43, #961). Future authoring uses choice alone. Legacy graph retained. Test butter_serve independently of syrup or honey, including neither and both.",
+      "Operator 2027-01-02 (#43, #961). Future authoring uses choice alone. Legacy graph retained. Test butter_serve independently of syrup or honey, including neither and both. For tortilla timing, roll measures divide.balls and cook measures roll. Preserve pipelining.",
       "Powder ratio (operator, 2026-10-11): the card's 1/4 cup per cup of water and the cornbread note's 12 g per 236 g water are the same ratio.",
       "Substitution is one way (operator): a recipe that calls for buttermilk can use powder + water; a recipe that calls for buttermilk powder can't use buttermilk. So pancakes-light-fluffy depends on buttermilk powder, not on buttermilk.",
       "Choosing an Implementation is authoring or refactoring, not something a cook does, and every use must name one: a recipe with a dangling child link is invalid (operator). Use frequency and stars are hints for the author when refactoring, not an engine order.",

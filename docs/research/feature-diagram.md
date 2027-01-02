@@ -239,11 +239,11 @@ Ideas only; we copy no text or code. CWL facts are from the [CWL v1.2 Workflow s
 
 | Idea | What it is | For us |
 |---|---|---|
-| CWL `when` with `pickValue` | A step runs only if an expression holds; a skipped step yields `null`, and the consumer picks the first, or the only, non-null source | **The one worth borrowing, if #74 says yes.** Let `when` name a choice option as well as a state param, and let one input take "whichever branch ran". Our `when` already skips an op, but it passes the first input through, which can't join two branches. Posted on [#74](https://github.com/richard-berg/honest-onions/issues/74) |
+| CWL `when` with `pickValue` | A step runs only if an expression holds; a skipped step yields `null`, and the consumer picks the first, or the only, non-null source | **Superseded.** The operator chose inline options for cook decisions and [composition](../domain-model.md#partial-preparations) for partial preparations. Earlier suggestion on [#74](https://github.com/richard-berg/honest-onions/issues/74) |
 | CWL `requirements` vs `hints` | An unmet requirement is fatal; an unmet hint is at most a warning | We reject unknown members, with a few open objects. Ignorable extensions would help third-party writers, but nobody has asked. No proposal |
 | CWL `scatter` | One step run over an array of inputs | Batched durations and shared batches cover the kitchen cases without arrays. No proposal |
 | PDDL durative actions | Conditions and effects `at start`, `over all`, `at end` | We have the same three points less generally: `requires` (at start), `settings` (over all), `effects`. Useful vocabulary for the state algebra; posted on [#58](https://github.com/richard-berg/honest-onions/issues/58) |
 | PDDL 3.0 trajectory constraints | `always-within`, `sometime-before`, and others over a whole plan | Storage `max` is our only deadline and covers the fixtures. No proposal |
 | PDDL preferences and numeric fluents | Soft goals; continuous quantities such as temperature over time | Preferences belong to the scheduler's options, not the format ([#32](https://github.com/richard-berg/honest-onions/issues/32)). A thermal model is out of scope |
 
-No new decision issue: the only concrete proposal extends the open decision #74.
+The [#74 decision](../domain-model.md#inline-choice-subgraphs) and [implementation cases](../choice-coverage.md) supersede the earlier proposal.
