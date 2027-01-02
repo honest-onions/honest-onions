@@ -113,33 +113,31 @@ export async function membershipOf(db: NodePgDatabase, userId: string, options?:
   return membership;
 }
 
-class MembershipChanged extends Error {}
+class AccessChanged extends Error {}
 
-/** Bind a request to the household it was prepared for. Return undefined if membership changed. */
+/** Bind the request to its original household and login. Return undefined if either changes. */
 export async function withMemberSync<T>(
   db: NodePgDatabase,
-  userId: string,
+  { user, sessionId }: AppEnv["Variables"]["ctx"],
   householdId: string,
   work: (tx: Transaction, locked: LockedClock) => Promise<T>,
-  sessionId?: string,
 ) {
-  if ((await membershipOf(db, userId))?.householdId !== householdId) return undefined;
+  if (!user || !sessionId || (await membershipOf(db, user.id))?.householdId !== householdId) return undefined;
   try {
     return await withHouseholdSync(db, householdId, async (tx, locked) => {
-      // Membership could have changed while the request waited for the clock.
-      // Retain the current membership through commit or roll the entire transaction back.
+      // Check both again after any wait for the clock. Hold them through commit,
+      // in the same order for grocery and pantry requests.
       const { member } = schema;
       const [held] = await tx
         .select({ userId: member.userId })
         .from(member)
-        .where(and(eq(member.userId, userId), eq(member.householdId, householdId)))
+        .where(and(eq(member.userId, user.id), eq(member.householdId, householdId)))
         .for("share");
-      if (!held || (sessionId !== undefined && !(await holdSession(tx, userId, sessionId))))
-        throw new MembershipChanged();
+      if (!held || !(await holdSession(tx, user.id, sessionId))) throw new AccessChanged();
       return work(tx, locked);
     });
   } catch (error) {
-    if (error instanceof MembershipChanged) return undefined;
+    if (error instanceof AccessChanged) return undefined;
     throw error;
   }
 }

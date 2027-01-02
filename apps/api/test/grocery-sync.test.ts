@@ -41,15 +41,15 @@ test("the request and reply describe the same nonnegative Postgres integer curso
   });
 });
 
-// Each race has a fresh database and a single request waiting on our row lock.
-async function waitForWriter(database: TestDatabase) {
+// Each race has a fresh database. Wait until all requests have reached the held row lock.
+async function waitForWriters(database: TestDatabase, count = 1) {
   const blocked = async () =>
     (
       await database.app.query(
         "select pid from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'",
       )
     ).rowCount;
-  await expect.poll(blocked, { timeout: 5000 }).toBe(1);
+  await expect.poll(blocked, { timeout: 5000 }).toBe(count);
 }
 
 test("moving households while waiting for the clock cancels the old queue without acknowledging writes", async () => {
@@ -61,7 +61,7 @@ test("moving households while waiting for the clock cancels the old queue withou
   const add = put({ text: "milk" });
   const { response } = await withHouseholdSync(db, mine.id, async (tx) => {
     const response = send("POST", path, { ...mine.scope, cursor: 0, ops: [add] });
-    await waitForWriter(database);
+    await waitForWriters(database);
     await tx.update(schema.member).set({ householdId: theirs.id }).where(eq(schema.member.userId, mine.scope.account));
     return { response };
   });
@@ -76,7 +76,57 @@ test("moving households while waiting for the clock cancels the old queue withou
   expect(await sync(db, theirs.id, { cursor: 0, ops: [] })).toEqual({ cursor: 0, rows: [] });
 });
 
-test("membership stays stable until an authorized exchange commits", async () => {
+test.each(["moving households", "signing out"])(
+  "%s while grocery writes wait for the clock cancels all web and device edits",
+  async (change) => {
+    const database = await server.freshDatabase();
+    const { app, mine, theirs, send, db, addText } = await groceryHouseholds(database);
+    const tick = await addText("onions");
+    const removeId = await addText("carrots");
+    const clear = await addText("rice");
+    expect((await send("PATCH", "/grocery/" + clear, { checked: true })).status).toBe(204);
+    const started = await send("POST", "/cooks", { ref: "pie-dough", serveBy: "2030-05-12T18:00:00Z" });
+    expect(started.status).toBe(201);
+    const { id: cook } = (await started.json()) as { id: string };
+
+    const read = () => sync(db, mine.id, { cursor: 0, ops: [] });
+    const count = () => withNamespace(db, mine.id, (tx) => tx.$count(schema.householdSyncOps));
+    const before = await read();
+    const opsBefore = await count();
+    const pending = await withHouseholdSync(db, mine.id, async (tx) => {
+      const requests = [
+        send("POST", "/grocery", { text: "private" }),
+        send("POST", "/grocery/from-recipe", { ref: "pie-dough" }),
+        send("POST", "/grocery/from-cook", { cook }),
+        send("PATCH", "/grocery/" + tick, { checked: true }),
+        send("DELETE", "/grocery/" + removeId),
+        send("POST", "/grocery/clear-checked"),
+        send("POST", path, { ...mine.scope, cursor: before.cursor, ops: [put({ text: "private" })] }),
+      ];
+      await waitForWriters(database, requests.length);
+      if (change === "moving households") {
+        await tx
+          .update(schema.member)
+          .set({ householdId: theirs.id })
+          .where(eq(schema.member.userId, mine.scope.account));
+      } else {
+        const logout = await app.request("/api/auth/sign-out", {
+          method: "POST",
+          headers: { Cookie: mine.session, Origin: "http://localhost", "Content-Type": "application/json" },
+          body: "{}",
+        });
+        expect(logout.status).toBe(200);
+      }
+      return requests;
+    });
+    for (const response of pending) await refused(await response, 404);
+    expect(await read()).toEqual(before);
+    expect(await count()).toBe(opsBefore);
+    expect(await sync(db, theirs.id, { cursor: 0, ops: [] })).toEqual({ cursor: 0, rows: [] });
+  },
+);
+
+test("membership and session stay stable until an authorized exchange commits", async () => {
   const database = await server.freshDatabase();
   const { mine, send, db, addText } = await groceryHouseholds(database);
   const rowId = await addText("milk");
@@ -84,14 +134,21 @@ test("membership stays stable until an authorized exchange commits", async () =>
     const rows = schema.householdSyncRows;
     await tx.select().from(rows).where(eq(rows.rowId, rowId)).for("update");
     const response = send("POST", path, { ...mine.scope, cursor: 1, ops: [put({ checked: true }, rowId)] });
-    await waitForWriter(database);
-    // A move needs the same lock as an update to a non-key column.
+    await waitForWriters(database);
+    // Neither a move nor a sign-out can change access halfway through the exchange.
     await expect(
       db
         .select()
         .from(schema.member)
         .where(eq(schema.member.userId, mine.scope.account))
         .for("no key update", { noWait: true }),
+    ).rejects.toMatchObject({ cause: { code: "55P03" } });
+    await expect(
+      db
+        .select({ id: schema.session.id })
+        .from(schema.session)
+        .where(eq(schema.session.userId, mine.scope.account))
+        .for("update", { noWait: true }),
     ).rejects.toMatchObject({ cause: { code: "55P03" } });
     return { response };
   });
