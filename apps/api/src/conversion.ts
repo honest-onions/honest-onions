@@ -11,7 +11,8 @@ import type { Implementation, Version } from "@honestonions/recipe-schema";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
-import { LlmCapExceededError } from "./llm/llm.ts";
+import { setTimeout as sleep } from "node:timers/promises";
+import { LlmBusyError, LlmCapExceededError } from "./llm/llm.ts";
 import { commitVersions } from "./commit.ts";
 import { getRef, getVersion, type Transaction } from "./objects.ts";
 
@@ -182,8 +183,18 @@ async function runConversion(db: NodePgDatabase, options: ConversionOptions, pay
     const model = options.complete(namespaceId, row.model);
     // Before each model call, mark the running row as still heard from, so an interruption can be told from work in progress.
     const complete: Complete = async (messages) => {
-      if (!(await update({}))) throw new SupersededConversion();
-      return model(messages);
+      // A busy budget means the adapter sent nothing. Wait outside the database,
+      // then renew ownership before trying again. Never repeat a provider failure.
+      const deadline = performance.now() + 9 * 60_000;
+      for (;;) {
+        if (!(await update({}))) throw new SupersededConversion();
+        try {
+          return await model(messages);
+        } catch (error) {
+          if (!(error instanceof LlmBusyError) || performance.now() >= deadline) throw error;
+          await sleep(1000);
+        }
+      }
     };
     const conversion = await convert(source, { complete, ...known });
 
@@ -228,6 +239,10 @@ async function runConversion(db: NodePgDatabase, options: ConversionOptions, pay
     if (!stored.ok) throw new Error(`draft was not stored: ${stored.reason}`);
   } catch (error) {
     if (error instanceof SupersededConversion) return;
+    if (error instanceof LlmBusyError) {
+      await fail("another conversion is using the monthly budget; try again");
+      return;
+    }
     if (error instanceof LlmCapExceededError) {
       await fail("the monthly LLM cap is spent");
       return;
