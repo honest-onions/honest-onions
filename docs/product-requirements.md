@@ -8,6 +8,8 @@ Decisions marked **Settled** stand unless the user reopens them. Items marked **
 
 ## Positioning
 - **Recipes as code.** Recipes are versioned, composable, typed dependency graphs, but most users never see that. They see a cooking experience that is calmer and more accurate than a flat list of steps.
+- **Optional work** (*Settled* 2027-01-02). Authors can mark work optional in the UI. Save one [choice](domain-model.md#choice-results) for the whole decision. Cooks can skip a topping and its preparation together. At L2+ express any required sequence with dependencies.
+- **Shared preparation and timing** (*Settled* 2027-01-02). Reuse [partial preparations](domain-model.md#partial-preparations) across recipes. Let the editor identify the one input that determines a quantity-dependent duration. Show additions to the same pot together without suggesting extra equipment or transfers.
 - **Lichess model**, the same as Tactus (a sibling project in its own repository):
   - one flagship hosted instance, free and funded by donations;
   - self-hosting is possible but secondary;

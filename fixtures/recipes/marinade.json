@@ -747,6 +747,7 @@
     ],
     "open": [],
     "resolved": [
+      "Operator 2027-01-02 (#961). For new authoring, explicitly measure the salted beef for sear_beef using the trimmed yield. Preserve four batches and both fat draws. Keep the legacy graph for replay.",
       "Sources confirmed against the operator's Paprika export (2026-10-11): Serious Eats' Thai-Style Marinated Flank Steak and Herb Salad; Cook's Illustrated's Chili Con Carne. Every quantity, time, and temperature is now the source's.",
       "USDA FDC 170000 (Onions, raw; SR Legacy) portions, verified against the FDC API 2026-10-23: 1 cup chopped = 160 g (portion 85855); 1 medium (2 1/2 in) = 110 g (portion 85860). The derived count-to-volume fact in staples.json is approximate because these are reference portion weights.",
       "Operator (2026-10-31, #4): the source has no boiled dressing; the reserved half plus marinate → steak and spent marinade are enough of a multi-output example.",
