@@ -44,7 +44,7 @@ async function main() {
 
   // A private run may have no normalized corpus and thus no ledger directory yet.
   if (values["gold-run"] !== undefined) await mkdir(DATA, { recursive: true });
-  const complete = await researchModel({ apiKey, model, fetch });
+  const complete = researchModel({ apiKey, model, fetch });
 
   await startConversions({ ...values, model }, complete);
 }
