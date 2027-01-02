@@ -1052,7 +1052,9 @@ function applyPipelines(
     const lag = (pa.n - 1) * cycle;
     const slots = new Set(a.needs.map((n) => n.slot));
     if (b.needs.some((n) => slots.has(n.slot)) && sharesSlotScope(a, b)) continue;
-    if (bindNeeds([], 0, lag, [...a.needs, ...b.needs], pools) === undefined) continue;
+    // Grouping places the consumer first and cannot replay a joint reassignment.
+    // Keep the original eligibility check before changing either duration or load.
+    if (!bindNeeds([], 0, lag, [...a.needs, ...b.needs], pools, undefined, undefined, "pipeline")) continue;
     const durA = lag + pa.food;
     const durB = lag + pb.food;
     a.dur = durA;
@@ -1234,13 +1236,14 @@ export const overbooked = (
   end: number,
   wants: readonly Want[],
   pools: Pools,
-): Need[] => bindNeeds(placed, start, end, wants, pools, new Map(), new Set(), true) ?? [];
+): Need[] => bindNeeds(placed, start, end, wants, pools, undefined, undefined, "overbook") ?? [];
 
 /**
  * Binds each want to kitchen types with room during [start, end), trying `prefer`'s type for its slot first and
  * the types in `avoid` last.
- * Undefined when one doesn't fit, unless `force`, which overbooks the preferred type.
-
+ * A pipeline probe cannot move a previous claim. An overbooked task takes the
+ * preferred type even when no combination fits. Other failures return undefined.
+ *
  * @experimental
  */
 export function bindNeeds(
@@ -1251,17 +1254,55 @@ export function bindNeeds(
   pools: Pools,
   prefer: ReadonlyMap<string, string> = new Map(),
   avoid: ReadonlySet<string> = new Set(),
-  force = false,
+  mode: "fit" | "pipeline" | "overbook" = "fit",
 ): Need[] | undefined {
-  const bound = new Map<string, { units: number; slots: Map<string, number> }>();
+  const bound = new Map<string, { units: number; slots: Map<Want, number> }>();
   const reserved = new Map<string, readonly string[]>();
-  const take = (lane: string, slot: string, units: number) => {
-    const b = bound.get(lane) ?? { units: 0, slots: new Map<string, number>() };
-    b.slots.set(slot, units);
+  const space = (lane: string) => {
+    const used = end <= start ? 0 : peak(placed, lane, start, end) + (bound.get(lane)?.units ?? 0);
+    return must(pools.capacity, lane) - used;
+  };
+  const take = (lane: string, want: Want, units: number) => {
+    const b = bound.get(lane) ?? { units: 0, slots: new Map<Want, number>() };
+    const n = (b.slots.get(want) ?? 0) + units;
+    if (n) b.slots.set(want, n);
+    else b.slots.delete(want);
     bound.set(lane, { units: b.units + units, slots: b.slots });
   };
+
+  // A preferred type can be the only remaining option for a later slot.
+  // Find a shortest chain of substitutions within this task. Visit each
+  // lane once per search and move the whole bottleneck quantity at once.
+  const makeRoom = (want: Want, left: number) => {
+    const via = new Map<string, { slot: Want; from?: string; units: number }>();
+    for (const lane of want.lanes) via.set(lane, { slot: want, units: left });
+    for (const [lane, path] of via) {
+      // Direct choices have already used every free place.
+      const units = path.from === undefined ? 0 : Math.min(space(lane), path.units);
+      if (units > 0) {
+        let at = lane;
+        for (;;) {
+          const { slot, from } = must(via, at);
+          take(at, slot, units);
+          if (from === undefined) return units;
+          take(from, slot, -units);
+          at = from;
+        }
+      }
+      for (const [slot, held] of bound.get(lane)?.slots ?? []) {
+        for (const next of slot.lanes) {
+          if (!via.has(next)) via.set(next, { slot, from: lane, units: Math.min(held, path.units) });
+        }
+      }
+    }
+    return 0;
+  };
+
   // The least flexible slots choose first.
-  for (const want of [...wants].sort((a, b) => a.lanes.length - b.lanes.length)) {
+  for (const original of [...wants].sort((a, b) => a.lanes.length - b.lanes.length)) {
+    const mine = prefer.get(original.slot);
+    const rank = (lane: string) => (lane === mine ? 0 : avoid.has(lane) ? 2 : 1);
+    const want = { ...original, lanes: [...original.lanes].sort((a, b) => rank(a) - rank(b)) };
     const [lane] = want.lanes;
     if (want.batchItems && lane) {
       // Pipeline eligibility checks the combined wants of both operations.
@@ -1269,27 +1310,30 @@ export function bindNeeds(
       if (prior?.some((id) => want.batchItems?.includes(id))) return undefined;
       reserved.set(lane, prior ? [...prior, ...want.batchItems] : want.batchItems);
     }
-    const mine = prefer.get(want.slot);
-    const rank = (lane: string) => (lane === mine ? 0 : avoid.has(lane) ? 2 : 1);
-    const lanes = [...want.lanes].sort((a, b) => rank(a) - rank(b));
     let left = want.units;
-    for (const lane of lanes) {
-      const used = end <= start ? 0 : peak(placed, lane, start, end) + (bound.get(lane)?.units ?? 0);
-      const units = Math.min(left, must(pools.capacity, lane) - used);
+    for (const lane of want.lanes) {
+      if (!left) break;
+      const units = Math.min(left, space(lane));
       if (units <= 0) continue;
-      take(lane, want.slot, units);
+      take(lane, want, units);
       left -= units;
     }
-    if (left > 0) {
-      if (!force) return undefined;
-      for (const lane of lanes.slice(0, 1)) take(lane, want.slot, left);
+    while (left > 0) {
+      if (mode === "pipeline") return undefined;
+      const moved = makeRoom(want, left);
+      if (moved === 0) {
+        if (mode !== "overbook") return undefined;
+        if (lane) take(lane, want, left);
+        break;
+      }
+      left -= moved;
     }
   }
   return [...bound].map(([lane, { units, slots }]) => ({
     lane,
     capacity: must(pools.capacity, lane),
     units,
-    ...(pools.vessels.has(lane) ? { vessels: slots } : {}),
+    ...(pools.vessels.has(lane) ? { vessels: new Map([...slots].map(([want, units]) => [want.slot, units])) } : {}),
     ...(reserved.has(lane) ? { batchItems: must(reserved, lane) } : {}),
   }));
 }

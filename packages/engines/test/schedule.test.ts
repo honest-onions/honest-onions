@@ -86,60 +86,125 @@ describe("scheduling problem export", () => {
     expect(problem.issues).toContain("canape/gel/juicer: the kitchen has no juicer");
   });
 
-  it("exports every equipment choice even when greedy grouping cannot assign them", () => {
+  it.each([
+    { pots: 1, stockpots: 1, fits: true },
+    { pots: 2, stockpots: 2, fits: true },
+    { pots: 2, stockpots: 1, fits: false },
+  ])(
+    "exports and checks $pots pot(s) alongside two narrower slots with $stockpots stockpot(s)",
+    ({ pots, stockpots, fits }) => {
+      const kitchen = resolveEquipment(
+        EquipmentSnapshot.parse({
+          format: "recipe-graph/1.0",
+          id: "pots",
+          name: "Pots",
+          items: ["dutch-oven", "stockpot", "saucepan"].map((type) => ({
+            type: equipmentId(type),
+            count: type === "stockpot" ? stockpots : 1,
+          })),
+        }),
+        registry,
+      );
+      const opts = { equipment: { kitchen, registry } };
+      const choice = { choice: [{ type: equipmentId("dutch-oven") }, { type: equipmentId("saucepan") }] };
+      const impl = Implementation.parse({
+        id: "boil-water",
+        produces: [{ port: "out", product: productId("water") }],
+        params: {},
+        equipment: { first: { type: equipmentId("pot"), count: String(pots) }, second: choice, third: choice },
+        nodes: [
+          {
+            id: "boil",
+            kind: "op",
+            technique: techniqueId("boil"),
+            text: "Boil.",
+            uses: ["first", "second", "third"],
+            time: { attention: "active", duration: "10 min" },
+            storage: [{ max: "0 s" }],
+          },
+          {
+            id: "serve",
+            kind: "op",
+            technique: techniqueId("plate"),
+            text: "Serve.",
+            in: ["boil"],
+            time: { attention: "active", duration: "1 min" },
+          },
+        ],
+        outputs: { out: { from: "serve" } },
+      });
+      const lib = buildLibrary([{ format: "recipe-graph/1.0", implementations: [impl] }]);
+      const exp = expand(lib, impl.id);
+      // Both narrower slots need the Dutch oven and saucepan between them.
+      // The first slot can move entirely onto stockpots only if there are enough.
+      const problem = scheduleProblem(exp, lib, opts);
+      if (fits) {
+        const timeline = schedule(exp, lib, opts);
+        expect(timeline.issues).toEqual([]);
+        expect(validateTimeline(exp, lib, timeline, opts)).toEqual([]);
+        expect(task(timeline, "boil").resources).toEqual(
+          expect.arrayContaining(["dutch-oven", "stockpot", "saucepan"].map(equipmentId)),
+        );
+        expect(problem.issues).toEqual([]);
+      } else {
+        expect(problem.issues).toContain("boil: grouping found no placement, forced waits unavailable");
+      }
+      expect(problem.forcedWaitsAvailable).toBe(fits);
+      expect(problem.tasks.find((t) => t.node === "boil")).toMatchObject({
+        duration: 10 * M,
+        needs: [
+          { slot: "first", lanes: [equipmentId("dutch-oven"), equipmentId("stockpot")], units: pots },
+          { slot: "second", lanes: [equipmentId("dutch-oven"), equipmentId("saucepan")], units: 1 },
+          { slot: "third", lanes: [equipmentId("dutch-oven"), equipmentId("saucepan")], units: 1 },
+        ],
+        successors: [{ op: "serve", max: 0, allowedWait: fits ? 0 : "unavailable" }],
+      });
+      expect(problem.tasks.find((t) => t.node === "serve")?.deadline?.at).toBe(0);
+    },
+  );
+
+  it("frees a Dutch oven by moving the pot to the stockpot and the stockpot user to a skillet", () => {
+    const types = ["dutch-oven", "stockpot", "skillet", "saucepan"];
     const kitchen = resolveEquipment(
       EquipmentSnapshot.parse({
         format: "recipe-graph/1.0",
-        id: "three-pots",
-        name: "Three pots",
-        items: ["dutch-oven", "stockpot", "saucepan"].map((type) => ({ type: equipmentId(type), count: 1 })),
+        id: "vessels",
+        name: "Vessels",
+        items: types.map((type) => ({ type: equipmentId(type) })),
       }),
       registry,
     );
-    const opts = { equipment: { kitchen, registry } };
-    const choice = { choice: [{ type: equipmentId("dutch-oven") }, { type: equipmentId("saucepan") }] };
+    const either = (...types: string[]) => ({ choice: types.map((type) => ({ type: equipmentId(type) })) });
+    const equipment = {
+      water: { type: equipmentId("pot") },
+      onions: either("stockpot", "skillet"),
+      broth: either("dutch-oven", "saucepan"),
+      sauce: either("dutch-oven", "saucepan"),
+    };
     const impl = Implementation.parse({
-      id: "boil-water",
+      id: "prepare",
       produces: [{ port: "out", product: productId("water") }],
       params: {},
-      equipment: { first: { type: equipmentId("pot") }, second: choice, third: choice },
+      equipment,
       nodes: [
         {
-          id: "boil",
+          id: "prep",
           kind: "op",
-          technique: techniqueId("boil"),
-          text: "Boil.",
-          uses: ["first", "second", "third"],
+          technique: techniqueId("mix"),
+          text: "Prepare.",
+          uses: Object.keys(equipment),
           time: { attention: "active", duration: "10 min" },
-          storage: [{ max: "0 s" }],
-        },
-        {
-          id: "serve",
-          kind: "op",
-          technique: techniqueId("plate"),
-          text: "Serve.",
-          in: ["boil"],
-          time: { attention: "active", duration: "1 min" },
         },
       ],
-      outputs: { out: { from: "serve" } },
+      outputs: { out: { from: "prep" } },
     });
     const lib = buildLibrary([{ format: "recipe-graph/1.0", implementations: [impl] }]);
     const exp = expand(lib, impl.id);
-    // Taking the Dutch oven first blocks the third slot. Taking the stockpot first fits all three.
-    const problem = scheduleProblem(exp, lib, opts);
-    expect(problem.issues).toContain("boil: grouping found no placement, forced waits unavailable");
-    expect(problem.forcedWaitsAvailable).toBe(false);
-    expect(problem.tasks.find((t) => t.node === "boil")).toMatchObject({
-      duration: 10 * M,
-      needs: [
-        { slot: "first", lanes: [equipmentId("dutch-oven"), equipmentId("stockpot")], units: 1 },
-        { slot: "second", lanes: [equipmentId("dutch-oven"), equipmentId("saucepan")], units: 1 },
-        { slot: "third", lanes: [equipmentId("dutch-oven"), equipmentId("saucepan")], units: 1 },
-      ],
-      successors: [{ op: "serve", max: 0, allowedWait: "unavailable" }],
-    });
-    expect(problem.tasks.find((t) => t.node === "serve")?.deadline?.at).toBe(0);
+    const opts = { equipment: { kitchen, registry } };
+    const timeline = schedule(exp, lib, opts);
+    expect(timeline.issues).toEqual([]);
+    expect(validateTimeline(exp, lib, timeline, opts)).toEqual([]);
+    expect(task(timeline, "prep").resources).toEqual(expect.arrayContaining(types.map(equipmentId)));
   });
 
   it("preserves control edges, load and merged availability windows", () => {

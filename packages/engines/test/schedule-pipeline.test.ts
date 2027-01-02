@@ -236,6 +236,41 @@ describe("schedule: steps that don't pipeline run one after the other", () => {
     expect(lengths(tl)).toMatchObject({ roll: 360, cook: 720 });
   });
 
+  it("keeps serial timing when overlapping depends on moving a vessel already taken by the consumer", () => {
+    const kitchen = resolveEquipment(
+      EquipmentSnapshot.parse({
+        format: "recipe-graph/1.0",
+        id: "pans",
+        name: "Pans",
+        items: ["dutch-oven", "stockpot", "saucepan", "skillet"].map((type) => ({ type: equipmentId(type) })),
+      }),
+      registry,
+    );
+    const choice = (other: string) => ({ choice: [{ type: equipmentId("dutch-oven") }, { type: equipmentId(other) }] });
+    const made = build(
+      [
+        balls,
+        perItem("roll", ["balls"], "1 min", { uses: ["pot", "small"], storage: [{ max: "0 s" }] }),
+        perItem("cook", ["roll.done"], "2 min", { ...passive("2 min"), uses: ["pan", "sauce"] }),
+      ],
+      "cook",
+      {
+        pot: { type: equipmentId("pot") },
+        small: choice("saucepan"),
+        pan: choice("skillet"),
+        sauce: choice("saucepan"),
+      },
+    );
+    const opts = { equipment: { kitchen, registry } };
+    const tl = plan(made, opts);
+    expect(times(tl)).toEqual({
+      roll: { start: -1080, end: -720, load: 100 },
+      cook: { start: -720, end: 0, load: 0 },
+    });
+    expect(tl.issues).toEqual([]);
+    expect(validateTimeline(made.exp, made.lib, tl, opts)).toEqual([]);
+  });
+
   it("when they need the same item of equipment", () => {
     const made = build(
       [
