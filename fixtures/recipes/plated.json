@@ -7883,6 +7883,7 @@
       "Jelly of quail: serving order (the oak film first, then the cup with the toast) is prose in one 'serve' op; per-output serve times belong to the Cook (#32). The 'Scented Moss' presentation (moss, dry-ice mist) has no text and is dropped"
     ],
     "resolved": [
+      {"q":"How should optional work be represented?","a":"Operator 2027-01-02 (#43, #961). Future authoring uses choice alone. Legacy graph retained. Omitting lime_juice removes that draw while preserving the shared finishing step. For fry_celery and fry_onion measure the respective dredged food. Report missing mass without substituting oil."},
       {
         "q": "How should the guava bowl record placement, tableside service and carbonation?",
         "a": "operator 2026-12-25 (#132): keep the prose and name each powder portion for placement. The pour requires the table and leaves the performer open. The bowl requests carbonated soda. Binding places and roles per Cook and tracking loss of carbonation remain follow-ups. Distinguish liquid and equipment state and count cartridges per charge. The 2,855 g yield needs a conversion and usable fill limit before checking capacity (#27)."

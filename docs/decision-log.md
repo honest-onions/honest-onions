@@ -177,3 +177,13 @@ On 2026-11-01 the operator added EU allergen tags in [issue 126](https://github.
 
 **Open** — On 2026-12-21 the driver proposed a fixed list in [issue 118](https://github.com/honest-onions/honest-onions/issues/118).
 The proposal includes `beef` and `pork` because the fixtures already use them.
+
+## One choice mechanism and merge review
+
+**Settled by the operator 2027-01-02** in [#43](https://github.com/honest-onions/honest-onions/issues/43), extending [#74](https://github.com/honest-onions/honest-onions/issues/74). Optionality belongs in authoring. Use [choice results](domain-model.md#choice-results) for every cook-selectable alternative, including returning a shared input unchanged and contributing nothing where allowed. At L2+ express sequence with dependencies. Preserve legacy Versions. [#961](https://github.com/honest-onions/honest-onions/issues/961) tracks implementation.
+
+Prefer composition of existing primitives when it preserves the required behavior. For [partial preparations](domain-model.md#partial-preparations), extract and pin the shared work. Retire per-op `when` from new authoring after proving equivalent shopping, batch splitting and timing. Keep state parameters and progressive states. No new branching or intermediate-output grammar is needed for these cases.
+
+Require [one explicit input](domain-model.md#duration-quantities) for each quantity-dependent duration. A combined quantity can come from a measured output. The editor can group work in the same vessel.
+
+The [merge contract](domain-model.md#change-requests-prs) requires compatible descendant Locks for automatic competing updates, a separate receiving-head comparison with the resolved draft, explicit acknowledgement of breaking changes and symmetric effective storage comparisons. See [acceptance cases](choice-coverage.md).

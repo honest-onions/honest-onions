@@ -231,6 +231,7 @@
     ],
     "open": [],
     "resolved": [
+      "Operator 2027-01-02 (#43, #961). Future authoring uses choice alone. Legacy graph retained. One choice includes crumbs, grind_crumbs and coat_crumbs together or returns chill to temper unchanged.",
       "Operator (#22): allow two pans in two rounds if timing permits and report a shortage for one pan. The 30 min bake and 60 min in-pan cool use the full 90 min batter hold, with no slack for a late release or turnaround.",
       "Source re-checked against the Internet Archive capture (2026-10-31): the frosting is the source's 6-7 cups (not '1' recipe), assembly is frost → chill ~30 min → optional crumb coat → back to cool room temperature (no invented 30-minute step), and the low heat, rack position, batter hold, and storage come from the source. The 16-serving yield isn't in the capture and is marked authored.",
       "Operator (2026-10-31, #5; G8 v1): pan-area scaling is advisory. The helper warns when the batter scale doesn't fit the pans and suggests the area-matched scale; the cook confirms. It never swaps pans, guarantees a fit, or changes bake time.",

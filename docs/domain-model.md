@@ -401,7 +401,8 @@ If only Bob updates, the lasagna keeps its current béchamel Version until the a
 | `use` | A dependency on a Product, with a **pin**: a recipe (namespace/implementation, branch, pinned or floating, optional version constraint) or a purchase (optional SKU). At compile time a recipe pin expands to the child's graph; a purchase pin is a shopping-list leaf. |
 | `choice` | A closed set of named alternatives for the same output, with the author's default. Today an option supplies plain ingredients and amounts (butter or oil) or a pinned `use` (homemade or bought stock). [Inline subgraphs](#inline-choice-subgraphs) are approved for a future extension. |
 
-- **Optional:** any node can be optional (garnish). Optional subtrees drop out of the shopping list unless the user picks them.
+- **Optional work** (*Settled* 2027-01-02, [#961](https://github.com/honest-onions/honest-onions/issues/961)). For new authoring, `choice` is the only domain representation of cook-selectable alternatives. “Make optional” is a UI action that creates include and omit alternatives, default omit. See [choice results](#choice-results). This target requires inline options.
+- **Legacy optional nodes** (current recipe-graph 1.0). Optional subtrees drop out of the shopping list unless the user picks them.
   - *Settled by use* 2026-10-31 (#7; reviewed in R4b H1; the expander and shopping list implement it; `baking.json`'s crumb coat): an optional `use` drops out and is listed as optional. An optional `op` drops out and passes its first input through, so a topping or an "if needed" step doesn't break the chain.
   - An optional node is a yes/no choice (`include` / `omit`, default omit), resolved like any other.
   - For an optional `choice`, the engine records inclusion first. If included, it then records the selected option at the same path. For example, `top/flavor=include` selects the literal `include` option if the author offered one. Otherwise it uses a saved preference or the author's default. An explicit pick such as `top/flavor=chocolate` includes the node and selects that option. An explicit `omit` skips the node. If a parent or the cook has already required inclusion, a saved preference or the author's default can select an ingredient actually named `omit`. The recipe view offers omission and the options a cook can pick in one selector. A parent can require inclusion while leaving the flavor open, or fix the flavor itself.
@@ -428,7 +429,19 @@ If only Bob updates, the lasagna keeps its current béchamel Version until the a
 
 *Settled* by the operator 2026-12-25 (decision C, [#74](https://github.com/richard-berg/honest-onions/issues/74)). The decision adds a third option form to the same `choice`. [Recipe Graph 1 §9](spec/recipe-graph-1.md#9-choices-and-optional-nodes) and the engines still support only plain ingredients and pinned uses. Existing recipes stay valid. The inline syntax and encoding of nested paths remain open.
 
-An author can embed a local recipe subgraph of operations and edges in an option without naming a Product or creating a child Implementation. It can branch, rejoin and contain pinned uses. Each method receives the shared inputs and must satisfy the same output contract. Shared steps draw from the choice's output. They cannot refer to a branch's private nodes, and one option cannot depend on another.
+An author can embed a local recipe subgraph of operations and edges in an option without naming a Product or creating a child Implementation. It can branch, rejoin and contain pinned uses. Each method receives the shared inputs and must satisfy the same output contract, including whether the consumer permits an absent contribution. Shared steps draw from the choice's output. They cannot refer to a branch's private nodes, and one option cannot depend on another.
+
+#### Choice results
+
+*Settled* 2027-01-02, extending #74. The selected option determines the edges that remain in the expanded recipe graph. The author specifies each result. Never infer it from the position of a draw.
+
+- **Identity** returns a designated shared input unchanged with zero operations. In [baking.json](../fixtures/recipes/baking.json), one choice owns the crumbs, grinding and coating. Include returns the coated cake. Omit returns the chilled cake directly. Temper consumes exactly one cake either way.
+- **Absence** supplies no draw, as for a garnish. The consumer must accept that absence. It cannot leave a required output missing. A branch may do only equipment work, such as chilling a whisk, with no food result.
+- The existing plain and pinned forms remain options of the same choice. One selection controls an entire branch. Only reached choices prompt or record decisions. See the [implementation and regression cases](choice-coverage.md).
+
+At L2 and L3, reordering inputs must not change execution. Model necessary sequencing with separate steps and edges. This does not change canonical array order or reinterpret saved Versions. See [partial preparations](#partial-preparations) and [duration quantities](#duration-quantities).
+
+#### Worked example
 
 **Gooey Apple Pie.** The [pie fixture](../fixtures/recipes/pie-dough.json) currently models only the stovetop method. With inline options, peeling, slicing and macerating would stay in the shared preparation. After `macerate`, the `filling-method` choice would pass the apples and their juices to exactly one option.
 
@@ -455,6 +468,21 @@ The selected method returns the cooked apples and juices to the pot. The shared 
 | Expansion | Two Cooks share a Version and Lock. At `filling-method`, one takes `stovetop` by default and the cook picks `sous-vide` for the other. Each runs preparation and thickening once. Only `sous-vide` reserves a circulator. |
 | Compatibility | Existing options, Lock keys, prompts and choice precedence carry over. A parent's `choose` overrides the cook's conflicting pick or preference. The Cook records `by` as `parent`. |
 | Authoring | Extracting `stovetop` gives it its own Version and Lock. It still delivers the same result to `thicken`, and `sous-vide` remains available at the same choice. |
+
+### Partial preparations
+
+*Settled direction, 2027-01-02, #961.* Prefer composition whenever existing primitives express the required work. When one recipe stops partway through another, extract the common preparation into an Implementation and pin it from each consumer. Use the ordinary Product, output, `use`, Lock and lineage rules. Keep co-products of a single execution on existing output ports.
+
+- **Baby roots.** End the common preparation at `shock`. The standalone recipe steams and seasons the parcooked roots. Bourguignon uses the same preparation and finishes the roots itself. Its shopping list excludes ingredients used only by the standalone finish.
+- **Mixer cream.** End the common preparation at `medium`. Pourable cream can be used directly. A finishing Implementation takes it to soft or stiff peaks at high speed. Keep state parameters for endpoints, yields and durations, and progressive states for sharing a batch across requested peaks.
+
+A request for a preparation introduces no cook prompt. Do not add state-driven choices, conditional bypass fields or special intermediate-output syntax. Extraction introduces a Version boundary and can affect batching and parent paths. Demonstrate [equivalent results](choice-coverage.md#partial-preparations) before retiring per-op `when` from new authoring. Keep reading and replaying 1.0 guards with their original first-input semantics. Any conversion is an explicit edit.
+
+### Duration quantities
+
+*Settled, 2027-01-02, #961.* Each new linear or batched duration with `per` explicitly identifies one input whose amount determines time, even when only one input is plausible. The editor can preselect it. Determine the scaled amount for that draw. Report an unavailable or incompatible measure without guessing from array order, including upstream. The wire syntax remains to be specified.
+
+For a combined amount, a preceding step can produce one measured mixture. Adding carrots and potatoes directly to a stew pot needs no extra bowl or transfer. The UI can present the additions and simmering together. Grouping alone supplies no weight. Keep the existing capacity, overhead and state-dependent time rules.
 
 ### Ingredient-line prep (*Proposed*, operator 2026-12-24, [#558](https://github.com/richard-berg/honest-onions/issues/558))
 The proposal concerns when to write a separate op. Cookbooks hide work in the ingredient list ("2 onions, chopped"). The recipe graph models it, so that it has a time, an order, and a place on the timeline.
@@ -627,8 +655,8 @@ On the web, **Check pantry** previews purchases from amounts entered for this sh
   - a range or distribution (min / typical / max, or distribution parameters);
   - **a function of quantity:** constant, linear, or batched (capacity C per batch, time per batch, optional overhead per batch).
     - **Batched notation** (*Settled* by the operator 2026-10-31, #4): `"duration": { "per": "<capacity>", "batch": "<time>" }`, e.g. `{ "per": "3/4-7/8 [lb_av]", "batch": "~5 min" }`. It carries capacity, not a batch count, so a bigger recipe means more batches; a source's count ("in four batches") stays in provenance.
-    - **Counting batches** (*Proposed*, driver 2026-12-21, [#304](https://github.com/richard-berg/honest-onions/issues/304)): batches = ceil(amount / `per`), where `per` is the capacity of one batch and the amount is the op's first input measured in the same dimension (the middle of a range). An input's amount is its own, else its source's, else the declared yield of the port it draws, or of the port an earlier step's first input draws: the chili's "sear the salted cubes" measures the trimmed cubes, 3–3½ lb, so four batches. Raw amounts further back don't count (a fry step's first input is often the heated oil). When nothing measures, the step takes one batch's time and the timeline says so.
-    - **Overhead** (*Proposed*, same): an optional `"overhead": "<time>"` beside `batch` is added once per batch (unloading, reheating the pan).
+    - **Counting batches** ([#304](https://github.com/honest-onions/honest-onions/issues/304)). Use ceil(amount / `per`) with range midpoints. For new authoring take the amount from the [explicit input](#duration-quantities). For 1.0 replay, `amountIn` uses the first comparable draw and `yieldOf` can follow an earlier op’s first draw. The chili measures trimmed cubes through salting for four batches. When no amount is available the legacy timeline reports a one-unit estimate.
+    - **Overhead** (*Proposed*, #304): an optional `"overhead": "<time>"` beside `batch` is added once per batch (unloading, reheating the pan).
     - **Per-item steps** (*Proposed*, driver 2026-12-23, [#339](https://github.com/richard-berg/honest-onions/issues/339); "roll the next one while one cooks"): no new field. A per-item step is a batched duration whose `per` is one item: `batch` is the food's time per item, and the cook's hands time per item is the attention's share of it (all of an `active` step; the polls of an `intermittent` one). Writing a per-item step this way is enough to make it pipeline.
     - **Pipelining** (*Proposed*, same): step A feeds step B item by item when both are per-item steps over the same count n ≥ 2, A's output goes only to B, B's food comes from no other step, and they don't need the same item of equipment. With food times a and b and hands times h(A) and h(B), one item leaves every cycle = max(a, b, h(A) + h(B)). A runs for (n − 1) × cycle + a. B starts a after A does and runs for (n − 1) × cycle + b. Each step's cook load is its hands time ÷ the cycle, rounded up; if rounding takes the two over 100%, the cycle grows by whole seconds until it doesn't. So the pair takes a + b + (n − 1) × cycle, and they overlap although B's food comes from A. Three or more per-item steps in a row don't pipeline. A replan moves the two steps, not single items.
     - **Pipelining details** (*Proposed*, driver 2026-12-23, [#439](https://github.com/richard-berg/honest-onions/issues/439)): a per-item duration has `per` exactly one named unit (`"1 {tortilla}"`, no range or `~`) and no `overhead`. n is the whole items each step measures, as batched durations do. Neither step is tethered, has a control edge, or takes an addition while it runs. "The same item of equipment" means the kitchen can't give both their equipment at once. Between the two, no move or hand-wash time is left: the cycle already holds both. Each pipelined task's range is its own duration. When the first step ends late while the second is running, a replan ends the second no sooner than b after the first ends: the last item still needs its own time (review of #439).
@@ -904,7 +932,7 @@ The app uses [different sync rules](technical-design.md#adr-005-two-sync-models-
   - **Implementation v0** ([#25](https://github.com/richard-berg/honest-onions/issues/25); `@honestonions/engines/schedule`, `@experimental`):
     - `schedule(exp, lib, { mode, equipment, available })` returns tasks (times relative to T, cook load, lanes, duration range), the goals F, S, and O, and issues; `validateTimeline` checks any timeline against the hard constraints; `pnpm hon schedule <impl> --serve-by HH:MM [--start HH:MM] [--mode jit|relaxed] [--equipment kitchen.json]` prints it;
     - each task has a `kind`. A recipe operation is a `step`. The scheduler adds `preheat` and `clean` tasks with an equipment `target`, `move` and `wash` tasks with a station `target`, and `storage` tasks with `phase` set to `enter` or `exit` and the producing step’s path in `source`. Cook events refer to the task by its stable `node` ID. Read the action from `kind` even when the ID also names the action.
-    - durations are typical values: the middle of a range, the minimum of an open one ("at least 4 h"), the cook's state in a table, and per-unit amounts times the op's first comparable input;
+    - durations are typical values: the middle of a range, the minimum of an open one ("at least 4 h"), the cook's state in a table, and per-unit timing based on the [duration quantity](#duration-quantities) (first comparable input in 1.0).
     - heuristic: backward list scheduling, run with three priority rules (shortest storage limit first; longest chain of work before it first; longest hold on a stateful item first, #10). The timeline that breaks the fewest hard constraints wins, then the better by the mode's goals. A one-pass placer can miss a valid timeline that needs a whole chain moved earlier (the tasting menu's fries a day ahead, so the beef can hold the bath until dinner); the gap is reported, not hidden. Ops joined by no-wait edges are placed as one group, laid out back to back; a wait the group itself forces (the carbonara's pasta waits while the water is reserved and the sauce tempered) is allowed. Each equipment slot takes units from the kitchen items that can serve it, the first type preferred, while the op runs (a stateful slot: the first type only);
     - oven state ([#26](https://github.com/richard-berg/honest-onions/issues/26); *Equipment state › Oven state*): a stateful slot binds to the first item that fits, and a run of a state with no step that sets it keeps room for its preheat while ops are placed. Inferred preheats are added after placement as tasks with `kind: "preheat"` (`preheat@oven`, `preheat@oven#2`; numbered items such as `oven 2` when the kitchen has several), and each task lists its `settings` by resource. `validateTimeline` reports two states at once, over-full items, and runs nothing heats. The text timeline shows `oven @ 375 °F` and marks inferred preheats;
     - control edges ([#28](https://github.com/richard-berg/honest-onions/issues/28); *Edges › Control edges*): a start-when op starts exactly when its `from` op starts, or `offset` after; a finish-together op ends exactly when its `with` op ends. Data edges win: an edge the timeline can't meet is reported ("b: should finish together with a, but ends 5 min later"), by `validateTimeline` too;
@@ -965,14 +993,14 @@ The [preview](../apps/api/src/commons-preview.ts) withholds the sample for L0, L
   - conflicts are reported per node and per field;
   - text fields merge line by line within a field.
 
-The rest of this section is *Proposed* (driver, 2026-12-21, [#44](https://github.com/richard-berg/honest-onions/issues/44)) until the operator reviews it. [#46](https://github.com/richard-berg/honest-onions/issues/46) implements the diffs, [#47](https://github.com/richard-berg/honest-onions/issues/47) the merge.
+The merge and interface rules below are *Settled* by operator review 2027-01-02 ([#43](https://github.com/honest-onions/honest-onions/issues/43)). The [review](research/merge-review.md) tracks gaps in the prototype. Household submission and permissions remain separate decisions. [#46](https://github.com/richard-berg/honest-onions/issues/46) implements the diffs, [#47](https://github.com/richard-berg/honest-onions/issues/47) the merge.
 
 ### Identity across Versions
 Diff and merge compare **entities** matched by key, never by position. Each entity has **fields**; a field is compared whole, by canonical JSON.
 
 | Entity | Key | Fields compared separately |
 |---|---|---|
-| node | `id` | every member except `id`, `kind`, and the collections below |
+| node | `id` and `kind` | every member except `id`, `kind`, and the collections below |
 | data edge (an `in` item) | consumer node, source ref (`node` or `node.port`), and its index among that node's edges from the same ref | `qty`, `as_needed`, `requires`, `interject` |
 | control edge | node, `type`, and target | `offset`, `note` |
 | `after`, `uses`, `tags` entry | the value | none (present or not) |
@@ -988,7 +1016,7 @@ Diff and merge compare **entities** matched by key, never by position. Each enti
 - A use's (or option's) **pin and Lock entry are one field**: `select` with the Version it locks. A merge never pairs one side's pin with the other's Lock.
 - A node's `kind` never changes in place. Where an id comes back with another `kind` (an extract puts a `use` where the exit step was), the diff reports a removal and an addition, and lineage says why.
 - The Implementation's `id` isn't compared: a fork has its own. A merge keeps `ours`.
-- The order of `nodes` and of a node's `in` edges is content too (an omitted optional op passes its *first* input through), and is compared as the order of their keys.
+- Compare the key order of `nodes`, `produces` and `in` as stored content. At L2+ [execution order](#choice-results) comes from edges. Preserve historical semantics on legacy reads.
 
 ### Lineage
 A refactor that moves or mints node ids says so in the Version it produces: an optional `lineage` array on the **Version** (not the Implementation, so the recipe's content id doesn't depend on how it was edited). It describes the change from `parents[0]`.
@@ -1005,16 +1033,17 @@ A refactor that moves or mints node ids says so in the Version it produces: an o
 - `lineage` is a Version member (spec §18). `extractSubRecipe` and `inlineWithLineage` return the records; diff and merge take them as arguments.
 
 ### Semantic diff
-`diff(a, b)` lists, per entity: **added**, **removed**, or **changed** with each field's old and new value, plus reorderings and the lineage that explains removed and added ids. Applying `diff(a, b)` to `a` gives `b`.
+`diff(a, b)` lists, per entity: **added**, **removed**, or **changed** with each field's old and new value, plus reorderings and the lineage that explains removed and added ids. Applying the diff reconstructs the target canonical Implementation and Lock with the receiving Implementation ID. It does not reconstruct history parents, Version metadata or a Version ID.
 
 ### Three-way merge
 `merge(base, ours, theirs)` returns a draft Implementation, its Lock, and a list of conflicts. Conflicts are data, never exceptions. The draft can be saved as a Version (`parents: [ours, theirs]`, `meta` from whoever merges) only when the list is empty.
 
 - **Base:** the nearest common ancestor of the two heads. With several (a criss-cross history), the one with the smallest Version id. With none, there is nothing to merge.
 - **Each field:** if the sides agree, take it; if one side equals `base`, take the other; otherwise it conflicts. An absent value is a value, so adding and removing follow the same rule.
-- **Text** (`text`, `note`, `prep`): merged line by line (diff3). Only overlapping edits conflict.
-- **Lock:** if both sides moved the same pin to different Versions of one recipe and one is an ancestor of the other (which the caller can say), take the descendant.
+- **Text** (`text`, `note`, `prep`): merged line by line (diff3). Overlapping or adjacent edits conflict. Combine edits separated by unchanged lines.
+- **Lock:** if both sides moved the same pin to different Versions of one recipe and one descends from the other, suggest the descendant. Select it automatically only with proof that upgrading from the ancestor to the descendant is compatible under their exact Locks. Require a choice for breaking, unknown or divergent updates. Keep every pin with its own Lock, including choice options. Purchases have no Lock.
 - **Order:** if at most one side reordered the surviving keys of `base`, take that order. A side's new keys go after the surviving key they followed there; when both sides add at the same place, the block whose first key sorts first (code units) goes first.
+- **Legacy bypass:** if both sides change the first draw differently on an optional or state-guarded op, require an order choice. Sorting concurrent additions must never select the surviving food. In the [choice model](#choice-results), compare the branch result explicitly.
 - **At a conflict** the draft holds `base`'s value, or nothing where `base` has none, so the draft doesn't depend on which side is `ours`.
 
 **Conflict classes.** Each names the entity, the field, and the `base`, `ours`, and `theirs` values.
@@ -1024,11 +1053,13 @@ A refactor that moves or mints node ids says so in the Version it produces: an o
 | `edit-edit` | both changed a field differently. A UI may group these by field: quantity, pin, text, time. |
 | `edit-delete` | one side removed an entity, the other changed something in it |
 | `add-add` | both added the same key with different content (identical additions merge) |
-| `order` | both sides reordered existing keys differently or placed the same new key after different surviving predecessors. A key placed first on one side and after a surviving key on the other also conflicts. |
-| `lock` | both moved a pin or its Lock differently, and neither Version descends from the other |
+| `order` | competing legacy bypass inputs, or both sides reordered existing keys differently or placed the same new key after different surviving predecessors. A key placed first on one side and after a surviving key on the other also conflicts. |
+| `lock` | both moved a pin or its Lock differently, without a proven compatible descendant of the same pin |
 | `refactor` | one side's lineage moves a node (extract, inline, split, merge) that the other side changed. v0 doesn't replay the edit onto the new nodes; the lineage tells the UI where they went. |
 | `dangling-ref` | the draft refers to a node, port, option, param, or slot that isn't there (one side removed it, the other added the reference) |
 | `invalid` | every field merged, but the recipe fails a check `hon check` runs: a cycle, two draws on a whole port, an amount over-drawn |
+
+**Review before acceptance** (#109). Keep the saved-head comparison. Separately compare the receiving head to the final resolved draft under their respective exact Locks, including changes caused by trial resolutions. Show affected parent uses. Recompute after edits. Require explicit acknowledgement of breaking changes and block acceptance if comparison is unresolved. Report structural conflicts, exact Lock resolution, expansion, lint and interface findings separately. A compatible result never authorizes a merge.
 
 **Household fork preview** (*Experimental*, #109). Open **Recipe forks** on a saved fork to compare an upstream update. Try a local or upstream value for each competing field edit, including a pin with its Lock. Leave a choice unresolved to undo it. The preview keeps direct provenance conflicts and structural conflicts open for separate review. Once the recipe graph checks pass and no conflicts remain, it shows the combined edits relative to the saved fork. The proposal lists trial choices even when the reviewer keeps the local value. It flags changes limited to locked child Versions. Compatibility findings still compare the two saved Versions.
 
@@ -1050,6 +1081,8 @@ A refactor that moves or mints node ids says so in the Version it produces: an o
 | Conversions of an output | a unit pair no longer covered | a new pair; a corrected value |
 | Allergens | the default resolution, or the union over every choice and optional node, gains one | one dropped |
 | Maturity | dropped below L1, where expansion is refused | |
+
+Compare effective storage maxima in both directions for each retained condition. Use the scheduler’s imputed maximum where missing. Disclose imputation on each side. Equal limits are compatible.
 
 Everything else is compatible: steps, text, times, equipment, ingredients a parent can't name. A kitchen that lacks new equipment learns it when the Cook is planned.
 

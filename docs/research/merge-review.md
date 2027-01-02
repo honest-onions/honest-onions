@@ -1,8 +1,8 @@
 # Reviewing recipe merges
 
-**Operator review requested** for [semantic diff and merge](https://github.com/honest-onions/honest-onions/issues/43).
+**Operator review completed 2027-01-02** for [semantic diff and merge](https://github.com/honest-onions/honest-onions/issues/43).
 This note compares the [proposed rules](../domain-model.md#change-requests-prs) with the household preview at [5587566](https://github.com/honest-onions/honest-onions/commit/558756660b4b3d4f67f0d240aa805d3bdff057f9).
-All recommendations below remain proposals. No change to a recipe, permission or format follows from this review.
+The [settled rules](../domain-model.md#change-requests-prs) supersede this historical baseline. The table records the decisions and remaining implementation work. This review grants no write permissions.
 
 ## What a reviewer needs to know
 
@@ -15,28 +15,30 @@ The [fork fixture](../../fixtures/history/fork-with-upstream.json) separates two
 
 ## Decisions with consequences for cooks
 
-| Question | Observed behavior | Recommendation |
+| Question | Observed behavior | Operator decision |
 | --- | --- | --- |
-| Who chooses the first input of an optional step? | Start with `[flour, water]`. One side prepends `milk`, the other `eggs`. [Merge](../../packages/engines/src/core/merge.ts) orders them as `[eggs, milk, flour, water]` without a conflict. Omitting the step now passes eggs through. | Require an order choice when both sides choose different new first inputs for a step that can pass one through. Keep deterministic ordering for independent additions elsewhere. |
-| Should the later locked child always win? | For identical pins, if both sides change the Lock and one child Version descends from the other, merge takes the descendant. Ancestry alone says nothing about a change in yield or allergens. | Suggest the descendant. Require a choice for a breaking or unknown child comparison. Keep the pin and its exact Lock together, including for choice options. A purchase has no Lock. |
+| Who chooses the first input of an optional step? | Start with `[flour, water]`. One side prepends `milk`, the other `eggs`. [Merge](../../packages/engines/src/core/merge.ts) orders them as `[eggs, milk, flour, water]` without a conflict. Omitting the step now passes eggs through. | At L2+ encode sequencing with edges and optional work with [choice results](../domain-model.md#choice-results). Require an order choice for competing first inputs while legacy optional or guarded operations still depend on position. Keep deterministic ordering for independent additions elsewhere. |
+| Should the later locked child always win? | For identical pins, if both sides change the Lock and one child Version descends from the other, merge takes the descendant. Ancestry alone says nothing about a change in yield or allergens. | Suggest the descendant and auto-select only a proven compatible upgrade. Require a choice for a breaking or unknown child comparison. Keep the pin and its exact Lock together, including for choice options. A purchase has no Lock. |
 | Which compatibility result should the reviewer see? | [The preview](../../apps/web/src/ui/upstream-preview.tsx) compares the two saved heads. Trial choices can produce a third recipe. | Keep the saved comparison and separately compare the receiving head with the final draft under their exact Locks. Show affected parent uses. Require explicit acknowledgement of breaking changes. Refuse an unresolved comparison. |
-| When does a fridge limit get shorter? | [Interface diff](../../packages/engines/src/core/interface-diff.ts) uses the imputed three days when a written maximum disappears. In reverse, it calls any newly written maximum breaking, even four days. | Compare effective limits in both directions. Disclose whether each limit was imputed. Preserve the existing conservative rule until reviewed. |
+| When does a fridge limit get shorter? | [Interface diff](../../packages/engines/src/core/interface-diff.ts) uses the imputed three days when a written maximum disappears. In reverse, it calls any newly written maximum breaking, even four days. | Compare effective limits in both directions. Disclose whether each limit was imputed. Replace the conservative prototype rule. Test three days imputed against two, three and four written days in both directions. |
 
-## Rules to retain or clarify
+For new authoring, [extract shared preparations](../domain-model.md#partial-preparations) and [identify one timing input](../domain-model.md#duration-quantities). Review changes to pins, parent paths and quantities explicitly. Preserve positional behavior when replaying saved 1.0 Versions.
 
-- **Identity.** [Entities](../../packages/engines/src/core/entities.ts) match a node by ID and kind. A kind change appears as removal and addition. An input edge matches by consumer, source including port, and occurrence among draws from that source. [Diff](../../packages/engines/src/core/diff.ts) and its [round-trip tests](../../packages/engines/test/diff.test.ts) cover the canonical Implementation and Lock. Applying a diff keeps the receiving Implementation ID. It does not reconstruct parents, metadata or a Version ID. Recommend stating that scope explicitly.
-- **Fields.** Take a one-sided change or identical edits. Keep quantities atomic. Retain a conflict for different edits to the same field, edit against deletion and incompatible additions under one key. [Text merging](../../packages/engines/src/core/merge.ts) combines edits on lines 1 and 3 of a three-line instruction. It conflicts on lines 1 and 2 because the edits touch. The proposal mentions only overlap. Recommend documenting the conservative behavior for `text`, `note` and `prep`.
+## Implementation checks
+
+- **Identity.** [Entities](../../packages/engines/src/core/entities.ts) match a node by ID and kind. A kind change appears as removal and addition. An input edge matches by consumer, source including port, and occurrence among draws from that source. [Diff](../../packages/engines/src/core/diff.ts) and its [round-trip tests](../../packages/engines/test/diff.test.ts) cover the canonical Implementation and Lock. Applying a diff keeps the receiving Implementation ID. It does not reconstruct parents, metadata or a Version ID. Check round trips across forks with different Implementation IDs.
+- **Fields.** Take a one-sided change or identical edits. Keep quantities atomic. Retain a conflict for different edits to the same field, edit against deletion and incompatible additions under one key. [Text merging](../../packages/engines/src/core/merge.ts) combines edits on lines 1 and 3 of a three-line instruction. It conflicts on lines 1 and 2 because the edits touch. Retain that conservative behavior for `text`, `note` and `prep`.
 - **Order.** [Canonical form](../../packages/recipe-schema/src/canonical.ts) and diff preserve `produces` order as well as node and input order. Keep the one-sided reorder rule and conflict on competing reorders. The [shared-addition test](../../packages/engines/test/contract-core-merge.test.ts) covers insertion at the same position. The regression below shows why different positions need a conflict.
 - **History and lineage.** [Fork preview](../../apps/api/src/fork-preview.ts) uses parent links to find the nearest common ancestors and breaks ties by smallest Version ID. Child Locks never establish a merge base. [Lineage](../../apps/api/src/lineage-path.ts) follows first parents. Keep only records explaining surviving changes. An upstream edit to a step the fork split should trigger refactor review. Avoid replaying it onto a guessed step. The [API tests](../../apps/api/test/forks.test.ts) exercise second parents, undone splits and ID reuse.
 - **Validation.** [Engine tests](../../packages/engines/test/merge.test.ts) check the recipe graph and optional caller checks. The dedicated `dangling-ref` pass checks missing node IDs. Other problems can surface as `invalid` or during [household draft checks](../../apps/api/src/routes/library.ts). Keep separate results for structural conflicts, exact Lock resolution, expansion, lint and [interface compatibility](../../packages/engines/test/interface-diff.test.ts).
 
-### Regression at 5587566 — duplicate draw
+### Regression at 5587566 — duplicate draw (fixed by #953)
 
 1. Start with a mix step drawing `[flour, water]`. On both branches add one identical milk input node immediately before mix.
 2. Change only the placement of its draw. Use `[milk, flour, water]` locally and `[flour, water, milk]` upstream.
 3. In either argument order, `merge()` returns `[milk, flour, water, milk]` with zero conflicts. `graphIssues()` reports none. [Lint](../../packages/engines/src/lint/index.ts) reports `double-use`.
 
-The original merge grouped new keys by predecessor and removed duplicates only within each group. The [merge tests](../../packages/engines/test/merge.test.ts) should require an `order` conflict for the same added key at competing positions in either branch order. Deliberate repeated draws with distinct occurrence keys must survive.
+The original merge grouped new keys by predecessor and removed duplicates only within each group. The [merge tests](../../packages/engines/test/merge.test.ts) require an `order` conflict for the same added key at competing positions in either branch order. Deliberate repeated draws with distinct occurrence keys must survive.
 
 ## Independent work for [household change requests](https://github.com/honest-onions/honest-onions/issues/109)
 
