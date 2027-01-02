@@ -68,6 +68,43 @@ describe("vessel occupancy (#27)", () => {
     ]);
   });
 
+  it.each([false, true])("keeps both vessels occupied when a slot spans two types (reassigned: %s)", (reassigned) => {
+    const registry = buildEquipmentRegistry(types);
+    const kitchen = resolveEquipment(
+      EquipmentSnapshot.parse({
+        format: "recipe-graph/1.0",
+        id: "vessels",
+        name: "Vessels",
+        items: [
+          { type: equipmentId("dutch-oven"), count: reassigned ? 2 : 1 },
+          { type: equipmentId("stockpot") },
+          { type: equipmentId("saucepan") },
+        ],
+      }),
+      registry,
+    );
+    const impl = Implementation.parse({
+      ...twoPots,
+      equipment: {
+        a: { type: equipmentId("pot"), count: "2" },
+        b: { type: equipmentId("stockpot") },
+        other: { choice: [{ type: equipmentId("dutch-oven") }, { type: equipmentId("saucepan") }], count: "2" },
+      },
+      nodes: [
+        { ...boil("first", "a", []), uses: reassigned ? ["a", "other"] : ["a"] },
+        boil("second", "b", ["first"]),
+        boil("finish", "a", ["first", "second"]),
+      ],
+    });
+    const source = buildLibrary([{ format: "recipe-graph/1.0", implementations: [impl] }]);
+    const exp = expand(source, impl.id);
+    const opts = { equipment: { kitchen, registry } };
+    const tl = schedule(exp, source, opts);
+    const issue = `first: its output waits 10 min in a ${equipmentId("stockpot")} that another step needs`;
+    expect(waits(tl.issues)).toEqual([issue]);
+    expect(waits(validateTimeline(exp, source, tl, opts))).toEqual([issue]);
+  });
+
   it("says nothing when the kitchen has a pot for each", () => {
     expect(waits(schedule(boiling, boilLib, { equipment: kitchenWith(2) }).issues)).toEqual([]);
   });

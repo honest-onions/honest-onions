@@ -303,8 +303,9 @@ export function heldIn(ops: ReadonlyMap<string, Op>, at: ReadonlyMap<string, Pla
       const by = vesselSource(ops, consumer, slot);
       const source = by === undefined ? undefined : at.get(by);
       if (by === undefined || !source) continue;
-      // Keep the assigned vessels, even when one aggregate step needed several
-      // types. An ordinary unassigned slot retains its original pooled hold.
+      // One ordinary slot can span several vessel types. Reserve the producer's
+      // share of each until the consumer's requested count is covered.
+      let remaining = units;
       for (const heldNeed of source.needs) {
         const used = heldNeed.vessels?.get(slot);
         if (used === undefined) continue;
@@ -317,7 +318,7 @@ export function heldIn(ops: ReadonlyMap<string, Op>, at: ReadonlyMap<string, Pla
         const need = {
           lane,
           capacity,
-          units: batchItems ? used : Math.min(units, used),
+          units: batchItems ? used : Math.min(remaining, used),
           ...(batchItems && { batchItems }),
         };
         const draws = held.get(key)?.draws ?? new Map<string, Placed[]>();
@@ -330,7 +331,10 @@ export function heldIn(ops: ReadonlyMap<string, Op>, at: ReadonlyMap<string, Pla
           }
         }
         held.set(key, { by, slot, start: source.end, end, need, draws });
-        if (!batchItems) break;
+        if (!batchItems) {
+          remaining -= need.units;
+          if (!remaining) break;
+        }
       }
     }
   }
