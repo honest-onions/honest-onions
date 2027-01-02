@@ -117,13 +117,7 @@ export function registerPantry(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): vo
     const { household, session } = c.req.valid("query");
     const actor = skuActor(c, household);
     if (!actor) return problem(c, "unauthorized");
-    const current = await withMemberSync(
-      db,
-      actor.userId,
-      household,
-      (tx) => currentStock(tx, household),
-      actor.sessionId,
-    );
+    const current = await withMemberSync(db, c.var.ctx, household, (tx) => currentStock(tx, household));
     if (!current) return problem(c, "not-found");
     const stock = current.map(({ entry }) => entry);
     if (!session) return c.json({ stock }, 200);
@@ -138,36 +132,30 @@ export function registerPantry(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): vo
     // Older clients send stock alone. A bound edit must still have the login
     // that loaded the balances, even if the cookie changed just before PATCH.
     if (binding !== undefined && binding !== actor.bind()) return problem(c, "forbidden");
-    const result = await withMemberSync(
-      db,
-      actor.userId,
-      household,
-      async (tx, locked) => {
-        const current = await currentStock(
-          tx,
-          household,
-          stock.map(({ id }) => id),
-        );
-        const byId = new Map(current.map((item) => [item.entry.id, item]));
-        const writes = [];
-        for (const edit of stock) {
-          const item = byId.get(edit.id);
-          if (!item || item.entry.product !== edit.product) return "not-found" as const;
-          if (item.entry.revision !== edit.revision) return "conflict" as const;
-          writes.push({ rowId: item.rowId ?? randomUUID(), id: edit.id, product: item.entry.product, qty: edit.qty });
-        }
+    const result = await withMemberSync(db, c.var.ctx, household, async (tx, locked) => {
+      const current = await currentStock(
+        tx,
+        household,
+        stock.map(({ id }) => id),
+      );
+      const byId = new Map(current.map((item) => [item.entry.id, item]));
+      const writes = [];
+      for (const edit of stock) {
+        const item = byId.get(edit.id);
+        if (!item || item.entry.product !== edit.product) return "not-found" as const;
+        if (item.entry.revision !== edit.revision) return "conflict" as const;
+        writes.push({ rowId: item.rowId ?? randomUUID(), id: edit.id, product: item.entry.product, qty: edit.qty });
+      }
 
-        const saved = [];
-        for (const { rowId, id, product, qty } of writes) {
-          const fields = { product, qty };
-          if (!(await locked.apply({ type: "put", opId: randomUUID(), kind, rowId, fields })))
-            throw new Error("Pantry write failed");
-          saved.push({ id, ...fields, revision: locked.cursor });
-        }
-        return saved;
-      },
-      actor.sessionId,
-    );
+      const saved = [];
+      for (const { rowId, id, product, qty } of writes) {
+        const fields = { product, qty };
+        if (!(await locked.apply({ type: "put", opId: randomUUID(), kind, rowId, fields })))
+          throw new Error("Pantry write failed");
+        saved.push({ id, ...fields, revision: locked.cursor });
+      }
+      return saved;
+    });
     if (!result) return problem(c, binding === undefined ? "not-found" : "forbidden");
     if (typeof result === "string") return problem(c, result);
     return c.json({ stock: result }, 200);

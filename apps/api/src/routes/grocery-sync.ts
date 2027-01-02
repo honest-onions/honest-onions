@@ -51,7 +51,7 @@ export function registerGrocerySync(app: OpenAPIHono<AppEnv>, db: NodePgDatabase
 
     const householdId = body.household;
     try {
-      const result = await withMemberSync(db, user.id, householdId, async (tx, locked) => {
+      const result = await withMemberSync(db, c.var.ctx, householdId, async (tx, locked) => {
         if (body.cursor > locked.cursor) throw new InvalidBatch("cursor");
         for (const [i, op] of body.ops.entries()) {
           if (op.type === "delete") await locked.apply(op);

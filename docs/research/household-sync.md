@@ -112,6 +112,8 @@ The [server](../../packages/household-sync/src/server.ts) locks the clock before
 
 [Migration 0021](../../packages/db/migrations/0021_sync_groceries.sql) copies the existing lists into `household_sync_rows` and retires `grocery_items` in one transaction. It preserves IDs, creation times, checked state, Product IDs and item text. The [runbook](../runbook.md#grocery-maintenance-for-104) covers the maintenance window and recovery.
 
+Web grocery writes and device exchanges recheck household membership and the signed-in session after acquiring the clock lock. They hold both rows through commit. If the shopper moves households or signs out while waiting for the clock, the request returns 404 and records no changes or operation IDs.
+
 The [online grocery routes](../../apps/api/src/routes/grocery.ts) use live `grocery` rows ordered by creation time and then row ID. Only the server appends [recipe sources](../../apps/api/src/groceries.ts). Each addition gets its own numbered field (`source:1`, `source:2`, …) containing the ref, pinned Version, params and choices as a JSON string. Reading the fields by number preserves order and repeated additions. An untick folds other unchecked items for that Product into the selected item and leaves a delete marker for each absorbed row.
 
 ## Authenticated grocery exchange

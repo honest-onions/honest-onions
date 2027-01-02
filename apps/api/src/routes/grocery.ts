@@ -14,7 +14,6 @@ import {
 } from "@honestonions/engines/core";
 import { type ShoppingCook, shoppingList, shoppingListForCooks } from "@honestonions/engines/scale";
 import { ProductId, Ref, type Quantity, displayQuantity, parseQuantity } from "@honestonions/recipe-schema";
-import { withHouseholdSync } from "@honestonions/household-sync";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { Context } from "hono";
@@ -34,6 +33,7 @@ import { getRef } from "../objects.ts";
 import { problem, problemResponses } from "../problems.ts";
 import { loadRecipe } from "../recipes.ts";
 import { bodyOf, householdOf, invalidField, type RouteResult } from "../request.ts";
+import { withMemberSync } from "./household.ts";
 import { paramFits, unusableRecipeIssues } from "./library.ts";
 import { StockQuantity } from "./pantry.ts";
 
@@ -406,9 +406,10 @@ export function registerGrocery(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
     if (text === "" || containsInvalidJsonbText(text)) return invalidField(c, "text");
 
     const id = randomUUID();
-    await withHouseholdSync(db, householdId, (_tx, locked) =>
+    const created = await withMemberSync(db, c.var.ctx, householdId, (_tx, locked) =>
       locked.apply(putGrocery(id, { text, product: null, checked: false })),
     );
+    if (!created) return problem(c, "not-found");
     return c.json({ id }, 201);
   });
 
@@ -495,7 +496,7 @@ export function registerGrocery(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
       : shoppingList(expansion, loaded.library);
     const forProduct = sourcesByProduct(source, expansion);
 
-    const ids = await withHouseholdSync(db, householdId, async (tx, locked) => {
+    const ids = await withMemberSync(db, c.var.ctx, householdId, async (tx, locked) => {
       // Check for open items only after taking the clock lock. A checked item
       // stays as it was and a later addition starts a new one.
       const items = await groceries(tx, householdId);
@@ -509,6 +510,7 @@ export function registerGrocery(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
       }
       return added;
     });
+    if (!ids) return problem(c, "not-found");
     return c.json({ ids }, 201);
   }
 
@@ -523,7 +525,7 @@ export function registerGrocery(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
     const body = await bodyOf(c, CheckGroceryItemSchema);
     if (body instanceof Response) return body;
 
-    const updated = await withHouseholdSync(db, householdId, (tx, locked) =>
+    const updated = await withMemberSync(db, c.var.ctx, householdId, (tx, locked) =>
       editGrocery(tx, householdId, locked, putGrocery(itemId, body), "web"),
     );
     if (!updated) return problem(c, "not-found");
@@ -537,7 +539,7 @@ export function registerGrocery(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
     const itemId = c.req.param("id").toLowerCase();
     if (!z.uuid().safeParse(itemId).success) return problem(c, "not-found");
 
-    const deleted = await withHouseholdSync(db, householdId, async (tx, locked) => {
+    const deleted = await withMemberSync(db, c.var.ctx, householdId, async (tx, locked) => {
       const [item] = await groceries(tx, householdId, [itemId]);
       if (!item) return false;
       await locked.apply(deleteGrocery(item.id));
@@ -551,11 +553,13 @@ export function registerGrocery(app: OpenAPIHono<AppEnv>, db: NodePgDatabase): v
   app.post(clearCheckedGroceryItems.getRoutingPath(), async (c): RouteResult<typeof clearCheckedGroceryItems> => {
     const householdId = await householdOf(c, db);
     if (typeof householdId !== "string") return householdId;
-    await withHouseholdSync(db, householdId, async (tx, locked) => {
+    const cleared = await withMemberSync(db, c.var.ctx, householdId, async (tx, locked) => {
       for (const item of await groceries(tx, householdId)) {
         if (item.checked) await locked.apply(deleteGrocery(item.id));
       }
+      return true;
     });
+    if (!cleared) return problem(c, "not-found");
     return c.body(null, 204);
   });
 }
