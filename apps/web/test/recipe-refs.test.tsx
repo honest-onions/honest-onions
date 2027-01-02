@@ -443,6 +443,8 @@ test.each(["fork", "upstream", "upstream sequence", "base"])(
     await user.click(checkButton());
     await screen.findByText(/Reload to check the latest recipes/);
     expect(screen.queryByText(cleanCheck)).toBeNull();
+    expect(screen.queryByRole("region", { name: "Proposed edits to this fork" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Check combined recipe" })).toBeNull();
     expect(requests.slice(-2)).toEqual([`POST ${api}/check`, "GET /api/v1/forks/lineage"]);
   },
 );

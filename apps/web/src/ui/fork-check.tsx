@@ -35,7 +35,15 @@ function reportFor({ data, response, error }: ApiResult<Schemas["CheckedDraft"]>
 }
 
 /** The preview remounts this check for each new choice or pair of saved heads. */
-export function ForkCheck({ origin, draft }: { origin: Schemas["ForkLineage"]; draft: Version }) {
+export function ForkCheck({
+  origin,
+  draft,
+  onStale,
+}: {
+  origin: Schemas["ForkLineage"];
+  draft: Version;
+  onStale: () => void;
+}) {
   const api = useApi();
   const [report, setReport] = useState<Report | "checking">();
   const pending = useRef<AbortController | null>(null);
@@ -67,8 +75,7 @@ export function ForkCheck({ origin, draft }: { origin: Schemas["ForkLineage"]; d
       });
       request.signal.throwIfAborted();
       if (response.status !== 200 || !data) setReport(failed);
-      else if (canonicalJson(data) !== canonicalJson(origin))
-        setReport({ summary: "This fork or its upstream changed. Reload to check the latest recipes.", failed: true });
+      else if (canonicalJson(data) !== canonicalJson(origin)) onStale();
       else setReport(report);
     } catch {
       if (!request.signal.aborted) setReport(failed);
