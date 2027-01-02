@@ -1805,6 +1805,7 @@
       "Storage: the beef out of its bath, the cheese sauce held in warm water, and the melted chocolate have no written limit in their sources (checked 2026-11-01); they keep the imputed 2 h until an author sets one (#128)"
     ],
     "resolved": [
+      {"q":"How should optional work be represented?","a":"Operator 2027-01-02 (#43, #961). Future authoring uses choice alone. Legacy graph retained. Keep greens independent. State selects baby roots without a cook prompt. Parcooked must yield shock and steamed must yield season even when inputs move. Guard encoding remains open."},
       { "q": "Scallion ash: whole batches like poutine's, or linear?", "a": "operator 2026-11-01 (#13): keep it linear, with the rest as ash_left" },
       { "q": "Duck: the unused tender and the discarded skin fat", "a": "operator 2026-11-01 (#13): keep as modeled" },
       { "q": "Pickled beets: 'about 12 slices' as the yield, from the duck plate's line", "a": "operator 2026-11-01 (#13): accepted" },

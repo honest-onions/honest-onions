@@ -2012,6 +2012,7 @@
     ],
     "open": [],
     "resolved": [
+      "Operator 2027-01-02 (#43, #961). Future authoring uses choice alone. Legacy graph retained. Test brown versus unchanged unload.shell, absent pinned whipped cream, sweetening only with cream, and the complete drizzle branch versus unchanged set pie.",
       "Gooey apple pie (operator, 2026-12-25, #74, decision C). The operator approved inline subgraphs alongside plain ingredients and pinned uses in a choice. After macerate, filling-method would pass the apples and juices through either stovetop or sous-vide to a single shared thicken step. Inline options await implementation, so this fixture still models only stovetop.",
       "partly-consumed is a recipe lint rule now (#134): measured draws that take less than a use's or an input's stated amount, with nothing taking the rest. It would have caught Apple-Pecan's '1 recipe' rolling one crust, before the author's fix; no fixture triggers it today.",
       "Two single-crust pies from one batch of dough (operator, 2026-10-14; H3, menu.json): uses anywhere in one expansion that pin the same recipe, port, state, and choices are one shared batch at the summed demand (domain model › Shared batches), so two parents' crusts from pie-dough-easy are one batch of 2 crusts.",
