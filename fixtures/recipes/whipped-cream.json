@@ -555,6 +555,7 @@
     }
   ],
   "expect": {
+    "resolved": ["Operator 2027-01-02 (#43, #961). Future authoring uses choice alone. Legacy graph retained. Cover open input binding, no garnish versus each named option, and no bowl chilling versus chilling before whisking. State still controls high independently."],
     "scale": [
       { "case": "chocolate-pots-de-creme at 8 servings, electric mixer, soft", "then": "cream use demands 1/2 [cup_us] heavy cream; output about 19/20 [cup_us], close to 8 x 2 [tbs_us]" },
       { "case": "rhubarb-fool at 16 servings", "then": "sugar 9/4 [cup_us]; syrup gets 3/2 [cup_us]; the remainder 3/4 [cup_us] binds to the cream's sweetener; soak water stays 1 [gal_us]; salt doubles to 2 {pinch}" }

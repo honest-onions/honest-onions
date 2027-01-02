@@ -66,7 +66,8 @@ Within the scheduler, `limitOf()` in `engines/src/schedule/storage.ts` uses the 
 - **Buy is a pin, not an Implementation.** A bought use is a shopping-list leaf (`XNode.bought`).
 - **Choice.** A closed set of options inside one recipe, with the author's default. Resolution order: a parent's `choose`, the cook's pick, a saved preference, the default. `Decision.by` records which.
 - **Select** (`ExpandOptions.select`) is an *author's what-if* that replaces a pin everywhere. **Choose** is the *cook's* pick among offered options. Don't mix them up.
-- **Optional** nodes drop out unless included; an optional `op` passes its first input through. A **state guard** (`when`) skips an op for other states, and it passes its input through too. Dropped nodes are in `Expansion.dropped` with a `reason`.
+- **Future authoring** ([#961](../../../docs/choice-coverage.md)) uses only `choice` for cook-selectable alternatives. Preserve historical reads. L2+ execution must become independent of input order.
+- **Legacy optional** nodes drop out unless included; an optional `op` passes its first input through. A **state guard** (`when`) skips an op for other states, and it passes its input through too. Dropped nodes are in `Expansion.dropped` with a `reason`.
 - **Version** is immutable and content-addressed (`contentId()`). "Editing a recipe" means a new Version; nothing mutates one.
 - **Cook** is one execution of a Version (a run), with its own bindings: deadline, choices, equipment, mode. It is not a person and not a verb.
 - **Quantities are exact rationals** in canonical strings: `1/2 [cup_us]`, never `0.5`. Units are UCUM codes (`[cup_us]`, `g`, `Cel`); named units are Product-scoped and written `{clove}`. Never use JS floats for amounts; use `Rational`.

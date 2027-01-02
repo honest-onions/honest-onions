@@ -292,6 +292,8 @@ Every use and every choice option that is a use MUST resolve: there is no "any r
 
 ## 9. Choices and optional nodes
 
+> This section describes 1.0. The [future authoring model](../domain-model.md#choice-results) represents optional work through choices. Inline alternatives and revised guard semantics are outside this specification.
+
 A choice option is one of:
 
 - a **use**: `{ product, qty, measured, select, state?, bind? }`;

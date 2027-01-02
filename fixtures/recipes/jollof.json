@@ -394,6 +394,7 @@
     ],
     "open": [],
     "resolved": [
+      "Operator 2027-01-02 (#43, #961). Future authoring uses choice alone. Legacy graph retained. Exercise absence independently for cubeb, crayfish, cayenne and pickled_onions in their respective recipes.",
       "Operator (2026-10-31, #119): source confirmed: Ethan Chlebowski's Jollof with Garlicky Chicken Thighs (Paprika export).",
       "Operator (2026-10-31, #119): the chicken thighs are required, though the source lists them as optional; the title names them and both control edges run through them.",
       "Operator (2026-10-31, #119): both control edges are the right reading. Starting the chicken (a dry brine) when the rice goes in isn't needed for this recipe to come out right, but the source says so and it makes a good test case.",

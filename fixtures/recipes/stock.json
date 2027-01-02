@@ -2178,6 +2178,7 @@
     ],
     "open": [],
     "resolved": [
+      "Operator 2027-01-02 (#43, #961). Future authoring uses choice alone. Legacy graph retained. Exercise independent additions and omit herbs with chop_herbs together.",
       "Low-sodium stock is a subtype Product, like crunchy vs creamy peanut butter (operator, 2026-10-13). Whether a subtype or a homemade stock will do is the parent author's question.",
       "Brown and white chicken stock are two Products (operator). Don't over-condense the library and then complicate single recipes with variants; writing and refactoring tools may suggest wiring in a similar recipe, but that is the author's call.",
       "Choices (operator): the engine that turns a recipe into a Cook stays rote. Choices may be baked in by the author or deferred to Cook time and resolved by the cook or saved preferences, but they are made by people, never by a rules engine, and they are recorded explicitly. A choice of pinned uses (homemade or bought) is one way to offer them; forks are for real divergence, not combinatorics.",
