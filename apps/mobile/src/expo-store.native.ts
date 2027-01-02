@@ -120,11 +120,12 @@ export function openExpoStore(serverKey: string, verifyOnline: VerifyOnline) {
     };
   }
 
-  function session(scope: Scope, send: SessionTransport) {
+  function session(scope: Scope, transport?: SessionTransport) {
+    const send = transport ?? (() => Promise.reject(new Error("Sign in online to sync")));
     const library = new Library(device, scope, recipeFetch(send));
     current = library;
     const exchange = groceryExchange(send);
-    return { library, syncGroceries: () => library.groceries.sync(exchange) };
+    return { library, canSync: transport !== undefined, syncGroceries: () => library.groceries.sync(exchange) };
   }
 
   return {
@@ -154,7 +155,7 @@ export function openExpoStore(serverKey: string, verifyOnline: VerifyOnline) {
       // Require the literal success flag at the native bridge.
       const success: unknown = result.success;
       if (success !== true) throw new Error("Device unlock required");
-      return session(access.recall(), () => Promise.reject(new Error("Sign in online to sync")));
+      return session(access.recall());
     },
 
     /** Also cancel a pending sign-in or device prompt while no library is open. */

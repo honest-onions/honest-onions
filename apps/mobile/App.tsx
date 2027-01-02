@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { Button, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import type { Op, Row } from "@honestonions/household-sync/client";
+import { Button, Pressable, ScrollView, Text, View } from "react-native";
+import { renderGroceries, type GroceryPanelState } from "./src/grocery-panel.tsx";
+import { styles } from "./src/styles.ts";
 import { Library } from "./src/library.ts";
 import type { Device, Scope } from "./src/library.ts";
 import { disposableDevice, FakeServer, fixture } from "./src/fakes.ts";
@@ -11,17 +12,15 @@ const garden = { account: "Sam", household: "Garden" };
 const homeRecipes = fixture("Home");
 const gardenRecipes = fixture("Garden");
 
-interface Demo {
+interface Demo extends GroceryPanelState {
   device: Device;
   server: FakeServer;
   nextId: () => string;
   library: Library | undefined;
   path: string[];
-  syncing: boolean;
-  notice: string;
 }
 
-const signedOut = { library: undefined, path: [], syncing: false, notice: "" };
+const signedOut = { library: undefined, path: [], syncing: false, notice: "", draft: "" };
 
 export function createDemo(): Demo {
   const server = new FakeServer();
@@ -42,33 +41,8 @@ export default function App() {
   });
 }
 
-// Use the numbers on screen, even if a deletion or a new item changed them.
-function groceryNotices(items: readonly Row[], { deleted, overwritten }: Library["groceries"]["conflicts"]) {
-  const messages: string[] = [];
-  if (deleted === 1) messages.push("An item you edited was deleted. Add it again if you still need it.");
-  if (deleted > 1) messages.push(`${deleted} items you edited were deleted. Add back any you still need.`);
-
-  const unchecked = new Map<string, number[]>();
-  for (const [index, { rowId, fields }] of items.entries()) {
-    if (overwritten.has(rowId)) {
-      messages.push(`Item ${index + 1} differs from your edit. Review it and change it again if needed.`);
-    }
-    const { text, checked } = fields;
-    if (checked === true || typeof text !== "string" || text.trim() === "") continue;
-    const numbers = unchecked.get(text) ?? [];
-    numbers.push(index + 1);
-    unchecked.set(text, numbers);
-  }
-  for (const numbers of unchecked.values()) {
-    if (numbers.length < 2) continue;
-    const last = numbers.pop();
-    messages.push(`Items ${numbers.join(", ")} and ${last} have the same text. Check for duplicates before shopping.`);
-  }
-  return messages;
-}
-
 export function renderDemo(demo: Demo, redraw: (changes?: Partial<Demo>) => void) {
-  const { device, server, nextId, library, path, syncing, notice } = demo;
+  const { device, server, nextId, library, path, notice } = demo;
 
   function refresh(reader: Library) {
     const request = reader.refresh();
@@ -105,33 +79,8 @@ export function renderDemo(demo: Demo, redraw: (changes?: Partial<Demo>) => void
     if (library?.open(id)) redraw({ path: [...path, id] });
   }
 
-  function edit(op: Op) {
-    if (!library?.active) return;
-    try {
-      library.groceries.edit(op);
-    } catch {
-      redraw({ notice: "Could not save this grocery edit. Try again." });
-      return;
-    }
-    redraw({ notice: "" });
-  }
-
-  function sync(reader: Library) {
-    if (!reader.active || syncing) return;
-    redraw({ syncing: true, notice: "" });
-    void reader.groceries.sync(server.exchange).then((synced) => {
-      if (!reader.active) return;
-      const notice = synced || reader.groceries.rejectedRename ? "" : "Could not sync groceries. Try again.";
-      redraw({ syncing: false, notice });
-    });
-  }
-
   const id = path.at(-1);
   const recipe = id === undefined ? undefined : library?.open(id);
-  const items = library?.groceries.items ?? [];
-  const refused = library?.groceries.rejectedRename;
-  const itemNumber = refused?.itemNumber;
-
   return (
     <ScrollView contentContainerStyle={styles.page}>
       <Text style={styles.title}>Honest Onions</Text>
@@ -189,100 +138,19 @@ export function renderDemo(demo: Demo, redraw: (changes?: Partial<Demo>) => void
             <Button title="Sign out" onPress={logout} />
           </View>
 
-          <View style={styles.card}>
-            <Text accessibilityRole="header" style={styles.heading}>
-              Groceries
-            </Text>
-            <Text accessibilityLiveRegion="polite" style={styles.body}>
-              {library.groceries.queued === 1 ? "1 pending edit" : `${library.groceries.queued} pending edits`}
-              {!server.online && " · Go online to sync"}
-            </Text>
-            {notice !== "" && (
-              <Text accessibilityLiveRegion="polite" style={styles.message}>
-                {notice}
-              </Text>
-            )}
-            {refused && !syncing && (
-              <>
-                <Text accessibilityLiveRegion="polite" style={styles.message}>
-                  {`You can’t rename ${itemNumber ? `recipe item ${itemNumber}` : "a recipe item"}. Discarding pending edit ${refused.editNumber} keeps all other edits.`}
-                </Text>
-                <Button
-                  title="Discard refused rename"
-                  onPress={() => {
-                    try {
-                      if (!refused.discard()) return;
-                    } catch {
-                      redraw({ notice: "Could not save the change. Your edits are still queued. Try again." });
-                      return;
-                    }
-                    redraw({
-                      notice: library.groceries.queued
-                        ? "Rename discarded. Tap Sync groceries to send the remaining edits."
-                        : "Rename discarded.",
-                    });
-                  }}
-                />
-              </>
-            )}
-            {groceryNotices(items, library.groceries.conflicts).map((message) => (
-              <Text key={message} accessibilityLiveRegion="polite" style={styles.message}>
-                {message}
-              </Text>
-            ))}
-            <View style={styles.controls}>
-              {["Milk", "Rice"].map((text) => (
-                <Button
-                  key={text}
-                  title={`Add ${text}`}
-                  onPress={() => {
-                    edit({
-                      type: "put",
-                      kind: "grocery",
-                      rowId: nextId(),
-                      opId: nextId(),
-                      fields: { text, checked: false },
-                    });
-                  }}
-                />
-              ))}
-              <Button
-                title={syncing ? "Syncing…" : "Sync groceries"}
-                disabled={!server.online || syncing}
-                onPress={() => {
-                  sync(library);
-                }}
-              />
-            </View>
-            {items.map(({ rowId, fields }, index) => {
-              const checked = fields.checked === true;
-              const label = `${index + 1}. ${String(fields.text)}`;
-              return (
-                <View style={styles.row} key={rowId}>
-                  <Pressable
-                    accessibilityRole="checkbox"
-                    accessibilityState={{ checked }}
-                    accessibilityLabel={label}
-                    style={styles.item}
-                    onPress={() => {
-                      edit({ type: "put", kind: "grocery", rowId, opId: nextId(), fields: { checked: !checked } });
-                    }}
-                  >
-                    <Text style={styles.label}>
-                      {checked ? "☑" : "☐"} {label}
-                    </Text>
-                  </Pressable>
-                  <Button
-                    title="Delete"
-                    accessibilityLabel={`Delete ${label}`}
-                    onPress={() => {
-                      edit({ type: "delete", kind: "grocery", rowId, opId: nextId() });
-                    }}
-                  />
-                </View>
-              );
-            })}
-          </View>
+          {renderGroceries(
+            {
+              session: {
+                library,
+                canSync: server.online,
+                syncGroceries: () => library.groceries.sync(server.exchange),
+              },
+              nextId,
+            },
+            demo,
+            redraw,
+            true,
+          )}
 
           <Text accessibilityRole="header" style={styles.heading}>
             Recipes
@@ -372,33 +240,3 @@ export function renderDemo(demo: Demo, redraw: (changes?: Partial<Demo>) => void
     </ScrollView>
   );
 }
-
-const styles = StyleSheet.create({
-  page: {
-    flexGrow: 1,
-    paddingHorizontal: 20,
-    paddingTop: 64,
-    paddingBottom: 40,
-    gap: 16,
-    backgroundColor: "#f8f7f2",
-  },
-  title: { fontSize: 32, fontWeight: "700", color: "#244c36" },
-  heading: { fontSize: 24, fontWeight: "600", color: "#244c36" },
-  label: { fontSize: 18, fontWeight: "600", color: "#244c36" },
-  body: { fontSize: 16, color: "#25372b" },
-  muted: { fontSize: 14, color: "#526358" },
-  message: { fontSize: 16, lineHeight: 23, color: "#80530d" },
-  controls: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  row: { flexDirection: "row", alignItems: "center", gap: 8 },
-  item: { flex: 1, paddingVertical: 12 },
-  card: {
-    padding: 18,
-    gap: 12,
-    borderRadius: 12,
-    backgroundColor: "#ffffff",
-    borderWidth: 1,
-    borderColor: "#dce4da",
-  },
-  link: { paddingVertical: 12, gap: 6 },
-  demo: { marginTop: 24, gap: 8 },
-});
