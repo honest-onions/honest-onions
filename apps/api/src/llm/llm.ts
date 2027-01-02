@@ -32,6 +32,9 @@ export interface LlmProvider {
   complete(request: ProviderRequest): Promise<ProviderResponse>;
 }
 
+/** Another call owns the namespace budget. No request was sent. */
+export class LlmBusyError extends Error {}
+
 /** A namespace has spent its monthly cap, so no further provider call is made. */
 export class LlmCapExceededError extends Error {}
 
@@ -72,32 +75,37 @@ export function createLlm(options: {
   monthlyCapMicroUsd: number;
   now: () => Date;
 }): Llm {
-  /** What the namespace has spent since the first instant of the UTC month containing `at`. */
-  async function spentMicroUsd(namespace: string, at: Date): Promise<number> {
-    return withNamespace(options.db, namespace, async (tx) => {
-      const [row] = await tx
-        .select({ total: sql<string | null>`sum(${schema.llmCalls.costMicroUsd})` })
-        .from(schema.llmCalls)
-        .where(and(eq(schema.llmCalls.namespaceId, namespace), gte(schema.llmCalls.createdAt, startOfMonthUtc(at))));
-      return Number(row?.total ?? 0);
-    });
-  }
-
   return {
     async text(request) {
       const target = route(options.providers, request.model);
       if (target === undefined) throw new LlmUnknownModelError(`no provider is configured for model ${request.model}`);
 
-      const at = options.now();
-      if ((await spentMicroUsd(request.namespace, at)) >= options.monthlyCapMicroUsd) {
-        throw new LlmCapExceededError(`namespace ${request.namespace} has spent its monthly cap`);
-      }
-      const response = await target.provider.complete({
-        model: target.model,
-        system: request.system,
-        messages: request.messages,
-      });
-      await withNamespace(options.db, request.namespace, async (tx) => {
+      return withNamespace(options.db, request.namespace, async (tx) => {
+        // The provider reports the price only after it replies. Serialize admission through
+        // logging across workers. Never tie up a waiting worker's connection. Read the
+        // committed total in a separate statement once we own the namespace lock.
+        const budget = await tx.execute<{ available: boolean }>(
+          sql`select pg_try_advisory_xact_lock(hashtextextended('llm:' || hon_namespace_id()::text, 0)) as available`,
+        );
+        if (!budget.rows[0]?.available) throw new LlmBusyError("another request is using the namespace budget");
+        const at = options.now();
+        const [row] = await tx
+          .select({ total: sql<string | null>`sum(${schema.llmCalls.costMicroUsd})` })
+          .from(schema.llmCalls)
+          .where(
+            and(
+              eq(schema.llmCalls.namespaceId, request.namespace),
+              gte(schema.llmCalls.createdAt, startOfMonthUtc(at)),
+            ),
+          );
+        if (Number(row?.total ?? 0) >= options.monthlyCapMicroUsd) {
+          throw new LlmCapExceededError(`namespace ${request.namespace} has spent its monthly cap`);
+        }
+        const response = await target.provider.complete({
+          model: target.model,
+          system: request.system,
+          messages: request.messages,
+        });
         await tx.insert(schema.llmCalls).values({
           namespaceId: request.namespace,
           model: request.model,
@@ -106,8 +114,8 @@ export function createLlm(options: {
           costMicroUsd: response.costMicroUsd,
           createdAt: at,
         });
+        return { text: response.text, costMicroUsd: response.costMicroUsd };
       });
-      return { text: response.text, costMicroUsd: response.costMicroUsd };
     },
   };
 }

@@ -1,9 +1,9 @@
 // Target: apps/api/test/llm.test.ts
 import { schema, withNamespace } from "@honestonions/db";
 import { startTestServer, type TestDatabase, type TestServer } from "@honestonions/db/testing";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { createFakeProvider } from "../src/llm/fake.ts";
-import { createLlm, LlmCapExceededError, LlmUnknownModelError } from "../src/llm/llm.ts";
+import { createLlm, LlmBusyError, LlmCapExceededError, LlmUnknownModelError } from "../src/llm/llm.ts";
 
 const ONE = "00000000-0000-4000-8000-000000000001";
 const TWO = "00000000-0000-4000-8000-000000000002";
@@ -92,6 +92,38 @@ describe("the monthly cap", () => {
     expect(provider.requests).toHaveLength(2);
     expect(await ask(TWO)).toEqual({ text: GOOD, costMicroUsd: usage.costMicroUsd });
     expect(await calls(database)).toHaveLength(2);
+    expect(await calls(database, TWO)).toHaveLength(1);
+  });
+
+  test("a second worker yields while another worker charges the same namespace", async () => {
+    const { database, provider, ask, clock } = await setup([GOOD, GOOD], 40);
+    const entered = Promise.withResolvers<undefined>();
+    const release = Promise.withResolvers<undefined>();
+    vi.spyOn(provider, "complete").mockImplementationOnce(async () => {
+      entered.resolve(undefined);
+      await release.promise;
+      return { text: GOOD, ...usage };
+    });
+    const first = ask();
+    await Promise.race([entered.promise, first]);
+    const other = createLlm({
+      db: database.db,
+      providers: { fake: provider },
+      monthlyCapMicroUsd: 40,
+      now: () => clock.now,
+    });
+    // Postgres accepts both UUID spellings for the same tenant.
+    const second = () =>
+      other.text({ namespace: ONE.replaceAll("-", ""), model: "fake:large", system: "", messages: [] });
+    try {
+      await expect(second()).rejects.toThrow(LlmBusyError);
+      expect(await ask(TWO)).toMatchObject({ text: GOOD });
+    } finally {
+      release.resolve(undefined);
+    }
+    await first;
+    await expect(second()).rejects.toThrow(LlmCapExceededError);
+    expect(await calls(database)).toHaveLength(1);
     expect(await calls(database, TWO)).toHaveLength(1);
   });
 

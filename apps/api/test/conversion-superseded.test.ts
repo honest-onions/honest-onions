@@ -9,6 +9,7 @@ import { EXAMPLE_BUNDLE, EXAMPLE_SOURCE } from "../../../packages/conversion/src
 import { conversionTasks, queueConversion } from "../src/conversion.ts";
 import { createHousehold } from "../src/household.ts";
 import { importTasks } from "../src/imports.ts";
+import { LlmBusyError } from "../src/llm/llm.ts";
 import { getRef } from "../src/objects.ts";
 
 let server: TestServer;
@@ -139,4 +140,38 @@ test("a failure recording completion rolls back the draft, its Version and its n
       { id: privateProductId(EXAMPLE_SOURCE.id) },
     ]);
   });
+});
+
+test("a superseded worker does not retry a busy budget with the old job's authority", async () => {
+  const { queue, work, row, stall, convert } = await setup();
+  const original = await queue();
+  let attempts = 0;
+  let replacement: string | undefined;
+  const pending = work(async () => {
+    attempts++;
+    if (attempts > 1) return { text: good, costUsd: 0 };
+    await stall(original);
+    replacement = await queue();
+    await convert();
+    throw new LlmBusyError();
+  });
+  await pending;
+  expect(attempts).toBe(1);
+  expect(replacement).toBeDefined();
+  expect(replacement).not.toBe(original);
+  expect(await row(replacement!)).toMatchObject({ status: "done" });
+  expect(await row(original)).toMatchObject({ status: "failed", error: "conversion was interrupted" });
+});
+
+test("a worker can resume after a competing charge without repeating a provider call", async () => {
+  const { queue, work, row } = await setup();
+  const id = await queue();
+  let attempts = 0;
+  await work(() => {
+    attempts++;
+    if (attempts === 1) throw new LlmBusyError();
+    return Promise.resolve({ text: attempts === 2 ? "{}" : good, costUsd: 0 });
+  });
+  expect(attempts).toBe(4);
+  expect(await row(id)).toMatchObject({ status: "done" });
 });
