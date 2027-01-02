@@ -292,7 +292,7 @@ Every use and every choice option that is a use MUST resolve: there is no "any r
 
 ## 9. Choices and optional nodes
 
-> This section describes 1.0. The [future authoring model](../domain-model.md#choice-results) represents optional work through choices. Inline alternatives and revised guard semantics are outside this specification.
+> This section describes 1.0. The [future authoring model](../domain-model.md#choice-results) represents optional work through choices. Inline alternatives and the transition from guards to [composition](../domain-model.md#partial-preparations) are future authoring work.
 
 A choice option is one of:
 
@@ -312,6 +312,8 @@ Within one expansion, uses that pin the same recipe at the same version, for the
 States differ → different batches, except for a state declared `progressive` on the Product, on which exactly one op of the child depends: then one batch is made to the highest value, and each lower value's share is taken out where that op reaches it.
 
 ## 11. Time
+
+> The [single input reference for quantity-dependent durations](../domain-model.md#duration-quantities) is a future requirement. The 1.0 grammar below is unchanged.
 
 An op's `time` is `{ attention, duration?, endpoint? }`.
 
