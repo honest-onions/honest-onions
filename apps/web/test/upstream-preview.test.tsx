@@ -320,6 +320,45 @@ describe("trying resolutions in a household fork", () => {
     expect(upstream.lock["sauce-layer"]).toBe(versionId(theirs));
   });
 
+  test("summarizes trial choices separately from a Lock-only change and a no-op", async () => {
+    const base = parent(recipe());
+    const ours = recipe({ stir: "Stir slowly." });
+    const theirs = recipe({ stir: "Stir briskly." });
+    const local = parent(ours);
+    const upstream = parent(theirs);
+    local.implementation.name = "Local name";
+    upstream.implementation.name = "Upstream name";
+    const user = userEvent.setup();
+    const fetch = vi.fn();
+    render(
+      <ApiContext.Provider value={createApiClient(fetch)}>
+        {forkPreview(base, local, upstream, true)}
+      </ApiContext.Provider>,
+    );
+    const name = screen.getByRole("combobox", { name: /implementation.*name/ });
+    const pin = screen.getByRole("combobox", { name: /sauce-layer.*select/ });
+    await user.selectOptions(name, "Keep local");
+    expect(proposed()).toBeNull();
+    await user.selectOptions(pin, "Try upstream");
+    const trial = within(screen.getByRole("region", { name: "Proposed edits to this fork" }));
+    const decisions = () => within(trial.getByRole("list", { name: "Your trial choices" }));
+    expect(decisions().getByText(/implementation.*name.*Kept local/)).toBeTruthy();
+    expect(decisions().getByText(/sauce-layer.*select.*Used upstream/)).toBeTruthy();
+    expect(trial.getByText(/Only locked child Versions would change/)).toBeTruthy();
+    expect(trial.getByText(new RegExp(versionId(ours) + ".*" + versionId(theirs)))).toBeTruthy();
+    await user.selectOptions(pin, "Keep local");
+    expect(decisions().getByText(/sauce-layer.*select.*Kept local/)).toBeTruthy();
+    expect(trial.getByText("No recipe or Lock changes.")).toBeTruthy();
+    expect(trial.queryByText(/Only locked child Versions/)).toBeNull();
+    expect(trial.queryByText(new RegExp(versionId(theirs)))).toBeNull();
+    await user.selectOptions(name, "Try upstream");
+    expect(trial.getByText('"Local name" → "Upstream name"')).toBeTruthy();
+    expect(trial.queryByText(/Only locked child Versions/)).toBeNull();
+    await user.selectOptions(name, "Leave unresolved");
+    expect(proposed()).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   test("choosing a text field cannot resolve a separate step deletion or provenance conflict", async () => {
     const local = recipe({ stir: "Stir slowly.", finish: "Whisk." });
     const upstream = recipe({ removeStir: true, finish: "Fold." });

@@ -14,7 +14,7 @@ import {
   type MergeOptions,
   type Recipe,
 } from "@honestonions/engines/core";
-import { canonicalJson, versionId, type Version } from "@honestonions/recipe-schema";
+import { canonicalJson, implementationId, versionId, type Version } from "@honestonions/recipe-schema";
 
 type Side = "ours" | "theirs";
 type ReviewOptions = Omit<MergeOptions, "resolveField">;
@@ -174,6 +174,12 @@ function canTry(conflict: Conflict) {
   return conflict.class === "lock" || (conflict.class === "edit-edit" && conflict.field !== "provenance");
 }
 
+function conflictSubject(conflict: Conflict) {
+  return [conflict.entity === undefined ? undefined : entityLabel(conflict.entity), conflict.field]
+    .filter((part) => part !== undefined)
+    .join(" · ");
+}
+
 function ConflictDetail({
   conflict,
   choice,
@@ -183,9 +189,7 @@ function ConflictDetail({
   readonly choice: Side | undefined;
   readonly choose: ((conflict: Conflict, value: string) => void) | undefined;
 }) {
-  const subject = [conflict.entity === undefined ? undefined : entityLabel(conflict.entity), conflict.field]
-    .filter((part) => part !== undefined)
-    .join(" · ");
+  const subject = conflictSubject(conflict);
 
   return (
     <li>
@@ -221,11 +225,42 @@ function ConflictDetail({
   );
 }
 
-function ProposedEdits({ local, draft }: { local: Version; draft: Recipe }) {
+function ProposedEdits({
+  local,
+  draft,
+  fields,
+  choices,
+}: {
+  local: Version;
+  draft: Recipe;
+  fields: readonly Conflict[];
+  choices: ReadonlyMap<string, Side>;
+}) {
   const groups = groupChanges({ proposed: diff(local, draft) });
+  const lockOnly =
+    groups.length > 0 &&
+    implementationId(local.format, local.implementation) === implementationId(local.format, draft.implementation);
   return (
     <section aria-label="Proposed edits to this fork">
       <h4>Proposed edits to this fork</h4>
+      {fields.length > 0 && (
+        <>
+          <h5>Your trial choices</h5>
+          <ul aria-label="Your trial choices">
+            {fields.map((field) => {
+              const key = canonicalJson(field);
+              const choice = choices.get(key);
+              if (!choice) return null;
+              return (
+                <li key={key}>
+                  {field.entity?.node} {conflictSubject(field)} — {choice === "ours" ? "Kept local" : "Used upstream"}
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+      {lockOnly && <p>Only locked child Versions would change.</p>}
       {groups.length === 0 && <p>No recipe or Lock changes.</p>}
       {groups.map(([id, group]) => (
         <div key={id ?? ""}>
@@ -301,6 +336,7 @@ function Review({
   fork,
   origin,
 }: ReviewProps & { fork?: boolean }) {
+  const [stale, setStale] = useState(false);
   const [choices, setChoices] = useState(() => new Map<string, Side>());
   const original = useMemo(() => merge(base, local, upstream, options), [base, local, upstream, options]);
   const result =
@@ -320,6 +356,7 @@ function Review({
     }),
     [base, local, upstream, options],
   );
+  if (stale) return <p role="alert">This fork or its upstream changed. Reload to check the latest recipes.</p>;
   const groups = groupChanges(sides, conflicts);
 
   function choose(conflict: Conflict, value: string) {
@@ -424,11 +461,14 @@ function Review({
       {fork &&
         (result.conflicts.length === 0 ? (
           <>
-            <ProposedEdits local={local} draft={result.draft} />
+            <ProposedEdits local={local} draft={result.draft} fields={fields} choices={choices} />
             {origin && (
               <ForkCheck
                 key={canonicalJson([...choices])}
                 origin={origin}
+                onStale={() => {
+                  setStale(true);
+                }}
                 draft={{ ...result.draft, format: local.format, parents: [versionId(local), versionId(upstream)] }}
               />
             )}
