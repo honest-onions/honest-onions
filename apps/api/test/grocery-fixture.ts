@@ -1,7 +1,7 @@
 import { schema, withNamespace } from "@honestonions/db";
 import type { TestDatabase } from "@honestonions/db/testing";
 import { buildLibrary, wrapLibrary } from "@honestonions/engines/core";
-import { localReferenceId, Bundle, Version, versionId } from "@honestonions/recipe-schema";
+import { localReferenceId, Bundle, type Product, Version, versionId } from "@honestonions/recipe-schema";
 import { readFileSync } from "node:fs";
 import { expect } from "vitest";
 import { createApp } from "../src/app.ts";
@@ -39,7 +39,7 @@ export interface Item {
 }
 
 /** A fresh database with two households; the first holds the apple pie, its dough, an L0 recipe, and their Products. */
-export async function groceryHouseholds(database: TestDatabase) {
+export async function groceryHouseholds(database: TestDatabase, extraProducts: readonly Product[] = []) {
   const auth = createAuth({ db: database.db, secret: "test-secret-that-is-at-least-32-characters", baseURL: ORIGIN });
   const app = createApp({ logger: { error: () => undefined }, auth, db: database.db });
   const signUp = async (name: string, household?: string) => {
@@ -67,7 +67,7 @@ export async function groceryHouseholds(database: TestDatabase) {
     expect(await moveRef(database.db, mine.id, { name: ref, expected: null, target: id })).toMatchObject({ ok: true });
   };
   await withNamespace(database.db, mine.id, async (tx) => {
-    for (const product of pies.products ?? [])
+    for (const product of [...(pies.products ?? []), ...extraProducts])
       await tx.insert(schema.products).values({ namespaceId: mine.id, id: product.id, body: product });
   });
   await store("pie-dough", versionOf(DOUGH));
